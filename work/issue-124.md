@@ -17,16 +17,19 @@ override 82 -> 160.3 at 2659.54 s (5.1 s later, no cooldown), veto again at 2659
 
 ## Change
 `bank_veto_override_ms` (`BankVeto.overrideWindowMs`, default 200, clamp 200-20000). Above 200:
-an override within the window starts the cooldown if it moves the tempo off the vetoed value
-(> 4 %); an override that keeps the vetoed tempo is no conflict; one cooldown per veto (a
-consensus that overrides every frame does not extend it). 200 = the legacy path, bit-exact.
+an override within the window starts the cooldown only if the tempo it replaces is the vetoed
+one (±4 %) and the tempo it publishes is not (> 4 % off) — so a consensus that agrees with the
+veto, or one that moves an unrelated tempo seconds later (a new song), never blocks it; one
+cooldown per veto (a consensus that overrides every frame does not extend it). 200 = the legacy path, bit-exact.
 The analyzer passes the consensus tempo in the published (folded) domain. New counter
 `AudioAnalyzer.bankVetoBackoffs`. Arrival logged as `remote_cfg.bkvow`.
 
 ## Evidence
 - Unit (test/audio/bank_veto_test.dart, group issue-124): the 5b10ff3b shape (chain 168, bank
   84, consensus outvotes after 2 s): legacy >= 50 tempo changes per minute, window 5000 <= 10
-  (one veto + one override per 12 s cooldown cycle); keeps-the-tempo override; clamps.
+  (one veto + one override per 12 s cooldown cycle); keeps-the-tempo override; an override of
+  another tempo; clamps.
+- Flags off: bit-exact (legacy branch unchanged). Replay rerun after the QA fix: identical.
 - Replay, six Android field traces (eval/field/traces, 3.3 h music), row 27 config, published
   tempo change > 15 % between 1 s samples: 258 jumps (1.311/min) for 200, 5000, 8000 and 15000
   alike; 8000 starts one cooldown on runA2. Neutral on Android (few vetoes there: 0-18 per trace).

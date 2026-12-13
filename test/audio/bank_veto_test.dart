@@ -422,7 +422,7 @@ void main() {
           if (t - since84 >= confirmMs) {
             eff = 168;
             adopted = 168;
-            veto.notifyOverridden(t, agreedBpm: 168);
+            veto.notifyOverridden(t, agreedBpm: 168, overriddenBpm: 84);
             // Its candidate is not confirmed for the next veto (field:
             // 2659.54 s override, 2659.56 s veto again on 2026-09-29_runA2,
             // the consensus silent until 2680.82 s).
@@ -460,15 +460,18 @@ void main() {
           'bank_veto_override_ms': 5000,
         });
       expect(_feed(v, 256, (_) => 128, toMs: 9000), 128);
-      v.notifyOverridden(9500, agreedBpm: 129);
+      v.notifyOverridden(9500, agreedBpm: 129, overriddenBpm: 128);
       expect(v.backoffs, 0);
       expect(_feed(v, 256, (_) => 128, fromMs: 9500, toMs: 9600), 128);
-      v.notifyOverridden(9700, agreedBpm: 256);
+      // A later override of some other tempo (a new song): no conflict.
+      v.notifyOverridden(9600, agreedBpm: 256, overriddenBpm: 100);
+      expect(v.backoffs, 0);
+      v.notifyOverridden(9700, agreedBpm: 256, overriddenBpm: 128);
       expect(v.backoffs, 1);
       expect(_feed(v, 256, (_) => 128, fromMs: 9700, toMs: 19000), isNull,
           reason: 'cooling down');
       // A consensus overriding every frame does not extend the cooldown.
-      v.notifyOverridden(12000, agreedBpm: 256);
+      v.notifyOverridden(12000, agreedBpm: 256, overriddenBpm: 128);
       expect(v.backoffs, 1);
     });
 

@@ -171,12 +171,7 @@ class MusicalConductor {
     final bool beatEdge;
     final bool downbeatEdge;
     final bool dropEdge;
-    if (hostBeats) {
-      _dropPendingMs = -1;
-      beatEdge = isConfidentPulse && a.isBeat;
-      downbeatEdge = beatEdge && a.isDownbeat;
-      dropEdge = isConfidentPulse && a.isDropEdge;
-    } else if (useClock || _grid.enabled) {
+    if (useClock || _grid.enabled || hostBeats) {
       // One steady beat: the flywheel is fed on every frame the grid is in
       // scope (also through a missing pulse, so it keeps the phase), and an
       // edge is shown only while the pulse is confident. The downbeat is the
@@ -185,6 +180,7 @@ class MusicalConductor {
       // EffectBeatGrid is fed whenever it is on, also while the clock leads,
       // so it is warm when it has to take over.
       final egbBeat =
+          !hostBeats &&
           _grid.enabled &&
           !isSilent &&
           _grid.onFrame(
@@ -203,7 +199,12 @@ class MusicalConductor {
             nativeBpm: a.raw.nativePllBpm ?? a.nativeBpmRaw,
             tick: a.isBeat && !a.isFallbackPulse,
           );
-      final gridBeat = useClock ? !isSilent && clock.beatThisFrame : egbBeat;
+      // A client on the host's beat: the host's ShowClock edge (isBeat).
+      final gridBeat = hostBeats
+          ? a.isBeat
+          : useClock
+          ? !isSilent && clock.beatThisFrame
+          : egbBeat;
       if (isConfidentPulse && a.isDropEdge) _dropPendingMs = nowMs;
       // A drop not shown within a second (no grid beat) is stale.
       if (!isConfidentPulse ||
@@ -213,7 +214,12 @@ class MusicalConductor {
       }
       beatEdge = isConfidentPulse && gridBeat;
       downbeatEdge =
-          beatEdge && (useClock ? clock.onDownbeat : _grid.onDownbeat);
+          beatEdge &&
+          (hostBeats
+              ? a.isDownbeat
+              : useClock
+              ? clock.onDownbeat
+              : _grid.onDownbeat);
       dropEdge = beatEdge && _dropPendingMs >= 0;
       if (dropEdge) _dropPendingMs = -1;
     } else {

@@ -38,9 +38,10 @@ class BankVeto {
   /// while the consensus is unconfirmed, its later override is never seen
   /// as one, the cooldown never starts, and the two trade the published
   /// tempo (82 <-> 168 at ~84 BPM, iPhone 5b10ff3b on 158: 47-97 jumps/h).
-  /// Above 200 the override must also move the tempo off the vetoed value
-  /// (|agreed / veto - 1| > 4 %), so a consensus that agrees with the veto
-  /// never blocks it.
+  /// Above 200 the override must replace the vetoed tempo (the published
+  /// value it overrides is the veto's, ±4 %) with another one (> 4 % off),
+  /// so a consensus that agrees with the veto, or one that moves an
+  /// unrelated tempo seconds later (a new song), never blocks it.
   double overrideWindowMs = 200.0;
 
   /// `bank_veto_oct` (issue-19): accept ×2 / ½ only, never 3:2 / 2:3 / 4:3 /
@@ -92,21 +93,27 @@ class BankVeto {
   /// Record that a downstream authority (`TempoConsensus`) overrode the veto.
   /// When [cooldownMs] > 0 and this veto fired within 200 ms, back off for
   /// [cooldownMs] instead of strobing frame-by-frame.
-  /// [agreedBpm] is the tempo the consensus published (unfolded); it is
-  /// only read when [overrideWindowMs] is above the legacy 200 ms.
-  void notifyOverridden(double nowMs, {double agreedBpm = 0}) {
+  /// [agreedBpm] is the tempo the consensus published, [overriddenBpm] the
+  /// one it replaced (both in the published domain); only read when
+  /// [overrideWindowMs] is above the legacy 200 ms.
+  void notifyOverridden(
+    double nowMs, {
+    double agreedBpm = 0,
+    double overriddenBpm = 0,
+  }) {
     if (!(cooldownMs > 0) || _lastVetoMs < 0 || nowMs < _lastVetoMs) return;
     final dt = nowMs - _lastVetoMs;
     if (overrideWindowMs <= 200.0) {
       if (dt > 200.0) return;
     } else {
       if (dt > overrideWindowMs) return;
-      // An "override" that keeps the vetoed tempo is no conflict.
-      if (_lastVetoBpm > 0 &&
-          agreedBpm > 0 &&
-          (agreedBpm / _lastVetoBpm - 1).abs() <= _ratioTol) {
+      if (!(_lastVetoBpm > 0) || !(agreedBpm > 0) || !(overriddenBpm > 0)) {
         return;
       }
+      // Not the veto's tempo that was overridden: no conflict with the veto.
+      if ((overriddenBpm / _lastVetoBpm - 1).abs() > _ratioTol) return;
+      // An "override" that keeps the vetoed tempo is no conflict either.
+      if ((agreedBpm / _lastVetoBpm - 1).abs() <= _ratioTol) return;
       // One cooldown per veto: a consensus that keeps overriding every frame
       // must not push the end of the cooldown forward forever.
       if (_backoffUntilMs >= 0 && nowMs < _backoffUntilMs) return;

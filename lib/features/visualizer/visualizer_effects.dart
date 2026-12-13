@@ -493,6 +493,10 @@ class SwapEffect extends VisualizerEffect {
     _barResumes = _clock.barCadence.resumes;
     _apFlips = _clock.antiphase.flips;
     _prFlips = _clock.phaseResolver.flips;
+    // A SwapEffect started its lead loop fresh before the loop moved into the
+    // clock (memory-pressure eviction included). Keep that unless the show
+    // shares one loop across effects (shc_lead_auto).
+    if (!_clock.leadAuto) _clock.adaptiveLead.reset();
   }
 
   /// Basic's beat chain: BarCadence, the phase trackers, the anti-phase test,

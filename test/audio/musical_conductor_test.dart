@@ -408,6 +408,23 @@ void main() {
       expect(mc.beatGrid.pos, -1, reason: 'EffectBeatGrid not fed');
     });
 
+    test('hostBeats: a drop waits for the host beat, as on the host', () {
+      final (mc, _) = make({...both, 'shc_enabled': 1});
+      for (var t = 0; t < 4000; t += 16) {
+        mc.update(f(t), t, hostBeats: true);
+      }
+      // f(): host beats where t % 750 < 16. Drop between two beats.
+      final dropT = 4000 + 200; // 4500 is the next host beat
+      var t = 4000;
+      var sawDrop = -1;
+      for (; t < 5000; t += 4) {
+        final fr = mc.update(f(t, drop: t == dropT), t, hostBeats: true)!;
+        if (t == dropT) expect(fr.dropEdge, isFalse, reason: 'not between');
+        if (fr.dropEdge) sawDrop = t;
+      }
+      expect(sawDrop, 4500);
+    });
+
     test('syncFields: next HEARD beat, wall/audio bases, stale and idle', () {
       final (mc, clock) = make({...both, 'shc_enabled': 1});
       expect(

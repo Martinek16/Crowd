@@ -198,6 +198,30 @@ const int kClockStateFlagMask = 0x03 << kClockStateFlagShift;
 /// Older clients read bits 0, 1 and 2..3 only, so it is invisible to them.
 const int kShowClockBeatFlag = 0x10;
 
+/// Write the host ShowClock's beat into a syncTick payload [buf] (layout in
+/// visualizer_screen `_buildSyncPayload`): beatPhase [48..52), isBeat [60],
+/// msToNextBeat [62..66), flywheelPhase [66..70), all f32 LE. Returns the
+/// flags byte (74) with [kShowClockBeatFlag] set and bit 0 (downbeat) taken
+/// from the clock: set only on a beat that starts a bar. [buf] must hold at
+/// least 75 bytes. Pure; the screen calls it only under `shc_enabled`.
+int writeShowClockBeat(
+  Uint8List buf, {
+  required double phase,
+  required double msToNext,
+  required bool isBeat,
+  required bool downbeat,
+  required int flags,
+}) {
+  final bd = ByteData.sublistView(buf);
+  bd.setFloat32(48, phase, Endian.little);
+  buf[60] = isBeat ? 1 : 0;
+  bd.setFloat32(62, msToNext, Endian.little);
+  bd.setFloat32(66, phase, Endian.little);
+  return (flags & ~0x01) |
+      kShowClockBeatFlag |
+      (isBeat && downbeat ? 0x01 : 0);
+}
+
 /// Encode [state] into the flags-byte bits. Returns the bits already shifted,
 /// ready to be OR-ed into the flags byte.
 int encodeClockStateBits(BeatConfidence state) =>

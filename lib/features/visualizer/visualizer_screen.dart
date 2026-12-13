@@ -609,7 +609,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   //   [70..72) barIndex (u16 LE, wraps at 65 535)
   //   [72]     beatInBar (u8, 0..beatsPerBar-1)
   //   [73]     musicalSection (u8 — MusicalSection.index)
-  //   [74]     flags (u8 — bit0 isDownbeat, bit1 isDropEdge)
+  //   [74]     flags (u8 — bit0 isDownbeat, bit1 isDropEdge, bits 2..3 beat-clock
+  //            state, bit4 kShowClockBeatFlag: beat fields from the ShowClock)
   //   [75]     swapState (u8 — bit0 host SwapEffect.isShowingA) — v0x03+
   //   [76]     brightness (u8 — host _smoothBrightness × 255) — v0x04+
   //   [77..99) grid descriptor + fire lead (see below)
@@ -2461,6 +2462,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _gridSeedEpoch = -1;
     _lastGridUpdateMs = 0;
     _lastReceivedSequence = 0;
+    _syncHostShcBeat = false;
   }
 
   /// Reset the heartbeat timeout timer (called when any packet from host is received).
@@ -4646,14 +4648,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           )
         : null;
     if (shcFields != null) {
-      _syncPayloadFloat[1] = shcFields.phase;
-      _syncPayloadBuf.setRange(48, 52, _syncPayloadFloat.buffer.asUint8List(4, 4));
-      _syncPayloadBuf[60] = _showClock.beatThisFrame ? 1 : 0;
-      _syncPayloadExtFloat[0] = shcFields.msToNext;
-      _syncPayloadExtFloat[1] = shcFields.phase;
-      _syncPayloadBuf.setRange(62, 70, _syncPayloadExtFloat.buffer.asUint8List());
-      flags = (flags & ~0x01) | kShowClockBeatFlag;
-      if (_showClock.beatThisFrame && _showClock.onDownbeat) flags |= 0x01;
+      flags = writeShowClockBeat(
+        _syncPayloadBuf,
+        phase: shcFields.phase,
+        msToNext: shcFields.msToNext,
+        isBeat: _showClock.beatThisFrame,
+        downbeat: _showClock.onDownbeat,
+        flags: flags,
+      );
     }
     _syncPayloadBuf[74] = flags;
 
@@ -4723,8 +4725,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Parse sync payload from host. Returns AnalyzedAudio with host's beat data.
   /// Falls back to local analysis if payload is old format (no beat data).
   AnalyzedAudio? _parseSyncPayload(Uint8List payload, {int? receivedAtMs}) {
-    if (payload.length < 44) return null;
     _syncHostShcBeat = false;
+    if (payload.length < 44) return null;
 
     final features = AudioFeatures.fromRawBytes(payload);
     final smoothed = _smoothSyncFeatures(features);

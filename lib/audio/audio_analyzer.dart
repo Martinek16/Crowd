@@ -1621,6 +1621,7 @@ class AudioAnalyzer {
     );
     if (agreed != null) {
       final foldedAgreed = htgFold != 1.0 ? agreed * htgFold : agreed;
+      final overridden = effectiveBpm;
       effectiveBpm = foldedAgreed;
       if (_bexHeldBpm > 0) _bexHeldBpm = agreed;
       _dwell.adopt(foldedAgreed);
@@ -1628,6 +1629,7 @@ class AudioAnalyzer {
       _bankVeto.notifyOverridden(
         features.timestamp.toDouble(),
         agreedBpm: foldedAgreed,
+        overriddenBpm: overridden,
       );
       if (_bpHold.noStaleJump) _bpHold.adopt(foldedAgreed);
       rawSourceBpmForHtg = agreed;

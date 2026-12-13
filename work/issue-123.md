@@ -135,21 +135,30 @@ Live config NOT written.
   (Basic's rule: gated-onset edge or OnsetPeakGoff) into the same loop and fires with
   `standaloneLeadMs` = adaptive lead (`se_lead_auto_enabled`) + soft attack + calibration, bounded
   [`afl_min_lead_ms`, 120]. Not in it: Basic's quiet boost (`afl_quiet_boost`, 0 live) and the
-  group shared lead. Behaviour change without the flag: a SwapEffect recreated after a memory
-  eviction keeps the learned lead (before: started again from `se_fire_lead_ms`).
+  group shared lead. A SwapEffect created on the clock resets the loop unless `shc_lead_auto`
+  (legacy: a new SwapEffect, e.g. after a memory eviction, started from `se_fire_lead_ms`).
   Session reset clears it (screen). Tests: show_clock_test group "shared closed-loop lead".
 - **Group SyncTick (technical-architect design, followed):** host with `shc_enabled`,
   `mc_enabled`, a non-Basic effect and a fresh clock tick sends the clock's beat: beatPhase /
   flywheelPhase = 1 - msToNext/beat, msToNextBeat to the next HEARD beat (`ShowClock.syncFields`,
   audio-to-wall base by the tick's delta), isBeat = the clock's edge, downbeat = its count, flags
-  bit 0x10 (`kShowClockBeatFlag`); a clock beat forces that frame's send. bpm stays the
+  bit 0x10 (`kShowClockBeatFlag`, written by the pure `writeShowClockBeat`); a clock beat forces
+  that frame's send. bpm stays the
   analyzer's (it steers the shared swap grid). A client with `shc_enabled` and the bit set fires
-  on the host's isBeat (`MusicalConductor.update(hostBeats: true)`, lead 0, own clock idle).
+  on the host's isBeat (`MusicalConductor.update(hostBeats: true)`, lead 0, own clock idle); a
+  drop waits for the host's next beat, as on the host.
   Without the bit (old host, Basic host, shc off, clock not leading) everything is as before.
   Tests: musical_conductor_test (hostBeats, syncFields edge/bases/stale, closed loop host ->
   client with 0 % and 10 % loss: client edges = delivered host edges, none extra),
   grid_descriptor_test (bit collides with nothing). Not tested: the screen payload builder itself
   (no widget harness); Basic hosts are excluded by the gate.
+- **Basic parity:** swap_log_golden_test's 34 decision-log hashes are identical on this branch
+  and origin/main in the cloud (the test's stored hashes do not match in the cloud on either —
+  an environment difference, not this change). Corpus `make eval` not run: required before
+  `shc_lead_auto` is enabled.
+- **Known risk for the group test (QA):** a client's frame bpm is the analyzer's (byte 44), the
+  host's is the clock's, and Flash counts beats locally for its stride, so a lost beat packet can
+  shift the client's every-2nd-beat parity until the next downbeat. Check in the 2-phone test.
 - **Unverified:** no phone has run any of step 4. Group test is the owner's phase 3.
   A client is one packet flight behind the host (no lead compensation). `_acousticLag`
   (issue-106, off) would see the clock's beat as its reference.
