@@ -53,6 +53,7 @@ import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
 import 'content_dim.dart';
 import 'visualizer_effects.dart';
+import 'flash_fade.dart';
 import 'brightness_env.dart';
 import 'brightness_breathing.dart';
 import '../../core/logger.dart';
@@ -323,6 +324,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   ShowLogRecorder? _showRec;
   int _showLogNextTickMs = 0;
   double _lastWrittenBrightness = double.nan;
+
+  /// Torch driver levels (issue-119); 1 until the platform answers.
+  int _torchLevelSteps = 1;
   String? _showLogModel;
   // Colour decision → rendered frame (FrameTiming), for the show log / eval.
   DisplayLatencyMeter? _dispMeter;
@@ -1409,6 +1413,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // arbitrary phase — counted as a change (the webapp calls it forced) but
     // never timed against the beat, and kept out of the swap gaps (issue-116).
     _sessionEventLogger.logSwap(path, timed: path != 'fxk');
+    // issue-118: the same event in the show log, so the webapp's "what the
+    // screen did" list is filled for Pulse / Flash as it is for Basic.
+    if (cur is FlashEffect) {
+      _showLog?.effectEvent(path, c: cur.torchOn ? 1 : 0);
+    } else if (cur is PulseEffectV2) {
+      _showLog?.effectEvent(path, extra: {
+        'life': cur.lastRingLifeMs,
+        's': (cur.lastRingStrength * 100).round() / 100,
+      });
+    }
     if (path == 'fxk') return;
     _sessionEventLogger.logSwapPhase(
       a.beatPhase,
@@ -3824,9 +3838,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     } else {
       effNow?.onAnalyzedAudio(gated, audioNowMs, settings);
     }
+    // issue-118: torch changes that are not beat events (silence /
+    // no-pulse off, group follower) — the show log follows the real torch.
+    if (_efxProbe.enabled && effNow is FlashEffect) {
+      _showLog?.colourIs(effNow.torchOn ? 1 : 0, 'torch');
+    }
     if (widget.role == VisualizerRole.host && effNow is FlashEffect) {
-      if (effNow.active != _lastHostFlashActive) {
-        _lastHostFlashActive = effNow.active;
+      if (effNow.syncTorchBit != _lastHostFlashActive) {
+        _lastHostFlashActive = effNow.syncTorchBit;
         _swapPendingSend = true;
       }
     }
@@ -3929,10 +3948,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     // Toggle physical torch when in Flash mode — unless Settings forbids it.
     if (_currentEffect is FlashEffect) {
-      TorchService.setTorch(
-        ref.read(torchAllowedProvider) &&
-            (_currentEffect as FlashEffect).active,
-      );
+      final flash = _currentEffect as FlashEffect;
+      if (flash.fadeActive) {
+        // issue-119: beat flash + slow fade on a dimmable torch.
+        TorchService.setLevel(ref.read(torchAllowedProvider)
+            ? quantiseTorchLevel(flash.torchLevel, _torchLevelSteps)
+            : 0);
+      } else {
+        TorchService.setTorch(ref.read(torchAllowedProvider) && flash.active);
+      }
     }
   }
 
@@ -4583,7 +4607,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
     _syncPayloadBuf[75] = encodeSyncTickByte75(
       showingA: showingA,
-      torchOn: eff is FlashEffect && eff.active,
+      torchOn: eff is FlashEffect && eff.syncTorchBit,
       torchStateValid: eff is FlashEffect,
     );
 
@@ -5131,6 +5155,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         case EffectStyle.flash:
           final flash = FlashEffect(safetySeam: _safetySeam);
           if (_remoteConfig != null) flash.applyRemoteConfig(_remoteConfig!);
+          // issue-119: fade mode only where the torch can be dimmed.
+          TorchService.levelSteps().then((steps) {
+            _torchLevelSteps = steps;
+            flash.setTorchDimmable(steps > 1);
+          });
           flash.onVisualEvent = _onEffectVisualEvent;
           return flash;
       }

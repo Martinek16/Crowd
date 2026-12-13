@@ -30,17 +30,67 @@ class TorchService {
     }
   }
 
+  static double _level = 0;
+
+  /// Driver levels the torch can be dimmed to (issue-119): 1 = on/off only,
+  /// >1 = dimmable (Android 13+ strength levels; iOS reports 100). 0 = no
+  /// torch or an older platform build without the method.
+  static Future<int> levelSteps() async {
+    try {
+      final result = await _channel.invokeMethod<int>('torchLevelSteps');
+      return result ?? 1;
+    } on MissingPluginException {
+      return 1;
+    } catch (e) {
+      AppLogger.w('Torch', 'torchLevelSteps failed: $e');
+      return 1;
+    }
+  }
+
+  /// Dim the torch to [level] 0–1 (0 = off). The caller quantises; equal
+  /// levels are skipped so a fade costs one native call per step.
+  static void setLevel(double level) {
+    final l = level.isFinite ? level.clamp(0.0, 1.0) : 0.0;
+    if (l <= 0) {
+      _level = 0;
+      setTorch(false);
+      return;
+    }
+    if (_isOn && l == _level) return;
+    _isOn = true;
+    _level = l;
+    _channel
+        .invokeMethod<Object?>('setTorchLevel', {'level': l})
+        .then((status) {
+      final st = status is String ? status : 'ok';
+      if (st == 'ok') {
+        _lastFailure = null;
+        return;
+      }
+      if (st == _lastFailure) return;
+      _lastFailure = st;
+      AppLogger.w('Torch', 'setTorchLevel($l) returned "$st"');
+    }).catchError((Object e) {
+      final st = 'exception:$e';
+      if (st == _lastFailure) return;
+      _lastFailure = st;
+      AppLogger.w('Torch', 'setTorchLevel failed: $e');
+    });
+  }
+
   /// Turn torch on or off. Skips redundant calls for the same state.
   /// Fire-and-forget for low-latency audio-reactive use.
   static void setTorch(bool enabled) {
-    if (_isOn == enabled) return;
+    if (_isOn == enabled && (!enabled || _level == 0)) return;
     _isOn = enabled;
+    _level = 0;
     _invoke(enabled);
   }
 
   /// Convenience: ensure torch is off.
   static void off() {
     _isOn = false;
+    _level = 0;
     _invoke(false);
   }
 

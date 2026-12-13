@@ -28,6 +28,8 @@ import '../audio/audio_analyzer.dart';
 /// | `np` | `tick` rows: 1 = NO PULSE, 0 = CONFIDENT PULSE (SPEC R1) as the running effect decides it; absent when not known |
 /// | `why: held:<r>` | a swap the effect withheld, `r` = its block reason (`gap`, `pg`, `fl`, …). Max one row per 250 ms, or per 100 ms when the reason changes |
 /// | `why: onset` | a REGULAR onset (`BeatPresence.regularEdge`) — at most the tempo rate |
+/// | `why: swap:pu` / `swap:fx` / `swap:fxk` | Pulse ring / Flash beat change / Flash keep-alive (issue-118). Pulse rows add `life` (ring ms) and `s` (strength 0–1); on Flash `c` is the torch, 1 = on |
+/// | `why: torch` | Flash torch changed without a beat event (silence / no-pulse off, group follower); `c` = torch |
 ///
 /// `header` is the first row and carries the build / config / device identity
 /// in extra fields. Pure Dart: time comes in, nothing is read from a clock.
@@ -107,6 +109,18 @@ class ShowLog {
   void swap(String path) {
     _colour = 1 - _colour;
     _row('swap:$path');
+  }
+
+  /// A visible event of a non-Basic effect (issue-118): a Pulse ring (`pu`)
+  /// or a Flash torch change (`fx` beat, `fxk` keep-alive), written as a
+  /// `swap:<path>` row so the same readers (webapp show-log panel, metrics.py)
+  /// time it against the beat. [c] is the state after the event when the
+  /// effect has one (Flash: 1 = torch on); null keeps the current colour.
+  /// [extra] carries the event's character (Pulse: ring `life` ms, `s` 0–1).
+  void effectEvent(String path,
+      {int? c, Map<String, Object?> extra = const {}}) {
+    if (c != null) _colour = c;
+    _row('swap:$path', extra);
   }
 
   /// The effect's own A/B state after a change it did not report as a swap

@@ -113,6 +113,13 @@ class MainActivity: FlutterActivity() {
                 "hasTorch" -> {
                     result.success(hasTorch())
                 }
+                "torchLevelSteps" -> {
+                    result.success(torchLevelSteps())
+                }
+                "setTorchLevel" -> {
+                    val level = call.argument<Double>("level") ?: 0.0
+                    result.success(setTorchLevel(level))
+                }
                 "openWifiSettings" -> {
                     startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
                     result.success(null)
@@ -205,6 +212,53 @@ class MainActivity: FlutterActivity() {
         } catch (e: Exception) {
             torchCameraId = null
             Log.w("Crowd", "Torch control failed: ${e.message}")
+            "error:${e.javaClass.simpleName}"
+        }
+    }
+
+    /** Torch strength levels (issue-119): >1 = dimmable (Android 13+). Cached. */
+    private var torchMaxLevel: Int? = null
+
+    private fun torchLevelSteps(): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return 0
+        torchMaxLevel?.let { return it }
+        return try {
+            val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val cameraId = torchCameraId
+                ?: pickTorchCameraId(cameraManager.torchCameras())
+                    ?.also { torchCameraId = it }
+                ?: return 0
+            val max = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                cameraManager.getCameraCharacteristics(cameraId)
+                    .get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL) ?: 1
+            } else {
+                1
+            }
+            max.also { torchMaxLevel = it }
+        } catch (_: Throwable) {
+            1
+        }
+    }
+
+    /**
+     * Torch at [level] 0–1 (issue-119). 0 = off; a torch that cannot be dimmed
+     * is simply switched on. Same status strings as [setTorch].
+     */
+    private fun setTorchLevel(level: Double): String {
+        if (level <= 0.0) return setTorch(false)
+        val max = torchLevelSteps()
+        if (max <= 1 || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return setTorch(true)
+        }
+        return try {
+            val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val cameraId = torchCameraId ?: return setTorch(true)
+            val l = Math.round(level * max).toInt().coerceIn(1, max)
+            cameraManager.turnOnTorchWithStrengthLevel(cameraId, l)
+            "ok"
+        } catch (e: Exception) {
+            torchCameraId = null
+            Log.w("Crowd", "Torch level failed: ${e.message}")
             "error:${e.javaClass.simpleName}"
         }
     }

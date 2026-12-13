@@ -428,6 +428,8 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `brt_os_floor` | DARK |  |  | visualizer_screen, content_dim | issue-105, default 0 |
 | `fe_tempo_stride` | DARK |  |  | flash_stride | issue-104, default 0 |
 | `fe_screen_black` | DARK |  |  | visualizer_effects (FlashEffect) | issue-113, default 0 |
+| `fe_fade` | DARK |  |  | flash_fade | issue-119, default 0 (+ fe_fade_beats/min_ms/max_ms/gap_ms) |
+| `pe_adapt` | DARK |  |  | pulse_ring_plan | issue-120, default 0, needs pe_sharp (+ pe_adapt_quiet_gap_ms/loud_gap_ms) |
 | `fe_tempo_min_hold_ms` | DARK |  |  | flash_stride | issue-104, default 800 |
 | `fe_no_pulse_grace_ms` | DARK |  |  | visualizer_effects | issue-114, default 0 (suggested 8000) |
 | `pe_sharp` | DARK |  |  | visualizer_effects | issue-104, default 0 |
