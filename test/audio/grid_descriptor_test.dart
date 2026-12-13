@@ -80,6 +80,18 @@ void main() {
       }
     });
 
+    test('ShowClock beat bit (issue-123) collides with no other bit', () {
+      expect(kShowClockBeatFlag & (0x01 | 0x02 | kClockStateFlagMask), 0);
+      for (final state in BeatConfidence.values) {
+        for (final base in const [0x00, 0x01, 0x02, 0x03]) {
+          final flags = base | encodeClockStateBits(state) | kShowClockBeatFlag;
+          expect(decodeClockStateBits(flags), state);
+          expect(flags & 0x03, base);
+          expect(flags & kShowClockBeatFlag, isNot(0));
+        }
+      }
+    });
+
     test('an old host (bits 2..3 clear) decodes as searching, not locked', () {
       // BeatConfidence.locked is enum index 0, so a raw-index encoding would
       // make a legacy payload claim a locked grid. Wire 0 must mean "absent".

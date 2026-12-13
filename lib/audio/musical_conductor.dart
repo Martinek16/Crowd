@@ -116,14 +116,26 @@ class MusicalConductor {
   /// [tickClock]: Basic is not on screen, so this frame drives [showClock]
   /// (standalone tick, silence from this gate). While Basic is on screen it
   /// drives the clock itself and this must be false.
-  MusicalFrame? update(AnalyzedAudio a, int nowMs, {bool tickClock = false}) {
+  ///
+  /// [hostBeats] (group client, issue-123 step 4): the frame is a host
+  /// syncTick whose beat fields came from the host's ShowClock
+  /// (`kShowClockBeatFlag`). The host's clock is the only beat source: this
+  /// phone's clock is not ticked, EffectBeatGrid is not fed, and a beat edge
+  /// is the host's `isBeat` (lead 0 — the host's edge already carries its
+  /// lead; the packet flight is the only delay).
+  MusicalFrame? update(
+    AnalyzedAudio a,
+    int nowMs, {
+    bool tickClock = false,
+    bool hostBeats = false,
+  }) {
     if (!_enabled) return null;
 
     _noiseGate.update(a.raw.rms, nowMs.toDouble());
     final isSilent = !_noiseGate.isOpen;
 
     final clock = showClock;
-    final shc = clock != null && clock.enabled;
+    final shc = clock != null && clock.enabled && !hostBeats;
     if (shc && tickClock) {
       clock.tickStandalone(
         nowMs: nowMs,
@@ -159,7 +171,12 @@ class MusicalConductor {
     final bool beatEdge;
     final bool downbeatEdge;
     final bool dropEdge;
-    if (useClock || _grid.enabled) {
+    if (hostBeats) {
+      _dropPendingMs = -1;
+      beatEdge = isConfidentPulse && a.isBeat;
+      downbeatEdge = beatEdge && a.isDownbeat;
+      dropEdge = isConfidentPulse && a.isDropEdge;
+    } else if (useClock || _grid.enabled) {
       // One steady beat: the flywheel is fed on every frame the grid is in
       // scope (also through a missing pulse, so it keeps the phase), and an
       // edge is shown only while the pulse is confident. The downbeat is the

@@ -192,6 +192,12 @@ const int kClockStateFlagShift = 2;
 /// Mask of the beat-clock state bits once shifted into place.
 const int kClockStateFlagMask = 0x03 << kClockStateFlagShift;
 
+/// issue-123 step 4: the flags-byte bit that says this syncTick's beat
+/// fields (beatPhase, isBeat, msToNextBeat, flywheelPhase, downbeat) come
+/// from the host's ShowClock (`shc_enabled`, Pulse / Flash on screen).
+/// Older clients read bits 0, 1 and 2..3 only, so it is invisible to them.
+const int kShowClockBeatFlag = 0x10;
+
 /// Encode [state] into the flags-byte bits. Returns the bits already shifted,
 /// ready to be OR-ed into the flags byte.
 int encodeClockStateBits(BeatConfidence state) =>

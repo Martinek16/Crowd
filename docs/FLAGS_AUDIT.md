@@ -841,6 +841,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 
 | key | class | value | dup | read by | note |
 |---|---|---|---|---|---|
+| `shc_lead_auto` | NEVER-ENABLED | 0 | - | show_clock, musical_conductor | Standalone ShowClock uses Basic's closed-loop fire lead (issue-123 step 4) |
 | `shc_enabled` | NEVER-ENABLED | 0 | - | show_clock, musical_conductor | Pulse / Flash read Basic's beat chain (ShowClock); precedence over `egb_enabled` |
 
 ### `tsg_*` (5) — issue-115
@@ -986,6 +987,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bc_confirm_window_frac` | Dart default value |  | beat_clock |
 | `bank_veto_oct` | Dart default off (issue-19, dark) | T | bank_veto |
 | `bank_veto_down` | Dart default off (issue-19, dark; ×2 only, independent of bank_veto_oct) | T | bank_veto |
+| `bank_veto_override_ms` | Dart default 200 = legacy (issue-124, dark; 200–20000 ms window for an override to start the cooldown) | T | bank_veto, audio_analyzer |
 | `bank_veto_cooldown_ms` | Dart default 0 (issue-71, dark; conflict-triggered backoff 0–60000 ms) | T | bank_veto, audio_analyzer |
 | `bl_density_heard` | DEAD (retired 2026-10-04, issue-18; wires to nothing) | P | density_heard |
 | `bl_dh_ev` | Dart default value | P | density_heard |

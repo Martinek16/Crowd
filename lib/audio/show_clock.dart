@@ -244,6 +244,42 @@ class ShowClock {
 
   int get lastTickMs => _lastTickMs;
 
+  /// The syncTick beat fields from this clock (issue-123 step 4), or null
+  /// when it has no beat to send (not leading, no tempo, a stale tick).
+  ///
+  /// The clock runs on [tickAudioMs] (the audio timestamp with
+  /// `se_audio_clock`), the payload on wall time: the last tick happened at
+  /// wall [tickWallMs], so "now" in the clock's base is [tickAudioMs] +
+  /// ([wallNowMs] - [tickWallMs]) — the epoch of the audio clock drops out.
+  /// [msToNext] is to the next HEARD beat: between a fire edge and the beat
+  /// it names, [nextBeatMs] already names the beat after it, while
+  /// [lastBeatMs] is still ahead. [phase] = 1 - msToNext / beat.
+  ({double msToNext, double phase})? syncFields({
+    required int tickAudioMs,
+    required int tickWallMs,
+    required int wallNowMs,
+  }) {
+    final bpm = _bar.anchorBpm;
+    if (!leading ||
+        _lastTickMs < 0 ||
+        tickAudioMs != _lastTickMs ||
+        !bpm.isFinite ||
+        bpm <= 0) {
+      return null;
+    }
+    final beatMs = 60000.0 / bpm;
+    final age = wallNowMs - tickWallMs;
+    if (age < 0 || age > beatMs) return null;
+    final clockNow = (tickAudioMs + age).toDouble();
+    final last = _bar.lastBeatMs;
+    final nextHeard = last > clockNow ? last : nextBeatMs;
+    if (!nextHeard.isFinite || nextHeard < 0) return null;
+    var d = nextHeard - clockNow;
+    if (d < 0) d += beatMs * (-d / beatMs).ceil();
+    d = d.clamp(0.0, beatMs);
+    return (msToNext: d, phase: (1.0 - d / beatMs).clamp(0.0, 1.0));
+  }
+
   /// The chain led on the last tick: in scope or coasting.
   bool get leading => _mode != ShowClockMode.none;
 

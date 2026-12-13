@@ -652,6 +652,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   int _syncHostTorchChangedMs = 0;
   static const int _invertHoldStaleMs = 2500;
   bool _syncHostTorchValid = false;
+
+  // issue-123 step 4 (shc_enabled): the last syncTick's beat came from the
+  // host's ShowClock (flags bit kShowClockBeatFlag). Client only.
+  bool _syncHostShcBeat = false;
+  // Host: the frame the conductor last ran, in the clock's time base (audio
+  // or wall) and in wall time, so the payload can say where the ShowClock's
+  // next beat is at its own send instant.
+  int _shcTickAudioMs = -1;
+  int _shcTickWallMs = -1;
   bool _feTorchSync = false;
   bool _lastHostFlashActive = false;
 
@@ -3789,8 +3798,25 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final audioNowMs = _audioClock ? gated.raw.timestamp : nowMs;
     // Basic drives the ShowClock itself (SwapEffect.onAnalyzedAudio below);
     // any other effect on screen lets the conductor tick it.
+    // A group client whose host sends the ShowClock's beat fires on it
+    // instead of running a clock of its own on the host's packets.
+    final hostBeats =
+        widget.role == VisualizerRole.client &&
+        _syncHostShcBeat &&
+        _showClock.enabled;
     final musicalFrame = _conductor.update(gated, audioNowMs,
-        tickClock: _currentEffect is! SwapEffect);
+        tickClock: _currentEffect is! SwapEffect, hostBeats: hostBeats);
+    _shcTickAudioMs = audioNowMs;
+    _shcTickWallMs = nowMs;
+    // Host: a ShowClock beat goes out on the frame it happens (one extra
+    // packet per beat at most), not at the next 33-50 ms send slot.
+    if (widget.role == VisualizerRole.host &&
+        _showClock.enabled &&
+        _currentEffect is! SwapEffect &&
+        _showClock.lastTickMs == audioNowMs &&
+        _showClock.beatThisFrame) {
+      _swapPendingSend = true;
+    }
 
     // Brightness. Group clients follow the host's synced level so the whole
     // group shows the same colour at the same brightness (same shade); everyone
@@ -4600,11 +4626,36 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // while the host ran the trusted one. Kill switch writes wire 0, which
     // decodes to `searching` — bit-exact with every build before this one.
     if (_gsStateSync) flags |= encodeClockStateBits(analyzed.beatClockState);
-    _syncPayloadBuf[74] = flags;
 
     // One host-time sample for BOTH the swap byte and the grid descriptor so
     // they can never land in different swap intervals (see byte-75 note below).
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+    // issue-123 step 4 (shc_enabled, Pulse / Flash on screen): the beat
+    // fields come from the ShowClock, the beat this phone shows. bpm (byte
+    // 44) stays the analyzer's: it steers the shared swap grid with the
+    // host's anchor. Basic keeps today's payload byte for byte.
+    final shcFields =
+        _showClock.enabled &&
+            _conductor.enabled &&
+            _currentEffect is! SwapEffect
+        ? _showClock.syncFields(
+            tickAudioMs: _shcTickAudioMs,
+            tickWallMs: _shcTickWallMs,
+            wallNowMs: nowMs,
+          )
+        : null;
+    if (shcFields != null) {
+      _syncPayloadFloat[1] = shcFields.phase;
+      _syncPayloadBuf.setRange(48, 52, _syncPayloadFloat.buffer.asUint8List(4, 4));
+      _syncPayloadBuf[60] = _showClock.beatThisFrame ? 1 : 0;
+      _syncPayloadExtFloat[0] = shcFields.msToNext;
+      _syncPayloadExtFloat[1] = shcFields.phase;
+      _syncPayloadBuf.setRange(62, 70, _syncPayloadExtFloat.buffer.asUint8List());
+      flags = (flags & ~0x01) | kShowClockBeatFlag;
+      if (_showClock.beatThisFrame && _showClock.onDownbeat) flags |= 0x01;
+    }
+    _syncPayloadBuf[74] = flags;
 
     // v0x03: host's authoritative SwapEffect colour. Clients mirror this so the
     // whole group flips colour together; only SwapEffect (basic) uses it.
@@ -4673,6 +4724,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Falls back to local analysis if payload is old format (no beat data).
   AnalyzedAudio? _parseSyncPayload(Uint8List payload, {int? receivedAtMs}) {
     if (payload.length < 44) return null;
+    _syncHostShcBeat = false;
 
     final features = AudioFeatures.fromRawBytes(payload);
     final smoothed = _smoothSyncFeatures(features);
@@ -4707,6 +4759,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       var isDownbeat = false;
       var isDropEdge = false;
       var beatClockState = BeatConfidence.searching;
+      var shcBeat = false;
       if (payload.length >= audioSize + 17 + 14 &&
           payload[audioSize + 17] >= 2 &&
           payload[audioSize + 17] <= 4) {
@@ -4727,6 +4780,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         isDownbeat = (flags & 0x01) != 0;
         isDropEdge = (flags & 0x02) != 0;
         beatClockState = decodeClockStateBits(flags);
+        shcBeat = (flags & kShowClockBeatFlag) != 0;
 
         // v0x03: host's authoritative SwapEffect colour + Flash torch bits.
         final swapIdx = extBase + 13;
@@ -4863,6 +4917,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           ? MusicalSection.values[musicalSection]
           : MusicalSection.steady;
 
+      _syncHostShcBeat = shcBeat;
       return AnalyzedAudio(
         raw: smoothed,
         normalizedEnv: localAnalyzed.normalizedEnv,

@@ -18,6 +18,22 @@ Entry format:
 
 ---
 
+### 2026-12-13 — ShowClock step 4 + bank_veto late override (issue-123, issue-124; not built)
+**What:** (1) `remote_cfg` carries `egb`, `shc`, `shcl`, `bkvow`. (2) `AdaptiveFireLead` moved
+into `ShowClock` (one loop for the show; SwapEffect uses it unchanged); dark `shc_lead_auto`:
+the standalone tick feeds it and fires with Basic's full lead. (3) Group SyncTick: with
+`shc_enabled` and Pulse / Flash on screen the host sends the ShowClock's beat (flags bit 0x10,
+a send on each beat); a client with `shc_enabled` fires on it. (4) `bank_veto_override_ms`.
+**Why:** Pulse / Flash fired ~10–20 ms behind Basic (static lead); group phones ran separate
+clocks; the bank-veto cooldown could not see a TempoConsensus override that came > 200 ms late.
+**Flag / key:** `shc_lead_auto` 0, `bank_veto_override_ms` 200 (legacy); SyncTick rides
+`shc_enabled`.
+**A/B expectation:** `shc_lead_auto` B: Pulse / Flash hearing offset (hoffr50) toward Basic's;
+`bank_veto_override_ms` 8000 B: iPhone `bpm_jump`/min down. Android replay neutral; iPhone
+UNVERIFIED.
+**Revert:** keys to 0 / 200; code: revert the branch commits.
+**Outcome:** not built yet.
+
 ### 2026-12-13 — 1.0.0+158; in-session A/B `shc_enabled` (dsp_config row 27)
 **What:** build 158 = ShowClock (issue-123). Row 27: `shc_enabled` 0 (A), `alt_period_min` 5,
 `alt_b` `{shc_enabled: 1}`; `egb_enabled` stays 1 in both arms.

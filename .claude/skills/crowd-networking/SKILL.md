@@ -21,6 +21,10 @@ description: Wire formats, UDP/NAN transport details and group-sync constraints 
 - **AudioFeatures = 44 bytes** (11×F32: Env, Onset, Band0–5, RMS, Peak, Centroid).
 - **SyncTick payload = 61 bytes** (v1 core): AudioFeatures(44) + BPM(F32) + BeatPhase(F32) + Conf(F32) + Energy(F32) + IsBeat(U8).
   A v2 extension is appended after byte 61 so pre-v2 clients still parse
+  Flags byte 74: 0x01 downbeat, 0x02 drop edge, bits 2..3 beat-clock state (`gs_state_sync`),
+  0x10 = the beat fields (bytes 48, 60, 62-69, 0x01) come from the host's ShowClock
+  (issue-123, `shc_enabled`, non-Basic effect); a client with `shc_enabled` then fires on the
+  host's `isBeat` instead of ticking its own clock. Old clients ignore 0x10.
   (`lib/core/binary_protocol.dart` & `lib/features/visualizer/visualizer_screen.dart`) — read them before changing the layout.
 - **`JOIN_ACK` payload (MS-11):** JSON-encoded via `JoinAckCodec` (`lib/features/group_mode/join_ack_codec.dart`)
   through `_fitNanPayload(..., headerBytes: 7)` (<= 255 bytes on NAN). Additively carries host
