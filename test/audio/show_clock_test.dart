@@ -472,4 +472,86 @@ void main() {
       expect(sawAnchor, isTrue);
     });
   });
+
+  // issue-123 step 4: AdaptiveFireLead lives in the ShowClock.
+  group('ShowClock — shared closed-loop lead (shc_lead_auto)', () {
+    bool solo(ShowClock c, int t, AnalyzedAudio a) => c.tickStandalone(
+        nowMs: t, a: a, silent: false, leadMs: c.standaloneLeadMs);
+
+    test('off (default): static lead, the loop gets no samples', () {
+      final c = ShowClock()
+        ..applyRemoteConfig({...live, 'se_fire_lead_ms': 70});
+      expect(c.leadAuto, isFalse);
+      for (var t = 0; t < 20000; t += 21) {
+        solo(c, t, frame(t, kickOff: -0.05));
+      }
+      expect(c.adaptiveLead.sampleCount, 0);
+      expect(c.standaloneLeadMs, c.staticLeadMs);
+      expect(c.leadMs, 70);
+    });
+
+    test('on: onsets 25 ms before the grid pull the lead to target + goff', () {
+      final c = ShowClock()
+        ..applyRemoteConfig(
+            {...live, 'se_fire_lead_ms': 70, 'shc_lead_auto': 1});
+      for (var t = 0; t < 30000; t += 21) {
+        solo(c, t, frame(t, kickOff: -0.05)); // 120 BPM: 25 ms early
+      }
+      expect(c.adaptiveLead.sampleCount, greaterThan(40));
+      expect(c.adaptiveLead.emaGoff, closeTo(25, 21));
+      // 85 (target) + ~25, inside the 12 ms deadband, under the 120 ceiling.
+      expect(c.standaloneLeadMs, closeTo(110, 25));
+      expect(c.leadMs, c.standaloneLeadMs);
+      // Grid late by 60 ms: the lead runs into the 120 ms ceiling.
+      final d = ShowClock()..applyRemoteConfig({...live, 'shc_lead_auto': 1});
+      for (var t = 0; t < 30000; t += 21) {
+        solo(d, t, frame(t, kickOff: -0.12));
+      }
+      expect(d.standaloneLeadMs, 120);
+    });
+
+    test('one loop: what Basic learned is the standalone lead', () {
+      final c = ShowClock()
+        ..applyRemoteConfig({...live, 'shc_lead_auto': 1});
+      // Basic (SwapEffect) feeds the same object.
+      for (var i = 0; i < 20; i++) {
+        c.adaptiveLead.addSample(-40);
+      }
+      expect(c.standaloneLeadMs, 45, reason: '85 - 40');
+      // reset() (clock jump back) keeps the loop; Basic / the session reset it.
+      c.reset();
+      expect(c.standaloneLeadMs, 45);
+      c.applyRemoteConfig({'se_lead_auto_enabled': 0, 'se_fire_lead_ms': 60});
+      expect(c.standaloneLeadMs, 60, reason: 'Basic\'s kill switch applies');
+    });
+
+    test('bounded, clamped keys, searching and silence give no sample', () {
+      final c = ShowClock()
+        ..applyRemoteConfig({
+          ...live,
+          'shc_lead_auto': 1,
+          'afl_min_lead_ms': 500,
+          'se_lead_target_early_ms': -9,
+          'afl_window_frac': 3,
+          'afl_slow_alpha': 1,
+          'afl_lag_max_ms': 1e9,
+        });
+      expect(c.adaptiveLead.minLeadMs, 120);
+      expect(c.adaptiveLead.targetTotalEarlyMs, 40);
+      expect(c.adaptiveLead.sampleWindowFrac, 0.5);
+      expect(c.adaptiveLead.slowAlpha, 0.04);
+      expect(c.adaptiveLead.maxLagMs, 120);
+      for (var t = 0; t < 5000; t += 21) {
+        solo(c, t, frame(t, state: BeatConfidence.searching));
+        c.tickStandalone(
+            nowMs: t + 1, a: frame(t + 1), silent: true, leadMs: 0);
+      }
+      expect(c.adaptiveLead.sampleCount, 0);
+      c.applyRemoteConfig({'afl_min_lead_ms': -80});
+      for (var t = 0; t < 3000; t += 21) {
+        solo(c, t + 10000, frame(t + 10000, bpm: double.nan));
+      }
+      expect(c.standaloneLeadMs.isFinite, isTrue);
+    });
+  });
 }

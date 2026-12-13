@@ -129,7 +129,7 @@ class MusicalConductor {
         nowMs: nowMs,
         a: a,
         silent: isSilent,
-        leadMs: clock.staticLeadMs,
+        leadMs: clock.standaloneLeadMs,
       );
     }
     final clockNow = shc && clock.lastTickMs == nowMs;

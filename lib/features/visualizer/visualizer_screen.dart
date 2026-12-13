@@ -1329,6 +1329,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _adaptiveThresh.reset();
     _conductor.reset();
     _showClock.reset();
+    _showClock.adaptiveLead.reset();
     _adaptiveThresh.onThresholdChanged = (thresh, dir) {
       if (_sessionEventLogger.isStarted) {
         _sessionEventLogger.logThresholdAdaptation(
@@ -1727,6 +1728,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         // se_audio_clock: self-parsed by the screen, invisible to `n`.
         'aclk': cfgNum('se_audio_clock'),
         'mc': cfgNum('mc_enabled'),
+        // issue-117 / issue-123: parsed inside MusicalConductor / ShowClock,
+        // so `n` cannot show they arrived.
+        'egb': cfgNum('egb_enabled'),
+        'shc': cfgNum('shc_enabled'),
+        'shcl': cfgNum('shc_lead_auto'),
         'fenp': cfgNum('fe_no_pulse_off'),
         'fets': cfgNum('fe_torch_sync'),
         'slog': cfgNum('showlog_enabled'),

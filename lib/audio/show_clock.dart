@@ -2,10 +2,12 @@ import 'dart:math';
 
 import 'package:crowd/core/dsp_params.dart';
 
+import 'adaptive_fire_lead.dart';
 import 'antiphase_guard.dart';
 import 'audio_analyzer.dart' show AnalyzedAudio;
 import 'bar_cadence.dart';
 import 'beat_clock.dart' show BeatConfidence;
+import 'onset_peak_goff.dart';
 import 'onset_phase_tracker.dart';
 import 'phase_resolver.dart';
 import 'phase_source_selector.dart';
@@ -97,10 +99,24 @@ class ShowClock {
   double _softAttackLeadMs = 0;
   bool _latCalEnabled = true;
   double _latCalMaxMs = 150;
-  double _minLeadMs = -80;
-  // AdaptiveFireLead.maxLeadMs, not remote.
-  static const double _maxLeadMs = 120;
   double _calLatencyLeadRawMs = 0;
+
+  /// Basic's closed-loop fire lead (issue-123 step 4): ONE loop for the show.
+  /// SwapEffect feeds and reads it while Basic is on screen, exactly as it
+  /// did with its own instance; it also holds the `afl_min_lead_ms` floor and
+  /// the 120 ms ceiling the static lead is bounded by.
+  final AdaptiveFireLead adaptiveLead = AdaptiveFireLead();
+
+  /// `shc_lead_auto` (dark, default OFF): while another effect is on screen
+  /// the standalone tick feeds [adaptiveLead] with goff samples (Basic's
+  /// rule: gated-onset rising edge, or OnsetPeakGoff with `opg_enabled`) and
+  /// fires with Basic's full lead ([standaloneLeadMs]) instead of the static
+  /// part only. Off: the static lead, and the loop is Basic's alone.
+  bool _leadAuto = false;
+  // `se_lead_auto_enabled`, SwapEffect's switch for the same loop.
+  bool _seLeadAuto = true;
+  final OnsetPeakGoff _peakGoff = OnsetPeakGoff();
+  double _prevGatedOnset = 0;
 
   // Published beat (every tick).
   bool _beatThisFrame = false;
@@ -124,6 +140,7 @@ class ShowClock {
   int _coastExpiredMs = -1;
 
   bool get enabled => _enabled;
+  bool get leadAuto => _leadAuto;
 
   /// This device's measured input latency (ms); the screen sets it as it sets
   /// SwapEffect's. Non-finite reads as 0.
@@ -131,15 +148,10 @@ class ShowClock {
     _calLatencyLeadRawMs = v.isFinite ? v : 0.0;
   }
 
-  /// The lead the standalone tick fires with (ms).
-  ///
-  /// ponytail: ASSUMED — the static part of Basic's lead only:
-  /// `se_fire_lead_ms` + `bl_soft_attack_lead_ms` (non-bass source) + the
-  /// device calibration, bounded [`afl_min_lead_ms`, 120]. Basic's
-  /// closed-loop AdaptiveFireLead (goff EMA, Basic-only state) is not in it,
-  /// so on the field the standalone edge may sit ~10-20 ms later than Basic's.
-  /// Upgrade path: move AdaptiveFireLead into ShowClock and feed it goff
-  /// samples from the conductor's onset edges.
+  /// The static parts of Basic's lead (ms): `se_fire_lead_ms` +
+  /// `bl_soft_attack_lead_ms` (non-bass source) + the device calibration,
+  /// bounded [`afl_min_lead_ms`, 120]. The standalone tick's lead while
+  /// `shc_lead_auto` is off (see [standaloneLeadMs]).
   double get staticLeadMs {
     var lead = _fireLeadMs;
     if (_softAttackLeadMs > 0.0 &&
@@ -150,7 +162,54 @@ class ShowClock {
     if (_latCalEnabled) {
       lead += _calLatencyLeadRawMs.clamp(-30.0, _latCalMaxMs);
     }
-    return lead.clamp(_minLeadMs, _maxLeadMs);
+    return lead.clamp(adaptiveLead.minLeadMs, adaptiveLead.maxLeadMs);
+  }
+
+  /// The lead the standalone tick fires with (ms): [staticLeadMs] while
+  /// `shc_lead_auto` is off; with it Basic's own sum — the closed loop
+  /// (`se_lead_auto_enabled`), the soft-attack part and the device
+  /// calibration, bounded like SwapEffect.boundedLead. Basic's quiet-level
+  /// boost (`afl_quiet_boost`, off on the live row) is not in it.
+  double get standaloneLeadMs {
+    if (!_leadAuto) return staticLeadMs;
+    var lead = _seLeadAuto
+        ? adaptiveLead.effectiveLead(_fireLeadMs)
+        : _fireLeadMs;
+    if (_softAttackLeadMs > 0.0 &&
+        _phaseSel.source != 'bass' &&
+        _phaseSel.source != 'b01') {
+      lead += _softAttackLeadMs;
+    }
+    if (_latCalEnabled) {
+      lead += _calLatencyLeadRawMs.clamp(-30.0, _latCalMaxMs);
+    }
+    return lead.clamp(adaptiveLead.minLeadMs, adaptiveLead.maxLeadMs);
+  }
+
+  /// Basic's goff sample for one frame (SwapEffect's rule, same sign): the
+  /// grid-vs-onset offset in ms on a gated-onset rising edge (or the
+  /// OnsetPeakGoff peak), null otherwise. Feeds [adaptiveLead].
+  double? _sampleGoff(AnalyzedAudio a, int nowMs) {
+    final onsetEdge = a.gatedOnset >= 0.5 && _prevGatedOnset < 0.5;
+    _prevGatedOnset = a.gatedOnset;
+    if (a.beatClockState == BeatConfidence.searching || !(a.bpm > 0)) {
+      _peakGoff.reset();
+      return null;
+    }
+    final beatMs = 60000.0 / a.bpm;
+    final peakToNext = _peakGoff.onFrame(
+      onset: a.gatedOnset,
+      msToNextBeat: a.msToNextBeat,
+      nowMs: nowMs.toDouble(),
+      beatMs: beatMs,
+    );
+    final double? toNext = _peakGoff.enabled
+        ? peakToNext
+        : (onsetEdge && a.msToNextBeat > 0 ? a.msToNextBeat : null);
+    if (toNext == null) return null;
+    final offset = toNext <= beatMs / 2 ? toNext : -(beatMs - toNext);
+    adaptiveLead.addSample(offset, beatMs: beatMs);
+    return offset;
   }
 
   /// A flywheel beat was published by the tick at [lastTickMs].
@@ -238,7 +297,24 @@ class ShowClock {
         _num(cfg, 'bl_soft_attack_lead_ms', 0.0, 50.0) ?? _softAttackLeadMs;
     _latCalEnabled = cfgBool(cfg, 'se_lat_cal_enabled') ?? _latCalEnabled;
     _latCalMaxMs = _num(cfg, 'se_lat_cal_max_ms', 0.0, 400.0) ?? _latCalMaxMs;
-    _minLeadMs = _num(cfg, 'afl_min_lead_ms', -80.0, 120.0) ?? _minLeadMs;
+    _leadAuto = cfgBool(cfg, 'shc_lead_auto') ?? _leadAuto;
+    _seLeadAuto = cfgBool(cfg, 'se_lead_auto_enabled') ?? _seLeadAuto;
+    // The loop's own keys, with SwapEffect's clamps (it applies the same map
+    // to the same object; idempotent).
+    adaptiveLead.minLeadMs =
+        _num(cfg, 'afl_min_lead_ms', -80.0, 120.0) ?? adaptiveLead.minLeadMs;
+    adaptiveLead.targetTotalEarlyMs =
+        _num(cfg, 'se_lead_target_early_ms', 40.0, 140.0) ??
+        adaptiveLead.targetTotalEarlyMs;
+    adaptiveLead.lagEnabled =
+        cfgBool(cfg, 'afl_lag_enabled') ?? adaptiveLead.lagEnabled;
+    adaptiveLead.maxLagMs =
+        _num(cfg, 'afl_lag_max_ms', 0.0, 120.0) ?? adaptiveLead.maxLagMs;
+    adaptiveLead.sampleWindowFrac =
+        _num(cfg, 'afl_window_frac', 0.0, 0.5) ?? adaptiveLead.sampleWindowFrac;
+    adaptiveLead.slowAlpha =
+        _num(cfg, 'afl_slow_alpha', 0.0, 0.04) ?? adaptiveLead.slowAlpha;
+    _peakGoff.applyRemoteConfig(cfg);
     _bar.applyRemoteConfig(cfg);
     final sgGuard = (cfg['bl_symmetry_guard'] as num?)?.toDouble();
     if (sgGuard != null) {
@@ -386,6 +462,7 @@ class ShowClock {
     }
     _guardJump(nowMs);
     _lastTickMs = nowMs;
+    if (_leadAuto) _sampleGoff(a, nowMs);
     final lead = leadMs.isFinite ? leadMs : 0.0;
     final state = a.beatClockState;
     final inScope =
@@ -650,6 +727,10 @@ class ShowClock {
     _phaseRes.clearSide();
     _phaseSel.reset();
     _kickEdge.reset();
+    // adaptiveLead is NOT reset here: Basic resets it with its own reset()
+    // (as before the move); the screen resets it with the session.
+    _peakGoff.reset();
+    _prevGatedOnset = 0;
     _activeMs = -1;
     _wasInScope = false;
     _seeds = _bar.seeds;

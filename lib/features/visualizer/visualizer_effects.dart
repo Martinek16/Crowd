@@ -1255,7 +1255,9 @@ class SwapEffect extends VisualizerEffect {
   // goff drifts uncorrected through the session (-39 -> -92 ms observed).
   // se_lead_auto_enabled=0 turns it back off remotely.
   bool _leadAutoEnabled = true;
-  final AdaptiveFireLead _adaptiveLead = AdaptiveFireLead();
+  // Lives in the ShowClock since issue-123 step 4 (one loop for the show);
+  // fed and read here exactly as the private instance was.
+  AdaptiveFireLead get _adaptiveLead => _clock.adaptiveLead;
   // Quiet-level fire lead boost to cancel shallow-onset acoustic lag.
   // Dark-launch OFF (enabled remotely via afl_quiet_boost=1).
   bool _quietLeadBoostEnabled = false;
