@@ -33,6 +33,19 @@ Pulse stride changes only at bar lines; "too fast" 0 for both.
 **Revert:** `fe_fade` = 0, `pe_adapt` = 0.
 **Outcome:** still measuring
 
+### 2026-12-13 — Pulse / Flash on one steady beat (issue-117, dark)
+**What:** new `lib/audio/effect_beat_grid.dart` (a private BarCadence that reports every flywheel
+beat, phase from the last heard native tick); `MusicalConductor` with `egb_enabled` takes
+`beatEdge` / `downbeatEdge` / `dropEdge` / `bpm` from it instead of `a.isBeat`.
+**Why:** iPhone, 2026-12-12/13: Pulse 7.3–7.6/10 and Flash 7.7/10 vs Basic 8.1–8.3, "Uneven rhythm"
+in 88–93 % of Pulse windows — they fired on the native PLL tick, whose tempo is often not the
+published one and which the trust gate thins out. Replay on six phone goldens: Pulse irregular
+0.92 -> 0.22, off the beat 0.07 -> 0.24, either 0.93 -> 0.41 (Basic 0.34). work/issue-117.md.
+**Flag / key:** `egb_enabled` (default 0) + the existing `bl_*` keys.
+**A/B expectation:** Pulse / Flash `swap_interval_cv` fail share ~90 % -> ~25 %; Basic unchanged.
+**Revert:** `egb_enabled` = 0.
+**Outcome:** still measuring.
+
 ### 2026-12-13 — Flash: silence ends the no-pulse grace; keep-alives out of swap gaps; 1.0.0+155 (issue-116)
 **What:** `FlashEffect` clears the `fe_no_pulse_grace_ms` grace after 1.5 s of silence;
 `SessionEventLogger.logSwap(timed: false)` for Flash `fxk` (counted, not a gap); build 155.

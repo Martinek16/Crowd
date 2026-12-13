@@ -187,4 +187,82 @@ void main() {
       expect(mc.lastFrame, isNull);
     });
   });
+
+  group('MusicalConductor + EffectBeatGrid (issue-117, egb_enabled)', () {
+    // 120 BPM published; native ticks (isBeat) arrive at a 2/3-tempo PLL's
+    // pace, as on 3d92231d. With egb on the edges follow the steady grid.
+    List<int> run(MusicalConductor mc, {bool drop = false}) {
+      final edges = <int>[];
+      var prevTick = -1;
+      for (var t = 0; t < 20000; t += 16) {
+        final tick = (t ~/ 750) != prevTick;
+        prevTick = t ~/ 750;
+        final f = mc.update(
+            _frame(
+              nowMs: t,
+              rms: t % 500 < 100 ? 0.12 : 0.06,
+              bpm: 120,
+              isBeat: tick,
+              isDropEdge: drop && t == 10000,
+              beatPhase: (t / 500) % 1.0,
+              beatInBar: (t ~/ 500) % 4,
+            ),
+            t)!;
+        if (f.beatEdge) edges.add(t);
+        if (f.dropEdge) expect(f.beatEdge, isTrue, reason: 'drop off-grid');
+      }
+      return edges;
+    }
+
+    test('off: edges are the native ticks (legacy, unchanged)', () {
+      final mc = MusicalConductor()..applyRemoteConfig(const {'mc_enabled': 1});
+      final e = run(mc);
+      expect(e.length, greaterThan(20));
+      final gaps = [for (var i = 1; i < e.length; i++) e[i] - e[i - 1]];
+      expect(gaps.every((g) => (g - 750).abs() <= 16), isTrue);
+    });
+
+    test('on: edges at the published tempo, evenly spaced', () {
+      final mc = MusicalConductor()
+        ..applyRemoteConfig(const {'mc_enabled': 1, 'egb_enabled': 1});
+      final e = run(mc).where((t) => t > 4000).toList();
+      final gaps = [for (var i = 1; i < e.length; i++) e[i] - e[i - 1]];
+      final mean = gaps.reduce((a, b) => a + b) / gaps.length;
+      expect(mean, closeTo(500, 25));
+      expect(gaps.every((g) => g > 380 && g < 620), isTrue,
+          reason: gaps.toString());
+    });
+
+    test('on: a drop waits for the next grid beat', () {
+      final mc = MusicalConductor()
+        ..applyRemoteConfig(const {'mc_enabled': 1, 'egb_enabled': 1});
+      run(mc, drop: true);
+    });
+
+    test('on: downbeats come every 4th grid beat once anchored', () {
+      final mc = MusicalConductor()
+        ..applyRemoteConfig(const {'mc_enabled': 1, 'egb_enabled': 1});
+      final down = <int>[];
+      var n = 0;
+      for (var t = 0; t < 20000; t += 16) {
+        final f = mc.update(
+            _frame(
+                nowMs: t,
+                rms: t % 500 < 100 ? 0.12 : 0.06,
+                bpm: 120,
+                isBeat: false,
+                beatPhase: (t / 500) % 1.0,
+                beatInBar: (t ~/ 500) % 4),
+            t)!;
+        if (f.beatEdge) {
+          if (f.downbeatEdge) down.add(n);
+          n++;
+        }
+      }
+      expect(down.length, greaterThan(5));
+      for (var i = 1; i < down.length; i++) {
+        expect(down[i] - down[i - 1], 4);
+      }
+    });
+  });
 }

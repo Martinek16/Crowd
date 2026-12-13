@@ -831,6 +831,12 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 |---|---|---|---|---|---|
 | `trf_enabled` | NEVER-ENABLED | 0 | T | tempo_range_fold | fold a published tempo outside bpm_range_min/max back in by octaves |
 
+### `egb_*` (1) — issue-117
+
+| key | class | value | dup | read by | note |
+|---|---|---|---|---|---|
+| `egb_enabled` | NEVER-ENABLED | 0 | - | effect_beat_grid, musical_conductor | Pulse / Flash beat edges from a steady flywheel instead of `a.isBeat` |
+
 ### `tsg_*` (5) — issue-115
 
 | key | class | value | dup | read by | note |

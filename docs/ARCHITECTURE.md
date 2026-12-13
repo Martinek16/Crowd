@@ -142,6 +142,9 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   `fe_no_pulse_off` and syncs hardware torch state across groups via `syncTick` byte 75
   bits `0..2` (`fe_torch_sync`, backward-compatible bit 0). Dead `_BeatFlashPainter` was
   removed.
+  Its beat edges are `a.isBeat` (the native PLL tick); with `egb_enabled` (issue-117, dark)
+  they come from [`EffectBeatGrid`](../lib/audio/effect_beat_grid.dart), a private BarCadence
+  flywheel phased by the last heard tick, so Pulse / Flash keep Basic's steady period.
   issue-118/119/120: Pulse rings and Flash torch changes go into the show log
   (`ShowLog.effectEvent`, `torch` rows); `flash_fade.dart` (`FlashFade`, dark `fe_fade`) gives
   Flash a beat flash with a slow fade on a dimmable torch — platform channel
