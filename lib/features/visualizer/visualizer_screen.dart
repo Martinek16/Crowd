@@ -53,6 +53,7 @@ import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
 import 'content_dim.dart';
 import 'visualizer_effects.dart';
+import 'flash_fade.dart';
 import 'brightness_env.dart';
 import 'brightness_breathing.dart';
 import '../../core/logger.dart';
@@ -323,6 +324,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   ShowLogRecorder? _showRec;
   int _showLogNextTickMs = 0;
   double _lastWrittenBrightness = double.nan;
+
+  /// Torch driver levels (issue-119); 1 until the platform answers.
+  int _torchLevelSteps = 1;
   String? _showLogModel;
   // Colour decision → rendered frame (FrameTiming), for the show log / eval.
   DisplayLatencyMeter? _dispMeter;
@@ -3944,10 +3948,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     // Toggle physical torch when in Flash mode — unless Settings forbids it.
     if (_currentEffect is FlashEffect) {
-      TorchService.setTorch(
-        ref.read(torchAllowedProvider) &&
-            (_currentEffect as FlashEffect).active,
-      );
+      final flash = _currentEffect as FlashEffect;
+      if (flash.fadeActive) {
+        // issue-119: beat flash + slow fade on a dimmable torch.
+        TorchService.setLevel(ref.read(torchAllowedProvider)
+            ? quantiseTorchLevel(flash.torchLevel, _torchLevelSteps)
+            : 0);
+      } else {
+        TorchService.setTorch(ref.read(torchAllowedProvider) && flash.active);
+      }
     }
   }
 
@@ -5146,6 +5155,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         case EffectStyle.flash:
           final flash = FlashEffect(safetySeam: _safetySeam);
           if (_remoteConfig != null) flash.applyRemoteConfig(_remoteConfig!);
+          // issue-119: fade mode only where the torch can be dimmed.
+          TorchService.levelSteps().then((steps) {
+            _torchLevelSteps = steps;
+            flash.setTorchDimmable(steps > 1);
+          });
           flash.onVisualEvent = _onEffectVisualEvent;
           return flash;
       }

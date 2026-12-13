@@ -44,6 +44,7 @@ import 'main_beat_gate.dart';
 import 'swap_cadence.dart';
 import 'timing/beat_scheduler_gate.dart';
 import 'visual_safety_seam.dart';
+import 'flash_fade.dart';
 import 'flash_stride.dart';
 import 'visual_state_machine.dart';
 
@@ -5268,6 +5269,53 @@ class FlashEffect extends VisualizerEffect {
   // each beat follows the beat position, held 1, 2 or 4 beats by tempo.
   final FlashStride _stride = FlashStride();
 
+  // Beat flash + slow fade (issue-119, dark `fe_fade`): needs a dimmable
+  // torch, which the screen reports through [setTorchDimmable]. Without one
+  // the on/off behaviour above stays.
+  final FlashFade _fade = FlashFade();
+  bool _torchDimmable = false;
+  double _fadeLevel = 0;
+  bool _extTorchLast = false;
+
+  /// True while the fade mode drives the torch (flag on AND dimmable torch).
+  bool get fadeActive => _fade.enabled && _torchDimmable;
+
+  /// The screen reports whether the torch can be dimmed (issue-119).
+  void setTorchDimmable(bool v) => _torchDimmable = v;
+
+  /// Torch level 0–1 for this frame: the fade level in fade mode, else 1 / 0.
+  double get torchLevel => fadeActive ? _fadeLevel : (_screenOn ? 1.0 : 0.0);
+
+  /// Fade mode, once per frame: the torch is "on" while the fade is above 0.
+  void _tickFade(int nowMs) {
+    if (!fadeActive) return;
+    _fadeLevel = _fade.level(nowMs);
+    _screenOn = _fadeLevel > 0;
+  }
+
+  /// Fade mode: a beat edge. Flashes on main beats, gap and seam permitting.
+  void _fadeBeat(int nowMs,
+      {required double bpm,
+      required bool downbeat,
+      required bool drop,
+      double leadMs = 0}) {
+    final main = _fade.isMainBeat(bpm: bpm, downbeat: downbeat);
+    if (!main && !drop) return;
+    if (!_fade.gapOk(nowMs) ||
+        !safetySeam.admitTorchToggle(nowMs, minGapMs: _fade.minGapMs)) {
+      return;
+    }
+    _fade.attack(nowMs,
+        bpm: bpm, energy: _energy, downbeat: downbeat, drop: drop);
+    _fadeLevel = _fade.level(nowMs);
+    _screenOn = true;
+    _dropFlash = drop;
+    _lastToggleMs = nowMs;
+    _togglePending = false;
+    BetaTelemetryService.onColorSwap();
+    emitVisualEvent('fx', leadMs);
+  }
+
   // Black screen (issue-113, dark `fe_screen_black`): owner 2026-12-12 —
   // "zaslon izklopljen, čisto črn brez da se spreminja". With it on, Flash
   // paints only black; the torch alone carries the light. Off keeps the
@@ -5339,6 +5387,7 @@ class FlashEffect extends VisualizerEffect {
     }
     _anticipator.applyRemoteConfig(cfg);
     _stride.applyRemoteConfig(cfg);
+    _fade.applyRemoteConfig(cfg);
     _trustConfMin =
         ((cfg['fe_trust_conf_min'] as num?)?.toDouble() ?? _trustConfMin)
             .clamp(0.0, 0.9);
@@ -5348,6 +5397,8 @@ class FlashEffect extends VisualizerEffect {
   }
 
   void _forceOff(int nowMs) {
+    _fade.off();
+    _fadeLevel = 0;
     if (_screenOn) {
       _screenOn = false;
       _lastToggleMs = nowMs;
@@ -5365,6 +5416,7 @@ class FlashEffect extends VisualizerEffect {
     final nowMs = frame.nowMs;
     final dt = _lastFrameMs == 0 ? 0 : (nowMs - _lastFrameMs).clamp(0, 250);
     _lastFrameMs = nowMs;
+    _tickFade(nowMs);
 
     if (frame.isSilent) {
       _energy += (0.0 - _energy) * 0.06;
@@ -5388,6 +5440,16 @@ class FlashEffect extends VisualizerEffect {
     }
     _lastConfidentMs = nowMs;
 
+    if (fadeActive) {
+      if (frame.beatEdge || frame.dropEdge) {
+        _fadeBeat(nowMs,
+            bpm: frame.bpm,
+            downbeat: frame.downbeatEdge,
+            drop: frame.dropEdge);
+      }
+      active = _screenOn;
+      return;
+    }
     if (_stride.enabled) {
       if (frame.beatEdge || frame.dropEdge) {
         _strideBeat(nowMs,
@@ -5456,6 +5518,25 @@ class FlashEffect extends VisualizerEffect {
   /// the local un-bypassable toggle floor (`>= 334 ms` / `<= 3 Hz`).
   /// Returns true only when the torch state actually changed.
   bool applyExternalTorchState(bool wantedOn, int nowMs) {
+    if (fadeActive) {
+      // Fade mode: the host's rising edge starts a local fade; the falling
+      // edge is the host's fade ending and needs nothing.
+      final rising = wantedOn && !_extTorchLast;
+      _extTorchLast = wantedOn;
+      _tickFade(nowMs);
+      if (!rising ||
+          !_fade.gapOk(nowMs) ||
+          !safetySeam.admitTorchToggle(nowMs, minGapMs: _fade.minGapMs)) {
+        active = _screenOn;
+        return false;
+      }
+      _fade.attack(nowMs, bpm: 0, energy: _energy);
+      _fadeLevel = _fade.level(nowMs);
+      _screenOn = true;
+      _lastToggleMs = nowMs;
+      active = true;
+      return true;
+    }
     if (wantedOn == _screenOn) return false;
     final minGap =
         wantedOn ? _minToggleGapMs : VisualSafetySeam.hardMinTorchGapMs;
@@ -5476,6 +5557,18 @@ class FlashEffect extends VisualizerEffect {
   void _keepAliveToggle(int nowMs) {
     if (nowMs - _lastToggleMs < _untrustedGapMs) return;
     if (!safetySeam.admitTorchToggle(nowMs, minGapMs: _untrustedGapMs)) return;
+    if (fadeActive) {
+      // Fade mode: a soft, slow glow instead of a hard toggle.
+      _fade.attack(nowMs, bpm: 0, peak: 0.45);
+      _fadeLevel = _fade.level(nowMs);
+      _screenOn = true;
+      _dropFlash = false;
+      _lastToggleMs = nowMs;
+      _togglePending = false;
+      BetaTelemetryService.onColorSwap();
+      emitVisualEvent('fxk', 0);
+      return;
+    }
     _screenOn = !_screenOn;
     _dropFlash = false;
     _lastToggleMs = nowMs;
@@ -5488,6 +5581,7 @@ class FlashEffect extends VisualizerEffect {
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
     final dt = _lastFrameMs == 0 ? 0 : (nowMs - _lastFrameMs).clamp(0, 250);
     _lastFrameMs = nowMs;
+    _tickFade(nowMs);
 
     // Silence watchdog: when the music stops, decay energy and after 1.5 s
     // force the flash OFF — the torch must never stay lit in silence.
@@ -5497,6 +5591,8 @@ class FlashEffect extends VisualizerEffect {
       if (_silentMs > 1500) _lastConfidentMs = -1;
       if (_silentMs > 1500 && _screenOn) {
         _screenOn = false;
+        _fade.off();
+        _fadeLevel = 0;
         _lastToggleMs = nowMs;
         safetySeam.recordTorchToggle(nowMs);
       }
@@ -5541,6 +5637,17 @@ class FlashEffect extends VisualizerEffect {
       _lastConfidentMs = nowMs;
       final flashLeadMs =
           _anticipator.lastFireAnticipated ? _anticipator.leadMs : 0.0;
+      if (fadeActive) {
+        _fadeBeat(nowMs,
+            bpm: a.bpm,
+            downbeat: a.isDownbeat &&
+                a.beatClockState != BeatConfidence.searching &&
+                a.bpmConfidence >= 0.35,
+            drop: a.isDropEdge,
+            leadMs: flashLeadMs);
+        active = _screenOn;
+        return;
+      }
       if (_stride.enabled) {
         _strideBeat(nowMs,
             bpm: a.bpm,
@@ -5639,6 +5746,9 @@ class FlashEffect extends VisualizerEffect {
     _togglePending = false;
     _beatCount = 0;
     _stride.reset();
+    _fade.reset();
+    _fadeLevel = 0;
+    _extTorchLast = false;
     _lastToggleMs = 0;
     _lastFrameMs = 0;
     _silentMs = 0;

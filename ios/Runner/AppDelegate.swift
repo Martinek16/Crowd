@@ -38,6 +38,13 @@ import AVFoundation
                 result(self.setTorch(enabled: enabled))
             case "hasTorch":
                 result(self.hasTorch())
+            case "torchLevelSteps":
+                // issue-119: iOS dims the torch to any level in (0, 1].
+                result(self.hasTorch() ? 100 : 0)
+            case "setTorchLevel":
+                let args = call.arguments as? [String: Any]
+                let level = args?["level"] as? Double ?? 0
+                result(self.setTorchLevel(level))
             default:
                 result(FlutterMethodNotImplemented)
             }
@@ -45,6 +52,25 @@ import AVFoundation
 
         GeneratedPluginRegistrant.register(with: self)
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    }
+
+    /// Torch at `level` 0–1 (issue-119); 0 = off. Same status strings as
+    /// setTorch. Throws when the torch is overheated — reported, not fatal.
+    private func setTorchLevel(_ level: Double) -> String {
+        if level <= 0 { return setTorch(enabled: false) }
+        guard let device = AVCaptureDevice.default(for: .video),
+              device.hasTorch else {
+            return "no_flash_camera"
+        }
+        do {
+            try device.lockForConfiguration()
+            defer { device.unlockForConfiguration() }
+            let l = Float(min(max(level, 0.01), 1.0))
+            try device.setTorchModeOn(level: min(l, AVCaptureDevice.maxAvailableTorchLevel))
+            return "ok"
+        } catch {
+            return "error:\(error.localizedDescription)"
+        }
     }
 
     private func hasTorch() -> Bool {
