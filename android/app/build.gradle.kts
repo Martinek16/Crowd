@@ -192,8 +192,11 @@ run {
 // is the one that must refuse to exist without credentials. Only KEY NAMES are
 // read and printed here — never a value.
 gradle.taskGraph.whenReady {
+    // The AAB task itself (bundleRelease, bundle<Flavor>Release). Not contains():
+    // assembleRelease runs bundleReleaseResources / bundleReleaseClassesToRuntimeJar,
+    // which made every release APK look like a Play Store bundle and fail here.
     val buildingBundleRelease = allTasks.any { t ->
-        t.name.startsWith("bundle") && t.name.contains("Release")
+        t.name.startsWith("bundle") && t.name.endsWith("Release")
     }
     val buildingRelease = allTasks.any { t ->
         (t.name.startsWith("assemble") || t.name.startsWith("bundle")) &&
