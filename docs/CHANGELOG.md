@@ -18,6 +18,16 @@ Entry format:
 
 ---
 
+### 2026-12-13 — 1.0.0+160: bar-locked stride for Flash/Pulse + Flash brightness guard (issue-126, dark)
+**What:** (1) `FlashStride` (`fe_stride_bar_lock`, default 0) + `fe_stride_hold_ms` (default 4000): ±4 % BPM hysteresis + hold + downbeat-only stride switches so mid-bar tempo jumps never create 3- or 5-beat gaps. (2) `PulseEffectV2` (`pe_stride_bar_lock`, default 0) + `pe_stride_hold_ms` (default 4000): ±4 % hysteresis around 140 BPM + hold + downbeat-only switch. (3) `VisualizerScreen`: post-`await` `EffectStyle.flash` guard in `_setupBrightness` / `_startBrightnessRecheck`; `remote_cfg` logs `fesl`, `pesl`. (4) Live `dsp_config` row 30: `shc_lead_auto=1`, `alt_period_min=0`, `alt_b={}`.
+**Why:** `1.0.0+159` (`cff819d7`, `6c0a7602`) cut `off_beat` in half via `shc_lead_auto=1`, leaving mid-bar stride flips (`s3`, `s5plus`) as the remaining `Uneven rhythm` source in Flash and Pulse.
+**Flag / key:** `fe_stride_bar_lock` (0), `fe_stride_hold_ms` (4000), `pe_stride_bar_lock` (0), `pe_stride_hold_ms` (4000).
+**A/B expectation:** `s3` and `s5plus` drop toward 0 in Flash and Pulse; `Uneven rhythm` drops; `Basic` unchanged.
+**Revert:** `fe_stride_bar_lock=0`, `pe_stride_bar_lock=0` (or revert commit).
+**Outcome:** still measuring.
+
+---
+
 ### 2026-12-13 — 1.0.0+159 = PR #20 only; live row 28 locks shc_enabled=1
 **What:** Version bump to 1.0.0+159 (contains PR #20: ShowClock shared closed-loop lead `shc_lead_auto`, group SyncTick ShowClock beat, `bank_veto_override_ms`; all dark). Live `dsp_config` row 28 = row 27 + `shc_enabled=1`, `alt_period_min=0`, `alt_b={}` (row 27 A/B winner locked, no A/B running).
 **Why:** Owner plan 2026-12-13: one version = one A/B + one build. eval-compare PR #20 vs main on 78 corpus traces: 65.35 = 65.35, events byte-identical (also with shc_enabled=1, shc_lead_auto=1).
