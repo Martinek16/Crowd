@@ -179,6 +179,8 @@ void main() {
               subBass: 0.3, spectralCentroid: 0.5, brightnessEnv: 0.8);
       var twoOrMore = 0;
       var beatFrames = 0;
+      final events = <String>[];
+      fx.onVisualEvent = (p, _) => events.add(p);
       for (var t = 0; t < 40000; t += 16) {
         // 0–10 s beats; 10–14 s beats with every 3rd missing; 14–24 s NO
         // PULSE; 24–34 s silence; 34–40 s beats again.
@@ -203,6 +205,8 @@ void main() {
       }
       expect(twoOrMore / beatFrames, greaterThan(0.95),
           reason: 'two rings visible while the beat runs');
+      expect(events.length, lessThan(70),
+          reason: 'fill rings (NO PULSE, silence, missed) are not beat events');
     });
 
     test('at the cap a ring is evicted only after 70 % of its life (no pop)',

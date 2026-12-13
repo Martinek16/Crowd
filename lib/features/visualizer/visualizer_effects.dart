@@ -4184,7 +4184,7 @@ class PulseEffectV2 extends VisualizerEffect {
       }
     }
     _waves.add(_PulseWave(nowMs, plan.intensity, plan.lifeMs, plan.bandScale,
-        plan.accent, _plan.energy, 1.0, plan.ease));
+        plan.accent, _plan.lookEnergy, 1.0, plan.ease));
     return true;
   }
 

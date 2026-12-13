@@ -146,10 +146,10 @@ class PulseRingPlanner {
     }
     final inDrop = _dropLeft > 0;
     if (inDrop) _dropLeft--;
-    if (pos % _stride != 0) return null;
-    if (nowMs >= _lastSpawnMs && nowMs - _lastSpawnMs < minSpawnGapMs) {
-      return null;
-    }
+    // A drop rings on every beat it can (still bounded by the 400 ms floor).
+    if (pos % _stride != 0 && !drop) return null;
+    if (nowMs < _lastSpawnMs) _lastSpawnMs = nowMs - minSpawnGapMs; // clock back
+    if (nowMs - _lastSpawnMs < minSpawnGapMs) return null;
     _lastSpawnMs = nowMs;
     final beatMs = bpm > 0 ? 60000 / bpm : 600.0;
     _spacingMs = math.max(minSpawnGapMs.toDouble(), beatMs * _stride);
