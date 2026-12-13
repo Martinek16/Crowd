@@ -18,6 +18,17 @@ Entry format:
 
 ---
 
+### 2026-12-13 — Phase 1A: in-session A/B `egb_enabled` (dsp_config row 25)
+**What:** row 25 via `cfg_write.sh set`: `egb_enabled` 0 (new key, base arm A), `alt_period_min`
+0 → 5, `alt_b` `{}` → `{egb_enabled: 1}`. Everything else identical to row 24.
+**Why:** first phone data for issue-117 (Pulse/Flash beat edges from a private BarCadence
+flywheel) before the shared ShowClock (phase 1B).
+**Flag / key:** `egb_enabled` (B arm every other 5 min). Only Pulse and Flash read it.
+**A/B expectation:** Pulse/Flash "uneven rhythm" share from 88–92 % toward < 25 % in B; "off the
+beat" may rise in B (no lead compensation, replay 0.14 → 0.24). Basic unchanged.
+**Revert:** `tools/cfg_write.sh rollback` (reactivates row 24).
+**Outcome:** still measuring.
+
 ### 2026-12-13 — iPhone: no Bluetooth alert on every open (issue-122)
 **What:** iOS BLE managers created with ShowPowerAlert = false. pubspec 1.0.0+157.
 **Why:** with Bluetooth off for new connections, iOS asked on every app open (home starts
