@@ -63,6 +63,28 @@ void main() {
       expect(rows.last['why'], 'swap:host');
     });
 
+    test('effectEvent: swap:<path> row; c only when given; extras kept (issue-118)', () {
+      log.header(0, {});
+      log.frame(100, frame());
+      log.effectEvent('pu', extra: {'life': 480, 's': 0.62});
+      expect(rows.last['why'], 'swap:pu');
+      expect(rows.last['c'], 0, reason: 'a ring is not a colour change');
+      expect(rows.last['life'], 480);
+      expect(rows.last['s'], 0.62);
+      log.effectEvent('fx', c: 1);
+      expect(rows.last['why'], 'swap:fx');
+      expect(rows.last['c'], 1);
+      final n = rows.length;
+      log.colourIs(1, 'torch');
+      expect(rows.length, n, reason: 'torch already on: no duplicate row');
+      log.colourIs(0, 'torch');
+      expect(rows.last['why'], 'torch');
+      expect(rows.last['c'], 0);
+      for (final r in rows) {
+        expect(r.keys, containsAll(['t', 'c', 'b', 'why', 'bpm', 'conf', 'st', 'rms']));
+      }
+    });
+
     test('a beat row on the grid phase wrap only, and not without a tempo', () {
       log.header(0, const {});
       log.frame(0, frame(phase: 0.9));

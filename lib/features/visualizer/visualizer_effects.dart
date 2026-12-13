@@ -4244,6 +4244,11 @@ class PulseEffectV2 extends VisualizerEffect {
   @visibleForTesting
   bool get debugSharp => _sharp;
 
+  /// Telemetry (issue-118): the newest ring's lifetime (ms) and strength
+  /// (0–1), read by the show log right after a `pu` event. 0 when none.
+  int get lastRingLifeMs => _waves.isEmpty ? 0 : _waves.last.lifetimeMs;
+  double get lastRingStrength => _waves.isEmpty ? 0 : _waves.last.strength;
+
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final sharp = (cfg['pe_sharp'] as num?)?.toDouble();
@@ -5299,6 +5304,10 @@ class FlashEffect extends VisualizerEffect {
       active = _screenOn;
     }
   }
+
+  /// The torch state as decided this instant (telemetry, issue-118). Unlike
+  /// [active] it is already updated when a visual event is emitted.
+  bool get torchOn => _screenOn;
 
   /// True while `fe_screen_black` keeps the screen solid black.
   bool get screenBlack => _screenBlack;

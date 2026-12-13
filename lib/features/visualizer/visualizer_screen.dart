@@ -1409,6 +1409,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // arbitrary phase — counted as a change (the webapp calls it forced) but
     // never timed against the beat, and kept out of the swap gaps (issue-116).
     _sessionEventLogger.logSwap(path, timed: path != 'fxk');
+    // issue-118: the same event in the show log, so the webapp's "what the
+    // screen did" list is filled for Pulse / Flash as it is for Basic.
+    if (cur is FlashEffect) {
+      _showLog?.effectEvent(path, c: cur.torchOn ? 1 : 0);
+    } else if (cur is PulseEffectV2) {
+      _showLog?.effectEvent(path, extra: {
+        'life': cur.lastRingLifeMs,
+        's': (cur.lastRingStrength * 100).round() / 100,
+      });
+    }
     if (path == 'fxk') return;
     _sessionEventLogger.logSwapPhase(
       a.beatPhase,
@@ -3823,6 +3833,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       effNow.onMusicalFrame(musicalFrame, settings);
     } else {
       effNow?.onAnalyzedAudio(gated, audioNowMs, settings);
+    }
+    // issue-118: torch changes that are not beat events (silence /
+    // no-pulse off, group follower) — the show log follows the real torch.
+    if (_efxProbe.enabled && effNow is FlashEffect) {
+      _showLog?.colourIs(effNow.torchOn ? 1 : 0, 'torch');
     }
     if (widget.role == VisualizerRole.host && effNow is FlashEffect) {
       if (effNow.active != _lastHostFlashActive) {
