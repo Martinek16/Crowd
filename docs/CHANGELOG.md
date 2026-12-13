@@ -18,6 +18,17 @@ Entry format:
 
 ---
 
+### 2026-12-13 — 1.0.0+158; in-session A/B `shc_enabled` (dsp_config row 27)
+**What:** build 158 = ShowClock (issue-123). Row 27: `shc_enabled` 0 (A), `alt_period_min` 5,
+`alt_b` `{shc_enabled: 1}`; `egb_enabled` stays 1 in both arms.
+**Why:** egb made Pulse/Flash even but off the beat (Flash 30 % → 79 % windows); ShowClock gives
+them Basic's phase-anchored, lead-compensated beat. Replay: off-beat Pulse 40 % → 30 %, Flash
+39 % → 28 %; Basic eval 65.35 identical.
+**Flag / key:** `shc_enabled` (B arm every other 5 min, Pulse/Flash only).
+**A/B expectation:** off-beat down in B, uneven stays low, NO PULSE share not higher.
+**Revert:** `tools/cfg_write.sh rollback` (reactivates row 26).
+**Outcome:** still measuring.
+
 ### 2026-12-13 — ShowClock: Basic's beat chain as one object (issue-123, step 1)
 **What:** BarCadence, the four onset phase trackers, PhaseSourceSelector, PhaseResolver, the
 anti-phase test, KickEdge and the in-scope / coast / searching bookkeeping moved out of
