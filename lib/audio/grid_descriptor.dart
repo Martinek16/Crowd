@@ -257,30 +257,48 @@ const int kSyncByte75TorchOnMask = 0x02;
 /// Mask indicating the host is actively running `EffectStyle.flash` (bit 2).
 const int kSyncByte75TorchValidMask = 0x04;
 
-/// Encode [showingA], [torchOn], and [torchStateValid] into syncTick byte 75.
+/// Shift & mask for the 4-bit Flash accent position mask in syncTick byte 75
+/// (bits 4..7, issue-128). Bit `p` (0..3) = bar position `p` is accented;
+/// `0` = no standout (fallback to section stride). Legacy clients only inspect
+/// bits 0..2 and ignore bits 4..7.
+const int kSyncByte75AccentMaskShift = 4;
+const int kSyncByte75AccentMaskBits = 0xF0;
+
+/// Encode [showingA], [torchOn], [torchStateValid], and [flashAccentMask]
+/// (0..15) into syncTick byte 75.
 int encodeSyncTickByte75({
   required bool showingA,
   bool torchOn = false,
   bool torchStateValid = false,
+  int flashAccentMask = 0,
 }) {
   var b = showingA ? kSyncByte75ShowingAMask : 0;
   if (torchStateValid) {
     b |= kSyncByte75TorchValidMask;
     if (torchOn) b |= kSyncByte75TorchOnMask;
+    b |= ((flashAccentMask & 0x0F) << kSyncByte75AccentMaskShift);
   }
   return b;
 }
 
-/// Decode host swap polarity and rear-torch state from syncTick byte 75.
-({bool showingA, bool torchOn, bool torchStateValid}) decodeSyncTickByte75(
-  int byte,
-) {
+/// Decode host swap polarity, rear-torch state, and 4-bit Flash accent mask
+/// from syncTick byte 75.
+({
+  bool showingA,
+  bool torchOn,
+  bool torchStateValid,
+  int flashAccentMask,
+}) decodeSyncTickByte75(int byte) {
   final showingA = (byte & kSyncByte75ShowingAMask) != 0;
   final torchStateValid = (byte & kSyncByte75TorchValidMask) != 0;
   final torchOn = torchStateValid && (byte & kSyncByte75TorchOnMask) != 0;
+  final flashAccentMask = torchStateValid
+      ? ((byte & kSyncByte75AccentMaskBits) >> kSyncByte75AccentMaskShift)
+      : 0;
   return (
     showingA: showingA,
     torchOn: torchOn,
     torchStateValid: torchStateValid,
+    flashAccentMask: flashAccentMask,
   );
 }

@@ -166,8 +166,27 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   (`ShowLog.effectEvent`, `torch` rows); `flash_fade.dart` (`FlashFade`, dark `fe_fade`) gives
   Flash a beat flash with a slow fade on a dimmable torch — platform channel
   `torchLevelSteps` / `setTorchLevel` (`TorchService.levelSteps/setLevel`), the screen drives
-  the level, `FlashEffect.syncTorchBit` is the group host bit; `pulse_ring_plan.dart`
-  (`PulseRingPlanner`, dark `pe_adapt`) shapes sharp Pulse rings by tempo and energy.
+  the level, `FlashEffect.syncTorchBit` is the group host bit; `flash_punch.dart` (`FlashPunch` +
+  `FlashAccentSelector`, dark `fe_punch`, issue-128) learns standout beat positions across low
+  (kick) and mid-high (clap/snare) bands over a 4-beat cycle (bar-boundary hysteresis, host
+  broadcasts the 4-bit mask in `syncTick` byte 75 bits 4..7), falls back to section stride when
+  flat, and precomputes a ≤ 6 step tempo-scaled Attack–Hold–ExpDecay schedule (`hold_ms =
+  clamp(0.10 * gap_ms, 60, 150)`, accent/drop × 1.5 max 180; `fade_ms = clamp(0.45 * gap_ms, 250,
+  900)`, `τ = fade_ms / 2.3`; non-dimmable ON = `clamp(hold + 0.3 * fade, 150, 300)`),
+  advanced from the render ticker only on step transitions, with 360 ms hard gap, 2-bar half-time
+  step-down, whole-bar group inversion, and `torch_sum` session telemetry (`setTorch` →
+  `onTorchModeChanged` p50/p95, calls/min, stuck count via `TorchTelemetry`); `pulse_ring_plan.dart`
+  (`PulseRingPlanner`, dark `pe_adapt`) shapes sharp Pulse rings by tempo and energy;
+  `pulse_v2_engine.dart` (`PulseV2Engine`, dark `pe_v2` / `pe_v2_bg`, issue-129) adds a hybrid
+  always-visible core (phase-locked anticipation + 90 ms Broca–Sulzer pop) + phase-clocked rings
+  (frozen at spawn, landing at `R_max = 0.47·S` with smoothstep fade, `T = clamp(n·I, 700, 2800)`
+  ≤ 2.95·I ⇒ ≤ 3 rings, ≥ 400 ms hard floor / ≥ 500 ms for saturated red B, WCAG background pulse
+  `|ΔL| < 0.08` behind `pe_v2_bg`). `MusicalConductor` owns one shared dual-band `AccentSelector`
+  (`lib/audio/accent_selector.dart`) feeding both Flash (`fe_punch`) and Pulse v2 (`pe_v2`), plus
+  a single shared `SectionLevel` (owned by `VisualizerScreen`, exposed via `rawDynRate`). Group
+  `syncTick` extends backward-compatibly to 102 bytes: byte `[74]` bit 5 (`kShowClockAccentFlag`),
+  byte `[99]` bits 4..5 (`SectionLevel.encodeDynRateBits`), and bytes `[100..102)` u16 LE
+  `ShowClock.pos` (aligning both Pulse v2 and Flash mask/bar-split across dropped packets).
   issue-104 (all dark): `flash_stride.dart` (`FlashStride`, `fe_tempo_stride`) picks the
   held ON/OFF state per beat in `FlashEffect` (1, 2 or 4 beats by tempo); `PulseEffectV2` `pe_sharp` paints hard-edged
   rings; "Half opposite" (`grp_invert_enabled`, `settingsSync`

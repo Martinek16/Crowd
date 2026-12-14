@@ -1949,6 +1949,16 @@ class SessionEventLogger {
     _events.add({'e': 'alag', ...summary, 't': t});
   }
 
+  /// issue-128: hardware torch latency (p50/p95), call rate and stuck-state
+  /// session summary (`torch_sum`). Written directly into [_events] like
+  /// [logSyncSummary] so long shows never drop it.
+  void logTorchSummary(Map<String, Object> summary) {
+    if (_startMs == null || summary.isEmpty) return;
+    final ts = _nowMs();
+    final t = ts >= _startMs! ? ts - _startMs! : 0;
+    _events.add({'e': 'torch_sum', ...summary, 't': t});
+  }
+
   /// Count one blocked swap candidate by block reason. See class header for
   /// reason keys. Aggregated like [logSwap] — no per-event log entry.
   // ── GridEngine metrics (§13). Empty until the engine is wired ───────────

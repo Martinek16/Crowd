@@ -120,6 +120,10 @@ class MainActivity: FlutterActivity() {
                     val level = call.argument<Double>("level") ?: 0.0
                     result.success(setTorchLevel(level))
                 }
+                "torchTelemetry" -> {
+                    val reset = call.argument<Boolean>("reset") ?: false
+                    result.success(collectTorchTelemetry(reset))
+                }
                 "openWifiSettings" -> {
                     startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
                     result.success(null)
@@ -193,6 +197,71 @@ class MainActivity: FlutterActivity() {
     /// by another app (or by our own capture) is re-picked next time.
     private var torchCameraId: String? = null
 
+    // issue-128: torch lead latency telemetry (setTorch -> onTorchModeChanged)
+    // and stuck-state counter. Pure observation; does not alter torch behaviour.
+    private val torchTelLock = Any()
+    private var torchCallback: CameraManager.TorchCallback? = null
+    private var pendingTorchSentNs: Long = 0L
+    private var pendingTorchWanted: Boolean = false
+    private val torchLatenciesMs = ArrayList<Double>(64)
+    private var torchStuckCount: Int = 0
+    private var torchCallCount: Int = 0
+
+    private fun ensureTorchCallback(cameraManager: CameraManager) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        if (torchCallback != null) return
+        val cb = object : CameraManager.TorchCallback() {
+            override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                val nowNs = System.nanoTime()
+                synchronized(torchTelLock) {
+                    if (cameraId != torchCameraId) return
+                    val sent = pendingTorchSentNs
+                    if (sent > 0L && enabled == pendingTorchWanted) {
+                        val dtMs = (nowNs - sent) / 1_000_000.0
+                        if (dtMs in 0.0..2000.0 && torchLatenciesMs.size < 500) {
+                            torchLatenciesMs.add(dtMs)
+                        }
+                        pendingTorchSentNs = 0L
+                    }
+                }
+            }
+
+            override fun onTorchModeUnavailable(cameraId: String) {
+                synchronized(torchTelLock) {
+                    if (cameraId == torchCameraId) {
+                        torchStuckCount++
+                        pendingTorchSentNs = 0L
+                    }
+                }
+            }
+        }
+        try {
+            cameraManager.registerTorchCallback(cb, mainHandler)
+            torchCallback = cb
+        } catch (_: Throwable) {
+            // Telemetry only; never break torch control.
+        }
+    }
+
+    private fun collectTorchTelemetry(reset: Boolean): Map<String, Any> {
+        synchronized(torchTelLock) {
+            val lats = ArrayList<Double>(torchLatenciesMs)
+            val stuck = torchStuckCount
+            val calls = torchCallCount
+            if (reset) {
+                torchLatenciesMs.clear()
+                torchStuckCount = 0
+                torchCallCount = 0
+                pendingTorchSentNs = 0L
+            }
+            return mapOf(
+                "latencies_ms" to lats,
+                "stuck" to stuck,
+                "calls" to calls,
+            )
+        }
+    }
+
     /**
      * Drive the torch. Returns a status string, never a bare boolean: a silent
      * `false` is how this bug survived (see [pickTorchCameraId]).
@@ -207,9 +276,23 @@ class MainActivity: FlutterActivity() {
                 ?: pickTorchCameraId(cameraManager.torchCameras())
                     ?.also { torchCameraId = it }
                 ?: return "no_flash_camera"
+            // Register callback & record latency only once the torch is
+            // actually turned ON (or already active), so defensive off() on
+            // non-Flash sessions never records a bogus ~0 ms sample.
+            if (enabled || torchCallback != null) {
+                ensureTorchCallback(cameraManager)
+                synchronized(torchTelLock) {
+                    torchCallCount++
+                    pendingTorchWanted = enabled
+                    pendingTorchSentNs = System.nanoTime()
+                }
+            }
             cameraManager.setTorchMode(cameraId, enabled)
             "ok"
         } catch (e: Exception) {
+            synchronized(torchTelLock) {
+                pendingTorchSentNs = 0L
+            }
             torchCameraId = null
             Log.w("Crowd", "Torch control failed: ${e.message}")
             "error:${e.javaClass.simpleName}"
@@ -253,10 +336,19 @@ class MainActivity: FlutterActivity() {
         return try {
             val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
             val cameraId = torchCameraId ?: return setTorch(true)
+            ensureTorchCallback(cameraManager)
+            synchronized(torchTelLock) {
+                torchCallCount++
+                pendingTorchWanted = true
+                pendingTorchSentNs = System.nanoTime()
+            }
             val l = Math.round(level * max).toInt().coerceIn(1, max)
             cameraManager.turnOnTorchWithStrengthLevel(cameraId, l)
             "ok"
         } catch (e: Exception) {
+            synchronized(torchTelLock) {
+                pendingTorchSentNs = 0L
+            }
             torchCameraId = null
             Log.w("Crowd", "Torch level failed: ${e.message}")
             "error:${e.javaClass.simpleName}"
@@ -402,6 +494,15 @@ class MainActivity: FlutterActivity() {
     override fun onDestroy() {
         clickPlayer?.stop()
         clickPlayer = null
+        torchCallback?.let { cb ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                try {
+                    val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                    cm.unregisterTorchCallback(cb)
+                } catch (_: Throwable) {}
+            }
+        }
+        torchCallback = null
         // The engine may outlive this activity without Dart's dispose running;
         // do not leave the locks to the finalizer.
         val h = wifiLockHandler

@@ -157,6 +157,11 @@ class SectionLevel {
   /// The rate level; always [DynRate.normal] while `sl_dyn` is off.
   DynRate get dynRate => dynEnabled ? _dyn : DynRate.normal;
 
+  /// Raw bar-level section rate (`quiet / normal / drop`) regardless of
+  /// `sl_dyn`. Used by [MusicalConductor] for `pe_v2` while keeping Basic
+  /// (`SwapEffect`) bit-identical when `sl_dyn` is off.
+  DynRate get rawDynRate => _dyn;
+
   void _stepDyn(double l, double b, double barMs, bool drop) {
     if (!_dynSeeded) {
       _dynBaseL = l;
@@ -435,6 +440,17 @@ class SectionLevel {
       hard: (b & 0x04) != 0,
       enabled: (b & 0x08) != 0,
     );
+  }
+
+  /// Encode [rawDynRate] into bits 4..5 of syncTick byte 99 (0 = none,
+  /// 1 = normal, 2 = quiet, 3 = drop). Leaves bits 0..3 ([toWire]) untouched.
+  static int encodeDynRateBits(DynRate rate) => ((rate.index + 1) & 0x03) << 4;
+
+  /// Decode [DynRate] from bits 4..5 of syncTick byte 99; null if absent (0).
+  static DynRate? decodeDynRateBits(int byte99) {
+    final v = (byte99 >> 4) & 0x03;
+    if (v == 0 || v > DynRate.values.length) return null;
+    return DynRate.values[v - 1];
   }
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {

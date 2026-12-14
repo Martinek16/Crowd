@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import '../core/logger.dart';
+import 'torch_telemetry.dart';
 
 /// Simple static service for controlling the phone's camera flashlight (torch).
 ///
@@ -14,6 +15,75 @@ class TorchService {
   /// Last non-"ok" status reported by the platform, so a permanent failure is
   /// logged once instead of ~1.4 times a second for the whole show.
   static String? _lastFailure;
+
+  /// Session-scoped Dart-side telemetry counters (issue-128).
+  static int _sessionCalls = 0;
+  static int _sessionErrors = 0;
+  static bool _torchActivated = false;
+
+  /// True only when the torch was actually turned ON at least once this
+  /// session. Defensive `off()` calls on Basic/Pulse/Flow exit must NOT trigger
+  /// a platform-channel await during `dispose()` or log a bogus `torch_sum`.
+  static bool get hasSessionActivity => _torchActivated;
+
+  /// Reset Dart-side and native torch telemetry counters at session start.
+  static Future<void> resetTelemetry() async {
+    _sessionCalls = 0;
+    _sessionErrors = 0;
+    _torchActivated = false;
+    try {
+      await _channel.invokeMethod<Object?>('torchTelemetry', {'reset': true});
+    } on MissingPluginException {
+      // Headless / test environment.
+    } catch (_) {}
+  }
+
+  /// Fetch native torch latency/stuck telemetry and build the `torch_sum`
+  /// session summary (issue-128). Resets counters after reading.
+  static Future<Map<String, Object>> collectSessionSummary({
+    required int sessionDurationMs,
+    required int levelSteps,
+  }) async {
+    final calls = _sessionCalls;
+    final dartErrors = _sessionErrors;
+    _sessionCalls = 0;
+    _sessionErrors = 0;
+    _torchActivated = false;
+
+    List<double> latencies = const [];
+    int nativeStuck = 0;
+    int nativeCalls = calls;
+    try {
+      final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'torchTelemetry',
+        {'reset': true},
+      );
+      if (raw != null) {
+        final lats = raw['latencies_ms'];
+        if (lats is List) {
+          latencies = lats
+              .whereType<num>()
+              .map((n) => n.toDouble())
+              .toList(growable: false);
+        }
+        final st = raw['stuck'];
+        if (st is num) nativeStuck = st.toInt();
+        final nc = raw['calls'];
+        if (nc is num && nc.toInt() > nativeCalls) nativeCalls = nc.toInt();
+      }
+    } on MissingPluginException {
+      // Headless / test environment.
+    } catch (_) {}
+
+    return TorchTelemetry.buildSummary(
+      calls: nativeCalls,
+      sessionDurationMs: sessionDurationMs,
+      latenciesMs: latencies,
+      nativeStuck: nativeStuck,
+      dartErrors: dartErrors,
+      levelSteps: levelSteps,
+    );
+  }
 
   /// True when this device exposes a controllable camera flash/torch.
   /// Returns true when running without native bindings (headless widget tests)
@@ -59,6 +129,8 @@ class TorchService {
     if (_isOn && l == _level) return;
     _isOn = true;
     _level = l;
+    _torchActivated = true;
+    _sessionCalls++;
     _channel
         .invokeMethod<Object?>('setTorchLevel', {'level': l})
         .then((status) {
@@ -67,10 +139,12 @@ class TorchService {
         _lastFailure = null;
         return;
       }
+      _sessionErrors++;
       if (st == _lastFailure) return;
       _lastFailure = st;
       AppLogger.w('Torch', 'setTorchLevel($l) returned "$st"');
     }).catchError((Object e) {
+      _sessionErrors++;
       final st = 'exception:$e';
       if (st == _lastFailure) return;
       _lastFailure = st;
@@ -84,14 +158,16 @@ class TorchService {
     if (_isOn == enabled && (!enabled || _level == 0)) return;
     _isOn = enabled;
     _level = 0;
-    _invoke(enabled);
+    if (enabled) _torchActivated = true;
+    _invoke(enabled, countTelemetry: _torchActivated);
   }
 
   /// Convenience: ensure torch is off.
   static void off() {
+    final wasOn = _isOn;
     _isOn = false;
     _level = 0;
-    _invoke(false);
+    _invoke(false, countTelemetry: wasOn);
   }
 
   /// The platform returns a status string, not a bare bool: "no_flash_camera"
@@ -99,7 +175,8 @@ class TorchService {
   /// was indistinguishable from one where it did. Flash is the only effect
   /// whose output is not on the screen — without this line a dead torch leaves
   /// no trace anywhere.
-  static void _invoke(bool enabled) {
+  static void _invoke(bool enabled, {bool countTelemetry = true}) {
+    if (countTelemetry) _sessionCalls++;
     _channel
         .invokeMethod<Object?>('setTorch', {'enabled': enabled})
         .then((status) {
@@ -109,10 +186,12 @@ class TorchService {
         _lastFailure = null;
         return;
       }
+      _sessionErrors++;
       if (s == _lastFailure) return;
       _lastFailure = s;
       AppLogger.w('Torch', 'setTorch($enabled) returned "$s"');
     }).catchError((Object e) {
+      _sessionErrors++;
       final s = 'exception:$e';
       if (s == _lastFailure) return;
       _lastFailure = s;

@@ -45,6 +45,10 @@ import AVFoundation
                 let args = call.arguments as? [String: Any]
                 let level = args?["level"] as? Double ?? 0
                 result(self.setTorchLevel(level))
+            case "torchTelemetry":
+                let args = call.arguments as? [String: Any]
+                let reset = args?["reset"] as? Bool ?? false
+                result(self.collectTorchTelemetry(reset: reset))
             default:
                 result(FlutterMethodNotImplemented)
             }
@@ -52,6 +56,28 @@ import AVFoundation
 
         GeneratedPluginRegistrant.register(with: self)
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    }
+
+    // issue-128: torch lead latency telemetry and stuck-state counter.
+    // Pure observation; does not alter torch behaviour.
+    private var torchLatenciesMs: [Double] = []
+    private var torchStuckCount: Int = 0
+    private var torchCallCount: Int = 0
+
+    private func collectTorchTelemetry(reset: Bool) -> [String: Any] {
+        let lats = torchLatenciesMs
+        let stuck = torchStuckCount
+        let calls = torchCallCount
+        if reset {
+            torchLatenciesMs.removeAll(keepingCapacity: true)
+            torchStuckCount = 0
+            torchCallCount = 0
+        }
+        return [
+            "latencies_ms": lats,
+            "stuck": stuck,
+            "calls": calls,
+        ]
     }
 
     /// Torch at `level` 0–1 (issue-119); 0 = off. Same status strings as
@@ -62,11 +88,20 @@ import AVFoundation
               device.hasTorch else {
             return "no_flash_camera"
         }
+        torchCallCount += 1
+        let t0 = ProcessInfo.processInfo.systemUptime
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
             let l = Float(min(max(level, 0.01), 1.0))
             try device.setTorchModeOn(level: min(l, AVCaptureDevice.maxAvailableTorchLevel))
+            let dtMs = (ProcessInfo.processInfo.systemUptime - t0) * 1000.0
+            if dtMs >= 0 && dtMs <= 2000 && torchLatenciesMs.count < 500 {
+                torchLatenciesMs.append(dtMs)
+            }
+            if device.torchMode != .on {
+                torchStuckCount += 1
+            }
             return "ok"
         } catch {
             return "error:\(error.localizedDescription)"
@@ -85,10 +120,23 @@ import AVFoundation
               device.hasTorch else {
             return "no_flash_camera"
         }
+        let trackTel = enabled || torchCallCount > 0
+        if trackTel { torchCallCount += 1 }
+        let t0 = ProcessInfo.processInfo.systemUptime
         do {
             try device.lockForConfiguration()
             device.torchMode = enabled ? .on : .off
             device.unlockForConfiguration()
+            if trackTel {
+                let dtMs = (ProcessInfo.processInfo.systemUptime - t0) * 1000.0
+                if dtMs >= 0 && dtMs <= 2000 && torchLatenciesMs.count < 500 {
+                    torchLatenciesMs.append(dtMs)
+                }
+                let expected: AVCaptureDevice.TorchMode = enabled ? .on : .off
+                if device.torchMode != expected {
+                    torchStuckCount += 1
+                }
+            }
             return "ok"
         } catch {
             return "error:\(error.localizedDescription)"

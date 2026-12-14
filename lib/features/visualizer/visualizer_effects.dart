@@ -21,6 +21,7 @@ import '../../audio/phase_source_selector.dart';
 import '../../audio/show_clock.dart';
 import '../../audio/density_heard.dart';
 import '../../audio/pulse_state.dart';
+import '../../audio/pulse_v2_engine.dart';
 import '../../audio/heard_gate.dart';
 import '../../audio/section_level.dart';
 import '../../audio/beat_presence.dart';
@@ -43,6 +44,7 @@ import 'swap_cadence.dart';
 import 'timing/beat_scheduler_gate.dart';
 import 'visual_safety_seam.dart';
 import 'flash_fade.dart';
+import 'flash_punch.dart';
 import 'pulse_ring_plan.dart';
 import 'flash_stride.dart';
 import 'visual_state_machine.dart';
@@ -489,7 +491,10 @@ class SwapEffect extends VisualizerEffect {
   /// a clock that already ran (memory-pressure eviction) must not report the
   /// clock's old resumes and flips as fresh coast_end / antiphase_flip /
   /// pr_flip events.
-  SwapEffect({ShowClock? clock}) : _clock = clock ?? ShowClock() {
+  SwapEffect({ShowClock? clock, SectionLevel? sectionLevel})
+      : _clock = clock ?? ShowClock(),
+        _sectionLevel = sectionLevel ?? SectionLevel(),
+        _ownsSectionLevel = sectionLevel == null {
     _barResumes = _clock.barCadence.resumes;
     _apFlips = _clock.antiphase.flips;
     _prFlips = _clock.phaseResolver.flips;
@@ -535,7 +540,8 @@ class SwapEffect extends VisualizerEffect {
 
   // ── Section intensity → colour jump (sl_jump, 2026-09-26) ─────────────────
   // Only telemetry since 63f72239: every swap is a clean cut (no blend).
-  final SectionLevel _sectionLevel = SectionLevel();
+  final SectionLevel _sectionLevel;
+  final bool _ownsSectionLevel;
   ({JumpSize size, bool hard, bool enabled})? _hostJump;
 
   bool get _jumpFromHost => followerMode && _hostJump != null;
@@ -3859,7 +3865,7 @@ class SwapEffect extends VisualizerEffect {
     gridFlipFloor.reset();
     basicShow.reset(); groupBasicShow = null; groupBasicTime = null;
     _showingA = true;
-    _sectionLevel.reset();
+    if (_ownsSectionLevel) _sectionLevel.reset();
     _hostJump = null;
     _lastShadowStride = 0;
     _beatPresence.reset();
@@ -4070,10 +4076,35 @@ class PulseEffectV2 extends VisualizerEffect {
   final PulseRingPlanner _plan = PulseRingPlanner();
   bool get adaptActive => _sharp && _plan.enabled;
 
+  // Hybrid core + phase-clocked rings (issue-129, dark `pe_v2`, `pe_v2_bg`).
+  final PulseV2Engine _v2 = PulseV2Engine();
+  bool get v2Active => _v2.enabled;
+
+  @visibleForTesting
+  PulseV2Engine get debugV2Engine => _v2;
+
+  // Palette-change caches for zero-alloc 120 Hz _paintV2().
+  int _v2CachedAArgb = -1;
+  int _v2CachedBArgb = -1;
+  double _v2MaxBgMix = 0.0;
+  bool _v2IsSaturatedRedB = false;
+  Color _v2SafeB = const Color(0xFFFFFFFF);
+
   /// Telemetry (issue-118): the newest ring's lifetime (ms) and strength
   /// (0–1), read by the show log right after a `pu` event. 0 when none.
-  int get lastRingLifeMs => _waves.isEmpty ? 0 : _waves.last.lifetimeMs;
-  double get lastRingStrength => _waves.isEmpty ? 0 : _waves.last.strength;
+  int get lastRingLifeMs {
+    if (_v2.enabled) {
+      return _v2.rings.isEmpty ? 0 : _v2.rings.last.lifeMs.round();
+    }
+    return _waves.isEmpty ? 0 : _waves.last.lifetimeMs;
+  }
+
+  double get lastRingStrength {
+    if (_v2.enabled) {
+      return _v2.rings.isEmpty ? 0 : _v2.rings.last.alpha0;
+    }
+    return _waves.isEmpty ? 0 : _waves.last.strength;
+  }
 
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
@@ -4094,6 +4125,7 @@ class PulseEffectV2 extends VisualizerEffect {
       _peStrideHoldMs = peHold.round().clamp(0, 20000);
     }
     _plan.applyRemoteConfig(cfg);
+    _v2.applyRemoteConfig(cfg);
     _centroidLerp = (cfg['pe_centroid_lerp']  as num?)?.toDouble() ?? _centroidLerp;
     _impactDecayK = (cfg['pe_impact_decay_k'] as num?)?.toDouble() ?? _impactDecayK;
     _speed        = (cfg['pe_speed']     as num?)?.toDouble() ?? _speed;
@@ -4114,6 +4146,36 @@ class PulseEffectV2 extends VisualizerEffect {
   void onMusicalFrame(MusicalFrame frame, VisualizerSettings settings) {
     _centroid += (frame.spectralCentroid - _centroid) * _centroidLerp;
     _subBass += (frame.subBass - _subBass) * 0.10;
+
+    if (_v2.enabled) {
+      final bArgb = (settings.customColor2 ?? _lastColorB).toARGB32();
+      if (bArgb != _v2CachedBArgb) {
+        _v2IsSaturatedRedB = PulseV2Engine.isSaturatedRed(bArgb);
+      }
+      final emitted = _v2.onFrame(
+        nowMs: frame.nowMs,
+        isSilent: frame.isSilent,
+        isConfidentPulse: frame.isConfidentPulse,
+        bpmConfidence: frame.bpmConfidence,
+        bpm: frame.bpm,
+        beatEdge: frame.beatEdge,
+        downbeatEdge: frame.downbeatEdge,
+        dropEdge: frame.dropEdge,
+        isAccentBeat: frame.isAccentBeat,
+        isSecondaryAccent: frame.isSecondaryAccent,
+        beatIdx: frame.beatIdx,
+        beatPhase: frame.beatPhase,
+        section: frame.section,
+        energy: frame.energy,
+        saturatedRedB: _v2IsSaturatedRedB,
+        allowBeatIdxStep: frame.isHostBeat,
+      );
+      if (emitted) {
+        BetaTelemetryService.onColorSwap();
+        emitVisualEvent('pu', frame.leadMs);
+      }
+      return;
+    }
 
     if (frame.isSilent) return;
 
@@ -4372,6 +4434,58 @@ class PulseEffectV2 extends VisualizerEffect {
 
   @override
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
+    if (_v2.enabled) {
+      final bArgb = (settings.customColor2 ?? _lastColorB).toARGB32();
+      if (bArgb != _v2CachedBArgb) {
+        _v2IsSaturatedRedB = PulseV2Engine.isSaturatedRed(bArgb);
+      }
+      final silent = a.raw.rms < 0.005;
+      final locked = a.beatClockState != BeatConfidence.searching;
+      final edge = !silent &&
+          _anticipator.step(
+            msToNextBeat: a.msToNextBeat,
+            nowMs: nowMs.toDouble(),
+            locked: locked,
+            reactiveEdge: beatTrigger(a),
+          );
+      final confident = !silent && locked && a.bpmConfidence >= 0.30 && !a.isFallbackPulse;
+      final downbeat = edge && a.isDownbeat && a.bpmConfidence >= 0.35;
+      final hasAp = a.accentCycle > 0 && a.accentPhase >= 0;
+      final isAccent = hasAp ? (edge && a.accentPhase == 0) : downbeat;
+      final bpb = a.beatsPerBar > 0 ? a.beatsPerBar : 4;
+      final isSecondary = hasAp
+          ? (edge && a.accentCycle >= 4 && a.accentCycle.isEven && a.accentPhase == a.accentCycle ~/ 2)
+          : (edge && !downbeat && bpb == 4 && a.beatInBar == 2);
+      final beatIdx = a.barIndex >= 0 && a.beatInBar >= 0
+          ? a.barIndex * bpb + a.beatInBar
+          : -1;
+      final emitted = _v2.onFrame(
+        nowMs: nowMs,
+        isSilent: silent,
+        isConfidentPulse: confident,
+        bpmConfidence: a.bpmConfidence,
+        bpm: a.bpm,
+        beatEdge: edge,
+        downbeatEdge: downbeat,
+        dropEdge: !silent && a.isDropEdge,
+        isAccentBeat: isAccent,
+        isSecondaryAccent: isSecondary,
+        beatIdx: beatIdx,
+        beatPhase: a.beatPhase,
+        section: DynRate.normal,
+        energy: a.energyLevel,
+        saturatedRedB: _v2IsSaturatedRedB,
+      );
+      if (emitted) {
+        BetaTelemetryService.onColorSwap();
+        emitVisualEvent(
+          'pu',
+          edge && _anticipator.lastFireAnticipated ? _anticipator.leadMs : 0,
+        );
+      }
+      return;
+    }
+
     if (a.raw.rms < 0.005) return;
 
     if (_sharp) {
@@ -4477,6 +4591,10 @@ class PulseEffectV2 extends VisualizerEffect {
     _lastColorB = b;
     final seamNowMs =
         safetyClockMs?.call() ?? (_paintClockMs += deltaTimeMs.round());
+    if (_v2.enabled) {
+      _paintV2(c, s, a, b, deltaTimeMs, seamNowMs);
+      return;
+    }
     if (_sharp) {
       _paintSharp(c, s, a, b, deltaTimeMs, seamNowMs);
       return;
@@ -4630,8 +4748,90 @@ class PulseEffectV2 extends VisualizerEffect {
     _ringPaint.style = PaintingStyle.fill;
   }
 
+  /// Pulse v2 (issue-129, dark `pe_v2`): always-visible core + phase-clocked
+  /// rings landing at `R_max = 0.47 * S` and fading cleanly. Zero per-frame
+  /// allocations: luminance/red caches recompute only when palette A or B changes.
+  void _paintV2(
+    Canvas c,
+    Size s,
+    Color a,
+    Color b,
+    double deltaTimeMs,
+    int seamNowMs,
+  ) {
+    final aArgb = a.toARGB32();
+    final bArgb = b.toARGB32();
+    if (aArgb != _v2CachedAArgb || bArgb != _v2CachedBArgb) {
+      _v2CachedAArgb = aArgb;
+      _v2CachedBArgb = bArgb;
+      _v2SafeB = FlashLimiter.clampSafeRed(b);
+      _v2IsSaturatedRedB = PulseV2Engine.isSaturatedRed(bArgb);
+      _v2MaxBgMix = PulseV2Engine.maxSafeBgMix(aArgb, _v2SafeB.toARGB32());
+    }
+
+    final stepMs = deltaTimeMs.clamp(0.0, 100.0);
+    _v2.advanceRender(stepMs);
+
+    // 1. Background: pure colour A by default; subtle A->B pulse only when
+    // pe_v2_bg = 1, strictly clamped to WCAG |Delta L| < 0.08.
+    final rawMix = _v2.bgMix;
+    final clampedMix = rawMix > _v2MaxBgMix ? _v2MaxBgMix : rawMix;
+    final wantedBg =
+        clampedMix > 0.001 ? (Color.lerp(a, _v2SafeB, clampedMix) ?? a) : a;
+    _bgPaint.color = safetySeam.admitScreenColor(wantedBg, seamNowMs);
+    c.drawRect(Offset.zero & s, _bgPaint);
+
+    final center = Offset(s.width * 0.5, s.height * 0.5);
+    final shortSide = s.shortestSide;
+    _ringPaint
+      ..shader = null
+      ..maskFilter = null;
+
+    // 2. Active rings (<= 3, plain indexed loop, zero allocations).
+    final rings = _v2.rings;
+    final now = _v2.renderNowMs;
+    for (var i = 0; i < rings.length; i++) {
+      final ring = rings[i];
+      final u = ring.progress(now);
+      if (u >= 1.0) continue;
+      final alpha = ring.alpha(u);
+      final strokeW = ring.widthNorm(u) * shortSide;
+      if (alpha <= 0.005 || strokeW <= 0.5) continue;
+      final r = ring.radiusNorm(u) * shortSide;
+      _ringPaint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeW
+        ..color = _v2SafeB.withValues(alpha: alpha);
+      c.drawCircle(center, r, _ringPaint);
+    }
+
+    // 3. Silence resting ring (0.6 * R_max, alpha 0.4).
+    if (_v2.hasRestingRing) {
+      final restW = PulseV2Engine.restingRingWidth * shortSide;
+      if (restW > 0.5) {
+        _ringPaint
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = restW
+          ..color = _v2SafeB.withValues(alpha: PulseV2Engine.restingRingAlpha);
+        c.drawCircle(
+          center,
+          PulseV2Engine.restingRingRadius * shortSide,
+          _ringPaint,
+        );
+      }
+    }
+
+    // 4. Always-visible core (painted last so it stays crisp over emerging rings).
+    final coreR = _v2.coreRadiusNorm * shortSide;
+    _ringPaint
+      ..style = PaintingStyle.fill
+      ..color = _v2SafeB;
+    c.drawCircle(center, coreR, _ringPaint);
+  }
+
   @override
   void reset() {
+    _v2.reset();
     _sharpBeatInBar = -1;
     _sharpBeatCount = 0;
     _sharpDropLeft = 0;
@@ -5170,20 +5370,45 @@ class FlashEffect extends VisualizerEffect {
   // torch, which the screen reports through [setTorchDimmable]. Without one
   // the on/off behaviour above stays.
   final FlashFade _fade = FlashFade();
+  // Concert blinder / punch envelope with precomputed step schedule
+  // (issue-128, dark `fe_punch`): works on both dimmable and ON/OFF torches.
+  final FlashPunch _punch = FlashPunch();
   bool _torchDimmable = false;
+  int _torchSteps = 1;
   double _fadeLevel = 0;
+  double? _pendingTorchLevel;
   bool _extTorchLast = false;
+
+  /// Whole-bar group inversion (issue-128): when [groupHalfSplit] is true in
+  /// punch mode, host/non-inverted fire on even bars and [groupHalfInverted]
+  /// fires on odd bars so the crowd union never exceeds the single-device rate.
+  bool groupHalfSplit = false;
+  bool groupHalfInverted = false;
+  int _punchBarIndex = 0;
+  int _extPunchBeats = 0;
+  int _extBeatPos = -1;
+  // Peak-hold band accumulators between beat edges so an anticipated beat edge
+  // (ShowClock leadMs) still captures the full kick/clap transient that lands
+  // ~70 ms after the edge.
+  int _pendingBandPos = -1;
+  double _pendingLowPeak = 0.0;
+  double _pendingHighPeak = 0.0;
 
   int _lastAttackMs = -1;
 
-  /// The torch bit a group host sends (issue-119). Legacy: the torch state.
-  /// Fade mode: true only for the first 350 ms after each attack — the fade
-  /// rarely reaches 0 between beats, so the torch state alone would give the
-  /// followers no edge to start their own fade on. 350 ms > the seam's
-  /// 334 ms floor, so a legacy follower (flag off) can also turn off again;
-  /// < the 400 ms attack gap, so every attack is a new edge. The inverted
-  /// half fades from the host's falling edge, 350 ms later (not opposite).
+  /// 4-bit accent position mask to broadcast in `syncTick` byte 75 (issue-128).
+  int get syncAccentMask => punchActive ? _punch.accentMask : 0;
+
+  /// The torch bit a group host sends (issue-119 / issue-128).
+  /// Punch mode: true for 340 ms after each attack (> 334 ms legacy safety
+  /// floor, < 360 ms punch floor) so both punch and legacy clients see a clean
+  /// rising and falling edge.
   bool get syncTorchBit {
+    if (punchActive) {
+      return _lastAttackMs >= 0 &&
+          _lastFrameMs >= _lastAttackMs &&
+          _lastFrameMs - _lastAttackMs < 340;
+    }
     if (!fadeActive) return active;
     return _screenOn &&
         _lastAttackMs >= 0 &&
@@ -5191,14 +5416,133 @@ class FlashEffect extends VisualizerEffect {
         _lastFrameMs - _lastAttackMs < 350;
   }
 
+  /// True while the issue-128 punch mode drives the torch (dark `fe_punch`).
+  bool get punchActive => _punch.enabled;
+
   /// True while the fade mode drives the torch (flag on AND dimmable torch).
-  bool get fadeActive => _fade.enabled && _torchDimmable;
+  bool get fadeActive => !punchActive && _fade.enabled && _torchDimmable;
 
   /// The screen reports whether the torch can be dimmed (issue-119).
-  void setTorchDimmable(bool v) => _torchDimmable = v;
+  void setTorchDimmable(bool v) {
+    _torchDimmable = v;
+    _torchSteps = v ? 8 : 1;
+  }
 
-  /// Torch level 0–1 for this frame: the fade level in fade mode, else 1 / 0.
-  double get torchLevel => fadeActive ? _fadeLevel : (_screenOn ? 1.0 : 0.0);
+  /// The screen reports the exact hardware torch level steps (issue-128).
+  void setTorchLevelSteps(int steps) {
+    _torchSteps = steps < 1 ? 1 : steps;
+    _torchDimmable = _torchSteps > 1;
+  }
+
+  /// Torch level 0–1 for this frame.
+  double get torchLevel => punchActive
+      ? _punch.currentLevel
+      : (fadeActive ? _fadeLevel : (_screenOn ? 1.0 : 0.0));
+
+  /// Take the latest scheduled torch level change (issue-128), or null when no
+  /// native torch call is needed. Consumes the pending value.
+  double? takePendingTorchLevel() {
+    final l = _pendingTorchLevel;
+    _pendingTorchLevel = null;
+    return l;
+  }
+
+  /// Advance the precomputed punch step schedule from the render ticker
+  /// (issue-128). Returns the new torch level ONLY when a step boundary was
+  /// crossed; null otherwise (zero native calls between steps).
+  double? tickPunchSchedule(int nowMs) {
+    if (!punchActive) return null;
+    final step = _punch.advance(nowMs);
+    if (step != null) {
+      _screenOn = step > 0;
+      active = _screenOn;
+      _pendingTorchLevel = step;
+    }
+    return takePendingTorchLevel();
+  }
+
+  void _tickPunch(int nowMs) {
+    if (!punchActive) return;
+    final step = _punch.advance(nowMs);
+    if (step != null) {
+      _screenOn = step > 0;
+      _pendingTorchLevel = step;
+    }
+  }
+
+  void _punchBeat(
+    int nowMs, {
+    required double bpm,
+    required bool downbeat,
+    required bool drop,
+    double lowBand = 0.0,
+    double highBand = 0.0,
+    bool hasBandData = false,
+    FlashSection section = FlashSection.normal,
+    double leadMs = 0,
+    int? externalAccentMask,
+    int? beatIdx,
+  }) {
+    // When no shared conductor mask is supplied (legacy onAnalyzedAudio path),
+    // commit the previous beat's locally accumulated transient peak.
+    if (externalAccentMask == null && hasBandData && _pendingBandPos >= 0) {
+      _punch.accent.onBeat(
+        pos: _pendingBandPos,
+        lowEnergy: _pendingLowPeak,
+        highEnergy: _pendingHighPeak,
+      );
+    }
+
+    if (beatIdx != null && beatIdx >= 0) {
+      _punchBarIndex = beatIdx ~/ 4;
+    } else if (downbeat && _lastAttackMs >= 0) {
+      _punchBarIndex++;
+    }
+    final decision = _punch.evaluateBeat(
+      bpm: bpm,
+      downbeat: downbeat,
+      section: drop ? FlashSection.drop : section,
+      externalAccentMask: externalAccentMask,
+      beatIdx: beatIdx,
+    );
+
+    // Start peak-holding this beat's slot for the coming beat window (legacy).
+    if (externalAccentMask == null && hasBandData) {
+      _pendingBandPos = downbeat
+          ? 0
+          : (_pendingBandPos >= 0 ? (_pendingBandPos + 1) % 4 : 0);
+      _pendingLowPeak = lowBand;
+      _pendingHighPeak = highBand;
+    }
+
+    if (!decision.hit && !drop) return;
+    if (!_punch.gapOk(nowMs) ||
+        !safetySeam.admitTorchToggle(nowMs, minGapMs: _punch.minGapMs)) {
+      return;
+    }
+    _lastAttackMs = nowMs;
+    _lastToggleMs = nowMs;
+    _togglePending = false;
+    final emitLocal = !groupHalfSplit ||
+        (groupHalfInverted ? _punchBarIndex.isOdd : _punchBarIndex.isEven);
+    if (emitLocal) {
+      final lvl = _punch.attack(
+        nowMs,
+        deviceSteps: _torchSteps,
+        bpm: bpm,
+        beatsToNext: decision.beatsToNext,
+        energy: _energy,
+        downbeat: downbeat,
+        drop: drop,
+        isAccent: decision.isAccent,
+      );
+      _pendingTorchLevel = lvl;
+      _screenOn = true;
+      _dropFlash = drop;
+    }
+    BetaTelemetryService.onColorSwap();
+    emitVisualEvent('fx', leadMs);
+  }
 
   /// Fade mode, once per frame: the torch is "on" while the fade is above 0.
   void _tickFade(int nowMs) {
@@ -5251,6 +5595,21 @@ class FlashEffect extends VisualizerEffect {
 
   /// A frame without a trusted pulse (not silence).
   void _onNoPulse(int nowMs) {
+    if (punchActive) {
+      // issue-128: 1–2 s grace without blind keep-alive toggling, then OFF.
+      final inGrace = _punch.noPulseGraceMs > 0 &&
+          _lastConfidentMs >= 0 &&
+          nowMs >= _lastConfidentMs &&
+          nowMs - _lastConfidentMs < _punch.noPulseGraceMs;
+      if (!inGrace) {
+        _forceOff(nowMs);
+      } else {
+        _dropFlash = false;
+        _togglePending = false;
+        active = _screenOn;
+      }
+      return;
+    }
     final inGrace = _noPulseGraceMs > 0 &&
         _lastConfidentMs >= 0 &&
         nowMs >= _lastConfidentMs &&
@@ -5303,6 +5662,7 @@ class FlashEffect extends VisualizerEffect {
     _anticipator.applyRemoteConfig(cfg);
     _stride.applyRemoteConfig(cfg);
     _fade.applyRemoteConfig(cfg);
+    _punch.applyRemoteConfig(cfg);
     _trustConfMin =
         ((cfg['fe_trust_conf_min'] as num?)?.toDouble() ?? _trustConfMin)
             .clamp(0.0, 0.9);
@@ -5314,6 +5674,9 @@ class FlashEffect extends VisualizerEffect {
   void _forceOff(int nowMs) {
     _fade.off();
     _fadeLevel = 0;
+    if (_punch.off()) {
+      _pendingTorchLevel = 0.0;
+    }
     if (_screenOn) {
       _screenOn = false;
       _lastToggleMs = nowMs;
@@ -5331,6 +5694,7 @@ class FlashEffect extends VisualizerEffect {
     final nowMs = frame.nowMs;
     final dt = _lastFrameMs == 0 ? 0 : (nowMs - _lastFrameMs).clamp(0, 250);
     _lastFrameMs = nowMs;
+    _tickPunch(nowMs);
     _tickFade(nowMs);
 
     if (frame.isSilent) {
@@ -5355,6 +5719,34 @@ class FlashEffect extends VisualizerEffect {
     }
     _lastConfidentMs = nowMs;
 
+    if (punchActive) {
+      final hasBands = frame.lowBand > 0.0 || frame.highBand > 0.0;
+      if (frame.beatEdge || frame.dropEdge) {
+        final flashSection = switch (frame.section) {
+          DynRate.quiet => FlashSection.quiet,
+          DynRate.normal => FlashSection.normal,
+          DynRate.drop => FlashSection.drop,
+        };
+        _punchBeat(
+          nowMs,
+          bpm: frame.bpm,
+          downbeat: frame.downbeatEdge,
+          drop: frame.dropEdge,
+          lowBand: frame.lowBand,
+          highBand: frame.highBand,
+          hasBandData: hasBands,
+          section: flashSection,
+          leadMs: frame.leadMs,
+          externalAccentMask: frame.hasSharedAccent ? frame.accentMask : null,
+          beatIdx: frame.beatIdx >= 0 ? frame.beatIdx : null,
+        );
+      } else if (!frame.hasSharedAccent && hasBands && _pendingBandPos >= 0) {
+        if (frame.lowBand > _pendingLowPeak) _pendingLowPeak = frame.lowBand;
+        if (frame.highBand > _pendingHighPeak) _pendingHighPeak = frame.highBand;
+      }
+      active = _screenOn;
+      return;
+    }
     if (fadeActive) {
       if (frame.beatEdge || frame.dropEdge) {
         _fadeBeat(nowMs,
@@ -5439,7 +5831,68 @@ class FlashEffect extends VisualizerEffect {
   /// Apply an external host torch state (e.g. from group `syncTick`) through
   /// the local un-bypassable toggle floor (`>= 334 ms` / `<= 3 Hz`).
   /// Returns true only when the torch state actually changed.
-  bool applyExternalTorchState(bool wantedOn, int nowMs) {
+  bool applyExternalTorchState(
+    bool wantedOn,
+    int nowMs, {
+    bool split = false,
+    bool inverted = false,
+    bool downbeat = false,
+    double bpm = 120.0,
+    double? energy,
+    int accentMask = 0,
+    int? hostBeatIdx,
+  }) {
+    if (punchActive) {
+      final rising = wantedOn && !_extTorchLast;
+      _extTorchLast = wantedOn;
+      _tickPunch(nowMs);
+      if (!rising) {
+        active = _screenOn;
+        return false;
+      }
+      if (hostBeatIdx != null && hostBeatIdx >= 0) {
+        // Align bar index and 4-beat mask slot directly to ShowClock.pos
+        // from syncTick [100..102) so dropped UDP packets never desync Flash.
+        _punchBarIndex = hostBeatIdx ~/ 4;
+        _extBeatPos = hostBeatIdx % 4;
+        _extPunchBeats = _extBeatPos + 1;
+      } else {
+        if ((downbeat && _extPunchBeats > 0) || _extPunchBeats >= 4) {
+          _punchBarIndex++;
+          _extPunchBeats = 0;
+        }
+        _extBeatPos =
+            downbeat ? 0 : (_extBeatPos >= 0 ? (_extBeatPos + 1) % 4 : 0);
+        _extPunchBeats++;
+      }
+      if (split && (inverted ? _punchBarIndex.isEven : _punchBarIndex.isOdd)) {
+        active = _screenOn;
+        return false;
+      }
+      if (!_punch.gapOk(nowMs) ||
+          !safetySeam.admitTorchToggle(nowMs, minGapMs: _punch.minGapMs)) {
+        active = _screenOn;
+        return false;
+      }
+      final mask = accentMask & 0x0F;
+      final beatsNext = mask != 0
+          ? (AccentSelector.beatsToNextInMask(_extBeatPos, mask) ?? 2)
+          : _punch.fallbackStrideFor(bpm);
+      final lvl = _punch.attack(
+        nowMs,
+        deviceSteps: _torchSteps,
+        bpm: bpm,
+        beatsToNext: beatsNext,
+        energy: energy ?? _energy,
+        downbeat: downbeat,
+        isAccent: mask != 0,
+      );
+      _pendingTorchLevel = lvl;
+      _screenOn = true;
+      _lastToggleMs = nowMs;
+      active = true;
+      return true;
+    }
     if (fadeActive) {
       // Fade mode: the host's rising edge starts a local fade; the falling
       // edge is the host's fade ending and needs nothing.
@@ -5504,6 +5957,7 @@ class FlashEffect extends VisualizerEffect {
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
     final dt = _lastFrameMs == 0 ? 0 : (nowMs - _lastFrameMs).clamp(0, 250);
     _lastFrameMs = nowMs;
+    _tickPunch(nowMs);
     _tickFade(nowMs);
 
     // Silence watchdog: when the music stops, decay energy and after 1.5 s
@@ -5512,12 +5966,8 @@ class FlashEffect extends VisualizerEffect {
       _energy += (0.0 - _energy) * 0.06;
       _silentMs += dt;
       if (_silentMs > 1500) _lastConfidentMs = -1;
-      if (_silentMs > 1500 && _screenOn) {
-        _screenOn = false;
-        _fade.off();
-        _fadeLevel = 0;
-        _lastToggleMs = nowMs;
-        safetySeam.recordTorchToggle(nowMs);
+      if (_silentMs > 1500 && (_screenOn || _punch.currentLevel > 0)) {
+        _forceOff(nowMs);
       }
       active = _screenOn;
       return;
@@ -5560,6 +6010,30 @@ class FlashEffect extends VisualizerEffect {
       _lastConfidentMs = nowMs;
       final flashLeadMs =
           _anticipator.lastFireAnticipated ? _anticipator.leadMs : 0.0;
+      if (punchActive) {
+        final bands = a.raw.bands;
+        final lo = bands.length >= 2
+            ? ((bands[0] + bands[1]) * 0.5).clamp(0.0, 1.0)
+            : (bands.isNotEmpty ? bands[0].clamp(0.0, 1.0) : 0.0);
+        final hi = bands.length >= 5
+            ? (0.45 * bands[3] + 0.45 * bands[4] + 0.10 * (bands.length >= 6 ? bands[5] : 0.0))
+                .clamp(0.0, 1.0)
+            : 0.0;
+        _punchBeat(
+          nowMs,
+          bpm: a.bpm,
+          downbeat: a.isDownbeat &&
+              a.beatClockState != BeatConfidence.searching &&
+              a.bpmConfidence >= 0.35,
+          drop: a.isDropEdge,
+          lowBand: lo,
+          highBand: hi,
+          hasBandData: bands.length >= 2,
+          leadMs: flashLeadMs,
+        );
+        active = _screenOn;
+        return;
+      }
       if (fadeActive) {
         _fadeBeat(nowMs,
             bpm: a.bpm,
@@ -5670,8 +6144,16 @@ class FlashEffect extends VisualizerEffect {
     _beatCount = 0;
     _stride.reset();
     _fade.reset();
+    _punch.reset();
     _fadeLevel = 0;
+    _pendingTorchLevel = null;
     _extTorchLast = false;
+    _punchBarIndex = 0;
+    _extPunchBeats = 0;
+    _extBeatPos = -1;
+    _pendingBandPos = -1;
+    _pendingLowPeak = 0.0;
+    _pendingHighPeak = 0.0;
     _lastAttackMs = -1;
     _lastToggleMs = 0;
     _lastFrameMs = 0;

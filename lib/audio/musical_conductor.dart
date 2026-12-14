@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
+import 'accent_selector.dart';
 import 'audio_analyzer.dart' show AnalyzedAudio;
 import 'beat_clock.dart' show BeatConfidence;
 import 'effect_beat_grid.dart';
 import 'noise_floor_gate.dart';
 import 'pulse_state.dart';
+import 'section_level.dart';
 import 'show_clock.dart';
 
 /// Immutable per-frame musical snapshot produced by [MusicalConductor] and
@@ -21,6 +23,10 @@ class MusicalFrame {
   final double barPhase;
   final double energy;
   final double subBass;
+  /// Low-band (kick) and mid-high-band (clap/snare) energies for dual-band
+  /// accent selection (issue-128). Default 0.0 for legacy/test callers.
+  final double lowBand;
+  final double highBand;
   final double spectralCentroid;
   final double brightnessEnv;
 
@@ -28,6 +34,40 @@ class MusicalFrame {
   /// with `shc_enabled`, else 0. Effects report it with their visual event
   /// so the hearing probe does not read a correctly early event as late.
   final double leadMs;
+
+  /// Monotonic bar-aligned beat index (`0` = downbeat, `-1` = unknown).
+  /// Sourced from `ShowClock.pos` (solo/host) or host `syncTick` (client).
+  final int beatIdx;
+
+  /// Continuous beat phase `[0, 1)` (`0.0` = on beat), derived from
+  /// `ShowClock.beatPhaseAt` when leading or host `syncTick` in group mode.
+  final double beatPhase;
+
+  /// Clamped `[0, 1]` BPM confidence for effect-local loss/recovery hysteresis.
+  final double bpmConfidence;
+
+  /// Bar-level section rate (`quiet / normal / drop`) from the shared
+  /// [SectionLevel] (or host `syncTick` in group mode).
+  final DynRate section;
+
+  /// Shared 4-bit accent position mask (`0..15`) from the dual-band
+  /// [AccentSelector] (Flash `fe_punch` + Pulse v2 `pe_v2`). `0` = no standout.
+  final int accentMask;
+
+  /// True when [accentMask] was produced by [MusicalConductor]'s shared
+  /// [AccentSelector] (false for standalone test/legacy [MusicalFrame]s).
+  final bool hasSharedAccent;
+
+  /// Primary accent beat from the shared dual-band [AccentSelector]
+  /// (`(accentMask & (1 << pos)) != 0` when mask != 0, else `downbeatEdge`;
+  /// or host wire bit in group mode).
+  final bool isAccentBeat;
+
+  /// Secondary accent beat (beat 3 in 4/4 when `accentMask == 0`).
+  final bool isSecondaryAccent;
+
+  /// True when this frame's beat grid came from a Group Mode host `syncTick`.
+  final bool isHostBeat;
 
   const MusicalFrame({
     required this.nowMs,
@@ -40,9 +80,20 @@ class MusicalFrame {
     required this.barPhase,
     required this.energy,
     required this.subBass,
+    this.lowBand = 0.0,
+    this.highBand = 0.0,
     required this.spectralCentroid,
     required this.brightnessEnv,
     this.leadMs = 0,
+    this.beatIdx = -1,
+    this.beatPhase = 0.0,
+    this.bpmConfidence = 0.0,
+    this.section = DynRate.normal,
+    this.accentMask = 0,
+    this.hasSharedAccent = false,
+    this.isAccentBeat = false,
+    this.isSecondaryAccent = false,
+    this.isHostBeat = false,
   });
 }
 
@@ -67,6 +118,18 @@ class MusicalConductor {
   /// [ShowClock] — Basic's own chain, phase trackers and anti-phase test
   /// included. Precedence over [EffectBeatGrid].
   ShowClock? showClock;
+
+  /// issue-129: single shared [SectionLevel] owned by VisualizerScreen (same
+  /// pattern as [showClock]). Ticked here only when Basic is not on screen and
+  /// `!hostBeats`, so Basic <-> Pulse switches keep one continuous 30 s EMA.
+  SectionLevel? sectionLevel;
+
+  /// Shared dual-band 4-beat accent selector for Flash (`fe_punch`) and
+  /// Pulse v2 (`pe_v2`), fed via per-beat peak hold inside [update].
+  final AccentSelector _accentSelector = AccentSelector();
+  int _pendingAccentPos = -1;
+  double _pendingLowPeak = 0.0;
+  double _pendingHighPeak = 0.0;
   int _dropPendingMs = -1;
 
   bool _enabled = false;
@@ -81,6 +144,7 @@ class MusicalConductor {
   NoiseFloorGate get noiseGate => _noiseGate;
   PulseState get pulseState => _pulseState;
   EffectBeatGrid get beatGrid => _grid;
+  AccentSelector get accentSelector => _accentSelector;
   MusicalFrame? get lastFrame => _lastFrame;
 
   /// Remote keys `mc_*` plus forwarded `calm_*` config. Clamped to safe
@@ -108,6 +172,7 @@ class MusicalConductor {
 
     _pulseState.applyRemoteConfig(cfg);
     _grid.applyRemoteConfig(cfg);
+    _accentSelector.applyRemoteConfig(cfg);
   }
 
   /// Advance conductor state for one analyzed frame at [nowMs].
@@ -128,6 +193,9 @@ class MusicalConductor {
     int nowMs, {
     bool tickClock = false,
     bool hostBeats = false,
+    DynRate? hostSection,
+    int? hostBeatIdx,
+    bool? hostAccent,
   }) {
     if (!_enabled) return null;
 
@@ -142,6 +210,20 @@ class MusicalConductor {
         a: a,
         silent: isSilent,
         leadMs: clock.standaloneLeadMs,
+      );
+    }
+    final sec = sectionLevel;
+    if (sec != null && tickClock && !hostBeats && !isSilent) {
+      final bands = a.raw.bands;
+      final bass = bands.length > 1 ? bands[0] + bands[1] : 0.0;
+      sec.onFrame(
+        nowMs: nowMs.toDouble(),
+        rawRms: a.raw.rms,
+        bassEnergy: bass,
+        onset: a.gatedOnset,
+        beatInBar: a.beatInBar,
+        beatsPerBar: a.beatsPerBar,
+        bpm: a.bpm,
       );
     }
     final clockNow = shc && clock.lastTickMs == nowMs;
@@ -233,10 +315,88 @@ class MusicalConductor {
     final rawBarPhase = (a.beatInBar + a.beatPhase) / beatsPerBar;
     final barPhase = ((rawBarPhase % 1.0) + 1.0) % 1.0;
 
+    // Monotonic beat index & continuous beat phase (unified solo + Group Mode).
+    final int beatIdx;
+    if (useClock) {
+      beatIdx = clock.pos;
+    } else if (hostBeats && hostBeatIdx != null && hostBeatIdx >= 0) {
+      beatIdx = hostBeatIdx;
+    } else if (a.barIndex >= 0 && a.beatInBar >= 0) {
+      beatIdx = a.barIndex * beatsPerBar + a.beatInBar;
+    } else {
+      beatIdx = -1;
+    }
+
+    final double beatPhase;
+    if (useClock) {
+      final shcPhase = clock.beatPhaseAt(nowMs);
+      beatPhase = shcPhase >= 0 ? shcPhase : a.beatPhase.clamp(0.0, 1.0);
+    } else if (hostBeats) {
+      beatPhase = a.beatPhase.clamp(0.0, 1.0);
+    } else {
+      final rawP =
+          a.beatClockState == BeatConfidence.locked || a.bpmConfidence >= 0.34
+          ? a.beatPhase
+          : a.flywheelPhase;
+      beatPhase = rawP.isFinite ? rawP.clamp(0.0, 1.0) : 0.0;
+    }
+
+    // Section rate: host wire value in group mode, else shared SectionLevel.
+    final resolvedSection = hostBeats && hostSection != null
+        ? hostSection
+        : (sec != null ? sec.rawDynRate : DynRate.normal);
+
     final energy = a.energyLevel.clamp(0.0, 1.0);
-    final subBass = a.raw.bands.isNotEmpty
-        ? a.raw.bands[0].clamp(0.0, 1.0)
+    final bands = a.raw.bands;
+    final subBass = bands.isNotEmpty ? bands[0].clamp(0.0, 1.0) : 0.0;
+    final lowBand = bands.length >= 2
+        ? ((bands[0] + bands[1]) * 0.5).clamp(0.0, 1.0)
+        : subBass;
+    final highBand = bands.length >= 5
+        ? (0.45 * bands[3] + 0.45 * bands[4] + 0.10 * (bands.length >= 6 ? bands[5] : 0.0))
+            .clamp(0.0, 1.0)
         : 0.0;
+
+    // Feed shared dual-band AccentSelector (peak-hold across each beat window
+    // so anticipated edges still capture the full drum transient).
+    final curAccentPos = beatIdx >= 0
+        ? (((beatIdx % 4) + 4) % 4)
+        : (downbeatEdge
+              ? 0
+              : (_pendingAccentPos >= 0 ? (_pendingAccentPos + 1) % 4 : 0));
+    if (!hostBeats && isConfidentPulse && (lowBand > 0.0 || highBand > 0.0)) {
+      if (beatEdge) {
+        if (_pendingAccentPos >= 0) {
+          _accentSelector.onBeat(
+            pos: _pendingAccentPos,
+            lowEnergy: _pendingLowPeak,
+            highEnergy: _pendingHighPeak,
+          );
+        }
+        _pendingAccentPos = curAccentPos;
+        _pendingLowPeak = lowBand;
+        _pendingHighPeak = highBand;
+      } else if (_pendingAccentPos >= 0) {
+        if (lowBand > _pendingLowPeak) _pendingLowPeak = lowBand;
+        if (highBand > _pendingHighPeak) _pendingHighPeak = highBand;
+      }
+    }
+
+    final accentMask = hostBeats ? 0 : _accentSelector.mask;
+    final isAccentBeat = hostBeats
+        ? (beatEdge && (hostAccent ?? downbeatEdge))
+        : (accentMask != 0
+              ? (beatEdge && ((accentMask & (1 << curAccentPos)) != 0))
+              : downbeatEdge);
+    final barBeatPos = useClock && clock.pos >= 0
+        ? clock.pos % beatsPerBar
+        : a.beatInBar;
+    final isSecondaryAccent = !hostBeats &&
+        accentMask == 0 &&
+        beatEdge &&
+        !downbeatEdge &&
+        beatsPerBar == 4 &&
+        barBeatPos == 2;
     final centroid = a.spectralCentroid.clamp(0.0, 1.0);
 
     // Smooth brt_env envelope: fast attack (τ 400 ms), slow release (τ 4000 ms).
@@ -275,9 +435,22 @@ class MusicalConductor {
       barPhase: barPhase,
       energy: energy,
       subBass: subBass,
+      lowBand: lowBand,
+      highBand: highBand,
       spectralCentroid: centroid,
       brightnessEnv: _smoothBrt.clamp(0.0, 1.0),
       leadMs: useClock ? clock.leadMs : 0.0,
+      beatIdx: beatIdx,
+      beatPhase: beatPhase,
+      bpmConfidence: a.bpmConfidence.isFinite
+          ? a.bpmConfidence.clamp(0.0, 1.0)
+          : 0.0,
+      section: resolvedSection,
+      accentMask: accentMask,
+      hasSharedAccent: !hostBeats,
+      isAccentBeat: isAccentBeat,
+      isSecondaryAccent: isSecondaryAccent,
+      isHostBeat: hostBeats,
     );
     _lastFrame = frame;
     return frame;
@@ -288,6 +461,10 @@ class MusicalConductor {
     _noiseGate.reset();
     _pulseState.reset();
     _grid.reset();
+    _accentSelector.reset();
+    _pendingAccentPos = -1;
+    _pendingLowPeak = 0.0;
+    _pendingHighPeak = 0.0;
     _dropPendingMs = -1;
     _lastMs = -1;
     _smoothBrt = 0.65;

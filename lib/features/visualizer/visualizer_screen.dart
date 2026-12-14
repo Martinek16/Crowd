@@ -39,6 +39,7 @@ import '../../audio/swap_scheduler.dart';
 import '../../audio/host_grid_steer.dart';
 import '../../audio/grid_descriptor.dart';
 import '../../audio/musical_conductor.dart';
+import '../../audio/section_level.dart';
 import '../../audio/show_clock.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/crash_reporter.dart';
@@ -628,8 +629,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // v0x06 (2026-07-27) extends the grid tail by 2 bytes with the host's
   // effective fire lead (gs_shared_lead). Same length-guarded trick again:
   // pre-v0x06 clients read the 20-byte descriptor and ignore the extra pair.
-  // [99] (2026-09-26): SectionLevel jump byte, same length-guarded trick.
-  static const _syncPayloadSize = 100;
+  // [99] (2026-09-26): SectionLevel jump byte (bits 0..3) + rawDynRate (bits 4..5, issue-129).
+  // [100..102) (issue-129): u16 LE ShowClock.pos (0xFFFF = unavailable), length-guarded tail.
+  static const _syncPayloadSize = 102;
+  static const int _kShowClockAccentFlag = 0x20;
   final _syncPayloadBuf = Uint8List(_syncPayloadSize);
   final _syncPayloadFloat = Float32List(4); // [BPM, BeatPhase, Conf, Energy]
   final _syncPayloadExtFloat = Float32List(2); // [msToNextBeat, flywheelPhase]
@@ -653,10 +656,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   int _syncHostTorchChangedMs = 0;
   static const int _invertHoldStaleMs = 2500;
   bool _syncHostTorchValid = false;
+  int _syncHostAccentMask = 0;
 
   // issue-123 step 4 (shc_enabled): the last syncTick's beat came from the
   // host's ShowClock (flags bit kShowClockBeatFlag). Client only.
   bool _syncHostShcBeat = false;
+  // issue-129: host's ShowClock beat index, AccentProfile beat flag, and
+  // SectionLevel rawDynRate decoded from syncTick (client only).
+  int? _syncHostBeatIdx;
+  bool? _syncHostAccent;
+  DynRate? _syncHostSection;
   // Host: the frame the conductor last ran, in the clock's time base (audio
   // or wall) and in wall time, so the payload can say where the ShowClock's
   // next beat is at its own send instant.
@@ -706,12 +715,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Shared pure-Dart musical conductor for `Pulse`, `Flow`, and `Flash` (MS-07,
   /// dark-launched under `mc_enabled`).
   late final MusicalConductor _conductor = MusicalConductor()
-    ..showClock = _showClock;
+    ..showClock = _showClock
+    ..sectionLevel = _sectionLevel;
 
   /// The show's one beat (issue-123): Basic drives it, Pulse and Flash read it
   /// under `shc_enabled`. Survives effect switches and cache evictions; reset
   /// only with the session.
   final ShowClock _showClock = ShowClock();
+
+  /// Single shared [SectionLevel] (issue-129): Basic drives it when active,
+  /// [MusicalConductor] drives it on non-Basic effects so Basic <-> Pulse
+  /// switches keep one continuous 30 s EMA baseline.
+  final SectionLevel _sectionLevel = SectionLevel();
 
   // Host's screen brightness (0..1 of OS brightness) from the latest v0x04+
   // sync tick. Group clients drive their screen to this exact level so the
@@ -1121,6 +1136,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       if (eff is SwapEffect) {
         eff.tickHostSwap(DateTime.now().millisecondsSinceEpoch);
       }
+      // issue-128: advance precomputed FlashPunch step schedule on the render
+      // ticker and invoke TorchService ONLY when crossing into a new step.
+      if (eff is FlashEffect && eff.punchActive && _shcTickWallMs > 0) {
+        final wallNow = DateTime.now().millisecondsSinceEpoch;
+        final extAudioMs =
+            _shcTickAudioMs + (wallNow - _shcTickWallMs).clamp(0, 250);
+        final stepLevel = eff.tickPunchSchedule(extAudioMs);
+        if (stepLevel != null) {
+          _applyPunchTorchLevel(stepLevel);
+        }
+      }
       // Read AFTER the grid ticks above: a grid flip applied on this vsync must
       // count as a change, or the idle throttle (basic style / silence) holds
       // it back up to _idleRepaintIntervalUs and the phone paints late.
@@ -1275,6 +1301,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _efxProbe.reset();
     _efxAudio = null;
     unawaited(_startShowLog());
+    unawaited(TorchService.resetTelemetry());
     _sessionEventLogger.start(
       effect: _appState.settings.style.name,
       palette: _lastLoggedPalette,
@@ -1340,6 +1367,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _conductor.reset();
     _showClock.reset();
     _showClock.adaptiveLead.reset();
+    _sectionLevel.reset();
     _adaptiveThresh.onThresholdChanged = (thresh, dir) {
       if (_sessionEventLogger.isStarted) {
         _sessionEventLogger.logThresholdAdaptation(
@@ -1600,6 +1628,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _grpInvertEnabled = cfgBool(cfg, 'grp_invert_enabled') ?? _grpInvertEnabled;
     _conductor.applyRemoteConfig(cfg);
     _showClock.applyRemoteConfig(cfg);
+    _sectionLevel.applyRemoteConfig(cfg);
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
     _edgeGuardEnabled = cfgBool(cfg, 'ui_edge_guard') ?? _edgeGuardEnabled;
     _holdToExitEnabled = cfgBool(cfg, 'ui_hold_exit') ?? _holdToExitEnabled;
@@ -1743,6 +1772,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'egb': cfgNum('egb_enabled'),
         'shc': cfgNum('shc_enabled'),
         'shcl': cfgNum('shc_lead_auto'),
+        'pev2': cfgNum('pe_v2'),
+        'pev2bg': cfgNum('pe_v2_bg'),
         'fenp': cfgNum('fe_no_pulse_off'),
         'fets': cfgNum('fe_torch_sync'),
         'slog': cfgNum('showlog_enabled'),
@@ -2468,6 +2499,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _lastGridUpdateMs = 0;
     _lastReceivedSequence = 0;
     _syncHostShcBeat = false;
+    _syncHostBeatIdx = null;
+    _syncHostAccent = null;
+    _syncHostSection = null;
   }
 
   /// Reset the heartbeat timeout timer (called when any packet from host is received).
@@ -3074,6 +3108,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         ),
         'cap_lat': double.parse(_lagCapLatMs.toStringAsFixed(1)),
       });
+    }
+    if (TorchService.hasSessionActivity && _sessionEventLogger.isStarted) {
+      final torchSum = await TorchService.collectSessionSummary(
+        sessionDurationMs: durationS * 1000,
+        levelSteps: _torchLevelSteps,
+      );
+      _sessionEventLogger.logTorchSummary(torchSum);
     }
     final sessionEvents = _sessionEventLogger.isStarted
         ? _sessionEventLogger.finish()
@@ -3811,8 +3852,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         widget.role == VisualizerRole.client &&
         _syncHostShcBeat &&
         _showClock.enabled;
-    final musicalFrame = _conductor.update(gated, audioNowMs,
-        tickClock: _currentEffect is! SwapEffect, hostBeats: hostBeats);
+    final musicalFrame = _conductor.update(
+      gated,
+      audioNowMs,
+      tickClock: _currentEffect is! SwapEffect,
+      hostBeats: hostBeats,
+      hostSection: _syncHostSection,
+      hostBeatIdx: _syncHostBeatIdx,
+      hostAccent: _syncHostAccent,
+    );
     _shcTickAudioMs = audioNowMs;
     _shcTickWallMs = nowMs;
     // Host: a ShowClock beat goes out on the frame it happens (one extra
@@ -3865,23 +3913,44 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             h.path, h.onset, h.regular, h.offsetMs, h.regularOffsetMs);
       }
     }
+    if (effNow is FlashEffect) {
+      effNow.groupHalfSplit =
+          widget.role != VisualizerRole.solo && _grpInvertEnabled && _invertHalfOn;
+      effNow.groupHalfInverted = _showInverted;
+    }
     if (widget.role == VisualizerRole.client &&
         _feTorchSync &&
         _syncHostTorchValid &&
         effNow is FlashEffect) {
-      // Half opposite: the other half holds the opposite state, so half the
-      // crowd is lit while the other half is dark — but only while the host
-      // is cycling. A host bit that has not changed for longer than the
-      // longest hold (silence) turns the other half OFF too.
-      final hostCycling = DateTime.now().millisecondsSinceEpoch -
-              _syncHostTorchChangedMs <
-          _invertHoldStaleMs;
-      effNow.applyExternalTorchState(
-        _showInverted
-            ? (!_syncHostTorchOn && hostCycling)
-            : _syncHostTorchOn,
-        nowMs,
-      );
+      if (effNow.punchActive) {
+        // issue-128: host sends one unified hit bit; whole-bar inversion
+        // happens inside FlashEffect so the crowd union never doubles rate.
+        effNow.applyExternalTorchState(
+          _syncHostTorchOn,
+          audioNowMs,
+          split: _grpInvertEnabled && _invertHalfOn,
+          inverted: _showInverted,
+          downbeat: analyzed.isDownbeat,
+          bpm: analyzed.bpm,
+          energy: analyzed.energyLevel,
+          accentMask: _syncHostAccentMask,
+          hostBeatIdx: _syncHostBeatIdx,
+        );
+      } else {
+        // Half opposite: the other half holds the opposite state, so half the
+        // crowd is lit while the other half is dark — but only while the host
+        // is cycling. A host bit that has not changed for longer than the
+        // longest hold (silence) turns the other half OFF too.
+        final hostCycling = DateTime.now().millisecondsSinceEpoch -
+                _syncHostTorchChangedMs <
+            _invertHoldStaleMs;
+        effNow.applyExternalTorchState(
+          _showInverted
+              ? (!_syncHostTorchOn && hostCycling)
+              : _syncHostTorchOn,
+          nowMs,
+        );
+      }
     } else if (musicalFrame != null && effNow is PulseEffectV2) {
       effNow.onMusicalFrame(musicalFrame, settings);
     } else if (musicalFrame != null && effNow is BarsEffect) {
@@ -4002,7 +4071,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // Toggle physical torch when in Flash mode — unless Settings forbids it.
     if (_currentEffect is FlashEffect) {
       final flash = _currentEffect as FlashEffect;
-      if (flash.fadeActive) {
+      if (flash.punchActive) {
+        // issue-128: precomputed step schedule — call platform torch ONLY on
+        // step changes (attack, scheduled decay step, or force-off).
+        final pending = flash.takePendingTorchLevel();
+        if (pending != null) {
+          _applyPunchTorchLevel(pending);
+        }
+      } else if (flash.fadeActive) {
         // issue-119: beat flash + slow fade on a dimmable torch.
         TorchService.setLevel(ref.read(torchAllowedProvider)
             ? quantiseTorchLevel(flash.torchLevel, _torchLevelSteps)
@@ -4010,6 +4086,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       } else {
         TorchService.setTorch(ref.read(torchAllowedProvider) && flash.active);
       }
+    }
+  }
+
+  void _applyPunchTorchLevel(double level) {
+    if (!ref.read(torchAllowedProvider) || level <= 0.0) {
+      TorchService.setTorch(false);
+      return;
+    }
+    if (_torchLevelSteps > 1) {
+      TorchService.setLevel(level);
+    } else {
+      TorchService.setTorch(true);
     }
   }
 
@@ -4661,6 +4749,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         downbeat: _showClock.onDownbeat,
         flags: flags,
       );
+      if (_conductor.lastFrame?.isAccentBeat == true) {
+        flags |= _kShowClockAccentFlag;
+      }
     }
     _syncPayloadBuf[74] = flags;
 
@@ -4687,6 +4778,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       showingA: showingA,
       torchOn: eff is FlashEffect && eff.syncTorchBit,
       torchStateValid: eff is FlashEffect,
+      flashAccentMask: eff is FlashEffect ? eff.syncAccentMask : 0,
     );
 
     // v0x04: host's absolute screen brightness. Clients follow this so the same
@@ -4718,11 +4810,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           ? eff.sharedFireLeadMs.round()
           : GridDescriptor.kLeadUnavailable,
     ).writeInto(_syncPayloadBuf, GridDescriptor.syncTickOffset);
-    _syncPayloadBuf[GridDescriptor.syncTickOffset +
-            GridDescriptor.byteLengthV2] =
-        eff is SwapEffect
-        ? eff.sectionLevelWire
-        : 0;
+    final secIdx = GridDescriptor.syncTickOffset + GridDescriptor.byteLengthV2;
+    final swapWire = eff is SwapEffect ? eff.sectionLevelWire : 0;
+    _syncPayloadBuf[secIdx] =
+        (swapWire & 0x0F) | SectionLevel.encodeDynRateBits(_sectionLevel.rawDynRate);
+    // [100..102) (issue-129): u16 LE ShowClock.pos (0xFFFF = unavailable).
+    final shcPos = (shcFields != null && _showClock.pos >= 0)
+        ? (_showClock.pos & 0xFFFF)
+        : 0xFFFF;
+    _syncPayloadBuf[secIdx + 1] = shcPos & 0xFF;
+    _syncPayloadBuf[secIdx + 2] = (shcPos >> 8) & 0xFF;
 
     return _syncPayloadBuf;
   }
@@ -4731,6 +4828,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Falls back to local analysis if payload is old format (no beat data).
   AnalyzedAudio? _parseSyncPayload(Uint8List payload, {int? receivedAtMs}) {
     _syncHostShcBeat = false;
+    _syncHostBeatIdx = null;
+    _syncHostAccent = null;
+    _syncHostSection = null;
     if (payload.length < 44) return null;
 
     final features = AudioFeatures.fromRawBytes(payload);
@@ -4788,6 +4888,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         isDropEdge = (flags & 0x02) != 0;
         beatClockState = decodeClockStateBits(flags);
         shcBeat = (flags & kShowClockBeatFlag) != 0;
+        _syncHostAccent = shcBeat ? ((flags & _kShowClockAccentFlag) != 0) : null;
+        const secIdx = GridDescriptor.syncTickOffset + GridDescriptor.byteLengthV2;
+        if (payload.length > secIdx) {
+          _syncHostSection = SectionLevel.decodeDynRateBits(payload[secIdx]);
+        }
+        if (shcBeat && payload.length >= secIdx + 3) {
+          final rawPos = payload[secIdx + 1] | (payload[secIdx + 2] << 8);
+          _syncHostBeatIdx = rawPos != 0xFFFF ? rawPos : null;
+        }
 
         // v0x03: host's authoritative SwapEffect colour + Flash torch bits.
         final swapIdx = extBase + 13;
@@ -4799,6 +4908,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           }
           _syncHostTorchOn = b75.torchOn;
           _syncHostTorchValid = b75.torchStateValid;
+          _syncHostAccentMask = b75.flashAccentMask;
         }
         // v0x04: host's screen brightness (0..1 of OS brightness).
         final brightnessIdx = extBase + 14;
@@ -5073,7 +5183,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _currentEffect = _effectCache.putIfAbsent(style, () {
       switch (style) {
         case EffectStyle.basic:
-          final swap = SwapEffect(clock: _showClock);
+          final swap = SwapEffect(
+            clock: _showClock,
+            sectionLevel: _sectionLevel,
+          );
           // Group clients follow the host's authoritative swap state instead of
           // running their own local swap gauntlet — keeps the whole group on
           // the same colour at the same time.
@@ -5237,10 +5350,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         case EffectStyle.flash:
           final flash = FlashEffect(safetySeam: _safetySeam);
           if (_remoteConfig != null) flash.applyRemoteConfig(_remoteConfig!);
-          // issue-119: fade mode only where the torch can be dimmed.
+          // issue-119 / issue-128: report exact torch level steps (1 = on/off, >1 = dimmable).
           TorchService.levelSteps().then((steps) {
             _torchLevelSteps = steps;
-            flash.setTorchDimmable(steps > 1);
+            flash.setTorchLevelSteps(steps);
           });
           flash.onVisualEvent = _onEffectVisualEvent;
           return flash;

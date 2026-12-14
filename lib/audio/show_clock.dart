@@ -252,6 +252,24 @@ class ShowClock {
   /// When the next beat is due to be heard (ms), -1 when not running.
   double get nextBeatMs => _bar.running ? _bar.nextFireMs + _leadMs : -1;
 
+  /// Continuous fire-aligned beat phase `[0, 1)` at [nowMs] in the clock's own
+  /// time base (`0.0` = exact fire instant when [pos] increments), or `-1.0`
+  /// when not leading. Aligned to `_bar.nextFireMs` (not the heard beat
+  /// `nextBeatMs`) so Pulse v2's core phase wraps to `0.0` at the exact
+  /// instant [pos] increments and a ring spawns — never jumping backward
+  /// `leadMs` later.
+  double beatPhaseAt(int nowMs) {
+    final bpm = _bar.anchorBpm;
+    if (!leading || !_bar.running || !bpm.isFinite || bpm <= 0) return -1.0;
+    final beatMs = 60000.0 / bpm;
+    final nextFire = _bar.nextFireMs;
+    if (!nextFire.isFinite || nextFire < 0) return -1.0;
+    var d = nextFire - nowMs.toDouble();
+    if (d < 0) d += beatMs * (-d / beatMs).ceil();
+    d = d.clamp(0.0, beatMs);
+    return (1.0 - d / beatMs).clamp(0.0, 1.0);
+  }
+
   int get lastTickMs => _lastTickMs;
 
   /// The syncTick beat fields from this clock (issue-123 step 4), or null
