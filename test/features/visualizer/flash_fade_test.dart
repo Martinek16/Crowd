@@ -66,9 +66,11 @@ void main() {
         expect(l, lessThanOrEqualTo(prev));
         prev = l;
       }
-      // 120 BPM, 1.5 beats = 750 ms.
-      expect(f.level(1500), greaterThan(0));
-      expect(f.level(1750), 0);
+      // 120 BPM, loud: 1.5 beats × 0.8 / 1.05 ≈ 571 ms.
+      final end = 1000 + f.fadeMsFor(120, 1, energy: 1);
+      expect(f.fadeMsFor(120, 1, energy: 1), closeTo(571, 2));
+      expect(f.level(end - 150), greaterThan(0));
+      expect(f.level(end), 0);
     });
 
     test('fade length follows tempo and stays inside its clamp', () {
@@ -79,6 +81,31 @@ void main() {
       expect(f.fadeMsFor(200, 2), 900); // 2-beat stride above 150
       expect(f.fadeMsFor(400, 1), 450); // min
       expect(f.fadeMsFor(0, 1), 900); // unknown tempo
+    });
+
+    test('energy: quiet fades longer and dimmer, loud shorter and brighter',
+        () {
+      final f = FlashFade();
+      expect(f.fadeMsFor(120, 1, energy: 0), greaterThan(f.fadeMsFor(120, 1)));
+      expect(f.fadeMsFor(120, 1, energy: 1), lessThan(f.fadeMsFor(120, 1)));
+      expect(f.fadeMsFor(120, 1, energy: 0.5), 750);
+      final q = FlashFade()..attack(0, bpm: 120, energy: 0);
+      final l = FlashFade()..attack(0, bpm: 120, energy: 1);
+      expect(q.level(0), lessThan(l.level(0)));
+    });
+
+    test('sensitivity fe_fade_energy_gain: 0 = one flash; clamped', () {
+      final flat = FlashFade()..applyRemoteConfig({'fe_fade_energy_gain': 0});
+      expect(flat.fadeMsFor(120, 1, energy: 0),
+          flat.fadeMsFor(120, 1, energy: 1));
+      final a = FlashFade()..applyRemoteConfig({'fe_fade_energy_gain': 0});
+      a.attack(0, bpm: 120, energy: 0);
+      final b = FlashFade()..applyRemoteConfig({'fe_fade_energy_gain': 0});
+      b.attack(0, bpm: 120, energy: 1);
+      expect(a.level(0), closeTo(b.level(0), 1e-9));
+      final wide = FlashFade()..applyRemoteConfig({'fe_fade_energy_gain': 99});
+      expect(wide.lookEnergy(0.75), 1.0);
+      expect(wide.lookEnergy(0.4), closeTo(0.3, 1e-9));
     });
 
     test('clock stepping back holds the level, never jumps dark', () {

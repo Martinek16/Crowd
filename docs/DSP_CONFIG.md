@@ -341,8 +341,9 @@ does not move). All dark; see `work/issue-104.md`.
 | `fe_fade_beats` | 1.5 | [0.75, 3] | Fade length in beats |
 | `fe_fade_min_ms` / `fe_fade_max_ms` | 450 / 1600 | [300, 1000] / [800, 3000] | Fade length clamp |
 | `fe_fade_gap_ms` | 400 | [334, 1000] | Shortest gap between attacks (≤ 2.5/s); deliberately below `fe_min_toggle_gap_ms` (a fade attack is not an on/off toggle), the seam's 334 ms floor still applies |
-| `pe_adapt` | 0 | `>= 0.5` = on | issue-120 (needs `pe_sharp`): ring spacing 1/2/4 beats by tempo + energy, chosen on the bar line; life 1.4–2.2 × spacing (600–2600 ms), ease and alpha by energy, ≤ 3 rings |
-| `pe_adapt_quiet_gap_ms` / `pe_adapt_loud_gap_ms` | 1100 / 380 | [700, 2000] / [400, 700] | Target ring spacing at quiet / loud |
+| `pe_adapt` | 0 | `>= 0.5` = on | issue-120/125 (needs `pe_sharp`): a ring every beat (every 2nd > 150 BPM, chosen on the bar line), life 2 × spacing ⇒ two rings always; fill rings keep the screen from emptying (missed beat, NO PULSE, silence); energy shapes alpha / thickness / ease, ≤ 3 rings |
+| `pe_adapt_energy_gain` | 1 | [0, 2] | issue-125: Pulse sensitivity — how strongly loudness changes the rings' look (0 = one look) |
+| `fe_fade_energy_gain` | 1 | [0, 2] | issue-125: Flash sensitivity — how strongly loudness moves flash brightness and fade length (quiet × 1.3 … loud × 0.8) |
 | `efx_tel_enabled` | 0 | `>= 0.5` = on | issue-112: Pulse rings (`pu`) and Flash changes (`fx`, keep-alive `fxk` counted only) go through the swap telemetry (`sgap`, `swap_interval_cv`, `sphase`, `swq`) and `effect_event_probe` (`hoffr*`), so the webapp's beat / rhythm / speed checks measure them; telemetry only |
 | `egb_enabled` | 0 | `>= 0.5` = on | issue-117: with `mc_enabled`, Pulse / Flash beat edges come from `EffectBeatGrid` (a private BarCadence flywheel, `bl_*` config, phased by the last heard native tick) instead of `a.isBeat`; off = bit-exact |
 | `shc_lead_auto` | 0 | `>= 0.5` = on | issue-123 step 4: with `shc_enabled`, the standalone ShowClock (Pulse / Flash on screen) feeds the shared `AdaptiveFireLead` and fires with Basic's full closed-loop lead instead of the static part (`se_fire_lead_ms` + soft attack + calibration) |

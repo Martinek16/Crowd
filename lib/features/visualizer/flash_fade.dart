@@ -20,6 +20,8 @@ import 'dart:math' as math;
 ///     stride counts from the downbeat, so the 2nd-beat pattern sits on the
 ///     bar);
 ///   - attack level = 0.55 + 0.45 · energy (downbeat +0.15, drop = 1.0);
+///     fade × 1.3 (quiet) … × 0.8 (loud), mid = 1.5 beats (issue-125);
+///     energy is scaled around mid by `fe_fade_energy_gain` (0–2);
 ///   - level after the attack: peak · (1 − age / fade)², i.e. quick at first
 ///     then slow — reads like a lamp cooling down;
 ///   - attacks at least [minGapMs] (400 ms) apart ⇒ ≤ 2.5 rises per second,
@@ -34,6 +36,7 @@ class FlashFade {
   int _minFadeMs = 450;
   int _maxFadeMs = 1600;
   int _minGapMs = 400;
+  double _energyGain = 1.0;
 
   int _attackMs = -1;
   int _fadeMs = 0;
@@ -61,6 +64,10 @@ class FlashFade {
     if (maxMs != null && maxMs.isFinite) {
       _maxFadeMs = maxMs.round().clamp(800, 3000);
     }
+    // issue-125: Flash's sensitivity — how strongly loudness moves the
+    // flash brightness and the fade length (0 = same flash always).
+    final g = (cfg['fe_fade_energy_gain'] as num?)?.toDouble();
+    if (g != null && g.isFinite) _energyGain = g.clamp(0.0, 2.0);
     final gap = (cfg['fe_fade_gap_ms'] as num?)?.toDouble();
     if (gap != null && gap.isFinite) _minGapMs = gap.round().clamp(334, 1000);
   }
@@ -71,10 +78,18 @@ class FlashFade {
   int strideFor(double bpm) =>
       bpm > 0 && 60000 / bpm < _minGapMs + 50 ? 2 : 1;
 
-  /// Fade length for one attack at [bpm] with [stride].
-  int fadeMsFor(double bpm, int stride) {
+  /// Energy after the sensitivity gain, around mid (0.5).
+  double lookEnergy(double energy) {
+    final e = energy.isFinite ? energy.clamp(0.0, 1.0) : 0.5;
+    return (0.5 + (e - 0.5) * _energyGain).clamp(0.0, 1.0);
+  }
+
+  /// Fade length for one attack at [bpm] with [stride]. [energy] (after the
+  /// gain) stretches quiet fades (× 1.3) and shortens loud ones (× 0.8).
+  int fadeMsFor(double bpm, int stride, {double energy = 0.5}) {
     final beatMs = bpm > 0 ? 60000 / bpm : 600.0;
-    return (beatMs * stride * _fadeBeats)
+    final k = 1.3 - 0.5 * lookEnergy(energy);
+    return (beatMs * stride * _fadeBeats * k / 1.05)
         .round()
         .clamp(_minFadeMs, math.max(_minFadeMs, _maxFadeMs));
   }
@@ -104,10 +119,10 @@ class FlashFade {
       bool downbeat = false,
       bool drop = false,
       double? peak}) {
-    final e = energy.isFinite ? energy.clamp(0.0, 1.0) : 0.5;
+    final e = lookEnergy(energy);
     _peak = peak ??
         (drop ? 1.0 : (0.55 + 0.45 * e + (downbeat ? 0.15 : 0.0)).clamp(0.0, 1.0));
-    _fadeMs = fadeMsFor(bpm, strideFor(bpm));
+    _fadeMs = fadeMsFor(bpm, strideFor(bpm), energy: energy);
     _attackMs = nowMs;
   }
 

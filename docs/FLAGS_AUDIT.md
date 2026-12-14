@@ -429,7 +429,8 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `fe_tempo_stride` | DARK |  |  | flash_stride | issue-104, default 0 |
 | `fe_screen_black` | DARK |  |  | visualizer_effects (FlashEffect) | issue-113, default 0 |
 | `fe_fade` | DARK |  |  | flash_fade | issue-119, default 0 (+ fe_fade_beats/min_ms/max_ms/gap_ms) |
-| `pe_adapt` | DARK |  |  | pulse_ring_plan | issue-120, default 0, needs pe_sharp (+ pe_adapt_quiet_gap_ms/loud_gap_ms) |
+| `pe_adapt` | DARK |  |  | pulse_ring_plan | issue-120/125, default 0, needs pe_sharp (+ pe_adapt_energy_gain) |
+| `fe_fade_energy_gain` | DARK |  |  | flash_fade | issue-125, default 1, read only with fe_fade |
 | `fe_tempo_min_hold_ms` | DARK |  |  | flash_stride | issue-104, default 800 |
 | `fe_no_pulse_grace_ms` | DARK |  |  | visualizer_effects | issue-114, default 0 (suggested 8000) |
 | `pe_sharp` | DARK |  |  | visualizer_effects | issue-104, default 0 |
