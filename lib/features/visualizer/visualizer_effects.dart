@@ -4084,10 +4084,32 @@ class PulseEffectV2 extends VisualizerEffect {
   PulseV2Engine get debugV2Engine => _v2;
 
   // Palette-change caches for zero-alloc 120 Hz _paintV2().
-  int _v2CachedAArgb = -1;
   int _v2CachedBArgb = -1;
-  double _v2MaxBgMix = 0.0;
   bool _v2IsSaturatedRedB = false;
+  // Render clock for pe_v2 (issue-130): the paint clock plus a slowly slewed
+  // offset to the audio frame clock, so ring geometry is a pure function of
+  // time and never a sum of per-frame deltas.
+  double _v2ClockOffsetMs = 0.0;
+  bool _v2ClockSeeded = false;
+
+  /// Max correction of the render-clock offset per audio frame (ms).
+  static const double _v2OffsetSlewMs = 2.0;
+
+  /// Snap instead of slewing when the clocks disagree by more than this.
+  static const double _v2OffsetSnapMs = 500.0;
+
+  int _v2WallNowMs() => safetyClockMs?.call() ?? _paintClockMs;
+
+  void _v2NoteFrameClock(int frameMs) {
+    final target = frameMs - _v2WallNowMs().toDouble();
+    if (!_v2ClockSeeded || (target - _v2ClockOffsetMs).abs() > _v2OffsetSnapMs) {
+      _v2ClockOffsetMs = target;
+      _v2ClockSeeded = true;
+      return;
+    }
+    _v2ClockOffsetMs +=
+        (target - _v2ClockOffsetMs).clamp(-_v2OffsetSlewMs, _v2OffsetSlewMs);
+  }
   Color _v2SafeB = const Color(0xFFFFFFFF);
 
   /// Telemetry (issue-118): the newest ring's lifetime (ms) and strength
@@ -4101,7 +4123,10 @@ class PulseEffectV2 extends VisualizerEffect {
 
   double get lastRingStrength {
     if (_v2.enabled) {
-      return _v2.rings.isEmpty ? 0 : _v2.rings.last.alpha0;
+      // issue-130: rings are opaque; strength = birth width vs the widest.
+      return _v2.rings.isEmpty
+          ? 0
+          : (_v2.rings.last.w0 / PulseV2Engine.maxWidth).clamp(0.0, 1.0);
     }
     return _waves.isEmpty ? 0 : _waves.last.strength;
   }
@@ -4152,6 +4177,7 @@ class PulseEffectV2 extends VisualizerEffect {
       if (bArgb != _v2CachedBArgb) {
         _v2IsSaturatedRedB = PulseV2Engine.isSaturatedRed(bArgb);
       }
+      _v2NoteFrameClock(frame.nowMs);
       final emitted = _v2.onFrame(
         nowMs: frame.nowMs,
         isSilent: frame.isSilent,
@@ -4459,6 +4485,7 @@ class PulseEffectV2 extends VisualizerEffect {
       final beatIdx = a.barIndex >= 0 && a.beatInBar >= 0
           ? a.barIndex * bpb + a.beatInBar
           : -1;
+      _v2NoteFrameClock(nowMs);
       final emitted = _v2.onFrame(
         nowMs: nowMs,
         isSilent: silent,
@@ -4592,7 +4619,7 @@ class PulseEffectV2 extends VisualizerEffect {
     final seamNowMs =
         safetyClockMs?.call() ?? (_paintClockMs += deltaTimeMs.round());
     if (_v2.enabled) {
-      _paintV2(c, s, a, b, deltaTimeMs, seamNowMs);
+      _paintV2(c, s, a, b, seamNowMs);
       return;
     }
     if (_sharp) {
@@ -4748,90 +4775,66 @@ class PulseEffectV2 extends VisualizerEffect {
     _ringPaint.style = PaintingStyle.fill;
   }
 
-  /// Pulse v2 (issue-129, dark `pe_v2`): always-visible core + phase-clocked
-  /// rings landing at `R_max = 0.47 * S` and fading cleanly. Zero per-frame
-  /// allocations: luminance/red caches recompute only when palette A or B changes.
+  /// Pulse v2 (issue-129, redesigned in issue-130, dark `pe_v2`): solid colour
+  /// A background and opaque colour-B rings born from nothing in the centre,
+  /// leaving past the corner. Geometry is read at the render clock (paint
+  /// clock + slewed audio offset), so the same instant gives the same picture
+  /// at any frame rate. Zero per-frame allocations.
   void _paintV2(
     Canvas c,
     Size s,
     Color a,
     Color b,
-    double deltaTimeMs,
     int seamNowMs,
   ) {
-    final aArgb = a.toARGB32();
     final bArgb = b.toARGB32();
-    if (aArgb != _v2CachedAArgb || bArgb != _v2CachedBArgb) {
-      _v2CachedAArgb = aArgb;
+    if (bArgb != _v2CachedBArgb) {
       _v2CachedBArgb = bArgb;
       _v2SafeB = FlashLimiter.clampSafeRed(b);
       _v2IsSaturatedRedB = PulseV2Engine.isSaturatedRed(bArgb);
-      _v2MaxBgMix = PulseV2Engine.maxSafeBgMix(aArgb, _v2SafeB.toARGB32());
     }
 
-    final stepMs = deltaTimeMs.clamp(0.0, 100.0);
-    _v2.advanceRender(stepMs);
+    _v2.setViewport(s.width, s.height);
+    _v2.renderAt(seamNowMs + _v2ClockOffsetMs);
 
-    // 1. Background: pure colour A by default; subtle A->B pulse only when
-    // pe_v2_bg = 1, strictly clamped to WCAG |Delta L| < 0.08.
-    final rawMix = _v2.bgMix;
-    final clampedMix = rawMix > _v2MaxBgMix ? _v2MaxBgMix : rawMix;
-    final wantedBg =
-        clampedMix > 0.001 ? (Color.lerp(a, _v2SafeB, clampedMix) ?? a) : a;
-    _bgPaint.color = safetySeam.admitScreenColor(wantedBg, seamNowMs);
+    _bgPaint.color = safetySeam.admitScreenColor(a, seamNowMs);
     c.drawRect(Offset.zero & s, _bgPaint);
 
     final center = Offset(s.width * 0.5, s.height * 0.5);
     final shortSide = s.shortestSide;
+    final corner = _v2.cornerNorm;
+    final now = _v2.renderNowMs;
+    final rings = _v2.rings;
     _ringPaint
       ..shader = null
-      ..maskFilter = null;
-
-    // 2. Active rings (<= 3, plain indexed loop, zero allocations).
-    final rings = _v2.rings;
-    final now = _v2.renderNowMs;
+      ..maskFilter = null
+      ..isAntiAlias = true
+      ..color = _v2SafeB;
     for (var i = 0; i < rings.length; i++) {
       final ring = rings[i];
-      final u = ring.progress(now);
-      if (u >= 1.0) continue;
-      final alpha = ring.alpha(u);
-      final strokeW = ring.widthNorm(u) * shortSide;
-      if (alpha <= 0.005 || strokeW <= 0.5) continue;
-      final r = ring.radiusNorm(u) * shortSide;
-      _ringPaint
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeW
-        ..color = _v2SafeB.withValues(alpha: alpha);
-      c.drawCircle(center, r, _ringPaint);
-    }
-
-    // 3. Silence resting ring (0.6 * R_max, alpha 0.4).
-    if (_v2.hasRestingRing) {
-      final restW = PulseV2Engine.restingRingWidth * shortSide;
-      if (restW > 0.5) {
+      if (!ring.onScreen(now, corner)) continue;
+      final ro = ring.outerRadius(now, corner) * shortSide;
+      if (ro < 0.5) continue;
+      final w = ring.width(now) * shortSide;
+      if (ro <= w) {
+        // Still a filled disc growing from the centre.
+        _ringPaint.style = PaintingStyle.fill;
+        c.drawCircle(center, ro, _ringPaint);
+      } else {
         _ringPaint
           ..style = PaintingStyle.stroke
-          ..strokeWidth = restW
-          ..color = _v2SafeB.withValues(alpha: PulseV2Engine.restingRingAlpha);
-        c.drawCircle(
-          center,
-          PulseV2Engine.restingRingRadius * shortSide,
-          _ringPaint,
-        );
+          ..strokeWidth = w;
+        c.drawCircle(center, ro - w * 0.5, _ringPaint);
       }
     }
-
-    // 4. Always-visible core (painted last so it stays crisp over emerging rings).
-    final coreR = _v2.coreRadiusNorm * shortSide;
-    _ringPaint
-      ..style = PaintingStyle.fill
-      ..color = _v2SafeB;
-    c.drawCircle(center, coreR, _ringPaint);
+    _ringPaint.style = PaintingStyle.fill;
   }
 
   @override
   void reset() {
     _v2.reset();
+    _v2ClockSeeded = false;
+    _v2ClockOffsetMs = 0.0;
     _sharpBeatInBar = -1;
     _sharpBeatCount = 0;
     _sharpDropLeft = 0;

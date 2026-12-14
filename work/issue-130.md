@@ -30,7 +30,11 @@ Units: `S` = shorter screen side, `Rc` = centre-to-corner distance (half diagona
 4. **Width.** `w0` (in S) by section: quiet 0.06, normal 0.10, drop 0.15; × 1.3 on an
    accent (shared `AccentSelector` through `MusicalFrame.isAccentBeat` / drop edge —
    the same source as Flash). Thins with travel: `w(u) = w0 · (1 − 0.4 · min(E, 1))`
-   → 0.6 × at the corner, so the screen is brightest at the birth (= on the beat).
+   → 0.6 × at the corner. Measured (phone 9:19.5, w0 0.10): lit share of the screen is
+   0.1 % at birth, 6 % at u 0.2, **peak 11 % at u ≈ 0.4** (ring touching the long
+   edges), 6 % at u 0.8. So from far away the brightest moment is ~0.4·L after the beat,
+   not on it — opaque rings that grow cannot peak at birth; thinning only softens the
+   late part. Flagged for the phone review at 5 m.
 5. **Rhythm from the music.** Ring on every `stride`-th beat of the shared ShowClock
    grid, stride chosen on bar edges only:
    - quiet / normal: stride 1 at ≤ 110 BPM, else 2;
@@ -42,11 +46,12 @@ Units: `S` = shorter screen side, `Rc` = centre-to-corner distance (half diagona
    "otherwise slow down or thicken". At `L = 900` on a phone the edge covers 1.2 S in
    0.9 s, i.e. 4–5 % S per 30 fps frame, so 2 % absolute would force `L ≥ 2.3 s` at
    every tempo. Chosen reading: jump ≤ max(2 % S, ½ · current width) — a thick ring
-   overlaps itself between frames ("odebeli"). Because speed and width shrink in the
-   same ratio, this is one condition at birth:
-   `L ≥ Ljud = Rc · E'(0) · 33.3 / (0.5 · w0)` (`E'(0) = 1.2245`).
+   overlaps itself between frames ("odebeli"). Speed and width both shrink with travel
+   (0.6× at the corner) but not in the same ratio mid-way, so the shortest allowed `Ljud`
+   is taken over the whole path (sampled; judged at 34 ms for margin).
    Order: first slow down (`L = max(L, Ljud)`) up to `2.6 · I` (keeps ≤ 3 rings); if that
-   is still too short, thicken (`w0 = Rc · E'(0) · 33.3 / (0.5 · L)`, max 0.20).
+   is still too short, thicken (smallest `w0` that fits, max 0.20). A missed beat that
+   would leave no ring on screen within 120 ms gives a fill ring (not a beat: no `pu`).
 8. **At most 3 rings.** A 4th birth removes the oldest one (by then it is at
    `u ≥ 3·I/L ≥ 1.15`, i.e. already off screen or a corner sliver).
 9. **Clock-pure.** Ring radius/width are pure functions of `now − t_birth`. The render

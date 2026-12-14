@@ -10,9 +10,9 @@ typedef FlashAccentSelector = AccentSelector;
 /// One timestamped step in a precomputed torch punch envelope (issue-128).
 ///
 /// The render ticker advances through the schedule and invokes the platform
-/// torch API **only** when crossing into a new step (4–6 calls per dimmable
-/// punch, 2 calls per ON/OFF punch), avoiding per-frame `setLevel` floods and
-/// the iOS 18.1+ rapid-toggle stuck-torch bug.
+/// torch API **only** when crossing into a new step (2 calls per ON/OFF punch;
+/// a smooth fade on a >= 16-level torch sends one call per `fe_punch_tick_ms`
+/// at most, and only when the level changes — issue-130).
 class TorchStep {
   final int atMs;
   final double level;
@@ -44,11 +44,15 @@ enum FlashSection { quiet, normal, drop }
 ///   `quiet` = 4 (every bar), `normal` = 2 (every 2nd beat), `drop` = 1
 ///   (every beat ≤ 150 BPM for at most 2 bars, then half-time for 1 bar).
 /// - **Tempo-scaled hold & fade (`gap_ms` = time to next flash):**
-///   - `hold_ms = clamp(fe_hold_frac * gap_ms, fe_hold_min_ms, fe_hold_max_ms)`
-///     (accent/drop × 1.5, max `fe_hold_accent_max_ms` = 180 ms),
-///   - `fade_ms = clamp(fe_fade_frac * gap_ms, fe_fade_min_ms, fe_fade_max_ms)`,
-///     exponential decay to ~10 % in `fade_ms` (`τ = fade_ms / 2.3`),
-///   - Non-dimmable (`deviceSteps <= 1`): `ON = clamp(hold_ms + 0.3 * fade_ms, 150, 300)`.
+///   - `hold_ms = clamp(fe_hold_frac * gap_ms, fe_hold_min_ms, fe_hold_max_ms)`,
+///     equal for every hit,
+///   - `fade_ms = clamp(fe_fade_frac * gap_ms, fe_punch_fade_min_ms,
+///     fe_punch_fade_max_ms)`.
+/// - **Look (issue-130, owner 2026-12-14 "kot luč na koncertu"):** every hit
+///   at full level 1.0, then smoothly to fully off. Smooth only on a torch
+///   with >= 16 levels (iOS continuous, Android 13+ strength levels): a
+///   perceptual `(1 - x)^2.2` fade. Fewer levels: clean ON for
+///   `clamp(hold_ms + 0.3 * fade_ms, 150, 300)` then OFF — never stairs.
 /// - **Hard floor:** ≥ **360 ms** between leading edges above everything.
 /// - **NO PULSE:** grace `fe_punch_no_pulse_grace_ms` (1500 ms) without blind
 ///   keep-alive toggling, then clean OFF.
@@ -58,18 +62,11 @@ class FlashPunch {
   /// Hard floor between leading edges (ms). ITU-R BT.1702 (9 frames @ 25 fps).
   static const int kHardMinGapMs = 360;
 
-  /// Practical cap on discrete non-zero steps per dimmable punch (4–5 non-zero
-  /// + final 0.0 OFF step = ≤ 6 calls) to minimise native HAL calls.
-  static const int kMaxSteps = 5;
-
   /// Consecutive stride-1 beats before stepping down to half-time (2 bars).
   static const int kMaxEveryBeatRun = 8;
 
   /// Beats spent in half-time recovery before allowing stride-1 again (1 bar).
   static const int kHalfTimeRecoveryBeats = 4;
-
-  /// Natural log of 10 (~2.3026): exp(-2.3) ≈ 0.10.
-  static const double _kLn10 = 2.3;
 
   final FlashAccentSelector accent = FlashAccentSelector();
 
@@ -77,7 +74,7 @@ class FlashPunch {
   double _holdFrac = 0.10;
   int _holdMinMs = 60;
   int _holdMaxMs = 150;
-  int _holdAccentMaxMs = 180;
+  int _tickMs = 33;
   double _fadeFrac = 0.45;
   int _fadeMinMs = 250;
   int _fadeMaxMs = 900;
@@ -103,7 +100,7 @@ class FlashPunch {
   double get holdFrac => _holdFrac;
   int get holdMinMs => _holdMinMs;
   int get holdMaxMs => _holdMaxMs;
-  int get holdAccentMaxMs => _holdAccentMaxMs;
+  int get tickMs => _tickMs;
   double get fadeFrac => _fadeFrac;
   int get fadeMinMs => _fadeMinMs;
   int get fadeMaxMs => _fadeMaxMs;
@@ -122,10 +119,10 @@ class FlashPunch {
   /// Keys: `fe_punch` (>= 0.5 on), `fe_accent_thresh` (1.05–2.50, default 1.30),
   /// `fe_hold_frac` (0.04–0.25, default 0.10), `fe_hold_min_ms` (30–120,
   /// default 60), `fe_hold_max_ms` (80–250, default 150),
-  /// `fe_fade_frac` (0.15–0.85, default 0.45), `fe_fade_min_ms` (100–600,
-  /// default 250), `fe_fade_max_ms` (400–2000, default 900),
+  /// `fe_fade_frac` (0.15–0.85, default 0.45), `fe_punch_fade_min_ms` (100–600,
+  /// default 250), `fe_punch_fade_max_ms` (400–2000, default 900),
   /// `fe_punch_gap_ms` (360–1000), `fe_punch_no_pulse_grace_ms` (0–3000),
-  /// `fe_torch_lead_ms` (0–150).
+  /// `fe_torch_lead_ms` (0–150), `fe_punch_tick_ms` (25–80, default 33).
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final en = (cfg['fe_punch'] as num?)?.toDouble();
     if (en != null && !en.isNaN) _enabled = en >= 0.5;
@@ -137,10 +134,8 @@ class FlashPunch {
     if (hMin != null && hMin.isFinite) _holdMinMs = hMin.round().clamp(30, 120);
     final hMax = (cfg['fe_hold_max_ms'] as num?)?.toDouble();
     if (hMax != null && hMax.isFinite) _holdMaxMs = hMax.round().clamp(80, 250);
-    final hAcc = (cfg['fe_hold_accent_max_ms'] as num?)?.toDouble();
-    if (hAcc != null && hAcc.isFinite) {
-      _holdAccentMaxMs = hAcc.round().clamp(100, 260);
-    }
+    final tick = (cfg['fe_punch_tick_ms'] as num?)?.toDouble();
+    if (tick != null && tick.isFinite) _tickMs = tick.round().clamp(25, 80);
 
     final frac = (cfg['fe_fade_frac'] as num?)?.toDouble();
     if (frac != null && frac.isFinite) _fadeFrac = frac.clamp(0.15, 0.85);
@@ -180,13 +175,12 @@ class FlashPunch {
     }
   }
 
-  /// Compute tempo-scaled hold duration (ms) from [gapMs].
-  int holdMsFor(double gapMs, {bool accentOrDrop = false}) {
+  /// Compute tempo-scaled hold duration (ms) from [gapMs]:
+  /// `clamp(fe_hold_frac * gap, fe_hold_min_ms, fe_hold_max_ms)`, the same for
+  /// every hit (issue-130 removed the accent/drop ×1.5 boost).
+  int holdMsFor(double gapMs) {
     final maxH = math.max(_holdMinMs, _holdMaxMs);
-    final base = (_holdFrac * gapMs).round().clamp(_holdMinMs, maxH);
-    if (!accentOrDrop) return base;
-    final maxAcc = math.max(maxH, _holdAccentMaxMs);
-    return (base * 1.5).round().clamp(_holdMinMs, maxAcc);
+    return (_holdFrac * gapMs).round().clamp(_holdMinMs, maxH);
   }
 
   /// Compute tempo-scaled fade duration (ms) from [gapMs].
@@ -274,8 +268,30 @@ class FlashPunch {
   bool gapOk(int nowMs) =>
       _attackMs < 0 || nowMs < _attackMs || nowMs - _attackMs >= _minGapMs;
 
+  /// Smallest number of torch levels that allows a smooth fade (issue-130).
+  /// Below it the punch is a clean ON/OFF: a stepped fade is never produced.
+  static const int kSmoothMinSteps = 16;
+
+  /// Perceptual fade curve exponent: `level = (1 - x)^2.2` so the perceived
+  /// brightness falls roughly linearly.
+  static const double kFadeGamma = 2.2;
+
+  /// True when [deviceSteps] can show a smooth fade.
+  static bool canFadeSmoothly(int deviceSteps) => deviceSteps >= kSmoothMinSteps;
+
   /// Build the precomputed step schedule for one punch starting at [nowMs].
-  /// Returns the immediate attack level (> 0) to apply right away.
+  /// Returns the immediate attack level (always 1.0, issue-130).
+  ///
+  /// - [deviceSteps] < 16: ON at 1.0 for `clamp(hold + 0.3·fade, 150, 300)` ms,
+  ///   then OFF — two calls, no fade.
+  /// - [deviceSteps] >= 16: 1.0 for `hold`, then a perceptual fade
+  ///   `(1 - x)^2.2` sampled every `fe_punch_tick_ms`, quantised to the device
+  ///   steps; a point is scheduled only when the quantised level changes, and
+  ///   levels never rise. Ends with 0.0 at `hold + fade`.
+  ///
+  /// [energy], [downbeat], [drop] and [isAccent] no longer change the peak or
+  /// the hold (owner 2026-12-14: every hit equally strong); they are kept for
+  /// call-site compatibility.
   double attack(
     int nowMs, {
     required int deviceSteps,
@@ -285,7 +301,6 @@ class FlashPunch {
     bool downbeat = false,
     bool drop = false,
     bool isAccent = false,
-    double? peakOverride,
   }) {
     _attackMs = nowMs;
     _appliedIdx = 0;
@@ -294,11 +309,10 @@ class FlashPunch {
     final bNext = (beatsToNext ?? _lastBeatsToNext).clamp(1, 4);
     final gapMs = math.max(_minGapMs.toDouble(), beatMs * bNext);
 
-    final hold = holdMsFor(gapMs, accentOrDrop: isAccent || downbeat || drop);
+    final hold = holdMsFor(gapMs);
     final fadeMs = fadeMsFor(gapMs);
 
-    if (deviceSteps <= 1) {
-      // Non-dimmable ON/OFF torch: tempo-scaled 150–300 ms pulse.
+    if (!canFadeSmoothly(deviceSteps)) {
       final onMs = onOffMsFor(hold, fadeMs);
       _schedule = <TorchStep>[
         TorchStep(nowMs, 1.0),
@@ -308,38 +322,23 @@ class FlashPunch {
       return _currentLevel;
     }
 
-    final e = energy.isFinite ? energy.clamp(0.0, 1.0) : 0.5;
-    final peak = peakOverride ??
-        (drop || isAccent
-            ? 1.0
-            : (0.60 + 0.30 * e + (downbeat ? 0.15 : 0.0)).clamp(0.55, 1.0));
-    final tau = fadeMs / _kLn10;
-
-    final n = math.min(deviceSteps, kMaxSteps);
-    final kPeak = (peak * n).round().clamp(1, n);
-    final peakQ = kPeak / n;
-
-    final steps = <TorchStep>[TorchStep(nowMs, peakQ)];
-    var prevAt = nowMs;
-    final offAt = nowMs + hold + fadeMs;
-
-    // Precompute exact timestamps where peakQ * exp(-t / tau) crosses each
-    // lower quantised driver level down to 1/n, then OFF at ~10 % (fadeMs).
-    for (var k = kPeak - 1; k >= 1; k--) {
-      final target = k / n;
-      final tDecay = (-tau * math.log(target / peakQ)).round();
-      final at = nowMs + hold + (tDecay > 0 ? tDecay : 0);
-      if (at > prevAt && at < offAt) {
-        steps.add(TorchStep(at, target));
-        prevAt = at;
-      }
+    final steps = <TorchStep>[TorchStep(nowMs, 1.0)];
+    final fadeStart = nowMs + hold;
+    final offAt = fadeStart + fadeMs;
+    var prev = 1.0;
+    for (var t = _tickMs; t < fadeMs; t += _tickMs) {
+      final x = t / fadeMs;
+      final raw = math.pow(1.0 - x, kFadeGamma).toDouble();
+      final q = (raw * deviceSteps).floor() / deviceSteps;
+      if (q >= prev) continue;
+      if (q <= 0.0) break;
+      steps.add(TorchStep(fadeStart + t, q));
+      prev = q;
     }
-
-    final finalOffAt = offAt > prevAt ? offAt : prevAt + 1;
-    steps.add(TorchStep(finalOffAt, 0.0));
+    steps.add(TorchStep(offAt, 0.0));
 
     _schedule = steps;
-    _currentLevel = peakQ;
+    _currentLevel = 1.0;
     return _currentLevel;
   }
 
