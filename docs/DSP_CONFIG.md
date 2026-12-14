@@ -472,6 +472,15 @@ Configured in `dsp_config.params` (parsed directly by `FlashStride` and `PulseEf
 | `pe_stride_bar_lock` | 0.0 (OFF) | >= 0.5 | 1.0 | Locks Pulse sharp-mode stride (1↔2 around 140 BPM) to bar downbeats after `pe_stride_hold_ms` with ±4 % BPM hysteresis (`134.4..145.6`). Eliminates uneven rhythm on 138–142 BPM wobble. |
 | `pe_stride_hold_ms` | 4000 | 0..20000 | 4000 | Minimum ms a new Pulse target stride must hold continuously before switching at the next downbeat. |
 
+### `bl_pr_pll`, `shc_nat_phase_bias_ms` — PLL anti-phase & native phase bias (Issue 127, 1.0.0+161)
+
+Configured in `dsp_config.params` (parsed by `PhaseResolver` and `ShowClock`, logged as `bprp` / `shnp` in `remote_cfg`).
+
+| key | default | clamp | proposed B arm | what / telemetry |
+|---|---|---|---|---|
+| `bl_pr_pll` | 0.0 (OFF) | >= 0.5 | 1.0 | Extends `PhaseResolver` (`bl_pr`) to take sole ownership of 180° anti-phase when `liveSrc == 'pll'` in `ShowClock` (bypasses `bc_antiphase` on `'pll'`, `phaseOnly: true` snap). Targets the remaining 31.6 % anti-phase on `src_nat >= 0.5` windows. |
+| `shc_nat_phase_bias_ms` | 0.0 (OFF) | -60..60 | 25.0 | Additive grid-phase advance (ms) applied in `ShowClock._run()` only when `a.bpmSourceIsNative` is true. Positive bias moves `grid_beat` earlier and shifts `hoffr50` (`t_onset - grid_beat`) positive from `-24..-40 ms` toward `0 ms` across all 3 effects. |
+
 ### Microphone meter calibration
 
 The thresholds in `_SignalMeter` and the defaults in `soundQuality()` are calibrated on the **measured**

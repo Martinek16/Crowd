@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-14 — 1.0.0+161: PLL anti-phase resolver (`bl_pr_pll`) & native-source phase bias (`shc_nat_phase_bias_ms`) (issue-127, dark)
+**What:** (1) `PhaseResolver` (`bl_pr_pll`, default 0): when `bl_pr=1` and `bl_pr_pll=1`, takes sole ownership of 180° anti-phase resolution when `liveSrc == 'pll'` in `ShowClock` (bypassing `bc_antiphase` on `'pll'` to prevent double-flipping, snapping `phaseOnly: true`, never touching `bass`/`b01`). (2) `ShowClock` (`shc_nat_phase_bias_ms`, default `0.0`, clamp `-60..60`): additive grid-phase advance (ms) applied in `_run()` when `a.bpmSourceIsNative` is true (shared across Basic, Pulse, Flash). (3) `remote_cfg` logs `bprp` and `shnp`. (4) Live `dsp_config` row 35 promoted `bl_pr=1` after `e13a829f` (Pulse 101 min, 9.0/10, failed windows 32.2 % → 21.0 %).
+**Why:** Remaining `-0.8 pts` on `1.0.0+160` is `On the beat` (73 %), concentrated in `src_nat >= 0.5` windows (64 % vs 44 %): 31.6 % anti-phase (`|hoffr50| > 140 ms`) plus a `-24..-40 ms` `hoffr50` lag across all 3 effects.
+**Flag / key:** `bl_pr_pll` (0), `shc_nat_phase_bias_ms` (0.0).
+**A/B expectation:** `bl_pr_pll=1` cuts anti-phase on native-driven windows and lifts `On the beat` toward ≥ 85 %; `shc_nat_phase_bias_ms=25` shifts `hoffr50` median on `src_nat >= 0.5` from `-30 ms` toward `0 ms`.
+**Revert:** `bl_pr_pll=0`, `shc_nat_phase_bias_ms=0` in `dsp_config`.
+**Outcome:** still measuring
+
 ### 2026-12-13 — 1.0.0+160: bar-locked stride for Flash/Pulse + Flash brightness guard (issue-126, dark)
 **What:** (1) `FlashStride` (`fe_stride_bar_lock`, default 0) + `fe_stride_hold_ms` (default 4000): ±4 % BPM hysteresis + hold + downbeat-only stride switches so mid-bar tempo jumps never create 3- or 5-beat gaps. (2) `PulseEffectV2` (`pe_stride_bar_lock`, default 0) + `pe_stride_hold_ms` (default 4000): ±4 % hysteresis around 140 BPM + hold + downbeat-only switch. (3) `VisualizerScreen`: post-`await` `EffectStyle.flash` guard in `_setupBrightness` / `_startBrightnessRecheck`; `remote_cfg` logs `fesl`, `pesl`. (4) Live `dsp_config` row 30: `shc_lead_auto=1`, `alt_period_min=0`, `alt_b={}`.
 **Why:** `1.0.0+159` (`cff819d7`, `6c0a7602`) cut `off_beat` in half via `shc_lead_auto=1`, leaving mid-bar stride flips (`s3`, `s5plus`) as the remaining `Uneven rhythm` source in Flash and Pulse.

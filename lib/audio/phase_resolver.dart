@@ -56,6 +56,13 @@ class PhaseResolver {
   /// `bl_pr`.
   bool enabled = false;
 
+  /// `bl_pr_pll` (dark, default OFF, issue-127): also resolve 180° anti-phase
+  /// when the native PLL (`'pll'`) leads in [ShowClock]. Field evidence
+  /// (1.0.0+160, e13a829f / 15745d14): `bl_pr=1` cut Pulse failed windows
+  /// 32.2 % -> 21.0 %, but `src_nat >= 0.5` windows still had 31.6 %
+  /// anti-phase (`|hoffr50| > 140 ms`) because `applies('pll')` was false.
+  bool includePll = false;
+
   /// `bl_pr_ratio`, clamped 1.1–3.
   double ratio = 1.3;
 
@@ -83,6 +90,11 @@ class PhaseResolver {
   /// Leaders whose side is resolved. `bass` / `b01` are kick energy and
   /// were on the beat on every golden.
   static bool applies(String src) => src == 'nb' || src == 'osf';
+
+  /// Instance-aware check: always resolves `nb` / `osf`; also resolves `pll`
+  /// when [includePll] (`bl_pr_pll`) is enabled.
+  bool appliesTo(String src) =>
+      applies(src) || (includePll && src == 'pll');
 
   final OnsetPhaseTracker _atk = OnsetPhaseTracker()
     ..useRise = false
@@ -268,7 +280,8 @@ class PhaseResolver {
     _attack = 0;
   }
 
-  /// `bl_pr`, `bl_pr_ratio`, `bl_pr_hold_beats` — type-checked, clamped.
+  /// `bl_pr`, `bl_pr_pll`, `bl_pr_ratio`, `bl_pr_hold_beats` — type-checked,
+  /// clamped.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     double? n(String key) {
       final v = cfg[key];
@@ -277,6 +290,11 @@ class PhaseResolver {
 
     final on = n('bl_pr');
     if (on != null) enabled = on >= 0.5;
+    final pll = n('bl_pr_pll');
+    if (pll != null) {
+      includePll = pll >= 0.5;
+      if (!includePll && _leader == 'pll') clearSide();
+    }
     final r = n('bl_pr_ratio');
     if (r != null) ratio = r.clamp(1.1, 3.0);
     final h = n('bl_pr_hold_beats');
