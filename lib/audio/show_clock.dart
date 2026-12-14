@@ -115,6 +115,14 @@ class ShowClock {
   bool _leadAuto = false;
   // `se_lead_auto_enabled`, SwapEffect's switch for the same loop.
   bool _seLeadAuto = true;
+
+  /// `shc_nat_lead_bias_ms` (dark, default 0.0, clamp -60..60, issue-127):
+  /// additive lead adjustment (ms) applied when `a.bpmSourceIsNative` is true.
+  /// Measured on 1.0.0+160 across all 3 effects (e13a829f Pulse -30 ms,
+  /// 15745d14 Flash -40 ms, 096d0dcd Basic -24 ms): native-driven windows fire
+  /// ~25-40 ms earlier than Dart-driven windows. Negative values reduce lead
+  /// (fire less early). 0.0 = off, bit-identical.
+  double _natLeadBiasMs = 0.0;
   final OnsetPeakGoff _peakGoff = OnsetPeakGoff();
   double _prevGatedOnset = 0;
 
@@ -141,6 +149,15 @@ class ShowClock {
 
   bool get enabled => _enabled;
   bool get leadAuto => _leadAuto;
+  double get natLeadBiasMs => _natLeadBiasMs;
+
+  double _applyNatLeadBias(double leadMs, AnalyzedAudio a) {
+    if (_natLeadBiasMs == 0.0 || !a.bpmSourceIsNative) return leadMs;
+    return (leadMs + _natLeadBiasMs).clamp(
+      adaptiveLead.minLeadMs,
+      adaptiveLead.maxLeadMs,
+    );
+  }
 
   /// This device's measured input latency (ms); the screen sets it as it sets
   /// SwapEffect's. Non-finite reads as 0.
@@ -335,6 +352,8 @@ class ShowClock {
     _latCalMaxMs = _num(cfg, 'se_lat_cal_max_ms', 0.0, 400.0) ?? _latCalMaxMs;
     _leadAuto = cfgBool(cfg, 'shc_lead_auto') ?? _leadAuto;
     _seLeadAuto = cfgBool(cfg, 'se_lead_auto_enabled') ?? _seLeadAuto;
+    _natLeadBiasMs =
+        _num(cfg, 'shc_nat_lead_bias_ms', -60.0, 60.0) ?? _natLeadBiasMs;
     // The loop's own keys, with SwapEffect's clamps (it applies the same map
     // to the same object; idempotent).
     adaptiveLead.minLeadMs =
@@ -444,15 +463,16 @@ class ShowClock {
   }) {
     _guardJump(nowMs);
     _lastTickMs = nowMs;
+    final effLead = _applyNatLeadBias(leadMs, a);
     final edge = _run(
       a: a,
       nowMs: nowMs,
       inScope: inScope,
       pllOk: pllOk,
-      leadMs: leadMs,
+      leadMs: effLead,
       calm: calm,
     );
-    _publish(a, nowMs, leadMs);
+    _publish(a, nowMs, effLead);
     return edge;
   }
 
@@ -499,7 +519,7 @@ class ShowClock {
     _guardJump(nowMs);
     _lastTickMs = nowMs;
     if (_leadAuto) _sampleGoff(a, nowMs);
-    final lead = leadMs.isFinite ? leadMs : 0.0;
+    final lead = _applyNatLeadBias(leadMs.isFinite ? leadMs : 0.0, a);
     final state = a.beatClockState;
     final inScope =
         state != BeatConfidence.searching &&
@@ -671,7 +691,7 @@ class ShowClock {
           : (onsetSteer ? _onsetPhase.phase : pllPhase);
       if (_phaseRes.enabled && live) {
         _phaseRes.noteLeader(liveSrc, a.bpm);
-        if (PhaseResolver.applies(liveSrc)) {
+        if (_phaseRes.appliesTo(liveSrc)) {
           gridPhase = _phaseRes.resolve(
             nowMs: nowMs.toDouble(),
             bpm: a.bpm,
