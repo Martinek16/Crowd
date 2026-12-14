@@ -291,7 +291,10 @@ class PhaseResolver {
     final on = n('bl_pr');
     if (on != null) enabled = on >= 0.5;
     final pll = n('bl_pr_pll');
-    if (pll != null) includePll = pll >= 0.5;
+    if (pll != null) {
+      includePll = pll >= 0.5;
+      if (!includePll && _leader == 'pll') clearSide();
+    }
     final r = n('bl_pr_ratio');
     if (r != null) ratio = r.clamp(1.1, 3.0);
     final h = n('bl_pr_hold_beats');

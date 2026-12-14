@@ -1838,7 +1838,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'fesl': cfgNum('fe_stride_bar_lock'),
         'pesl': cfgNum('pe_stride_bar_lock'),
         'bprp': cfgNum('bl_pr_pll'),
-        'shnl': cfgNum('shc_nat_lead_bias_ms'),
+        'shnp': cfgNum('shc_nat_phase_bias_ms'),
       },
     );
     _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);

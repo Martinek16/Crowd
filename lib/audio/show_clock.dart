@@ -56,7 +56,8 @@ class ShowClock {
   final PhaseSourceSelector _phaseSel = PhaseSourceSelector();
   // bl_pr: the any-onset leaders (nb, osf) sit on the "and" half the time on
   // phone audio; PhaseResolver picks their side from the broadband attack.
-  // The PLL side stays _antiphase's (bc_antiphase).
+  // The PLL side stays _antiphase's (bc_antiphase) unless bl_pr_pll is on,
+  // in which case PhaseResolver takes sole ownership of 'pll' anti-phase.
   final PhaseResolver _phaseRes = PhaseResolver();
   final KickEdge _kickEdge = KickEdge();
 
@@ -116,13 +117,13 @@ class ShowClock {
   // `se_lead_auto_enabled`, SwapEffect's switch for the same loop.
   bool _seLeadAuto = true;
 
-  /// `shc_nat_lead_bias_ms` (dark, default 0.0, clamp -60..60, issue-127):
-  /// additive lead adjustment (ms) applied when `a.bpmSourceIsNative` is true.
-  /// Measured on 1.0.0+160 across all 3 effects (e13a829f Pulse -30 ms,
-  /// 15745d14 Flash -40 ms, 096d0dcd Basic -24 ms): native-driven windows fire
-  /// ~25-40 ms earlier than Dart-driven windows. Negative values reduce lead
-  /// (fire less early). 0.0 = off, bit-identical.
-  double _natLeadBiasMs = 0.0;
+  /// `shc_nat_phase_bias_ms` (dark, default 0.0, clamp -60..60, issue-127):
+  /// additive grid-phase advance (ms) applied in [ShowClock._run] when
+  /// `a.bpmSourceIsNative` is true. Positive values advance `gridPhase` so
+  /// `grid_beat` lands earlier, shifting `hoffr50` (`t_onset - grid_beat`)
+  /// positive (e.g. +30 ms moves measured `-30 ms` on native-driven windows
+  /// toward `0 ms` across Basic, Pulse, and Flash). 0.0 = off, bit-identical.
+  double _natPhaseBiasMs = 0.0;
   final OnsetPeakGoff _peakGoff = OnsetPeakGoff();
   double _prevGatedOnset = 0;
 
@@ -149,15 +150,7 @@ class ShowClock {
 
   bool get enabled => _enabled;
   bool get leadAuto => _leadAuto;
-  double get natLeadBiasMs => _natLeadBiasMs;
-
-  double _applyNatLeadBias(double leadMs, AnalyzedAudio a) {
-    if (_natLeadBiasMs == 0.0 || !a.bpmSourceIsNative) return leadMs;
-    return (leadMs + _natLeadBiasMs).clamp(
-      adaptiveLead.minLeadMs,
-      adaptiveLead.maxLeadMs,
-    );
-  }
+  double get natPhaseBiasMs => _natPhaseBiasMs;
 
   /// This device's measured input latency (ms); the screen sets it as it sets
   /// SwapEffect's. Non-finite reads as 0.
@@ -352,8 +345,8 @@ class ShowClock {
     _latCalMaxMs = _num(cfg, 'se_lat_cal_max_ms', 0.0, 400.0) ?? _latCalMaxMs;
     _leadAuto = cfgBool(cfg, 'shc_lead_auto') ?? _leadAuto;
     _seLeadAuto = cfgBool(cfg, 'se_lead_auto_enabled') ?? _seLeadAuto;
-    _natLeadBiasMs =
-        _num(cfg, 'shc_nat_lead_bias_ms', -60.0, 60.0) ?? _natLeadBiasMs;
+    _natPhaseBiasMs =
+        _num(cfg, 'shc_nat_phase_bias_ms', -60.0, 60.0) ?? _natPhaseBiasMs;
     // The loop's own keys, with SwapEffect's clamps (it applies the same map
     // to the same object; idempotent).
     adaptiveLead.minLeadMs =
@@ -463,16 +456,15 @@ class ShowClock {
   }) {
     _guardJump(nowMs);
     _lastTickMs = nowMs;
-    final effLead = _applyNatLeadBias(leadMs, a);
     final edge = _run(
       a: a,
       nowMs: nowMs,
       inScope: inScope,
       pllOk: pllOk,
-      leadMs: effLead,
+      leadMs: leadMs,
       calm: calm,
     );
-    _publish(a, nowMs, effLead);
+    _publish(a, nowMs, leadMs);
     return edge;
   }
 
@@ -519,7 +511,7 @@ class ShowClock {
     _guardJump(nowMs);
     _lastTickMs = nowMs;
     if (_leadAuto) _sampleGoff(a, nowMs);
-    final lead = _applyNatLeadBias(leadMs.isFinite ? leadMs : 0.0, a);
+    final lead = leadMs.isFinite ? leadMs : 0.0;
     final state = a.beatClockState;
     final inScope =
         state != BeatConfidence.searching &&
@@ -686,9 +678,15 @@ class ShowClock {
         'bass' => _opBass,
         _ => null,
       };
+      final prOwnsPll = _phaseRes.enabled &&
+          live &&
+          liveSrc == 'pll' &&
+          _phaseRes.appliesTo(liveSrc);
       var gridPhase = liveTracker != null
           ? _phaseSel.corrected(liveSrc, liveTracker.phase, a.bpm)
-          : (onsetSteer ? _onsetPhase.phase : pllPhase);
+          : (onsetSteer
+              ? _onsetPhase.phase
+              : (prOwnsPll ? alignmentPhase(a) : pllPhase));
       if (_phaseRes.enabled && live) {
         _phaseRes.noteLeader(liveSrc, a.bpm);
         if (_phaseRes.appliesTo(liveSrc)) {
@@ -702,6 +700,11 @@ class ShowClock {
         if (_phaseRes.takeFlipped() && !calm) {
           _bar.snapNextObservation(phaseOnly: true);
         }
+      }
+      if (_natPhaseBiasMs != 0.0 && a.bpmSourceIsNative && a.bpm > 0) {
+        final beatMs = 60000.0 / a.bpm;
+        gridPhase = (gridPhase + _natPhaseBiasMs / beatMs) % 1.0;
+        if (gridPhase < 0) gridPhase += 1.0;
       }
       final pllTrusted = live
           ? liveSrc != PhaseSourceSelector.none

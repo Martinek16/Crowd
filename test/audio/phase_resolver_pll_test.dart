@@ -1,8 +1,9 @@
-// test/audio/phase_resolver_pll_test.dart — issue-127: bl_pr_pll & shc_nat_lead_bias_ms.
+// test/audio/phase_resolver_pll_test.dart — issue-127: bl_pr_pll & shc_nat_phase_bias_ms.
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/phase_resolver.dart';
 import 'package:crowd/audio/show_clock.dart';
+import 'package:crowd/audio/swap_hearing_probe.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 AnalyzedAudio _frame(
@@ -15,8 +16,8 @@ AnalyzedAudio _frame(
   double conf = 0.9,
 }) {
   final beatMs = 60000.0 / bpm;
-  final ph = ((t / beatMs) + phaseOff) % 1.0;
-  final kp = ((t / beatMs) - kickOff) % 1.0;
+  final ph = (((t / beatMs) + phaseOff) % 1.0 + 1.0) % 1.0;
+  final kp = (((t / beatMs) - kickOff) % 1.0 + 1.0) % 1.0;
   final kick = kp < 0.08;
   final beatIdx = (t / beatMs + phaseOff).floor();
   return AnalyzedAudio(
@@ -83,7 +84,6 @@ void main() {
       expect(pr.appliesTo('bass'), isFalse);
       expect(pr.appliesTo('b01'), isFalse);
 
-      // NaN must not clobber existing state.
       pr.applyRemoteConfig({'bl_pr_pll': double.nan});
       expect(pr.includePll, isTrue);
 
@@ -92,14 +92,14 @@ void main() {
       expect(pr.appliesTo('pll'), isFalse);
     });
 
-    test('ShowClock with bl_pr=1 and bl_pr_pll=1 resolves 180-deg anti-phase on pll leader', () {
+    test('ShowClock with bc_antiphase=1 and bl_pr_pll=1 resolves 180-deg anti-phase without double-flip after gap', () {
       final clockOff = ShowClock()
         ..applyRemoteConfig({
           'shc_enabled': 1,
           'bl_phase_live': 1,
           'bl_pr': 1,
           'bl_pr_pll': 0,
-          'bc_antiphase': 0,
+          'bc_antiphase': 1,
           'bl_op_warm': 1,
         });
       final clockOn = ShowClock()
@@ -108,13 +108,12 @@ void main() {
           'bl_phase_live': 1,
           'bl_pr': 1,
           'bl_pr_pll': 1,
-          'bc_antiphase': 0,
+          'bc_antiphase': 1,
           'bl_op_warm': 1,
         });
 
       // Kick is at phase 0.5 relative to the PLL (exact 180-deg anti-phase).
-      // Run 25 s at 120 BPM (50 beats, 20 ms frames) with only PLL live.
-      for (var t = 0; t <= 25000; t += 20) {
+      for (var t = 0; t <= 20000; t += 20) {
         final a = _frame(t, bpm: 120, phaseOff: 0.0, kickOff: 0.5, pllOnly: true);
         clockOff.tickStandalone(nowMs: t, a: a, silent: false, leadMs: 40);
         clockOn.tickStandalone(nowMs: t, a: a, silent: false, leadMs: 40);
@@ -125,6 +124,25 @@ void main() {
       expect(clockOff.phaseResolver.k, 0);
       expect(clockOn.phaseResolver.flips, greaterThanOrEqualTo(1));
       expect(clockOn.phaseResolver.k, 2);
+
+      // Simulate a 1.5 s silence gap that re-arms _antiphase.
+      // Because PhaseResolver has sole ownership of 'pll', k stays 2 and never double-flips.
+      for (var t = 21500; t <= 30000; t += 20) {
+        final a = _frame(t, bpm: 120, phaseOff: 0.0, kickOff: 0.5, pllOnly: true);
+        clockOn.tickStandalone(nowMs: t, a: a, silent: false, leadMs: 40);
+      }
+      expect(clockOn.phaseResolver.k, 2);
+
+      // Mid-session disable bl_pr_pll: 1 -> 0 clears side back to 0.
+      clockOn.applyRemoteConfig({'bl_pr_pll': 0});
+      expect(clockOn.phaseResolver.k, 0);
+      expect(clockOn.phaseResolver.includePll, isFalse);
+
+      // Re-enable and reset(): config survives reset(), dynamic side clears.
+      clockOn.applyRemoteConfig({'bl_pr_pll': 1});
+      clockOn.reset();
+      expect(clockOn.phaseResolver.includePll, isTrue);
+      expect(clockOn.phaseResolver.k, 0);
     });
 
     test('bl_pr=0 with bl_pr_pll=1 stays completely inactive', () {
@@ -145,84 +163,88 @@ void main() {
     });
   });
 
-  group('ShowClock shc_nat_lead_bias_ms', () {
-    test('default 0.0 is bit-identical and clamps [-60, 60] safely', () {
+  group('ShowClock shc_nat_phase_bias_ms', () {
+    test('default 0.0 clamps [-60, 60] safely and survives reset()', () {
       final c = ShowClock();
-      expect(c.natLeadBiasMs, 0.0);
+      expect(c.natPhaseBiasMs, 0.0);
 
-      c.applyRemoteConfig({'shc_nat_lead_bias_ms': -999});
-      expect(c.natLeadBiasMs, -60.0);
+      c.applyRemoteConfig({'shc_nat_phase_bias_ms': -999});
+      expect(c.natPhaseBiasMs, -60.0);
 
-      c.applyRemoteConfig({'shc_nat_lead_bias_ms': 999});
-      expect(c.natLeadBiasMs, 60.0);
+      c.applyRemoteConfig({'shc_nat_phase_bias_ms': 999});
+      expect(c.natPhaseBiasMs, 60.0);
 
-      c.applyRemoteConfig({'shc_nat_lead_bias_ms': double.nan});
-      expect(c.natLeadBiasMs, 60.0);
+      c.applyRemoteConfig({'shc_nat_phase_bias_ms': double.nan});
+      expect(c.natPhaseBiasMs, 60.0);
 
-      c.applyRemoteConfig({'shc_nat_lead_bias_ms': double.infinity});
-      expect(c.natLeadBiasMs, 60.0);
+      c.applyRemoteConfig({'shc_nat_phase_bias_ms': double.infinity});
+      expect(c.natPhaseBiasMs, 60.0);
 
-      c.applyRemoteConfig({'shc_nat_lead_bias_ms': -25.0});
-      expect(c.natLeadBiasMs, -25.0);
+      c.applyRemoteConfig({'shc_nat_phase_bias_ms': 30.0});
+      c.reset();
+      expect(c.natPhaseBiasMs, 30.0);
     });
 
-    test('applies lead bias ONLY when bpmSourceIsNative is true (standalone and basic)', () {
-      final clock = ShowClock()
-        ..applyRemoteConfig({
-          'shc_enabled': 1,
-          'shc_nat_lead_bias_ms': -25.0,
-          'afl_min_lead_ms': -80.0,
-        });
+    test('end-to-end SwapHearingProbe: +30 ms phase bias shifts native hoffr from -30 ms to ~0 ms, leaves Dart untouched', () {
+      double runProbe({required double biasMs, required bool nativeSrc}) {
+        final clock = ShowClock()
+          ..applyRemoteConfig({
+            'shc_enabled': 1,
+            'bl_phase_live': 1,
+            'bc_antiphase': 0,
+            'bl_pr': 0,
+            'shc_nat_phase_bias_ms': biasMs,
+          });
+        final probe = SwapHearingProbe();
+        // 120 BPM = 500 ms/beat. Onsets arrive at t = 0, 500, 1000...
+        // PLL grid is 30 ms LATE (phaseOff = -30 / 500 = -0.06 -> grid beats at 30, 530, 1030...).
+        // So hoffr = t_onset - beatMs = -30 ms when biasMs == 0.
+        const bpm = 120.0;
+        const beatMs = 500.0;
+        const leadMs = 40.0;
+        final offsets = <double>[];
+        for (var t = 0; t <= 16000; t += 10) {
+          final isOnset = t % 500 == 0;
+          final a = _frame(
+            t,
+            bpm: bpm,
+            phaseOff: -30.0 / beatMs,
+            kickOff: 0.0,
+            nativeSrc: nativeSrc,
+            pllOnly: true,
+          );
+          final fired = clock.tickStandalone(
+            nowMs: t,
+            a: a,
+            silent: false,
+            leadMs: leadMs,
+          );
+          if (fired && t >= 4000) {
+            probe.noteSwap(beatMs: t + clock.leadMs, path: 'pu');
+          }
+          for (final h in probe.onFrame(
+            nowMs: t.toDouble(),
+            onset: isOnset,
+            regular: isOnset,
+          )) {
+            if (!h.regularOffsetMs.isNaN) offsets.add(h.regularOffsetMs);
+          }
+        }
+        offsets.sort();
+        return offsets[offsets.length ~/ 2];
+      }
 
-      // Standalone + native source -> lead shifted 40 - 25 = 15 ms.
-      clock.tickStandalone(
-        nowMs: 1000,
-        a: _frame(1000, nativeSrc: true),
-        silent: false,
-        leadMs: 40.0,
-      );
-      expect(clock.leadMs, closeTo(15.0, 1e-6));
+      final natOff = runProbe(biasMs: 0.0, nativeSrc: true);
+      final natOn = runProbe(biasMs: 30.0, nativeSrc: true);
+      final dartOn = runProbe(biasMs: 30.0, nativeSrc: false);
 
-      // Standalone + Dart source -> lead unchanged at 40 ms.
-      clock.tickStandalone(
-        nowMs: 1020,
-        a: _frame(1020, nativeSrc: false),
-        silent: false,
-        leadMs: 40.0,
-      );
-      expect(clock.leadMs, closeTo(40.0, 1e-6));
-
-      // Basic + native source -> lead shifted 50 - 25 = 25 ms.
-      clock.tickBasic(
-        a: _frame(1040, nativeSrc: true),
-        nowMs: 1040,
-        inScope: true,
-        pllOk: true,
-        leadMs: 50.0,
-        calm: false,
-      );
-      expect(clock.leadMs, closeTo(25.0, 1e-6));
-
-      // Basic + Dart source -> lead unchanged at 50 ms.
-      clock.tickBasic(
-        a: _frame(1060, nativeSrc: false),
-        nowMs: 1060,
-        inScope: true,
-        pllOk: true,
-        leadMs: 50.0,
-        calm: false,
-      );
-      expect(clock.leadMs, closeTo(50.0, 1e-6));
-
-      // Clamped to [minLeadMs, maxLeadMs] even on extreme base lead.
-      clock.applyRemoteConfig({'shc_nat_lead_bias_ms': 60.0});
-      clock.tickStandalone(
-        nowMs: 1080,
-        a: _frame(1080, nativeSrc: true),
-        silent: false,
-        leadMs: 100.0,
-      );
-      expect(clock.leadMs, lessThanOrEqualTo(clock.adaptiveLead.maxLeadMs));
+      // Without bias, native grid is ~30 ms late -> hoffr ~ -30 ms.
+      expect(natOff, closeTo(-30.0, 12.0));
+      // With +30 ms phase bias on native source, hoffr shifts to ~0 ms.
+      expect(natOn, closeTo(0.0, 12.0));
+      expect(natOn - natOff, greaterThan(18.0));
+      // When bpmSourceIsNative == false, bias is NOT applied -> still ~ -30 ms.
+      expect(dartOn, closeTo(natOff, 5.0));
     });
   });
 }
