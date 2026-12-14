@@ -329,17 +329,31 @@ class FlashPunch {
     for (var t = _tickMs; t < fadeMs; t += _tickMs) {
       final x = t / fadeMs;
       final raw = math.pow(1.0 - x, kFadeGamma).toDouble();
-      final q = (raw * deviceSteps).floor() / deviceSteps;
+      // Nearest device level; OFF as soon as the curve rounds to 0, so a
+      // coarse torch never sits on its lowest level for a long tail.
+      final q = (raw * deviceSteps).round() / deviceSteps;
       if (q >= prev) continue;
       if (q <= 0.0) break;
       steps.add(TorchStep(fadeStart + t, q));
       prev = q;
     }
-    steps.add(TorchStep(offAt, 0.0));
+    final lastAt = steps.last.atMs;
+    final roundsToZeroAt = fadeStart + _offTickMs(fadeMs, deviceSteps);
+    final endAt = roundsToZeroAt < offAt ? roundsToZeroAt : offAt;
+    steps.add(TorchStep(endAt > lastAt ? endAt : lastAt + 1, 0.0));
 
     _schedule = steps;
     _currentLevel = 1.0;
     return _currentLevel;
+  }
+
+  /// First fade tick (ms after the hold) at which the curve rounds to level 0.
+  int _offTickMs(int fadeMs, int deviceSteps) {
+    for (var t = _tickMs; t < fadeMs; t += _tickMs) {
+      final raw = math.pow(1.0 - t / fadeMs, kFadeGamma).toDouble();
+      if ((raw * deviceSteps).round() <= 0) return t;
+    }
+    return fadeMs;
   }
 
   /// Advance the precomputed schedule to [nowMs].

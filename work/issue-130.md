@@ -52,8 +52,10 @@ Units: `S` = shorter screen side, `Rc` = centre-to-corner distance (half diagona
    Order: first slow down (`L = max(L, Ljud)`) up to `2.6 · I` (keeps ≤ 3 rings); if that
    is still too short, thicken (smallest `w0` that fits, max 0.20). A missed beat that
    would leave no ring on screen within 120 ms gives a fill ring (not a beat: no `pu`).
-8. **At most 3 rings.** A 4th birth removes the oldest one (by then it is at
-   `u ≥ 3·I/L ≥ 1.15`, i.e. already off screen or a corner sliver).
+8. **At most 3 rings.** A 4th birth only replaces the oldest ring if that one has left
+   the screen; otherwise the birth is skipped (three rings are on screen anyway). A
+   visible ring is never cut mid-flight (QA: after a stride drop old slow rings are still
+   out).
 9. **Clock-pure.** Ring radius/width are pure functions of `now − t_birth`. The render
    clock is the monotonic session clock plus a slowly slewed offset to the audio clock
    (≤ 2 ms correction per frame, snap if off by > 500 ms) — never a sum of `deltaTime`.
@@ -74,8 +76,9 @@ Units: `S` = shorter screen side, `Rc` = centre-to-corner distance (half diagona
    - `steps ≥ 16`: hold at 1.0, then a smooth perceptual fade to 0:
      `level(x) = (1 − x)^2.2`, `x = t_fade / fade` (gamma 2.2 ⇒ perceived brightness
      falls ~linearly). Points every `fe_punch_tick_ms` (default 33, clamp 25–80),
-     quantised to the device steps, a point is scheduled ONLY when the quantised level
-     changes; ends with 0.
+     rounded to the nearest device level, a point is scheduled ONLY when the level
+     changes; OFF as soon as the curve rounds to 0 (at the latest at hold + fade), so a
+     16-level torch does not sit on its lowest level for a long tail.
    - `steps < 16`: NO fade at all — clean ON (1.0) for `ON = clamp(hold + 0.3·fade,
      150, 300)`, then OFF. A stepped fade is never produced.
 3. **Lengths (unchanged formulas).** `gap` = time to the next flash;

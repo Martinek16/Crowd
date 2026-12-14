@@ -132,7 +132,10 @@ void main() {
       // Smooth schedule (>= 16 levels) starts at 1.0, ends at hold + fade.
       p.attack(1000, deviceSteps: 100, bpm: 120, beatsToNext: 2);
       expect(p.schedule.first, const TorchStep(1000, 1.0));
-      expect(p.schedule.last, const TorchStep(1000 + 100 + 450, 0.0));
+      // Ends with OFF once the curve rounds to 0, at the latest at hold + fade.
+      expect(p.schedule.last.level, 0.0);
+      expect(p.schedule.last.atMs,
+          inInclusiveRange(1000 + 100 + (0.85 * 450).round(), 1000 + 100 + 450));
 
       // ON/OFF schedule (< 16 levels): exactly 2 steps.
       final pOnOff = FlashPunch()..applyRemoteConfig({'fe_punch': 1});

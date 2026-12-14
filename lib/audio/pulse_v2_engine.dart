@@ -478,6 +478,10 @@ class PulseV2Engine {
     return bornOnBeat && isConfidentPulse;
   }
 
+  /// Forget the clocks after a frame-clock jump (audio restart, clock step):
+  /// rings and timing restart; flags and viewport are kept.
+  void resyncClock() => reset();
+
   /// Set the render instant (absolute ms on the frame clock) and drop rings
   /// that left the screen. Geometry is read from [rings] at [renderNowMs].
   /// Never moves backwards; does not spawn rings.
@@ -547,13 +551,12 @@ class PulseV2Engine {
       w0: widthFor(effectiveSection, accent: accent),
       cornerNorm: _cornerNorm,
     );
-    _addRing(PulseV2Ring(
+    return _addRing(PulseV2Ring(
       emitMs: now,
       lifeMs: plan.lifeMs,
       w0: plan.w0,
       accent: accent,
     ));
-    return true;
   }
 
   /// Never an empty screen during a pulse: when a missed or skipped beat would
@@ -650,14 +653,19 @@ class PulseV2Engine {
     _dropLeft = 0;
   }
 
-  void _addRing(PulseV2Ring ring) {
-    // Hard cap: a 4th birth retires the oldest ring (by then it is past the
-    // corner or a corner sliver — u >= 3·I/L >= 1.15).
+  /// Add [ring] unless the 3-ring cap is full of rings still on screen: a
+  /// visible ring is never cut mid-flight (after a stride drop the old,
+  /// slower rings may still be out). Skipping is safe — three rings are on
+  /// screen. Returns whether the ring was added.
+  bool _addRing(PulseV2Ring ring) {
+    _pruneGone(ring.emitMs);
     if (_rings.length >= maxRings) {
+      if (!_rings.first.hasLeft(ring.emitMs, _cornerNorm)) return false;
       _rings.removeAt(0);
     }
     _rings.add(ring);
     _lastSpawnMs = ring.emitMs;
+    return true;
   }
 
   void _pruneGone(double now) {

@@ -501,4 +501,73 @@ void main() {
       }
     });
   });
+
+  group('issue-130 render clock (PulseEffectV2)', () {
+    MusicalFrame frameAt(int t, {bool edge = false, bool silent = false}) =>
+        MusicalFrame(
+          nowMs: t,
+          isSilent: silent,
+          isConfidentPulse: !silent,
+          beatEdge: edge,
+          downbeatEdge: edge,
+          dropEdge: false,
+          bpm: 100,
+          barPhase: 0,
+          energy: 0.5,
+          subBass: 0.0,
+          spectralCentroid: 0.0,
+          brightnessEnv: 0.5,
+          bpmConfidence: 0.9,
+          section: DynRate.normal,
+        );
+
+    /// Audio frames on an epoch-like clock, paints on a separate wall clock;
+    /// returns the newest ring radius sampled at every 100 ms of wall time.
+    List<double> run(double fps, {int jumpAtMs = -1}) {
+      var wall = 0;
+      final eff = PulseEffectV2(safetyClockMs: () => wall)
+        ..applyRemoteConfig({'pe_v2': 1});
+      const audioBase = 1700000000000;
+      final out = <double>[];
+      var nextPaint = 0.0;
+      var audioJump = 0;
+      for (wall = 0; wall <= 6000; wall++) {
+        if (wall == jumpAtMs) audioJump = -5000;
+        if (wall % 23 == 0) {
+          final t = audioBase + wall + audioJump;
+          eff.onMusicalFrame(frameAt(t, edge: wall % 600 < 23), settings);
+        }
+        if (wall >= nextPaint) {
+          paintOnce(eff, dtMs: 1000 / fps);
+          nextPaint += 1000 / fps;
+        }
+        if (wall % 100 == 0 && wall > 0) {
+          paintOnce(eff, dtMs: 0);
+          final e = eff.debugV2Engine;
+          out.add(e.rings.isEmpty
+              ? -1
+              : e.rings.last.outerRadius(e.renderNowMs, e.cornerNorm));
+        }
+      }
+      return out;
+    }
+
+    test('same wall instant gives the same ring at 30, 60 and 120 fps', () {
+      final a = run(30);
+      expect(a.where((r) => r > 0), isNotEmpty);
+      final b = run(60);
+      final c = run(120);
+      for (var i = 0; i < a.length; i++) {
+        expect(b[i], closeTo(a[i], 1e-9), reason: 'sample $i');
+        expect(c[i], closeTo(a[i], 1e-9), reason: 'sample $i');
+      }
+    });
+
+    test('a backwards jump of the frame clock restarts rings instead of freezing', () {
+      final r = run(60, jumpAtMs: 3000);
+      // After the jump rings keep being born and moving.
+      final after = r.sublist(35);
+      expect(after.where((x) => x > 0).toSet().length, greaterThan(5));
+    });
+  });
 }

@@ -437,6 +437,76 @@ void main() {
     });
   });
 
+  group('3-ring cap never cuts a visible ring', () {
+    test('random tempo / section walk incl. stride drops and drop edges', () {
+      for (var seed = 0; seed < 40; seed++) {
+        final rnd = math.Random(seed);
+        final e = makeEnabled();
+        var t = 0;
+        var bpm = 100.0 + rnd.nextInt(30);
+        var section = DynRate.normal;
+        var lastBeat = -1;
+        var cut = 0;
+        while (t < 60000) {
+          if (t % 4000 < 10) {
+            bpm = (bpm + rnd.nextInt(41) - 20).clamp(60, 200).toDouble();
+            section = DynRate.values[rnd.nextInt(3)];
+          }
+          final beatMs = 60000 / bpm;
+          final b = (t / beatMs).floor();
+          final edge = b != lastBeat;
+          lastBeat = b;
+          final visible = [
+            for (final r in e.rings)
+              if (r.onScreen(t.toDouble(), e.cornerNorm)) r
+          ];
+          feed(e,
+              t: t,
+              bpm: bpm,
+              beatNum: b,
+              beatEdge: edge,
+              section: section,
+              drop: rnd.nextInt(40) == 0,
+              saturatedRedB: seed.isOdd);
+          for (final r in visible) {
+            if (!e.rings.contains(r)) cut++;
+          }
+          expect(e.activeRingCount, lessThanOrEqualTo(3));
+          t += 10;
+        }
+        expect(cut, 0, reason: 'seed $seed');
+      }
+    });
+
+    test('normal -> drop at 110 BPM (stride 2 -> 1) keeps every visible ring', () {
+      final e = makeEnabled();
+      var cut = 0;
+      var last = -1;
+      for (var t = 0; t < 20000; t += 10) {
+        final b = (t / (60000 / 110)).floor();
+        final edge = b != last;
+        last = b;
+        final visible = [
+          for (final r in e.rings)
+            if (r.onScreen(t.toDouble(), e.cornerNorm)) r
+        ];
+        feed(e,
+            t: t,
+            bpm: 110.5,
+            beatNum: b,
+            beatEdge: edge,
+            section: t < 8000 ? DynRate.quiet : DynRate.drop,
+            drop: t == 8000);
+        for (final r in visible) {
+          if (!e.rings.contains(r)) cut++;
+        }
+        e.renderAt(t.toDouble());
+        if (t > 1000) expect(e.ringsOnScreenAt(t.toDouble()), greaterThan(0));
+      }
+      expect(cut, 0);
+    });
+  });
+
   group('smooth transitions and clocks', () {
     test('section / stride / BPM changes never move a ring that is already out', () {
       final e = makeEnabled();

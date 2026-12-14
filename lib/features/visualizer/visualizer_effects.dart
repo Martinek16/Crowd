@@ -4098,11 +4098,20 @@ class PulseEffectV2 extends VisualizerEffect {
   /// Snap instead of slewing when the clocks disagree by more than this.
   static const double _v2OffsetSnapMs = 500.0;
 
+  /// Restart the rings when the frame clock steps back by more than this.
+  static const double _v2ResetBackMs = 2000.0;
+
   int _v2WallNowMs() => safetyClockMs?.call() ?? _paintClockMs;
 
   void _v2NoteFrameClock(int frameMs) {
     final target = frameMs - _v2WallNowMs().toDouble();
     if (!_v2ClockSeeded || (target - _v2ClockOffsetMs).abs() > _v2OffsetSnapMs) {
+      // A big backwards jump of the frame clock (audio restart, clock step)
+      // would freeze the monotonic ring clock for the jump length: start the
+      // rings afresh. Smaller jumps (a processing stall) just snap.
+      if (_v2ClockSeeded && target - _v2ClockOffsetMs < -_v2ResetBackMs) {
+        _v2.resyncClock();
+      }
       _v2ClockOffsetMs = target;
       _v2ClockSeeded = true;
       return;
