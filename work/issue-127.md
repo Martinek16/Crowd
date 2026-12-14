@@ -20,5 +20,11 @@ Status: implemented (dark-launched, 1.0.0+161).
 - Arm B1: `bl_pr_pll=1` → `|hoffr50| > 140 ms` drops on `src_nat >= 0.5` windows; `On the beat` rises from ~73 % toward **85 %+** across all 3 effects.
 - Arm B2 (separate A/B): `shc_nat_phase_bias_ms=25` → `hoffr50` median on `src_nat >= 0.5` shifts from `-30 ms` toward `0 ms`.
 
+## Verification
+- `flutter analyze --no-pub`: `No issues found!`
+- `python .claude/hooks/verify.py`: `PASS` (`+2102 ~2` tests green, incl. 6/6 in `test/audio/phase_resolver_pll_test.dart` with end-to-end `SwapHearingProbe` and `bc_antiphase=1` gap re-arm).
+- `make eval-compare BRANCH=feat/issue-127-pll-phase-resolver BASE=main`: **PASS** (`Total 65.35 → 65.35 (+0.00)` across all 78 corpus tracks, deterministic, 0 regressions).
+- `qa-specialist`: **PASS** (round 2 after switching to `shc_nat_phase_bias_ms` + sole `PhaseResolver` PLL ownership).
+
 ## Revert
 Set `bl_pr_pll=0` and/or `shc_nat_phase_bias_ms=0` in `dsp_config` (or revert this branch).
