@@ -144,11 +144,11 @@ class FlashPunch {
 
     final frac = (cfg['fe_fade_frac'] as num?)?.toDouble();
     if (frac != null && frac.isFinite) _fadeFrac = frac.clamp(0.15, 0.85);
-    final fMin = (cfg['fe_fade_min_ms'] as num?)?.toDouble();
+    final fMin = (cfg['fe_punch_fade_min_ms'] as num?)?.toDouble();
     if (fMin != null && fMin.isFinite) {
       _fadeMinMs = fMin.round().clamp(100, 600);
     }
-    final fMax = (cfg['fe_fade_max_ms'] as num?)?.toDouble();
+    final fMax = (cfg['fe_punch_fade_max_ms'] as num?)?.toDouble();
     if (fMax != null && fMax.isFinite) {
       _fadeMaxMs = fMax.round().clamp(400, 2000);
     }

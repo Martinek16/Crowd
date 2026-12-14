@@ -1138,10 +1138,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
       // issue-128: advance precomputed FlashPunch step schedule on the render
       // ticker and invoke TorchService ONLY when crossing into a new step.
+      // Clamp to 2000 ms (covers max 180+900 ms fade) so the terminal 0.0 OFF
+      // step always executes even if UDP packets or audio stall mid-punch.
       if (eff is FlashEffect && eff.punchActive && _shcTickWallMs > 0) {
         final wallNow = DateTime.now().millisecondsSinceEpoch;
         final extAudioMs =
-            _shcTickAudioMs + (wallNow - _shcTickWallMs).clamp(0, 250);
+            _shcTickAudioMs + (wallNow - _shcTickWallMs).clamp(0, 2000);
         final stepLevel = eff.tickPunchSchedule(extAudioMs);
         if (stepLevel != null) {
           _applyPunchTorchLevel(stepLevel);
@@ -1774,6 +1776,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'shcl': cfgNum('shc_lead_auto'),
         'pev2': cfgNum('pe_v2'),
         'pev2bg': cfgNum('pe_v2_bg'),
+        'fep': cfgNum('fe_punch'),
         'fenp': cfgNum('fe_no_pulse_off'),
         'fets': cfgNum('fe_torch_sync'),
         'slog': cfgNum('showlog_enabled'),
@@ -2502,6 +2505,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _syncHostBeatIdx = null;
     _syncHostAccent = null;
     _syncHostSection = null;
+    _syncHostAccentMask = 0;
+    _syncHostTorchOn = false;
+    _syncHostTorchValid = false;
   }
 
   /// Reset the heartbeat timeout timer (called when any packet from host is received).
@@ -4888,8 +4894,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         isDropEdge = (flags & 0x02) != 0;
         beatClockState = decodeClockStateBits(flags);
         shcBeat = (flags & kShowClockBeatFlag) != 0;
-        _syncHostAccent = shcBeat ? ((flags & _kShowClockAccentFlag) != 0) : null;
         const secIdx = GridDescriptor.syncTickOffset + GridDescriptor.byteLengthV2;
+        _syncHostAccent = (shcBeat && payload.length >= secIdx + 3)
+            ? ((flags & _kShowClockAccentFlag) != 0)
+            : null;
         if (payload.length > secIdx) {
           _syncHostSection = SectionLevel.decodeDynRateBits(payload[secIdx]);
         }

@@ -128,6 +128,7 @@ class MusicalConductor {
   /// Pulse v2 (`pe_v2`), fed via per-beat peak hold inside [update].
   final AccentSelector _accentSelector = AccentSelector();
   int _pendingAccentPos = -1;
+  int _lastAccentBeatIdx = -1;
   double _pendingLowPeak = 0.0;
   double _pendingHighPeak = 0.0;
   int _dropPendingMs = -1;
@@ -357,6 +358,19 @@ class MusicalConductor {
             .clamp(0.0, 1.0)
         : 0.0;
 
+    // Reset AccentSelector when ShowClock re-anchors (beatIdx jumps backward
+    // after a reseed / octave flip / >1 s gap) so pos % 4 never drifts.
+    if (useClock &&
+        beatIdx >= 0 &&
+        _lastAccentBeatIdx >= 0 &&
+        beatIdx < _lastAccentBeatIdx) {
+      _accentSelector.reset();
+      _pendingAccentPos = -1;
+      _pendingLowPeak = 0.0;
+      _pendingHighPeak = 0.0;
+    }
+    if (beatIdx >= 0) _lastAccentBeatIdx = beatIdx;
+
     // Feed shared dual-band AccentSelector (peak-hold across each beat window
     // so anticipated edges still capture the full drum transient).
     final curAccentPos = beatIdx >= 0
@@ -463,6 +477,7 @@ class MusicalConductor {
     _grid.reset();
     _accentSelector.reset();
     _pendingAccentPos = -1;
+    _lastAccentBeatIdx = -1;
     _pendingLowPeak = 0.0;
     _pendingHighPeak = 0.0;
     _dropPendingMs = -1;

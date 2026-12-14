@@ -429,7 +429,9 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `fe_tempo_stride` | DARK |  |  | flash_stride | issue-104, default 0 |
 | `fe_screen_black` | DARK |  |  | visualizer_effects (FlashEffect) | issue-113, default 0 |
 | `fe_fade` | DARK |  |  | flash_fade | issue-119, default 0 (+ fe_fade_beats/min_ms/max_ms/gap_ms) |
-| `fe_punch` | DARK |  |  | flash_punch, visualizer_effects | issue-128, default 0 (+ fe_accent_thresh, fe_hold_frac/min_ms/max_ms/accent_max_ms, fe_fade_frac/min_ms/max_ms, fe_punch_gap_ms/no_pulse_grace_ms, fe_torch_lead_ms) |
+| `fe_punch` | DARK |  |  | flash_punch, visualizer_effects | issue-128, default 0, logged `fep` (+ fe_accent_thresh, fe_hold_frac/min_ms/max_ms/accent_max_ms, fe_fade_frac, fe_punch_fade_min_ms/max_ms, fe_punch_gap_ms/no_pulse_grace_ms, fe_torch_lead_ms) |
+| `pe_v2` | DARK |  |  | pulse_v2_engine, visualizer_effects | issue-129, default 0, logged `pev2` |
+| `pe_v2_bg` | DARK |  |  | pulse_v2_engine, visualizer_effects | issue-129, default 0, logged `pev2bg` (needs `pe_v2`) |
 | `pe_adapt` | DARK |  |  | pulse_ring_plan | issue-120, default 0, needs pe_sharp (+ pe_adapt_quiet_gap_ms/loud_gap_ms) |
 | `fe_tempo_min_hold_ms` | DARK |  |  | flash_stride | issue-104, default 800 |
 | `fe_no_pulse_grace_ms` | DARK |  |  | visualizer_effects | issue-114, default 0 (suggested 8000) |

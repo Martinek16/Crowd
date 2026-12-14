@@ -162,6 +162,7 @@ class PulseV2Engine {
   double _coastDurationMs = 4000.0;
   double _coastNextEmitMs = -1.0;
   double _breathStartMs = -1.0;
+  double _breathFromCore = 0.13;
   double _lastBreathRingMs = -100000.0;
 
   // Rhythm & stride state (stride updated only on downbeat).
@@ -625,6 +626,7 @@ class PulseV2Engine {
   }
 
   void _enterBreathing(double now) {
+    _breathFromCore = _coreRadiusNorm;
     _mode = PulseV2Mode.breathing;
     _breathStartMs = now;
     _recoveryBeats = 0;
@@ -679,7 +681,7 @@ class PulseV2Engine {
         final transT = _breathStartMs >= 0
             ? ((now - _breathStartMs) / _breathingTransitionMs).clamp(0.0, 1.0)
             : 1.0;
-        final prevCore = _computePulseCoreRadius(now);
+        final prevCore = _breathFromCore;
         final r = prevCore + (breath - prevCore) * transT;
         _coreRadiusNorm = r < minCoreRadiusNorm ? minCoreRadiusNorm : r;
         _bgMix = 0.0;
@@ -725,6 +727,7 @@ class PulseV2Engine {
     _coastDurationMs = 4000.0;
     _coastNextEmitMs = -1.0;
     _breathStartMs = -1.0;
+    _breathFromCore = 0.13;
     _lastBreathRingMs = -100000.0;
     _stride = 1;
     _strideSet = false;
