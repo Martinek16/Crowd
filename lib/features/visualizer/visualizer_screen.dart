@@ -1557,8 +1557,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             'row, not the pattern',
       );
     }
-    // In-session A/B (issue-92, dark): alt_b over the row on odd blocks.
-    final alt = AltSplit.apply(cfg, _sessionEventLogger.elapsedMs);
+    // In-session or per-session A/B (issue-92 / issue-133, dark).
+    final alt = AltSplit.apply(
+      cfg,
+      _sessionEventLogger.elapsedMs,
+      sessionN: AbSplit.n,
+    );
     _altArm = alt.$1;
     _altState = alt.$2;
     _altNextMs = alt.$3;
@@ -1874,6 +1878,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'pesl': cfgNum('pe_stride_bar_lock'),
         'bprp': cfgNum('bl_pr_pll'),
         'shnp': cfgNum('shc_nat_phase_bias_ms'),
+        'aps': cfgNum('alt_per_session'),
       },
     );
     _sessionEventLogger.logLearnedState(DeviceParamStore.lastLoadedCount);

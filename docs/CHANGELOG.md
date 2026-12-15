@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-15 — 1.0.0+165: Whole-session A/B (`alt_per_session`) + combined Flash/Pulse visual fixes (issue-130, 131, 132, 133)
+**What:** Added `alt_per_session` (dark, default 0, logged `aps`) in `AltSplit.apply`: when `>= 0.5`, selects arm once per session via `AbSplit.n` (`A, B, B, A`) with zero mid-session switching (`nextMs == null`), for any numeric keys in `alt_b`. Combined with PR #23 (`issue-130` Pulse v2 & Flash punch redesign), PR #24 (`issue-131` `pe_adapt` rings follow music), and PR #25 (`issue-132` `fe_kick_anchor` Flash ON on kick) into `1.0.0+165`.
+**Why:** Owner wants whole-session A/B without 5-minute mid-session switches while testing Flash & Pulse improvements across multi-hour runs.
+**Flag / key:** `alt_per_session` (0), `alt_b`.
+**A/B expectation:** Clean whole-session A/B/B/A splits in `app_sessions` / webapp without mid-session visual glitches.
+**Revert:** `alt_per_session=0`.
+**Outcome:** still measuring
+
 ### 2026-12-15 — 1.0.0+164: Flash ON edge on the kick, not the clap (issue-132, dark)
 **What:** The shared `AccentSelector` now also learns a kick anchor from its per-position low/high EMAs: `kickScores()` = bass/bar-mean − clap/bar-mean per position; parity (0 & 2 vs 1 & 3) for 1/2-beat holds, single position for 4-beat holds; margin `fe_kick_margin` (0.12, clamped 0.03–0.60), adopted after 2 bars in a row, cleared on `reset()`. `MusicalFrame` carries `kickParity` / `kickPos` (-1 for host frames). `FlashStride` with `fe_kick_anchor` = 1 sets the state from `ShowClock` `beatIdx − anchor` instead of the guessed downbeat, so every ON lands on a kick slot; unknown anchor or `fe_stride_bar_lock` = legacy path unchanged. Logged as `feka`.
 **Why:** Owner 2026-12-15: Flash switches "on the wrong thing", worst on fast EDM — the 2-on/2-off hold starts on the guessed downbeat, which can sit on the clap (2 & 4).

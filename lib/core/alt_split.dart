@@ -27,12 +27,28 @@ abstract final class AltSplit {
   static const int stateActive = 1;
   static const int stateRefused = 2;
 
+  /// Balanced per-session pattern (A, B, B, A) used when `alt_per_session >= 0.5`.
+  static const List<int> sessionPattern = <int>[0, 1, 1, 0];
+
   /// Returns (arm 0/1, state, ms until the next block boundary or null when
-  /// off/refused). Writes the B overlay into [cfg] when the arm is B.
-  static (int, int, int?) apply(Map<String, dynamic> cfg, int elapsedMs) {
+  /// off/refused or per-session). Writes the B overlay into [cfg] when arm == 1.
+  ///
+  /// When `alt_per_session >= 0.5` (issue-133, dark), the arm is chosen once
+  /// for the whole session from [sessionN] (`AbSplit.n`, A/B/B/A) and never
+  /// switches mid-session (`nextMs == null`).
+  static (int, int, int?) apply(
+    Map<String, dynamic> cfg,
+    int elapsedMs, {
+    int sessionN = 0,
+  }) {
+    final perSessionRaw = cfg['alt_per_session'];
+    final perSession =
+        perSessionRaw is num && perSessionRaw.isFinite && perSessionRaw >= 0.5;
     final period = (cfg['alt_period_min'] as num?)?.toDouble() ?? 0.0;
     final b = cfg['alt_b'];
-    if (period < 1.0 || b is! Map || b.isEmpty) return (0, stateOff, null);
+    if ((!perSession && period < 1.0) || b is! Map || b.isEmpty) {
+      return (0, stateOff, null);
+    }
     final overlay = <String, num>{};
     for (final e in b.entries) {
       final k = e.key.toString();
@@ -40,10 +56,19 @@ abstract final class AltSplit {
       final v = e.value;
       // The row must carry a NUMBER: null or a string is skipped by every
       // module on the way back to A, so B would never be undone.
-      if (v is! num || cfg[k] is! num) return (0, stateRefused, null);
+      if (v is! num || !v.isFinite || cfg[k] is! num) {
+        return (0, stateRefused, null);
+      }
       overlay[k] = v;
     }
     if (overlay.isEmpty) return (0, stateRefused, null);
+    if (perSession) {
+      final arm = sessionN > 0
+          ? sessionPattern[(sessionN - 1) % sessionPattern.length]
+          : 0;
+      if (arm == 1) cfg.addAll(overlay);
+      return (arm, stateActive, null);
+    }
     final periodMs = (period.clamp(1.0, 30.0) * 60000).round();
     final e = elapsedMs < 0 ? 0 : elapsedMs;
     final block = e ~/ periodMs;

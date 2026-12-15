@@ -348,6 +348,7 @@ does not move). All dark; see `work/issue-104.md`.
 | `fe_fade_frac` / `fe_punch_fade_min_ms` / `fe_punch_fade_max_ms` | 0.45 / 250 / 900 | [0.15, 0.85] / [100, 600] / [400, 2000] | issue-128: `fade_ms = clamp(fe_fade_frac * gap_ms, fe_punch_fade_min_ms, fe_punch_fade_max_ms)`; since issue-130 the curve is perceptual `(1 − x)^2.2` (torch ≥ 16 levels, OFF as soon as it rounds to 0); fewer levels: ON = `clamp(hold + 0.3 * fade, 150, 300)` then OFF |
 | `fe_kick_anchor` | 0 | `>= 0.5` = on | issue-132: Flash tempo-stride ON edge on the kick slot learned by the shared `AccentSelector` (parity for 1/2-beat holds, position for 4-beat holds) instead of the guessed downbeat; legacy path when unknown or bar-locked; logged as `feka` |
 | `fe_kick_margin` | 0.12 | [0.03, 0.60] | issue-132: kick-score margin a parity/position must win by (2 bars in a row) before it becomes the anchor |
+| `alt_per_session` | 0 | `>= 0.5` = on | issue-133: when on with `alt_b`, assigns the whole session to A or B via `AbSplit.n` (`A, B, B, A`) with zero mid-session switching; logged as `aps` |
 | `fe_punch_gap_ms` | 360 | [360, 1000] | Hard minimum gap between leading edges (ms, ITU-R BT.1702) |
 | `fe_punch_no_pulse_grace_ms` | 1500 | [0, 3000] | Grace (ms) on NO PULSE without blind keep-alive before turning OFF |
 | `fe_torch_lead_ms` | 0 | [0, 150] | Optional dedicated Flash torch lead (ms); 0 = fallback to screen `leadMs` |
