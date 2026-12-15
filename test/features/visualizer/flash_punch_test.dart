@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 // issue-128: fe_punch — data-driven dual-band accent selection, tempo-scaled
 // hold/fade/ON-OFF punch schedule, 360 ms hard floor, 2-bar half-time
 // step-down, NO PULSE grace without blind keep-alive, whole-bar group
@@ -111,39 +113,31 @@ FlashEffect _fx({
 
 void main() {
   group('FlashPunch (pure)', () {
-    test('tempo-scaled hold, fade, and non-dimmable ON formulas', () {
+    test('tempo-scaled hold, fade, and ON/OFF formulas (same for every hit)', () {
       final p = FlashPunch()..applyRemoteConfig({'fe_punch': 1});
 
-      // Fast gap 500 ms (120 BPM stride 1):
-      // hold = clamp(50, 60, 150) = 60 ms; accent = clamp(90, 60, 180) = 90 ms
-      // fade = clamp(225, 250, 900) = 250 ms
-      // on/off = clamp(60 + 75 = 135, 150, 300) = 150 ms
+      // Fast gap 500 ms: hold 60, fade 250, on/off clamp(60 + 75, 150, 300) = 150.
       expect(p.holdMsFor(500), 60);
-      expect(p.holdMsFor(500, accentOrDrop: true), 90);
       expect(p.fadeMsFor(500), 250);
       expect(p.onOffMsFor(60, 250), 150);
-
-      // Medium gap 1000 ms (120 BPM stride 2):
-      // hold = 100 ms; accent = 150 ms; fade = 450 ms; on/off = 235 ms
+      // Medium gap 1000 ms: hold 100, fade 450, on/off 235.
       expect(p.holdMsFor(1000), 100);
-      expect(p.holdMsFor(1000, accentOrDrop: true), 150);
       expect(p.fadeMsFor(1000), 450);
       expect(p.onOffMsFor(100, 450), 235);
-
-      // Slow gap 2900 ms (WWRY 82 BPM, 4 beats):
-      // hold = 150 ms; accent = 180 ms; fade = 900 ms; on/off = 300 ms (max)
+      // Slow gap 2900 ms: hold 150 (max), fade 900 (max), on/off 300 (max).
       expect(p.holdMsFor(2900), 150);
-      expect(p.holdMsFor(2900, accentOrDrop: true), 180);
       expect(p.fadeMsFor(2900), 900);
-      expect(p.onOffMsFor(180, 900), 300);
+      expect(p.onOffMsFor(150, 900), 300);
 
-      // Dimmable schedule has ≤ 6 steps and ends at nowMs + hold + fadeMs.
-      p.attack(1000, deviceSteps: 100, bpm: 120, beatsToNext: 2, energy: 1.0);
-      expect(p.schedule.length, inInclusiveRange(3, FlashPunch.kMaxSteps + 1));
+      // Smooth schedule (>= 16 levels) starts at 1.0, ends at hold + fade.
+      p.attack(1000, deviceSteps: 100, bpm: 120, beatsToNext: 2);
       expect(p.schedule.first, const TorchStep(1000, 1.0));
-      expect(p.schedule.last, const TorchStep(1000 + 100 + 450, 0.0));
+      // Ends with OFF once the curve rounds to 0, at the latest at hold + fade.
+      expect(p.schedule.last.level, 0.0);
+      expect(p.schedule.last.atMs,
+          inInclusiveRange(1000 + 100 + (0.85 * 450).round(), 1000 + 100 + 450));
 
-      // Non-dimmable schedule: exact 2 steps (nowMs -> 1.0, nowMs + onMs -> 0.0).
+      // ON/OFF schedule (< 16 levels): exactly 2 steps.
       final pOnOff = FlashPunch()..applyRemoteConfig({'fe_punch': 1});
       pOnOff.attack(2000, deviceSteps: 1, bpm: 120, beatsToNext: 2);
       expect(pOnOff.schedule, const [
@@ -152,16 +146,118 @@ void main() {
       ]);
     });
 
-    test('advance() fires ONLY on step boundaries (no per-frame setLevel flood)',
-        () {
-      final p = FlashPunch()..applyRemoteConfig({'fe_punch': 1});
-      p.attack(1000, deviceSteps: 100, bpm: 120, beatsToNext: 2, energy: 1.0);
-      var nativeCalls = 1; // initial attack
-      for (var t = 1000; t <= 2000; t += 16) {
-        if (p.advance(t) != null) nativeCalls++;
+    test('issue-130: every hit starts at full level, whatever the music', () {
+      for (final steps in const [1, 5, 15, 16, 100]) {
+        final p = FlashPunch()..applyRemoteConfig({'fe_punch': 1});
+        for (final e in const [0.0, 0.3, 1.0]) {
+          for (final flags in const [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+          ]) {
+            final lvl = p.attack(5000,
+                deviceSteps: steps,
+                bpm: 128,
+                beatsToNext: 2,
+                energy: e,
+                downbeat: flags.$1,
+                drop: flags.$2,
+                isAccent: flags.$3);
+            expect(lvl, 1.0);
+            expect(p.schedule.first.level, 1.0);
+          }
+        }
       }
-      expect(nativeCalls, equals(p.schedule.length));
-      expect(nativeCalls, lessThanOrEqualTo(6));
+    });
+
+    test('issue-130: fade levels never rise; below 16 levels only ON/OFF', () {
+      for (var steps = 1; steps <= 120; steps++) {
+        for (final bpm in const [60.0, 82.0, 120.0, 128.0, 150.0, 174.0, 200.0]) {
+          for (var bn = 1; bn <= 4; bn++) {
+            final p = FlashPunch()..applyRemoteConfig({'fe_punch': 1});
+            p.attack(0, deviceSteps: steps, bpm: bpm, beatsToNext: bn);
+            final sched = p.schedule;
+            expect(sched.first.level, 1.0);
+            expect(sched.last.level, 0.0);
+            if (steps < FlashPunch.kSmoothMinSteps) {
+              expect(sched.length, 2, reason: 'steps=$steps: ON/OFF only');
+              expect(sched.map((s) => s.level).toSet(), {1.0, 0.0});
+              continue;
+            }
+            for (var i = 1; i < sched.length; i++) {
+              expect(sched[i].level, lessThan(sched[i - 1].level),
+                  reason: 'steps=$steps bpm=$bpm: strictly falling');
+              expect(sched[i].atMs, greaterThan(sched[i - 1].atMs));
+              // Levels are real device levels.
+              final q = sched[i].level * steps;
+              expect((q - q.roundToDouble()).abs(), lessThan(1e-9));
+            }
+            // Updates no faster than the tick (except the final OFF).
+            for (var i = 2; i < sched.length - 1; i++) {
+              expect(sched[i].atMs - sched[i - 1].atMs,
+                  greaterThanOrEqualTo(p.tickMs));
+            }
+            // Smooth to the eye: in perceived brightness (level^(1/2.2)) no
+            // step after the first fade point is bigger than 0.25 (16-level
+            // torches are coarse at the low end), apart from
+            // the final tail to 0.
+            double seen(double l) => math.pow(l, 1 / 2.2).toDouble();
+            for (var i = 2; i < sched.length - 1; i++) {
+              expect(seen(sched[i - 1].level) - seen(sched[i].level),
+                  lessThanOrEqualTo(0.25),
+                  reason: 'steps=$steps bpm=$bpm i=$i');
+            }
+            expect(sched.length, greaterThan(6));
+          }
+        }
+      }
+    });
+
+    test('issue-130: perceptual fade (gamma 2.2) and hold at full level', () {
+      final p = FlashPunch()..applyRemoteConfig({'fe_punch': 1});
+      p.attack(0, deviceSteps: 100, bpm: 60, beatsToNext: 2); // gap 2000
+      final hold = p.holdMsFor(2000); // 150
+      final fade = p.fadeMsFor(2000); // 900
+      expect(p.schedule[1].atMs, greaterThanOrEqualTo(hold));
+      // Halfway through the fade the level is (0.5)^2.2 ≈ 0.22.
+      double levelAt(int t) {
+        var l = 1.0;
+        for (final s in p.schedule) {
+          if (s.atMs <= t) l = s.level;
+        }
+        return l;
+      }
+      expect(levelAt(hold + fade ~/ 2), closeTo(0.218, 0.04));
+      expect(levelAt(hold + fade), 0.0);
+    });
+
+    test('advance() fires ONLY on step boundaries (no per-frame flood)', () {
+      final p = FlashPunch()..applyRemoteConfig({'fe_punch': 1});
+      p.attack(1000, deviceSteps: 100, bpm: 120, beatsToNext: 2);
+      var nativeCalls = 1; // initial attack
+      double? last = 1.0;
+      for (var t = 1000; t <= 2000; t += 16) {
+        final l = p.advance(t);
+        if (l != null) {
+          nativeCalls++;
+          expect(l, lessThan(last!));
+          last = l;
+        }
+      }
+      expect(nativeCalls, lessThanOrEqualTo(p.schedule.length));
+      // Fade 450 ms at a 33 ms tick: at most ~15 calls in the fade.
+      expect(nativeCalls, lessThanOrEqualTo(2 + 450 ~/ 33 + 1));
+      expect(last, 0.0);
+    });
+
+    test('fe_punch_tick_ms is clamped to 25–80 ms', () {
+      final p = FlashPunch()..applyRemoteConfig({'fe_punch': 1, 'fe_punch_tick_ms': 5});
+      expect(p.tickMs, 25);
+      p.applyRemoteConfig({'fe_punch_tick_ms': 500});
+      expect(p.tickMs, 80);
+      p.applyRemoteConfig({'fe_punch_tick_ms': double.nan});
+      expect(p.tickMs, 80);
     });
 
     test('config clamps enforce 360 ms hard floor and ignore NaN', () {

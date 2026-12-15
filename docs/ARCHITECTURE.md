@@ -170,19 +170,28 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   `FlashAccentSelector`, dark `fe_punch`, issue-128) learns standout beat positions across low
   (kick) and mid-high (clap/snare) bands over a 4-beat cycle (bar-boundary hysteresis, host
   broadcasts the 4-bit mask in `syncTick` byte 75 bits 4..7), falls back to section stride when
-  flat, and precomputes a ≤ 6 step tempo-scaled Attack–Hold–ExpDecay schedule (`hold_ms =
-  clamp(0.10 * gap_ms, 60, 150)`, accent/drop × 1.5 max 180; `fade_ms = clamp(0.45 * gap_ms, 250,
-  900)`, `τ = fade_ms / 2.3`; non-dimmable ON = `clamp(hold + 0.3 * fade, 150, 300)`),
+  flat, and precomputes a tempo-scaled punch schedule (issue-130: every hit at level 1.0,
+  `hold_ms = clamp(0.10 * gap_ms, 60, 150)`, `fade_ms = clamp(0.45 * gap_ms, 250, 900)`; a torch
+  with ≥ 16 levels gets a smooth perceptual `(1 − x)^2.2` fade sampled every `fe_punch_tick_ms`
+  and scheduled only on level changes; fewer levels get a clean ON for
+  `clamp(hold + 0.3 * fade, 150, 300)` then OFF, never a stepped fade),
   advanced from the render ticker only on step transitions, with 360 ms hard gap, 2-bar half-time
   step-down, whole-bar group inversion, and `torch_sum` session telemetry (`setTorch` →
   `onTorchModeChanged` p50/p95, calls/min, stuck count via `TorchTelemetry`); `pulse_ring_plan.dart`
-  (`PulseRingPlanner`, dark `pe_adapt`) shapes sharp Pulse rings by tempo and energy;
-  `pulse_v2_engine.dart` (`PulseV2Engine`, dark `pe_v2` / `pe_v2_bg`, issue-129) adds a hybrid
-  always-visible core (phase-locked anticipation + 90 ms Broca–Sulzer pop) + phase-clocked rings
-  (frozen at spawn, landing at `R_max = 0.47·S` with smoothstep fade, `T = clamp(n·I, 700, 2800)`
-  ≤ 2.95·I ⇒ ≤ 3 rings, ≥ 400 ms hard floor / ≥ 500 ms for saturated red B, WCAG background pulse
-  `|ΔL| < 0.08` behind `pe_v2_bg`). `MusicalConductor` owns one shared dual-band `AccentSelector`
-  (`lib/audio/accent_selector.dart`) feeding both Flash (`fe_punch`) and Pulse v2 (`pe_v2`), plus
+  (`PulseRingPlanner`, dark `pe_adapt`, issue-131) shapes sharp Pulse rings: count and travel time
+  by tempo + section (host-shared, so group phones match), thickness by count and loudness;
+  `pulse_v2_engine.dart` (`PulseV2Engine`, dark `pe_v2`, issue-129, redesigned issue-130) draws
+  opaque colour-B rings on a solid colour-A background (no core, no alpha; `pe_v2_bg` parsed but
+  inert): each ring is born from nothing on the beat grid as a growing disc, becomes a ring and
+  leaves past the screen corner (ease-out p = 1.5 that never stops at the edge), width by section
+  (0.06 / 0.10 / 0.15 S, accent × 1.3) thinning to 0.6×, travel `L = clamp(k·I, 900, 3200)`,
+  `L ≥ 1.6·I`, slowed/thickened so the 30 fps edge jump ≤ max(2 % S, ½ width), ≤ 3 rings,
+  ≥ 400 ms (≥ 500 ms saturated red B), one slow ring per 4 s (NO PULSE) / 8 s (silence). Ring
+  geometry is a pure function of `now − t_birth`; `PulseEffectV2` renders at the session clock
+  plus a slewed (≤ 2 ms/frame) offset to the audio frame clock, never a sum of frame deltas. `MusicalConductor` owns one shared dual-band `AccentSelector`
+  (`lib/audio/accent_selector.dart`) feeding both Flash (`fe_punch`) and Pulse v2 (`pe_v2`); since issue-132 it also
+  learns a kick anchor (bass-vs-clap per bar position, `MusicalFrame.kickParity`/`kickPos`) that
+  Flash's tempo stride uses under `fe_kick_anchor` to start each ON on the kick, plus
   a single shared `SectionLevel` (owned by `VisualizerScreen`, exposed via `rawDynRate`). Group
   `syncTick` extends backward-compatibly to 102 bytes: byte `[74]` bit 5 (`kShowClockAccentFlag`),
   byte `[99]` bits 4..5 (`SectionLevel.encodeDynRateBits`), and bytes `[100..102)` u16 LE

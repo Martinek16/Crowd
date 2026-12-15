@@ -65,4 +65,38 @@ void main() {
     expect(AltSplit.apply(_row({'alt_period_min': 999}), 31 * 60000).$1, 1);
     expect(AltSplit.apply(_row(), -5).$1, 0);
   });
+
+  test('alt_per_session: A,B,B,A across sessions with no mid-session switch', () {
+    Map<String, dynamic> row() => {
+      'alt_per_session': 1,
+      'alt_period_min': 0,
+      'alt_b': {'fe_kick_anchor': 1, 'pe_adapt': 1},
+      'fe_kick_anchor': 0,
+      'pe_adapt': 0,
+    };
+    // Session 1 -> A (arm 0), nextMs null even after 2 hours
+    final c1 = row();
+    final r1 = AltSplit.apply(c1, 7200000, sessionN: 1);
+    expect(r1, (0, AltSplit.stateActive, null));
+    expect(c1['fe_kick_anchor'], 0);
+
+    // Session 2 -> B (arm 1), overlay applied, nextMs null
+    final c2 = row();
+    final r2 = AltSplit.apply(c2, 0, sessionN: 2);
+    expect(r2, (1, AltSplit.stateActive, null));
+    expect(c2['fe_kick_anchor'], 1);
+    expect(c2['pe_adapt'], 1);
+
+    // Session 3 -> B (arm 1), Session 4 -> A (arm 0), Session 5 -> A (arm 0)
+    expect(AltSplit.apply(row(), 0, sessionN: 3).$1, 1);
+    expect(AltSplit.apply(row(), 0, sessionN: 4).$1, 0);
+    expect(AltSplit.apply(row(), 0, sessionN: 5).$1, 0);
+
+    // sessionN <= 0 falls back safely to arm 0; NaN overlay refused; NaN flag stays OFF.
+    expect(AltSplit.apply(row(), 0, sessionN: 0).$1, 0);
+    final bad = row()..['alt_b'] = {'fe_kick_anchor': double.nan};
+    expect(AltSplit.apply(bad, 0, sessionN: 2).$2, AltSplit.stateRefused);
+    final nanFlag = row()..['alt_per_session'] = double.nan;
+    expect(AltSplit.apply(nanFlag, 0, sessionN: 2).$2, AltSplit.stateOff);
+  });
 }
