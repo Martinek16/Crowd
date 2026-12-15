@@ -48,7 +48,20 @@ class FlashStride {
   int _bar = 0;
   int _beatCount = 0;
 
+  /// `fe_kick_anchor` (issue-132, dark): put the ON edge on the bar position
+  /// that carries the kick (learned by the shared AccentSelector) instead of
+  /// the guessed bar downbeat. Owner 2026-12-15: Flash switched on the clap
+  /// (2 & 4) instead of the kick, worst on fast EDM. Only used when the frame
+  /// carries a ShowClock beat index and a known anchor; otherwise the legacy
+  /// downbeat counting below runs unchanged.
+  bool _kickAnchor = false;
+
+  /// Last anchor actually used (-1 = none); telemetry/tests.
+  int _lastAnchor = -1;
+
   bool get enabled => _enabled;
+  bool get kickAnchor => _kickAnchor;
+  int get lastAnchor => _lastAnchor;
   int get minHoldMs => _minHoldMs;
   bool get barLock => _barLock;
   int get holdMs => _holdMs;
@@ -73,6 +86,8 @@ class FlashStride {
       }
       _barLock = on;
     }
+    final ka = (cfg['fe_kick_anchor'] as num?)?.toDouble();
+    if (ka != null && ka.isFinite) _kickAnchor = ka >= 0.5;
     final shm = (cfg['fe_stride_hold_ms'] as num?)?.toDouble();
     if (shm != null && shm.isFinite) {
       _holdMs = shm.round().clamp(0, 20000);
@@ -107,11 +122,60 @@ class FlashStride {
 
   /// Call once per beat (or drop) edge. Returns the state the light should
   /// hold from this beat: true = ON.
+  ///
+  /// With `fe_kick_anchor` on, [beatIdx] (ShowClock position, >= 0) and the
+  /// shared kick anchor ([kickParity] for 1/2-beat holds, [kickPos] for
+  /// 4-beat holds) place the ON edge on the kick: the state is a pure
+  /// function of `beatIdx - anchor`, so every ON lands on a kick slot and two
+  /// phones on one grid still agree.
   bool onBeat({
     required double bpm,
     required bool downbeat,
     required bool drop,
     int nowMs = 0,
+    int beatIdx = -1,
+    int kickParity = -1,
+    int kickPos = -1,
+  }) {
+    if (_kickAnchor && !_barLock && beatIdx >= 0) {
+      final stride = strideFor(bpm, _minHoldMs);
+      final anchor = stride >= 4 ? kickPos : kickParity;
+      if (anchor >= 0) {
+        _lastAnchor = anchor;
+        // Keep the legacy counters moving so switching back is seamless.
+        _advanceLegacy(downbeat: downbeat, drop: drop);
+        _beatCount++;
+        // A drop is the strongest hit there is: it lights wherever it lands
+        // (the 700 ms seam in the effect still guards the next change).
+        if (drop) return true;
+        return ((beatIdx - anchor) / stride).floor().isEven;
+      }
+    }
+    _lastAnchor = -1;
+    return _onBeatLegacy(bpm: bpm, downbeat: downbeat, drop: drop, nowMs: nowMs);
+  }
+
+  void _advanceLegacy({required bool downbeat, required bool drop}) {
+    if ((drop && downbeat) || (downbeat && _beatInBar < 0)) {
+      _beatInBar = 0;
+      _bar = 0;
+    } else if (downbeat) {
+      _beatInBar = 0;
+      _bar++;
+    } else if (_beatInBar >= 0) {
+      _beatInBar++;
+      if (_beatInBar >= 4) {
+        _beatInBar = 0;
+        _bar++;
+      }
+    }
+  }
+
+  bool _onBeatLegacy({
+    required double bpm,
+    required bool downbeat,
+    required bool drop,
+    required int nowMs,
   }) {
     // A drop restarts the pattern only when it lands on a downbeat: a drop
     // mid-bar reset to 0 would make the next real downbeat flip early.
@@ -195,5 +259,6 @@ class FlashStride {
     _candSinceMs = -1;
     _holdBeats = 0;
     _state = true;
+    _lastAnchor = -1;
   }
 }

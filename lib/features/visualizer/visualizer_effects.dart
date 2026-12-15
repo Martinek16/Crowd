@@ -5779,7 +5779,10 @@ class FlashEffect extends VisualizerEffect {
             bpm: frame.bpm,
             downbeat: frame.downbeatEdge,
             drop: frame.dropEdge,
-            leadMs: frame.leadMs);
+            leadMs: frame.leadMs,
+            beatIdx: frame.beatIdx,
+            kickParity: frame.kickParity,
+            kickPos: frame.kickPos);
       }
       active = _screenOn;
       return;
@@ -5814,12 +5817,18 @@ class FlashEffect extends VisualizerEffect {
       {required double bpm,
       required bool downbeat,
       required bool drop,
-      double leadMs = 0}) {
+      double leadMs = 0,
+      int beatIdx = -1,
+      int kickParity = -1,
+      int kickPos = -1}) {
     final want = _stride.onBeat(
       bpm: bpm,
       downbeat: downbeat,
       drop: drop,
       nowMs: nowMs,
+      beatIdx: beatIdx,
+      kickParity: kickParity,
+      kickPos: kickPos,
     );
     if (want == _screenOn) return;
     // Slack for beat jitter (a hold may land a little under its nominal

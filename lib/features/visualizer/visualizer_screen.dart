@@ -1777,6 +1777,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'pev2': cfgNum('pe_v2'),
         'pev2bg': cfgNum('pe_v2_bg'),
         'fep': cfgNum('fe_punch'),
+        'feka': cfgNum('fe_kick_anchor'),
         'fenp': cfgNum('fe_no_pulse_off'),
         'fets': cfgNum('fe_torch_sync'),
         'slog': cfgNum('showlog_enabled'),

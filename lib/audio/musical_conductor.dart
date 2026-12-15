@@ -69,6 +69,13 @@ class MusicalFrame {
   /// True when this frame's beat grid came from a Group Mode host `syncTick`.
   final bool isHostBeat;
 
+  /// Kick anchor from the shared [AccentSelector] (issue-132, Flash
+  /// `fe_kick_anchor`): kick parity for 1/2-beat holds (0 = positions 0 & 2,
+  /// 1 = 1 & 3) and the single kick position for 4-beat holds. -1 = unknown
+  /// (and always -1 for host-driven frames).
+  final int kickParity;
+  final int kickPos;
+
   const MusicalFrame({
     required this.nowMs,
     required this.isSilent,
@@ -94,6 +101,8 @@ class MusicalFrame {
     this.isAccentBeat = false,
     this.isSecondaryAccent = false,
     this.isHostBeat = false,
+    this.kickParity = -1,
+    this.kickPos = -1,
   });
 }
 
@@ -462,6 +471,8 @@ class MusicalConductor {
       section: resolvedSection,
       accentMask: accentMask,
       hasSharedAccent: !hostBeats,
+      kickParity: hostBeats ? -1 : _accentSelector.kickParity,
+      kickPos: hostBeats ? -1 : _accentSelector.kickPos,
       isAccentBeat: isAccentBeat,
       isSecondaryAccent: isSecondaryAccent,
       isHostBeat: hostBeats,

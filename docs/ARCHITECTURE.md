@@ -189,7 +189,9 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   ≥ 400 ms (≥ 500 ms saturated red B), one slow ring per 4 s (NO PULSE) / 8 s (silence). Ring
   geometry is a pure function of `now − t_birth`; `PulseEffectV2` renders at the session clock
   plus a slewed (≤ 2 ms/frame) offset to the audio frame clock, never a sum of frame deltas. `MusicalConductor` owns one shared dual-band `AccentSelector`
-  (`lib/audio/accent_selector.dart`) feeding both Flash (`fe_punch`) and Pulse v2 (`pe_v2`), plus
+  (`lib/audio/accent_selector.dart`) feeding both Flash (`fe_punch`) and Pulse v2 (`pe_v2`); since issue-132 it also
+  learns a kick anchor (bass-vs-clap per bar position, `MusicalFrame.kickParity`/`kickPos`) that
+  Flash's tempo stride uses under `fe_kick_anchor` to start each ON on the kick, plus
   a single shared `SectionLevel` (owned by `VisualizerScreen`, exposed via `rawDynRate`). Group
   `syncTick` extends backward-compatibly to 102 bytes: byte `[74]` bit 5 (`kShowClockAccentFlag`),
   byte `[99]` bits 4..5 (`SectionLevel.encodeDynRateBits`), and bytes `[100..102)` u16 LE
