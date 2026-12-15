@@ -182,7 +182,9 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   (frozen at spawn, landing at `R_max = 0.47·S` with smoothstep fade, `T = clamp(n·I, 700, 2800)`
   ≤ 2.95·I ⇒ ≤ 3 rings, ≥ 400 ms hard floor / ≥ 500 ms for saturated red B, WCAG background pulse
   `|ΔL| < 0.08` behind `pe_v2_bg`). `MusicalConductor` owns one shared dual-band `AccentSelector`
-  (`lib/audio/accent_selector.dart`) feeding both Flash (`fe_punch`) and Pulse v2 (`pe_v2`), plus
+  (`lib/audio/accent_selector.dart`) feeding both Flash (`fe_punch`) and Pulse v2 (`pe_v2`); since issue-131 it also
+  learns a kick anchor (bass-vs-clap per bar position, `MusicalFrame.kickParity`/`kickPos`) that
+  Flash's tempo stride uses under `fe_kick_anchor` to start each ON on the kick, plus
   a single shared `SectionLevel` (owned by `VisualizerScreen`, exposed via `rawDynRate`). Group
   `syncTick` extends backward-compatibly to 102 bytes: byte `[74]` bit 5 (`kShowClockAccentFlag`),
   byte `[99]` bits 4..5 (`SectionLevel.encodeDynRateBits`), and bytes `[100..102)` u16 LE

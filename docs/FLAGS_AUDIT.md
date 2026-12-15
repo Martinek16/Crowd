@@ -429,6 +429,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `fe_tempo_stride` | DARK |  |  | flash_stride | issue-104, default 0 |
 | `fe_screen_black` | DARK |  |  | visualizer_effects (FlashEffect) | issue-113, default 0 |
 | `fe_fade` | DARK |  |  | flash_fade | issue-119, default 0 (+ fe_fade_beats/min_ms/max_ms/gap_ms) |
+| `fe_kick_anchor` | DARK |  |  | accent_selector, musical_conductor, flash_stride, visualizer_effects | issue-131, default 0, logged `feka` (+ fe_kick_margin) |
 | `fe_punch` | DARK |  |  | flash_punch, visualizer_effects | issue-128, default 0, logged `fep` (+ fe_accent_thresh, fe_hold_frac/min_ms/max_ms/accent_max_ms, fe_fade_frac, fe_punch_fade_min_ms/max_ms, fe_punch_gap_ms/no_pulse_grace_ms, fe_torch_lead_ms) |
 | `pe_v2` | DARK |  |  | pulse_v2_engine, visualizer_effects | issue-129, default 0, logged `pev2` |
 | `pe_v2_bg` | DARK |  |  | pulse_v2_engine, visualizer_effects | issue-129, default 0, logged `pev2bg` (needs `pe_v2`) |

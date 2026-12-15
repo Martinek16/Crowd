@@ -46,7 +46,38 @@ class AccentSelector {
   /// Active winning band: `0` = none, `1` = low, `2` = high.
   int _activeBand = 0;
 
+  // Kick anchor (issue-131, read by Flash `fe_kick_anchor`): which bar
+  // position(s) carry the kick rather than the clap/snare. Learned from the
+  // same per-position EMAs, independent of [mask] (a flat four-on-the-floor
+  // kick still has a clap on 2 & 4, so the kick parity is 1 & 3 even when no
+  // single position stands out). -1 = not known yet.
+  double _kickMargin = 0.12;
+  int _kickParity = -1;
+  int _kickPos = -1;
+  int _parityCand = -1;
+  int _parityCandBars = 0;
+  int _posCand = -1;
+  int _posCandBars = 0;
+
+  /// Bars a new kick anchor must win in a row before it is adopted.
+  static const int _kKickConfirmBars = 2;
+
   double get threshold => _thresh;
+
+  /// Kick parity for 1- and 2-beat strides: 0 = kicks on positions 0 & 2,
+  /// 1 = kicks on 1 & 3, -1 = unknown.
+  int get kickParity => _kickParity;
+
+  /// Single strongest kick position (`0..3`) for a 4-beat stride, -1 = unknown.
+  int get kickPos => _kickPos;
+
+  /// Kick anchor for a hold of [stride] beats: the bar position the ON edge
+  /// belongs on (`0..stride-1`), or -1 when not known.
+  int kickAnchorFor(int stride) {
+    if (stride >= 4) return _kickPos;
+    if (stride == 2 || stride == 1) return _kickParity;
+    return -1;
+  }
   int get mask => _mask;
   int get activeBand => _activeBand;
   int get beatsObserved => _beatsObserved;
@@ -55,6 +86,10 @@ class AccentSelector {
     final th = (cfg['fe_accent_thresh'] as num?)?.toDouble();
     if (th != null && th.isFinite) {
       _thresh = th.clamp(1.05, 2.50);
+    }
+    final km = (cfg['fe_kick_margin'] as num?)?.toDouble();
+    if (km != null && km.isFinite) {
+      _kickMargin = km.clamp(0.03, 0.60);
     }
   }
 
@@ -87,6 +122,7 @@ class AccentSelector {
   }
 
   void _evaluateOnBarBoundary() {
+    _evaluateKick();
     final lowRatios = _ratios(_low);
     final highRatios = _ratios(_high);
     final lowPeak = lowRatios.reduce(math.max);
@@ -143,6 +179,68 @@ class AccentSelector {
     _mask = nextMask;
   }
 
+  /// Kick score per position: how much more bass than clap/snare it carries,
+  /// each band normalised by its own bar mean so loudness and AGC cancel.
+  /// A kick-only slot scores > 0, a clap/snare slot < 0.
+  List<double> kickScores() {
+    final lowMean = (_low[0] + _low[1] + _low[2] + _low[3]) / 4.0;
+    final highMean = (_high[0] + _high[1] + _high[2] + _high[3]) / 4.0;
+    return List<double>.generate(4, (p) {
+      final l = lowMean > 1e-6 ? _low[p] / lowMean : 1.0;
+      final h = highMean > 1e-6 ? _high[p] / highMean : 1.0;
+      return l - h;
+    });
+  }
+
+  void _evaluateKick() {
+    final s = kickScores();
+    // Parity (strides 1 and 2): kicks on 0 & 2 vs 1 & 3.
+    final even = (s[0] + s[2]) * 0.5;
+    final odd = (s[1] + s[3]) * 0.5;
+    final diff = even - odd;
+    final parityNow = diff.abs() >= _kickMargin ? (diff > 0 ? 0 : 1) : -1;
+    if (parityNow >= 0 && parityNow != _kickParity) {
+      if (parityNow == _parityCand) {
+        _parityCandBars++;
+      } else {
+        _parityCand = parityNow;
+        _parityCandBars = 1;
+      }
+      if (_parityCandBars >= _kKickConfirmBars) {
+        _kickParity = parityNow;
+        _parityCandBars = 0;
+      }
+    } else {
+      _parityCand = -1;
+      _parityCandBars = 0;
+    }
+    // Single position (stride 4): the best slot must beat the runner-up.
+    var best = 0;
+    for (var p = 1; p < 4; p++) {
+      if (s[p] > s[best]) best = p;
+    }
+    var second = double.negativeInfinity;
+    for (var p = 0; p < 4; p++) {
+      if (p != best && s[p] > second) second = s[p];
+    }
+    final posNow = s[best] - second >= _kickMargin ? best : -1;
+    if (posNow >= 0 && posNow != _kickPos) {
+      if (posNow == _posCand) {
+        _posCandBars++;
+      } else {
+        _posCand = posNow;
+        _posCandBars = 1;
+      }
+      if (_posCandBars >= _kKickConfirmBars) {
+        _kickPos = posNow;
+        _posCandBars = 0;
+      }
+    } else {
+      _posCand = -1;
+      _posCandBars = 0;
+    }
+  }
+
   static double _bandSharpness(List<double> slots) {
     final sorted = List<double>.of(slots)..sort();
     final quietMean = (sorted[0] + sorted[1]) * 0.5;
@@ -191,5 +289,11 @@ class AccentSelector {
     _beatsObserved = 0;
     _mask = 0;
     _activeBand = 0;
+    _kickParity = -1;
+    _kickPos = -1;
+    _parityCand = -1;
+    _parityCandBars = 0;
+    _posCand = -1;
+    _posCandBars = 0;
   }
 }
