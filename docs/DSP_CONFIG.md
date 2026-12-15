@@ -345,8 +345,8 @@ does not move). All dark; see `work/issue-104.md`.
 | `fe_accent_thresh` | 1.30 | [1.05, 2.50] | issue-128: standout ratio vs mean of other 3 bar positions (with 0.88× exit hysteresis, bar-boundary commit) |
 | `fe_hold_frac` / `fe_hold_min_ms` / `fe_hold_max_ms` / `fe_hold_accent_max_ms` | 0.10 / 60 / 150 / 180 | [0.04, 0.25] / [30, 120] / [80, 250] / [100, 260] | issue-128: tempo-scaled hold `clamp(fe_hold_frac * gap_ms, min, max)` (accent/drop × 1.5, max `fe_hold_accent_max_ms`) |
 | `fe_fade_frac` / `fe_punch_fade_min_ms` / `fe_punch_fade_max_ms` | 0.45 / 250 / 900 | [0.15, 0.85] / [100, 600] / [400, 2000] | issue-128: `fade_ms = clamp(fe_fade_frac * gap_ms, fe_punch_fade_min_ms, fe_punch_fade_max_ms)`, `τ = fade_ms / 2.3`; non-dimmable ON = `clamp(hold + 0.3 * fade, 150, 300)` |
-| `fe_kick_anchor` | 0 | `>= 0.5` = on | issue-131: Flash tempo-stride ON edge on the kick slot learned by the shared `AccentSelector` (parity for 1/2-beat holds, position for 4-beat holds) instead of the guessed downbeat; legacy path when unknown or bar-locked; logged as `feka` |
-| `fe_kick_margin` | 0.12 | [0.03, 0.60] | issue-131: kick-score margin a parity/position must win by (2 bars in a row) before it becomes the anchor |
+| `fe_kick_anchor` | 0 | `>= 0.5` = on | issue-132: Flash tempo-stride ON edge on the kick slot learned by the shared `AccentSelector` (parity for 1/2-beat holds, position for 4-beat holds) instead of the guessed downbeat; legacy path when unknown or bar-locked; logged as `feka` |
+| `fe_kick_margin` | 0.12 | [0.03, 0.60] | issue-132: kick-score margin a parity/position must win by (2 bars in a row) before it becomes the anchor |
 | `fe_punch_gap_ms` | 360 | [360, 1000] | Hard minimum gap between leading edges (ms, ITU-R BT.1702) |
 | `fe_punch_no_pulse_grace_ms` | 1500 | [0, 3000] | Grace (ms) on NO PULSE without blind keep-alive before turning OFF |
 | `fe_torch_lead_ms` | 0 | [0, 150] | Optional dedicated Flash torch lead (ms); 0 = fallback to screen `leadMs` |

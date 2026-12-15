@@ -69,7 +69,7 @@ class MusicalFrame {
   /// True when this frame's beat grid came from a Group Mode host `syncTick`.
   final bool isHostBeat;
 
-  /// Kick anchor from the shared [AccentSelector] (issue-131, Flash
+  /// Kick anchor from the shared [AccentSelector] (issue-132, Flash
   /// `fe_kick_anchor`): kick parity for 1/2-beat holds (0 = positions 0 & 2,
   /// 1 = 1 & 3) and the single kick position for 4-beat holds. -1 = unknown
   /// (and always -1 for host-driven frames).

@@ -1,4 +1,4 @@
-// issue-131: Flash `fe_kick_anchor` — ON edge on the kick, not the clap.
+// issue-132: Flash `fe_kick_anchor` — ON edge on the kick, not the clap.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crowd/audio/accent_selector.dart';
 import 'package:crowd/audio/musical_conductor.dart';

@@ -46,7 +46,7 @@ class AccentSelector {
   /// Active winning band: `0` = none, `1` = low, `2` = high.
   int _activeBand = 0;
 
-  // Kick anchor (issue-131, read by Flash `fe_kick_anchor`): which bar
+  // Kick anchor (issue-132, read by Flash `fe_kick_anchor`): which bar
   // position(s) carry the kick rather than the clap/snare. Learned from the
   // same per-position EMAs, independent of [mask] (a flat four-on-the-floor
   // kick still has a clap on 2 & 4, so the kick parity is 1 & 3 even when no

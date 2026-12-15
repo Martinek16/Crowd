@@ -1,4 +1,4 @@
-# issue-131 — Flash ON on the kick, not the clap (dark `fe_kick_anchor`)
+# issue-132 — Flash ON on the kick, not the clap (dark `fe_kick_anchor`)
 
 ## Symptom (owner 2026-12-15)
 Flash "switches on the wrong thing", most visible on fast EDM/DJ music. It must light on the

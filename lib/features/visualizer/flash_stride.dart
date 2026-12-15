@@ -48,7 +48,7 @@ class FlashStride {
   int _bar = 0;
   int _beatCount = 0;
 
-  /// `fe_kick_anchor` (issue-131, dark): put the ON edge on the bar position
+  /// `fe_kick_anchor` (issue-132, dark): put the ON edge on the bar position
   /// that carries the kick (learned by the shared AccentSelector) instead of
   /// the guessed bar downbeat. Owner 2026-12-15: Flash switched on the clap
   /// (2 & 4) instead of the kick, worst on fast EDM. Only used when the frame

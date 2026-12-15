@@ -18,7 +18,7 @@ Entry format:
 
 ---
 
-### 2026-12-15 — 1.0.0+164: Flash ON edge on the kick, not the clap (issue-131, dark)
+### 2026-12-15 — 1.0.0+164: Flash ON edge on the kick, not the clap (issue-132, dark)
 **What:** The shared `AccentSelector` now also learns a kick anchor from its per-position low/high EMAs: `kickScores()` = bass/bar-mean − clap/bar-mean per position; parity (0 & 2 vs 1 & 3) for 1/2-beat holds, single position for 4-beat holds; margin `fe_kick_margin` (0.12, clamped 0.03–0.60), adopted after 2 bars in a row, cleared on `reset()`. `MusicalFrame` carries `kickParity` / `kickPos` (-1 for host frames). `FlashStride` with `fe_kick_anchor` = 1 sets the state from `ShowClock` `beatIdx − anchor` instead of the guessed downbeat, so every ON lands on a kick slot; unknown anchor or `fe_stride_bar_lock` = legacy path unchanged. Logged as `feka`.
 **Why:** Owner 2026-12-15: Flash switches "on the wrong thing", worst on fast EDM — the 2-on/2-off hold starts on the guessed downbeat, which can sit on the clap (2 & 4).
 **Flag / key:** `fe_kick_anchor` (0), `fe_kick_margin` (0.12).
