@@ -178,7 +178,8 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   advanced from the render ticker only on step transitions, with 360 ms hard gap, 2-bar half-time
   step-down, whole-bar group inversion, and `torch_sum` session telemetry (`setTorch` →
   `onTorchModeChanged` p50/p95, calls/min, stuck count via `TorchTelemetry`); `pulse_ring_plan.dart`
-  (`PulseRingPlanner`, dark `pe_adapt`) shapes sharp Pulse rings by tempo and energy;
+  (`PulseRingPlanner`, dark `pe_adapt`, issue-131) shapes sharp Pulse rings: count and travel time
+  by tempo + section (host-shared, so group phones match), thickness by count and loudness;
   `pulse_v2_engine.dart` (`PulseV2Engine`, dark `pe_v2`, issue-129, redesigned issue-130) draws
   opaque colour-B rings on a solid colour-A background (no core, no alpha; `pe_v2_bg` parsed but
   inert): each ring is born from nothing on the beat grid as a growing disc, becomes a ring and

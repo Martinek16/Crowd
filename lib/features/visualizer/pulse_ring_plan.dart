@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import '../../audio/section_level.dart' show DynRate;
+
 /// One ring as [PulseRingPlanner] wants it drawn.
 class PulseRingPlan {
   const PulseRingPlan({
@@ -10,10 +12,10 @@ class PulseRingPlan {
     required this.accent,
   });
 
-  /// Time from the centre to past the screen edge.
+  /// Time from the centre to fully past the screen edge.
   final int lifeMs;
 
-  /// 1.0 = constant speed; > 1 = opens fast, then glides.
+  /// 1.0 = constant speed; > 1 = opens a little faster, then glides.
   final double ease;
 
   /// Ring alpha 0–1.
@@ -26,68 +28,92 @@ class PulseRingPlan {
   final bool accent;
 }
 
-/// Tempo- and energy-shaped rings for sharp Pulse (issue-120, dark
-/// `pe_adapt`, needs `pe_sharp`).
+/// Music-shaped rings for sharp Pulse (issue-131, redefines dark `pe_adapt`,
+/// needs `pe_sharp`).
 ///
-/// Motivation: owner 2026-12-13 — Pulse looks "wooden on the beat" and jumpy;
-/// ring opening speed, time on screen and number of rings should follow the
-/// music. First Pulse scores 7,3–7,6/10 (sessions 3d92231d, e9a6b5b0,
-/// 5a4a69c0). Sharp mode today: a ring lives exactly one beat (capped at
-/// 800 ms), at most 2 rings, full alpha, one fixed ease — at 70 BPM a ring
-/// darts out in 800 ms and the screen then sits empty; at 128 BPM every ring
-/// is a 470 ms dart.
+/// Motivation: owner 2026-12-15 — Pulse is "too fast" and does not feel like
+/// the music; nothing may be a fixed number, ring count, thickness and travel
+/// time must follow the music. Live sharp Pulse (row 39, `pe_sharp=1`,
+/// `pe_adapt` off): ring life = one beat clamped 300–800 ms, ≤ 2 rings, ease
+/// 2.0 — at 128 BPM a ring crosses the screen in 470 ms so only one is ever
+/// visible; at 70 BPM it is gone after 800 ms and the screen sits empty.
+/// (The issue-120 energy-gap version of this class chose the spacing from
+/// `energyLevel`, which is post-AGC and flat at 0.42–0.55 — it barely moved.)
 ///
-/// Rule (energy = section energy, smoothed over ~2 s on the injected clock):
-///   - spacing: the fewest of 1, 2, 4 beats lasting ≥ 0.9 · target, target
-///     1100 ms (quiet) … 380 ms (loud). Chosen on the downbeat and held for
-///     the bar, so the density never changes mid-bar. A drop forces every
-///     beat for 4 beats;
-///   - life = spacing · (2.2 quiet … 1.4 loud), 600–2600 ms ⇒ 2–3 rings on
-///     screen at once, moving with the tempo instead of darting;
-///   - ease 2.6 (quiet: opens fast then glides) … 1.4 (loud: even push);
-///   - alpha 0.6 … 1.0, thickness 0.6 … 1.0 (× 1.3 on the downbeat).
-///   - spawns ≥ 400 ms apart (as today).
+/// Rule — one ring per beat of the shared ShowClock grid, never more:
+///   - stride 1, or 2 when a beat is shorter than the 400 ms spawn floor
+///     (> 150 BPM). A drop keeps every-beat rings for 4 beats where legal;
+///   - rings on screen at once N = slow … fast by tempo (80 → 140 BPM,
+///     defaults 2.0 … 3.2), ± 0.5 by the section (quiet −, drop +),
+///     clamped [2, 3.8]. N ≥ 2 means: when a new ring is born in the centre,
+///     the previous one is still on its way to the edge;
+///   - travel time (life) = N · ring spacing, 900–4200 ms — so fast music has
+///     more rings, slow music fewer, slower ones;
+///   - thickness ∝ 1/N: fast = more, thinner rings, slow = fewer, thicker
+///     ones; × 0.8–1.2 by the local loudness (stretched energy), × 1.25 on a
+///     downbeat or drop;
+///   - ease 1.0 (constant speed, quiet) … 1.5 (drop: a bit of punch);
+///   - brightness 0.7–1.0 by loudness, 1.0 on a downbeat or drop.
+/// Timing (N, life, ease) depends only on tempo + section, which the host
+/// shares in group mode, so every phone draws the same rings at the same
+/// time; local loudness only changes thickness and brightness.
+/// N is chosen on the bar line and held for the bar; every ring's numbers
+/// are frozen at spawn, so nothing jumps mid-flight.
 /// Pure Dart, injected time, deterministic.
 class PulseRingPlanner {
   bool _enabled = false;
-  double _quietGapMs = 1100;
-  double _loudGapMs = 380;
+  double _ringsSlow = 2.0;
+  double _ringsFast = 3.2;
 
   double _energy = 0.5;
   int _lastObserveMs = -1;
   int _stride = 1;
+  double _barRings = 2.0;
   int _beatInBar = -1;
   int _beatCount = 0;
   int _dropLeft = 0;
   int _lastSpawnMs = -100000;
-  bool _strideSet = false;
+  bool _barSet = false;
 
   static const int minSpawnGapMs = 400;
-  static const int maxRings = 3;
+  static const int maxRings = 4;
+  static const double minRingsOnScreen = 2.0;
+  static const double maxRingsOnScreen = 3.8;
+  static const int minLifeMs = 900;
+  static const int maxLifeMs = 4200;
   static const double _tauMs = 2000;
 
   /// At the ring cap, the oldest ring may make room only from 70 % of its
-  /// life — a drop's every-beat rings must not pop a long ring mid-screen.
+  /// life — never pop a ring in the middle of the screen.
   static bool mayEvict(double ageMs, int lifeMs) => ageMs >= 0.7 * lifeMs;
 
   bool get enabled => _enabled;
+
+  /// Smoothed, stretched loudness 0–1.
   double get energy => _energy;
   int get stride => _stride;
 
-  /// Keys: `pe_adapt` (>= 0.5 on), `pe_adapt_quiet_gap_ms` (700–2000),
-  /// `pe_adapt_loud_gap_ms` (400–700).
+  /// Rings on screen chosen for the current bar.
+  double get ringsOnScreen => _barRings;
+
+  /// Keys: `pe_adapt` (>= 0.5 on), `pe_adapt_rings_slow` (2–3, default 2.0),
+  /// `pe_adapt_rings_fast` (2–3.8, default 3.2).
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final en = (cfg['pe_adapt'] as num?)?.toDouble();
     if (en != null && !en.isNaN) _enabled = en >= 0.5;
-    final q = (cfg['pe_adapt_quiet_gap_ms'] as num?)?.toDouble();
-    if (q != null && q.isFinite) _quietGapMs = q.clamp(700, 2000);
-    final l = (cfg['pe_adapt_loud_gap_ms'] as num?)?.toDouble();
-    if (l != null && l.isFinite) _loudGapMs = l.clamp(400, 700);
+    final s = (cfg['pe_adapt_rings_slow'] as num?)?.toDouble();
+    if (s != null && s.isFinite) _ringsSlow = s.clamp(2.0, 3.0);
+    final f = (cfg['pe_adapt_rings_fast'] as num?)?.toDouble();
+    if (f != null && f.isFinite) _ringsFast = f.clamp(2.0, maxRingsOnScreen);
   }
 
-  /// Once per frame: smooth [energy] (0–1) on the injected clock.
+  /// Post-AGC `energyLevel` sits at ~0.40–0.60; stretch it to 0–1.
+  static double stretchEnergy(double e) =>
+      e.isFinite ? ((e - 0.40) / 0.20).clamp(0.0, 1.0) : 0.5;
+
+  /// Once per frame: smooth the stretched [energy] on the injected clock.
   void observe(int nowMs, double energy) {
-    final e = energy.isFinite ? energy.clamp(0.0, 1.0) : _energy;
+    final e = energy.isFinite ? stretchEnergy(energy) : _energy;
     if (_lastObserveMs < 0 || nowMs <= _lastObserveMs) {
       if (_lastObserveMs < 0) _energy = e;
       _lastObserveMs = nowMs;
@@ -98,20 +124,34 @@ class PulseRingPlanner {
     _energy += (e - _energy) * (1 - math.exp(-dt / _tauMs));
   }
 
-  /// Beats between rings for [bpm] at energy [e].
-  int strideFor(double bpm, double e) {
-    final beatMs = bpm > 0 ? 60000 / bpm : 500.0;
-    final target = _quietGapMs + (_loudGapMs - _quietGapMs) * e.clamp(0.0, 1.0);
-    for (final n in const [1, 2, 4]) {
-      // Never a stride the spawn floor would cut in half (uneven rings).
-      if (n * beatMs >= 0.9 * target && n * beatMs >= minSpawnGapMs) return n;
-    }
-    return 4;
+  static double _sectionLevel(DynRate s) => switch (s) {
+        DynRate.quiet => 0.0,
+        DynRate.normal => 0.5,
+        DynRate.drop => 1.0,
+      };
+
+  /// Beats between rings: 1, or 2 when one beat is under the spawn floor.
+  static int strideFor(double bpm) {
+    final beatMs = bpm > 0 && bpm.isFinite ? 60000 / bpm : 500.0;
+    return beatMs >= minSpawnGapMs ? 1 : 2;
+  }
+
+  /// Rings on screen at once for [bpm] in [section].
+  double ringsFor(double bpm, DynRate section) {
+    final b = bpm.isFinite && bpm > 0 ? bpm : 120.0;
+    final f = ((b - 80) / 60).clamp(0.0, 1.0);
+    final n = _ringsSlow +
+        (_ringsFast - _ringsSlow) * f +
+        (_sectionLevel(section) - 0.5);
+    return n.clamp(minRingsOnScreen, maxRingsOnScreen);
   }
 
   /// A beat (or drop) edge. Returns the ring to spawn, or null.
   PulseRingPlan? onBeat(int nowMs,
-      {required double bpm, required bool downbeat, required bool drop}) {
+      {required double bpm,
+      required bool downbeat,
+      required bool drop,
+      DynRate section = DynRate.normal}) {
     if (drop) _dropLeft = 4;
     if (downbeat) {
       _beatInBar = 0;
@@ -121,30 +161,32 @@ class PulseRingPlanner {
     final pos = _beatInBar >= 0 ? _beatInBar : _beatCount;
     _beatCount++;
     // Density is re-chosen only at the bar line (or every 4 beats while no
-    // downbeat is known), never mid-bar.
-    if (!_strideSet || pos % 4 == 0) {
-      _stride = strideFor(bpm, _energy);
-      _strideSet = true;
+    // downbeat is known), never mid-bar. A drop re-chooses at once.
+    if (!_barSet || pos % 4 == 0 || drop) {
+      _stride = strideFor(bpm);
+      _barRings = ringsFor(bpm, section);
+      _barSet = true;
     }
     final inDrop = _dropLeft > 0;
     if (inDrop) _dropLeft--;
-    final stride = inDrop ? 1 : _stride;
-    if (pos % stride != 0) return null;
+    if (pos % _stride != 0 && !drop) return null;
     if (nowMs >= _lastSpawnMs && nowMs - _lastSpawnMs < minSpawnGapMs) {
       return null;
     }
     _lastSpawnMs = nowMs;
 
-    final e = _energy;
-    final beatMs = bpm > 0 ? 60000 / bpm : 500.0;
-    final spacing = beatMs * stride;
-    final lifeMs = (spacing * (2.2 - 0.8 * e)).round().clamp(600, 2600);
+    final beatMs = bpm > 0 && bpm.isFinite ? 60000 / bpm : 500.0;
+    final spacing = beatMs * _stride;
+    final lifeMs = (spacing * _barRings).round().clamp(minLifeMs, maxLifeMs);
     final accent = downbeat || inDrop;
+    final sec = _sectionLevel(section);
+    final e = _energy;
+    final band = (2.2 / _barRings) * (0.8 + 0.4 * e) * (accent ? 1.25 : 1.0);
     return PulseRingPlan(
       lifeMs: lifeMs,
-      ease: 2.6 - 1.2 * e,
-      intensity: accent ? 1.0 : 0.6 + 0.4 * e,
-      bandScale: (0.6 + 0.4 * e) * (accent ? 1.3 : 1.0),
+      ease: 1.0 + 0.5 * sec,
+      intensity: accent ? 1.0 : 0.7 + 0.3 * e,
+      bandScale: band.clamp(0.4, 1.6),
       accent: accent,
     );
   }
@@ -153,7 +195,8 @@ class PulseRingPlanner {
     _energy = 0.5;
     _lastObserveMs = -1;
     _stride = 1;
-    _strideSet = false;
+    _barRings = 2.0;
+    _barSet = false;
     _beatInBar = -1;
     _beatCount = 0;
     _dropLeft = 0;

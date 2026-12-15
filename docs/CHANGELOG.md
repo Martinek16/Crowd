@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-15 — Pulse rings follow the music: count, travel time, thickness (issue-131, dark `pe_adapt`)
+**What:** `PulseRingPlanner` (`pe_adapt`, needs `pe_sharp`) redefined: one ring per ShowClock beat (every 2nd > 150 BPM); rings on screen N = 2.0 (≤ 80 BPM) … 3.2 (≥ 140 BPM) ± 0.5 by section (quiet/drop), clamped [2, 3.8], chosen on the bar line; travel time = N × ring spacing (900–4200 ms); thickness ∝ 1/N × 0.8–1.2 by stretched loudness; ease 1.0 (quiet) … 1.5 (drop); ≤ 4 rings. Timing uses only tempo + section (host-shared) so group phones match. Keys `pe_adapt_quiet_gap_ms` / `pe_adapt_loud_gap_ms` replaced by `pe_adapt_rings_slow` / `pe_adapt_rings_fast`.
+**Why:** Owner 2026-12-15: Pulse is too fast and does not feel like the music; live sharp ring = one beat capped 800 ms (128 BPM: 470 ms, one ring visible; 70 BPM: empty screen). Nothing fixed — count, thickness, travel follow the music; the previous ring must still be visible when a new one is born.
+**Flag / key:** `pe_adapt` (0), `pe_adapt_rings_slow` (2.0), `pe_adapt_rings_fast` (3.2).
+**A/B expectation:** Owner judges by eye; webapp Pulse score ≥ sharp baseline, show log `pu` = one per beat (≤ 150 BPM), no "too fast". Flag off = sharp Pulse unchanged (test).
+**Revert:** `pe_adapt=0`.
+**Outcome:** still measuring
+
 ### 2026-12-14 — Pulse v2 and Flash punch visual redesign (issue-130, behind dark `pe_v2` / `fe_punch`)
 **What:** (1) Pulse v2 (`PulseV2Engine`, `PulseEffectV2._paintV2`): core, pop, anticipation, alpha and background mix removed. Opaque colour-B rings on solid colour A, born from nothing (growing disc → ring), leaving past the screen corner with ease-out p = 1.5 that keeps moving at the edge; width 0.06 / 0.10 / 0.15 S by section, accent × 1.3, thinning to 0.6×; stride 1 at ≤ 110 BPM (drop ≤ 150) else 2; `L = clamp(k·I, 900, 3200)`, `L ≥ 1.6·I`, k 2.5 → 1.6 with tempo; slowed (≤ 2.6·I) then thickened so the 30 fps edge jump ≤ max(2 % S, ½ width); fill ring if a missed beat would empty the screen; at the 3-ring cap a birth is skipped rather than cutting a visible ring; NO PULSE 1 ring / 4 s, silence 1 ring / 8 s. Geometry is a pure function of `now − t_birth`, rendered at session clock + slewed audio offset (no deltaTime sums). (2) Flash punch (`FlashPunch.attack`): every hit at level 1.0 (no energy/downbeat peak, no accent hold boost); torch with ≥ 16 levels: hold then perceptual `(1 − x)^2.2` fade, one point per `fe_punch_tick_ms` (33) only when the level changes; < 16 levels: clean ON `clamp(hold + 0.3·fade, 150, 300)` then OFF.
 **Why:** Owner 2026-12-14: Pulse v2 looked like "a sun with rays"; Flash faded in visible stairs. Goal simple, smooth, modern — close up, at 5 m and as 100 phones.

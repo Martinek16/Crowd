@@ -4072,7 +4072,8 @@ class PulseEffectV2 extends VisualizerEffect {
   @visibleForTesting
   bool get debugSharp => _sharp;
 
-  // Tempo- and energy-shaped rings (issue-120, dark `pe_adapt`, sharp only).
+  // Music-shaped rings (issue-131, dark `pe_adapt`, sharp only): count,
+  // travel time and thickness follow tempo, section and loudness.
   final PulseRingPlanner _plan = PulseRingPlanner();
   bool get adaptActive => _sharp && _plan.enabled;
 
@@ -4226,6 +4227,7 @@ class PulseEffectV2 extends VisualizerEffect {
             bpm: frame.bpm,
             downbeat: frame.downbeatEdge,
             drop: frame.dropEdge,
+            section: frame.section,
             leadMs: frame.leadMs);
       }
       return;
@@ -4284,13 +4286,14 @@ class PulseEffectV2 extends VisualizerEffect {
       {required double bpm,
       required bool downbeat,
       required bool drop,
+      DynRate section = DynRate.normal,
       double leadMs = 0}) {
     if (adaptActive) {
-      final plan =
-          _plan.onBeat(nowMs, bpm: bpm, downbeat: downbeat, drop: drop);
+      final plan = _plan.onBeat(nowMs,
+          bpm: bpm, downbeat: downbeat, drop: drop, section: section);
       if (plan == null) return;
-      // At the cap, evict the oldest ring only once it is mostly done — a
-      // drop's every-beat rings must not pop a long ring mid-screen.
+      // At the cap, evict the oldest ring only once it is mostly done — never
+      // pop a ring mid-screen.
       if (_waves.length >= PulseRingPlanner.maxRings) {
         final o = _waves.first;
         if (!PulseRingPlanner.mayEvict(o.ageMs, o.lifetimeMs)) return;
