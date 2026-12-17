@@ -3969,6 +3969,14 @@ class _PulseWave {
       this.accent, this.strength, this.travelFrac, this.ease);
 }
 
+/// One `pe_clean_rings` ring (issue-134): frozen at spawn, constant speed.
+class _CleanRing {
+  final int lifeMs; // centre to past the corner, constant speed
+  final int n; // rings on screen at spawn: width = 0.40 · spacing
+  double ageMs = 0.0;
+  _CleanRing(this.lifeMs, this.n);
+}
+
 class PulseEffectV2 extends VisualizerEffect {
   PulseEffectV2({
     VisualSafetySeam? safetySeam,
@@ -4072,6 +4080,45 @@ class PulseEffectV2 extends VisualizerEffect {
   @visibleForTesting
   bool get debugSharp => _sharp;
 
+  // ── Clean rings (issue-134, dark `pe_clean_rings`) ────────────────────
+  // Field 165: Pulse's shade and brightness wandered — ring opacity followed
+  // loudness (0.7–1.0, 0.45 in NO PULSE) so colour B blended into A, brt_env
+  // moved the panel 0.65–1.0, thickness followed loudness, the oldest ring
+  // was cut mid-screen at the 2-ring cap, and the stride flipped at 140 BPM
+  // with no hysteresis. On: one ring per ShowClock beat (every 2nd above
+  // 150 BPM, back to every beat under 140), colour B fully opaque over A,
+  // constant speed, never cut, nothing from loudness, sections or accents.
+  // Tempo sets only time: n rings on screen (2 under 95 BPM, 3 over 105,
+  // held in between), life = n · ring interval, width = 0.40 · spacing so
+  // a ring is never wider than half the gap to the next (w <= dr / 2).
+  // No ring when the clock does not lead or in silence; rings in flight
+  // always finish.
+  bool _clean = false;
+  final List<_CleanRing> _cleanRings = [];
+  int _cleanStride = 0; // 0 = not chosen yet
+  int _cleanN = 0;
+  int _cleanBeatCount = 0;
+  static const double cleanWidthFrac = 0.40;
+  static const int cleanMaxRings = 8; // safety: skip a spawn, never evict
+  /// True while `pe_clean_rings` draws the rings (the screen then holds a
+  /// fixed panel brightness).
+  bool get cleanActive => _clean;
+  @visibleForTesting
+  int get debugCleanRingCount => _cleanRings.length;
+  @visibleForTesting
+  List<int> get debugCleanRingLives =>
+      [for (final r in _cleanRings) r.lifeMs];
+  @visibleForTesting
+  List<int> get debugCleanRingNs => [for (final r in _cleanRings) r.n];
+  @visibleForTesting
+  int get debugCleanStride => _cleanStride;
+
+  /// Ring width for [n] rings on screen and exit radius [exitR] (pixels).
+  /// The ring centre travels 0 … exitR + w/2 in n intervals, so the spacing
+  /// is dr = (exitR + w/2) / n and w = 0.40 · dr solves to this.
+  static double cleanRingWidth(double exitR, int n) =>
+      cleanWidthFrac * exitR / (n - cleanWidthFrac / 2);
+
   // Music-shaped rings (issue-131, dark `pe_adapt`, sharp only): count,
   // travel time and thickness follow tempo, section and loudness.
   final PulseRingPlanner _plan = PulseRingPlanner();
@@ -4125,6 +4172,7 @@ class PulseEffectV2 extends VisualizerEffect {
   /// Telemetry (issue-118): the newest ring's lifetime (ms) and strength
   /// (0–1), read by the show log right after a `pu` event. 0 when none.
   int get lastRingLifeMs {
+    if (_clean) return _cleanRings.isEmpty ? 0 : _cleanRings.last.lifeMs;
     if (_v2.enabled) {
       return _v2.rings.isEmpty ? 0 : _v2.rings.last.lifeMs.round();
     }
@@ -4132,6 +4180,7 @@ class PulseEffectV2 extends VisualizerEffect {
   }
 
   double get lastRingStrength {
+    if (_clean) return _cleanRings.isEmpty ? 0 : 1.0;
     if (_v2.enabled) {
       // issue-130: rings are opaque; strength = birth width vs the widest.
       return _v2.rings.isEmpty
@@ -4145,6 +4194,17 @@ class PulseEffectV2 extends VisualizerEffect {
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final sharp = (cfg['pe_sharp'] as num?)?.toDouble();
     if (sharp != null) _sharp = sharp >= 0.5;
+    final clean = cfg['pe_clean_rings'];
+    if (clean is num && clean.isFinite) {
+      final on = clean >= 0.5;
+      if (on != _clean) {
+        _cleanRings.clear();
+        _cleanStride = 0;
+        _cleanN = 0;
+        _cleanBeatCount = 0;
+      }
+      _clean = on;
+    }
     final peLock = (cfg['pe_stride_bar_lock'] as num?)?.toDouble();
     if (peLock != null && peLock.isFinite) {
       final on = peLock >= 0.5;
@@ -4179,6 +4239,10 @@ class PulseEffectV2 extends VisualizerEffect {
   /// `NO PULSE` composure (dim ambient breathing ring every 4–6 s, zero
   /// vocal/noise spawns).
   void onMusicalFrame(MusicalFrame frame, VisualizerSettings settings) {
+    if (_clean) {
+      _cleanFrame(frame);
+      return;
+    }
     _centroid += (frame.spectralCentroid - _centroid) * _centroidLerp;
     _subBass += (frame.subBass - _subBass) * 0.10;
 
@@ -4269,6 +4333,70 @@ class PulseEffectV2 extends VisualizerEffect {
         leadMs: frame.leadMs,
       );
     }
+  }
+
+  /// `pe_clean_rings` (issue-134): spawn on the ShowClock beat only.
+  void _cleanFrame(MusicalFrame frame) {
+    if (frame.isSilent || !frame.clockBeat) return;
+    final bpm = frame.bpm;
+    if (!bpm.isFinite || bpm <= 0) return;
+    // Stride 1 / 2 around 145 BPM with ±5 hysteresis; n 2 / 3 around 100.
+    if (_cleanStride == 0) {
+      _cleanStride = bpm > 145 ? 2 : 1;
+    } else if (_cleanStride == 1 && bpm > 150) {
+      _cleanStride = 2;
+    } else if (_cleanStride == 2 && bpm < 140) {
+      _cleanStride = 1;
+    }
+    if (_cleanN == 0) {
+      _cleanN = bpm >= 100 ? 3 : 2;
+    } else if (_cleanN == 2 && bpm > 105) {
+      _cleanN = 3;
+    } else if (_cleanN == 3 && bpm < 95) {
+      _cleanN = 2;
+    }
+    final idx = frame.beatIdx >= 0 ? frame.beatIdx : _cleanBeatCount;
+    _cleanBeatCount++;
+    if (_cleanStride == 2 && idx.isOdd) return;
+    if (_cleanRings.length >= cleanMaxRings) return;
+    final intervalMs = 60000.0 / bpm * _cleanStride;
+    final lifeMs = (intervalMs * _cleanN).round().clamp(600, 6000);
+    _cleanRings.add(_CleanRing(lifeMs, _cleanN));
+    BetaTelemetryService.onColorSwap();
+    emitVisualEvent('pu', frame.leadMs);
+  }
+
+  void _paintClean(Canvas c, Size s, Color a, Color b, double deltaTimeMs,
+      int seamNowMs) {
+    _bgPaint.color = safetySeam.admitScreenColor(a, seamNowMs);
+    c.drawRect(Offset.zero & s, _bgPaint);
+    final center = Offset(s.width * 0.5, s.height * 0.5);
+    final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0;
+    final stepMs = deltaTimeMs.clamp(0.0, 100.0);
+    _ringPaint
+      ..shader = null
+      ..maskFilter = null
+      ..color = FlashLimiter.clampSafeRed(b).withValues(alpha: 1.0);
+    _cleanRings.removeWhere((ring) {
+      ring.ageMs += stepMs;
+      final p = ring.ageMs / ring.lifeMs;
+      if (p >= 1.0) return true;
+      final w = cleanRingWidth(exitR, ring.n);
+      final r = p * (exitR + w / 2);
+      final outer = r + w / 2;
+      final inner = r - w / 2;
+      if (inner <= 0) {
+        _ringPaint.style = PaintingStyle.fill;
+        c.drawCircle(center, outer, _ringPaint);
+      } else {
+        _ringPaint
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = w;
+        c.drawCircle(center, r, _ringPaint);
+      }
+      return false;
+    });
+    _ringPaint.style = PaintingStyle.fill;
   }
 
   /// No pulse: one slow, dim ring every [_ambientRingIntervalMs].
@@ -4630,6 +4758,10 @@ class PulseEffectV2 extends VisualizerEffect {
     _lastColorB = b;
     final seamNowMs =
         safetyClockMs?.call() ?? (_paintClockMs += deltaTimeMs.round());
+    if (_clean) {
+      _paintClean(c, s, a, b, deltaTimeMs, seamNowMs);
+      return;
+    }
     if (_v2.enabled) {
       _paintV2(c, s, a, b, seamNowMs);
       return;
@@ -4844,6 +4976,10 @@ class PulseEffectV2 extends VisualizerEffect {
 
   @override
   void reset() {
+    _cleanRings.clear();
+    _cleanStride = 0;
+    _cleanN = 0;
+    _cleanBeatCount = 0;
     _v2.reset();
     _v2ClockSeeded = false;
     _v2ClockOffsetMs = 0.0;
@@ -5381,6 +5517,25 @@ class FlashEffect extends VisualizerEffect {
   // each beat follows the beat position, held 1, 2 or 4 beats by tempo.
   final FlashStride _stride = FlashStride();
 
+  // Basic's cadence (issue-134, dark `fe_basic_cadence`). Field 165 (iPhone,
+  // 22 100 Flash toggles): 85 % of gaps were 2 beats, 9.6 % 4, 2.8 % 3 —
+  // Basic on the same clock: 96 / 1 / 2 %. Flash took the same ShowClock
+  // beat but chose its own stride (1/2/4 at 75/150 BPM, no hysteresis; 53 %
+  // of the windows sat within 12 BPM of a threshold), counted bars from a
+  // guessed downbeat, and fell back to EffectBeatGrid when the clock let go.
+  // On: the torch flips exactly on Basic's colour-swap edge (BarCadence
+  // stride edge, ShowClock in scope or coasting) — same source, same stride,
+  // pure ON/OFF. While the clock does not lead the state HOLDS (like Basic's
+  // colour); only real silence turns it off. Takes precedence over punch,
+  // fade, tempo stride and the no-pulse rules.
+  bool _basicCadence = false;
+  // Floor between two toggles in this mode (`fe_bc_min_gap_ms`, 334–1500):
+  // 600 ms lets a 2-beat stride through up to 200 BPM, < 1.7 changes/s.
+  int _bcMinGapMs = 600;
+  static const int _bcSilenceOffMs = 1500;
+  @visibleForTesting
+  bool get basicCadenceActive => _basicCadence;
+
   // Beat flash + slow fade (issue-119, dark `fe_fade`): needs a dimmable
   // torch, which the screen reports through [setTorchDimmable]. Without one
   // the on/off behaviour above stays.
@@ -5432,10 +5587,11 @@ class FlashEffect extends VisualizerEffect {
   }
 
   /// True while the issue-128 punch mode drives the torch (dark `fe_punch`).
-  bool get punchActive => _punch.enabled;
+  bool get punchActive => _punch.enabled && !_basicCadence;
 
   /// True while the fade mode drives the torch (flag on AND dimmable torch).
-  bool get fadeActive => !punchActive && _fade.enabled && _torchDimmable;
+  bool get fadeActive =>
+      !_basicCadence && !punchActive && _fade.enabled && _torchDimmable;
 
   /// The screen reports whether the torch can be dimmed (issue-119).
   void setTorchDimmable(bool v) {
@@ -5674,6 +5830,13 @@ class FlashEffect extends VisualizerEffect {
     if (screenBlack is num && !screenBlack.isNaN) {
       _screenBlack = screenBlack >= 0.5;
     }
+    final bc = cfg['fe_basic_cadence'];
+    if (bc is num && bc.isFinite) _basicCadence = bc >= 0.5;
+    final bcGap = cfg['fe_bc_min_gap_ms'];
+    if (bcGap is num && bcGap.isFinite) {
+      _bcMinGapMs =
+          bcGap.round().clamp(VisualSafetySeam.hardMinTorchGapMs, 1500);
+    }
     _anticipator.applyRemoteConfig(cfg);
     _stride.applyRemoteConfig(cfg);
     _fade.applyRemoteConfig(cfg);
@@ -5709,6 +5872,12 @@ class FlashEffect extends VisualizerEffect {
     final nowMs = frame.nowMs;
     final dt = _lastFrameMs == 0 ? 0 : (nowMs - _lastFrameMs).clamp(0, 250);
     _lastFrameMs = nowMs;
+    // A group client follows the host's torch (applyExternalTorchState); the
+    // host-driven frame carries no stride edge, so it keeps the legacy path.
+    if (_basicCadence && !frame.isHostBeat) {
+      _basicCadenceFrame(frame, dt.toInt());
+      return;
+    }
     _tickPunch(nowMs);
     _tickFade(nowMs);
 
@@ -5807,6 +5976,37 @@ class FlashEffect extends VisualizerEffect {
       }
     }
 
+    active = _screenOn;
+  }
+
+  /// `fe_basic_cadence` (issue-134): one frame of Basic's cadence on the
+  /// torch. Toggle on Basic's swap edge; hold through uncertainty; off only
+  /// after [_bcSilenceOffMs] of real silence.
+  void _basicCadenceFrame(MusicalFrame frame, int dt) {
+    final nowMs = frame.nowMs;
+    if (frame.isSilent) {
+      _silentMs += dt;
+      if (_silentMs > _bcSilenceOffMs && _screenOn) _forceOff(nowMs);
+      active = _screenOn;
+      return;
+    }
+    _silentMs = 0;
+    _dropFlash = false;
+    _togglePending = false;
+    if (frame.clockStrideEdge) {
+      // Time went backwards (clock switch): restart the floor from now.
+      if (nowMs < _lastToggleMs) {
+        _lastToggleMs = nowMs - _bcMinGapMs;
+        safetySeam.recordTorchToggle(nowMs - _bcMinGapMs);
+      }
+      if (nowMs - _lastToggleMs >= _bcMinGapMs &&
+          safetySeam.admitTorchToggle(nowMs, minGapMs: _bcMinGapMs)) {
+        _screenOn = !_screenOn;
+        _lastToggleMs = nowMs;
+        BetaTelemetryService.onColorSwap();
+        emitVisualEvent('fx', frame.leadMs);
+      }
+    }
     active = _screenOn;
   }
 

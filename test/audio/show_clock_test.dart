@@ -554,4 +554,67 @@ void main() {
       expect(c.standaloneLeadMs.isFinite, isTrue);
     });
   });
+
+  group('ShowClock — stride edge (issue-134, Flash fe_basic_cadence)', () {
+    const cfg = <String, dynamic>{
+      ...live,
+      'bl_prefer_stride_2': 1,
+      'bl_very_slow_bpm': 85,
+    };
+
+    test('standalone stride edges are Basic\'s swaps, same instants', () {
+      final a = ShowClock()..applyRemoteConfig(cfg);
+      final b = ShowClock()..applyRemoteConfig(cfg);
+      final swapsA = <int>[];
+      final edgesB = <int>[];
+      for (var t = 0; t < 30000; t += 21) {
+        final f = frame(t, bpm: 128);
+        if (basic(a, t, f)) swapsA.add(t);
+        expect(a.strideEdgeThisFrame, swapsA.isNotEmpty && swapsA.last == t);
+        b.tickStandalone(nowMs: t, a: f, silent: false, leadMs: 70);
+        if (b.strideEdgeThisFrame) edgesB.add(t);
+      }
+      expect(swapsA.length, greaterThan(20));
+      expect(edgesB, swapsA);
+    });
+
+    test('stride edges every 2nd beat, also across 150 BPM', () {
+      for (final bpm in [72.0, 128.0, 148.0, 152.0, 175.0]) {
+        final c = ShowClock()..applyRemoteConfig(cfg);
+        final edges = <int>[];
+        for (var t = 0; t < 40000; t += 21) {
+          c.tickStandalone(
+              nowMs: t, a: frame(t, bpm: bpm), silent: false, leadMs: 70);
+          if (c.strideEdgeThisFrame) edges.add(t);
+        }
+        final beatMs = 60000 / bpm;
+        var checked = 0;
+        for (var i = 1; i < edges.length; i++) {
+          if (edges[i] < 10000) continue;
+          expect((edges[i] - edges[i - 1]) / beatMs, closeTo(2, 0.15),
+              reason: 'bpm $bpm gap $i');
+          checked++;
+        }
+        expect(checked, greaterThan(5), reason: 'bpm $bpm');
+      }
+    });
+
+    test('silence, a repeated tick and reset clear the edge', () {
+      final c = ShowClock()..applyRemoteConfig(cfg);
+      var t = 0;
+      while (true) {
+        c.tickStandalone(nowMs: t, a: frame(t), silent: false, leadMs: 70);
+        if (c.strideEdgeThisFrame && t > 8000) break;
+        t += 21;
+      }
+      // Same nowMs: a no-op, the frame's outputs stand.
+      c.tickStandalone(nowMs: t, a: frame(t), silent: false, leadMs: 70);
+      expect(c.strideEdgeThisFrame, isTrue);
+      t += 21;
+      c.tickStandalone(nowMs: t, a: frame(t), silent: true, leadMs: 70);
+      expect(c.strideEdgeThisFrame, isFalse);
+      c.reset();
+      expect(c.strideEdgeThisFrame, isFalse);
+    });
+  });
 }

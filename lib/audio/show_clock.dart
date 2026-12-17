@@ -129,6 +129,10 @@ class ShowClock {
 
   // Published beat (every tick).
   bool _beatThisFrame = false;
+  // Basic's colour-swap edge (BarCadence stride edge) of the last tick, for
+  // effects that follow Basic's cadence exactly (issue-134, Flash
+  // `fe_basic_cadence`).
+  bool _strideEdgeThisFrame = false;
   int _lastBeats = 0;
   int _pos = -1;
   int _bpb = 4;
@@ -224,6 +228,11 @@ class ShowClock {
 
   /// A flywheel beat was published by the tick at [lastTickMs].
   bool get beatThisFrame => _beatThisFrame;
+
+  /// True on the frame Basic would swap colour: BarCadence's stride edge
+  /// (in scope or coasting), the same rule and stride Basic uses. Only
+  /// meaningful on the frame of the last tick (see [lastTickMs]).
+  bool get strideEdgeThisFrame => _strideEdgeThisFrame;
 
   /// When the last beat is heard (its fire instant + [leadMs]), -1 none.
   double get lastBeatMs => _bar.lastBeatMs;
@@ -482,6 +491,7 @@ class ShowClock {
       leadMs: leadMs,
       calm: calm,
     );
+    _strideEdgeThisFrame = edge;
     _publish(a, nowMs, leadMs);
     return edge;
   }
@@ -506,6 +516,7 @@ class ShowClock {
       leadMs: leadMs,
       jumpAllowed: false,
     );
+    _strideEdgeThisFrame = edge;
     _publish(a, nowMs, leadMs);
     return edge;
   }
@@ -524,6 +535,7 @@ class ShowClock {
     if (nowMs == _lastTickMs) return false;
     if (silent) {
       _beatThisFrame = false;
+      _strideEdgeThisFrame = false;
       return false;
     }
     _guardJump(nowMs);
@@ -544,7 +556,7 @@ class ShowClock {
           a.bpm,
           _bar.srcTol,
         );
-    _run(
+    _strideEdgeThisFrame = _run(
       a: a,
       nowMs: nowMs,
       inScope: inScope,
@@ -827,6 +839,7 @@ class ShowClock {
     _coastedMs = 0;
     _coastExpiredMs = -1;
     _beatThisFrame = false;
+    _strideEdgeThisFrame = false;
     // BarCadence keeps its lifetime beat count across reset().
     _lastBeats = _bar.beats;
     _pos = -1;
