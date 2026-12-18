@@ -6343,7 +6343,7 @@ class _HostCountBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     if (count <= 0) return const SizedBox.shrink();
 
-    const d = CrowdTokens.dark;
+    const d = ShowInk.legacy;
     final nearLimit = count >= 7;
     final bgColor = nearLimit
         ? d.accentQr.withValues(alpha: 0.88)
@@ -6405,7 +6405,7 @@ class _ClientSignalBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     if (lastPacketMs == 0) return const SizedBox.shrink();
 
-    const d = CrowdTokens.dark;
+    const d = ShowInk.legacy;
     final ageMs = DateTime.now().millisecondsSinceEpoch - lastPacketMs;
     // 3 bars: all green < 2s; 2 amber < 5s; 1 red otherwise
     final bars = ageMs < 2000
@@ -6493,7 +6493,7 @@ class _SignalMeter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const d = CrowdTokens.dark;
+    const d = ShowInk.legacy;
     // level: filled bars (0..3); barColor: their colour.
     final int level;
     final Color barColor;

@@ -1848,7 +1848,7 @@ class _AudioPageState extends State<AudioPage> {
           ? Icons.info_outline_rounded
           : Icons.check_circle_outline_rounded;
       text = s.spreadOnlyFailure ? l10n.latencyCalNoisy : l10n.latencyCalOk;
-      colour = s.spreadOnlyFailure ? t.textMuted : t.accentJoin;
+      colour = s.spreadOnlyFailure ? t.textMuted : t.statusOk;
     } else {
       return null;
     }

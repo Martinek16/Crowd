@@ -124,7 +124,7 @@ ThemeData buildCrowdTheme(CrowdTokens tokens) {
     snackBarTheme: SnackBarThemeData(
       backgroundColor: isDark ? tokens.optionCard : tokens.heroBg,
       contentTextStyle: CrowdTokens.body.copyWith(color: tokens.onHero),
-      actionTextColor: tokens.accentQr,
+      actionTextColor: tokens.text1,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(CrowdTokens.r8),

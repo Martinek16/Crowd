@@ -46,3 +46,17 @@ viewPadding not viewInsets. Breaking test caught the spec table's 30–36 overla
 analyze clean, all non-DSP suites green (1700). Screenshots via `test/ui_shots`
 (`SHOTS_PALETTE=<palette>`). UNVERIFIED: MainActivity change compiles only in an app build;
 nothing seen on a phone yet.
+
+## Review (qa-specialist + brand-ui-designer, round 1: CHANGES_REQUIRED → fixed)
+- Snackbar action was Surface 2 on Surface 1 (invisible) → `text1`.
+- Show-path overlays had silently re-themed (NAN dot teal → terracotta, 7+ phones amber badge
+  lost) → pinned to `ShowInk.legacy` (the old fixed values) in `visualizer_overlay_theme.dart`.
+- Nearby idle copy used the on-accent ink (invisible in amber) → `text1`.
+- `CrowdPressable`: reduce motion now keeps the pressed callback (S1 → S2) and drops only the
+  scale; disabled mid-press releases (`test/common/crowd_pressable_test.dart`).
+- Calibration "ok" line uses `statusOk` instead of the accent.
+Deferred by phase: Start tile rings/play disc and Nearby NearbyActive gradient (F2); selected
+swatch/effect outlines and the 20 px Go live CTA (F3; small labels on the accent are ~4:1, the
+spec's 20 px CTA makes them large text); boxed subpage groups and outlined buttons (F4).
+UNVERIFIED: the 350 ms theme cross-fade when a guest receives the host palette at join (one
+lerp under the visualizer route) — check for jank on the phone.

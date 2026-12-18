@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-18 — UI F1: Design System v1.0 foundation, dark-only themes (issue-139, branch)
+**What:** `CrowdTokens` rebuilt as five OKLCH tonal themes (S0/S1/S2 + gradients, Text 1/2/3, accents, APCA on-accent); the app follows the show palette's hue and cross-fades in 350 ms. Dark mode switch and `darkModeProvider` removed (the `settings_dark_mode` pref is left unread). Font named once (`CrowdTokens.fontFamily`), squircle tiles, tactile press spring, static grain on Home, `smartBottomPadding` from `viewPadding`, Android nav-bar contrast off. The show path keeps its own fixed inks (`ShowInk`), so nothing over a running show changes colour.
+**Why:** Owner's Design System v1.0 (2026-12-18), phase F1 of F1–F4.
+**Flag / key:** none — static UI, not show behaviour.
+**A/B expectation:** none (no DSP/effect change).
+**Revert:** revert the issue-139 commits on the branch.
+**Outcome:** awaiting owner screenshot review
+
 ### 2026-12-18 — 1.0.0+167: telemetry delta, Flash guards, Basic octave stride, Pulse area rings (all dark)
 **What:** Version bump for the phone test of PR 27 (issue-135 `tel_delta_enabled`, `tel_offload_enabled`), PR 28 (issue-136 `fe_bc_min_beats`, `fe_bc_defer`), PR 29 (issue-137 `bl_octave_stride`), PR 30 (issue-138 `pe_cr_area`, `pe_cr_b_share`). No behaviour change by itself: every new flag defaults to 0.
 **Why:** Owner's phone test of the four sets (2026-12-18).

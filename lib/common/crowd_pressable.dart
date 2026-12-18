@@ -3,8 +3,8 @@ import 'package:flutter/physics.dart';
 
 /// Tactile press for tiles and cards (Design System v1.0 §6): scale
 /// 1.0 -> 0.965 in 90 ms easeOutCubic on the way down, back on a spring
-/// (mass 1, bounce 0.10, ~220 ms) on release. Bypassed when animations are
-/// disabled or [enabled] is false.
+/// (mass 1, bounce 0.10, ~220 ms) on release. No scale when animations are
+/// disabled (the pressed callback still fires); inert when [enabled] is false.
 ///
 /// [onPressedChanged] lets a tile swap its surface (S1 -> S2) while held.
 class CrowdPressable extends StatefulWidget {
@@ -68,6 +68,17 @@ class _CrowdPressableState extends State<CrowdPressable>
   }
 
   @override
+  void didUpdateWidget(CrowdPressable old) {
+    super.didUpdateWidget(old);
+    // Disabled mid-press: let go, or the tile stays stuck pressed.
+    if (!widget.enabled && _pressed) {
+      _pressed = false;
+      _c.value = 0;
+      widget.onPressedChanged?.call(false);
+    }
+  }
+
+  @override
   void dispose() {
     _c.dispose();
     super.dispose();
@@ -75,22 +86,24 @@ class _CrowdPressableState extends State<CrowdPressable>
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled || MediaQuery.disableAnimationsOf(context)) {
-      return widget.child;
-    }
+    if (!widget.enabled) return widget.child;
+    // Reduce motion keeps the pressed surface (S1 -> S2), only the scale goes.
+    final animate = !MediaQuery.disableAnimationsOf(context);
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _setPressed(true),
       onPointerUp: (_) => _setPressed(false),
       onPointerCancel: (_) => _setPressed(false),
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (context, child) => Transform.scale(
-          scale: 1 - (1 - CrowdPressable.pressedScale) * _c.value,
-          child: child,
-        ),
-        child: widget.child,
-      ),
+      child: !animate
+          ? widget.child
+          : AnimatedBuilder(
+              animation: _c,
+              builder: (context, child) => Transform.scale(
+                scale: 1 - (1 - CrowdPressable.pressedScale) * _c.value,
+                child: child,
+              ),
+              child: widget.child,
+            ),
     );
   }
 }
