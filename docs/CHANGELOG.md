@@ -24,6 +24,8 @@ Entry format:
 **Flag / key:** `bl_octave_stride` (0).
 **A/B expectation:** Corpus, live row 39 config, 78 traces: total 65.35 → 65.45, worst track synth_song_11 −2.00, best synth_song_23 +6.5, synth_break_s2_drums_enter +2.1. Synthetic 200↔100 flip fuzz: min gap equal to flag off, max gap 1.6 s vs 2.6 s. Field: Basic `stride_changes` and `bpm_jump`-coupled rate changes down, webapp even-rhythm up on sessions with octave jumps.
 **Revert:** `bl_octave_stride=0`.
+**Outcome:** still measuring
+
 ### 2026-12-18 — Pulse: rings even in screen area, the share of colour B stays constant (issue-138, dark)
 **What:** With `pe_cr_area` (on top of `pe_clean_rings`) each ring moves at constant speed in screen AREA (u = share of the screen inside its radius), covers `pe_cr_b_share` / n of it, is born just before the beat at the centre and leaves past the corner; n stays a whole number (2 / 3 by tempo, as before), so the share of the screen in colour B is the same at every instant. Rings look thick near the centre and thin at the edge. Opacity stays 1.0; no rings and a plain colour A where the clock does not lead (unchanged); no drop waves.
 **Why:** 2026-12-18 audit: with constant radial speed the B share swings ~29 → 50 % once per beat at n = 2, seen from a distance as the whole screen pulsing ("bangs").
