@@ -1795,6 +1795,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         // issue-135: telemetry delta / off-frame checkpoint work.
         'teld': cfgNum('tel_delta_enabled'),
         'telo': cfgNum('tel_offload_enabled'),
+        // issue-136: Flash basic-cadence guards.
+        'febcb': cfgNum('fe_bc_min_beats'),
+        'febcd': cfgNum('fe_bc_defer'),
         'pecr': cfgNum('pe_clean_rings'),
         'fenp': cfgNum('fe_no_pulse_off'),
         'fets': cfgNum('fe_torch_sync'),

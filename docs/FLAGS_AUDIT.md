@@ -431,6 +431,8 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `fe_fade` | DARK |  |  | flash_fade | issue-119, default 0 (+ fe_fade_beats/min_ms/max_ms/gap_ms) |
 | `fe_kick_anchor` | DARK |  |  | accent_selector, musical_conductor, flash_stride, visualizer_effects | issue-132, default 0, logged `feka` (+ fe_kick_margin) |
 | `fe_basic_cadence` | DARK |  |  | show_clock, musical_conductor, visualizer_effects (FlashEffect) | issue-134, default 0, logged `febc` (+ fe_bc_min_gap_ms) |
+| `fe_bc_min_beats` | DARK |  |  | visualizer_effects (FlashEffect) | issue-136, default 0 (off), 1.0–4.0 beats, logged `febcb` |
+| `fe_bc_defer` | DARK |  |  | visualizer_effects (FlashEffect) | issue-136, default 0, logged `febcd` |
 | `pe_clean_rings` | DARK |  |  | musical_conductor, visualizer_effects (PulseEffectV2), visualizer_screen (brightness) | issue-134, default 0, logged `pecr` |
 | `fe_punch` | DARK |  |  | flash_punch, visualizer_effects | issue-128, default 0, logged `fep` (+ fe_accent_thresh, fe_hold_frac/min_ms/max_ms, fe_fade_frac, fe_punch_fade_min_ms/max_ms, fe_punch_gap_ms/no_pulse_grace_ms, fe_torch_lead_ms, fe_punch_tick_ms (issue-130); fe_hold_accent_max_ms no longer read) |
 | `pe_v2` | DARK |  |  | pulse_v2_engine, visualizer_effects | issue-129 (look redesigned issue-130), default 0, logged `pev2` |
