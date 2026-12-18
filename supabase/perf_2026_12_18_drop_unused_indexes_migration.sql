@@ -1,5 +1,5 @@
 -- Drop unused and duplicate indexes — 2026-12-18 (issue-135)
--- NOT APPLIED YET: waits for the owner's OK (schema change).
+-- APPLIED 2026-12-18 with the owner's OK.
 --
 -- Evidence (pg_stat_user_indexes since 2026-07-17 + Supabase advisor):
 --   crash_reports_error_idx        272 kB, idx_scan 0. Btree on free-text `error`; the app does
