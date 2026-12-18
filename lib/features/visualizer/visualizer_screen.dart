@@ -1784,6 +1784,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'feka': cfgNum('fe_kick_anchor'),
         // issue-134: parsed inside FlashEffect / PulseEffectV2.
         'febc': cfgNum('fe_basic_cadence'),
+        // issue-136: Flash basic-cadence guards.
+        'febcb': cfgNum('fe_bc_min_beats'),
+        'febcd': cfgNum('fe_bc_defer'),
         'pecr': cfgNum('pe_clean_rings'),
         'fenp': cfgNum('fe_no_pulse_off'),
         'fets': cfgNum('fe_torch_sync'),

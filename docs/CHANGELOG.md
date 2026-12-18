@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-18 — Flash basic cadence: no 1-beat gaps, a blocked edge fires on the next beat (issue-136, dark)
+**What:** In `fe_basic_cadence` mode, `fe_bc_min_beats` adds a floor of N beats at the frame tempo (on top of `fe_bc_min_gap_ms`); `fe_bc_defer` keeps an edge the floor or the seam blocked and fires it on the next clock beat that clears the floor, instead of dropping it.
+**Why:** 166 field: 1-beat Flash gaps on tempo-jump sessions (aeef3e58 251/3093, c899492a 200/8002); dropped edges leave 4-beat gaps and flip ON/OFF against the bar.
+**Flag / key:** `fe_bc_min_beats` (0, 1.0–4.0), `fe_bc_defer` (0).
+**A/B expectation:** Offline, 6 Android field traces: `fe_bc_min_beats` 1.5 alone: 1-beat gaps 1.9 → 0.0 %, 2-beat 96.4 → 97.9 %, 3-beat 1.0 → 1.3 %, CV 0.215 → 0.217; with defer too: 2-beat 97.6 %, 3-beat 2.2 %, 4+-beat 0.7 → 0.3 %. Field: stride_hist s1 → ~0, swap_interval_cv down.
+**Revert:** `fe_bc_min_beats=0`, `fe_bc_defer=0`.
+**Outcome:** still measuring
+
 ### 2026-12-17 — 1.0.0+166: Flash on Basic's cadence, clean Pulse rings (issue-134, dark)
 **What:** `ShowClock.strideEdgeThisFrame` (= Basic's BarCadence swap edge, also in standalone ticks); `MusicalFrame` gains `clockBeat`, `clockStrideEdge`, `clockLeading`. Flash `fe_basic_cadence`: the torch toggles only on that stride edge (Basic's stride, 2 beats), pure ON/OFF, holds through NO PULSE / uncertainty, OFF only after 1.5 s of real silence, floor `fe_bc_min_gap_ms` 600 (334–1500); wins over `fe_punch`, `fe_fade`, `fe_tempo_stride`, `fe_kick_anchor`. Pulse `pe_clean_rings`: one ring per ShowClock beat (stride 2 above 150 / back below 140 BPM), `n` = 2 / 3 rings on screen (below 95 / above 105 BPM), life `n` × interval, constant speed, colour B at opacity 1.0 over A, width `0.40 · spacing` (≤ spacing/2), never evicted mid-screen; the screen holds brightness at the ceiling (no `brt_env`). Telemetry tags `febc`, `pecr`. New `tools/eval/effects_eval.dart` (Flash gap shares / CV, Pulse rings per min / CV) A vs B on feature traces.
 **Why:** Owner (2026-12-17): Flash = Basic with the torch, Pulse = simple rings with steady colours. 165: Flash 2-beat gaps 85 % vs Basic 96 %; Pulse brightness/opacity chaos.
