@@ -58,6 +58,28 @@ List<double> _gaps(List<double> s, {double from = 0}) => [
     if (s[i - 1] >= from) s[i] - s[i - 1],
 ];
 
+/// Real beat 100 BPM, published 200 for 12 s, then 100 / 200 alternating
+/// every 10 s; the slower grid is shifted by [shift] of a real beat.
+List<double> _offPhase(BarCadence c, double shift, {double seconds = 80}) {
+  final out = <double>[];
+  for (var t = 0.0; t < seconds * 1000; t += 10) {
+    final fast = _flip(t) == 200;
+    final pos = fast ? t / 300.0 : t / 600.0 + shift;
+    if (c.onFrame(
+      nowMs: t,
+      phase: pos % 1.0,
+      bpm: fast ? 200.0 : 100.0,
+      leadMs: 0,
+      beatInBar: pos.floor() % 4,
+    )) {
+      out.add(t);
+    }
+  }
+  return out;
+}
+
+double _min(List<double> v) => v.reduce((a, b) => a < b ? a : b);
+
 void main() {
   test('default off: an octave flip changes the visual period (the bug)', () {
     final gaps = _gaps(_swaps(_live(), _flip), from: 3000);
@@ -129,6 +151,52 @@ void main() {
     c.reset();
     _swaps(c, (_) => 200, seconds: 15);
     expect(c.stride, 2, reason: 'a fresh 200 BPM song is every 2nd beat');
+  });
+
+  for (final shift in [0.25, 0.5, 0.75]) {
+    test('on: 2x -> 1x with the slower grid off by $shift beat: no gap '
+        'shorter than with the flag off', () {
+      final offMin = _min(_gaps(_offPhase(_live(), shift), from: 3000));
+      final onGaps = _gaps(_offPhase(_live(octave: true), shift), from: 3000);
+      expect(_min(onGaps), greaterThanOrEqualTo(offMin - 20),
+          reason: 'gaps $onGaps');
+      expect(_min(onGaps), greaterThanOrEqualTo(450));
+    });
+  }
+
+  test('on: 1x -> 2x with the grid bar saying the old beats are odd moves '
+      'the pattern one fast beat later, never earlier', () {
+    final c = _live(octave: true);
+    final out = <double>[];
+    for (var t = 0.0; t < 25000; t += 10) {
+      final fast = t >= 12000;
+      final pos = fast ? t / 300.0 : t / 600.0;
+      // At 2x the grid's bar index is off by one fast beat.
+      final bar = fast ? (pos.floor() + 1) % 4 : pos.floor() % 4;
+      if (c.onFrame(
+        nowMs: t,
+        phase: pos % 1.0,
+        bpm: fast ? 200.0 : 100.0,
+        leadMs: 0,
+        beatInBar: bar,
+      )) {
+        out.add(t);
+      }
+    }
+    final gaps = _gaps(out, from: 3000);
+    expect(_min(gaps), greaterThanOrEqualTo(1150));
+    expect(gaps.where((g) => g > 1250 && g < 1550).length, 1,
+        reason: 'exactly one 1.25x gap at the flip: $gaps');
+  });
+
+  test('on: reset() clears a held octave (no stale stride hold)', () {
+    final c = _live(octave: true);
+    _swaps(c, (t) => t < 12000 ? 100 : 200, seconds: 20);
+    expect(c.stride, 4);
+    c.reset();
+    _swaps(c, (_) => 200, seconds: 3);
+    expect(c.stride, 2);
+    expect(c.strideWhy, isNot('oct'));
   });
 
   test('config: bl_octave_stride parses numeric, default off', () {

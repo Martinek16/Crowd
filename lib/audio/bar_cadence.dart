@@ -167,6 +167,7 @@ class BarCadence {
   /// Octave of the anchor relative to where the stride was chosen:
   /// 0 = there, +1 = double, −1 = half. Only moves with [octaveStride].
   int _octave = 0;
+  double _lastSwapMs = -1; // last swap instant (any path), for the 0.5x step
 
   /// `bl_accent_cadence` (Issue 47): use AccentProfile cycle (N in {2, 3, 4, 6})
   /// and phase to steer cadence stride and commit alignment when accent contrast
@@ -289,6 +290,7 @@ class BarCadence {
     _count = 0;
     _beatsSinceSwap = 0;
     _externalAnchor = true;
+    _lastSwapMs = nowMs;
   }
 
   /// Pure test for the gate above. [pllBpm] native, [arbiterBpm] published.
@@ -461,6 +463,7 @@ class BarCadence {
   void reset() {
     _anchorBpm = 0;
     _octave = 0;
+    _lastSwapMs = -1;
     _stride = 0;
     _wasCalm = false;
     _tempoStride = 0;
@@ -509,6 +512,7 @@ class BarCadence {
     _advancePast(nowMs, _period(_anchorBpm));
     final swap = _count % _stride == 0;
     if (swap) _beatsSinceSwap = 0;
+    if (swap) _lastSwapMs = nowMs;
     return swap;
   }
 
@@ -623,6 +627,7 @@ class BarCadence {
           accentContrast: accentContrast,
         );
         _nextMs = nowMs + 60000.0 / _anchorBpm;
+        if (swap) _lastSwapMs = nowMs;
         return swap;
       }
       // Schedule the first fire point from the phase itself rather than
@@ -714,6 +719,7 @@ class BarCadence {
       _nextMs += _period(bpm);
       if (_nextMs <= nowMs) _nextMs = nowMs + _period(bpm);
     }
+    if (swap) _lastSwapMs = nowMs;
     return swap;
   }
 
@@ -796,8 +802,13 @@ class BarCadence {
     double accentContrast = 0.0,
   }) {
     if (_acqLeft > 0) _acqLeft--;
-    if (octaveStride && !calm && !sectionStride && _anchorBpm > 0 && _stride > 0) {
-      final r = _octaveStep(bpm, phase, beatInBar, beatsPerBar);
+    if (octaveStride &&
+        !calm &&
+        !_wasCalm &&
+        !sectionStride &&
+        _anchorBpm > 0 &&
+        _stride > 0) {
+      final r = _octaveStep(nowMs, bpm, phase, beatInBar, beatsPerBar);
       if (r != null) return r;
     }
     // Seamless 1x <-> 2x octave transition when symmetryGuard + strideCap are active:
@@ -1070,7 +1081,13 @@ class BarCadence {
   ///   ([beatInBar]) decides whether the old beats are the even new ones.
   /// * 0.5x: the step waits for a beat the new, slower grid has ([phase] at
   ///   its fire point), not for the old pattern's parity.
-  bool? _octaveStep(double bpm, double phase, int beatInBar, int beatsPerBar) {
+  bool? _octaveStep(
+    double nowMs,
+    double bpm,
+    double phase,
+    int beatInBar,
+    int beatsPerBar,
+  ) {
     final up = (bpm / (_anchorBpm * 2.0) - 1.0).abs() <= 0.06;
     final down = (bpm / (_anchorBpm * 0.5) - 1.0).abs() <= 0.06;
     if (up && _stride * 2 <= 4) {
@@ -1087,7 +1104,7 @@ class BarCadence {
       _stride *= 2;
       _periodAdjMs *= 0.5;
       _octave++;
-    } else if (down && _stride.isEven) {
+    } else if (down && (_stride == 2 || _stride == 4)) {
       final beatMs = 60000.0 / bpm;
       final fire = (1.0 - _leadMs / beatMs).clamp(0.5, 1.0);
       if (_circ(phase - fire).abs() > 0.25) {
@@ -1099,14 +1116,36 @@ class BarCadence {
         return false;
       }
       final c = _count + 1;
+      final sinceOld = _beatsSinceSwap + 1;
+      // The visual period both patterns share (old stride x old beat).
+      final visualMs = _stride * 60000.0 / _anchorBpm;
       _count = c.isEven ? c ~/ 2 : (c + 1) ~/ 2;
-      _beatsSinceSwap = (_beatsSinceSwap + 1) ~/ 2;
+      _beatsSinceSwap = sinceOld ~/ 2;
       _stride ~/= 2;
       _periodAdjMs *= 2.0;
       _octave--;
+      // A slower grid on the old pattern's "and" would swap here, half a
+      // visual period after the last swap: never shorter than 3/4 of it
+      // (the old strideCap path could not either). One longer gap instead.
+      if (_count % _stride == 0 &&
+          _lastSwapMs >= 0 &&
+          nowMs - _lastSwapMs < 0.75 * visualMs) {
+        _finishOctave(bpm);
+        // Next slow beat swaps: gap = sinceOld fast beats + one slow beat.
+        _count--;
+        _beatsSinceSwap = sinceOld ~/ 2;
+        return false;
+      }
     } else {
       return null;
     }
+    _finishOctave(bpm);
+    final swap = _count % _stride == 0;
+    if (swap) _beatsSinceSwap = 0;
+    return swap;
+  }
+
+  void _finishOctave(double bpm) {
     _anchorBpm = bpm;
     _tempoStride = _stride;
     _strideWhy = 'oct';
@@ -1117,9 +1156,6 @@ class BarCadence {
     _externalAnchor = false;
     _steadyBeats = 0;
     _steadyRef = 0;
-    final swap = _count % _stride == 0;
-    if (swap) _beatsSinceSwap = 0;
-    return swap;
   }
 
   /// The tempo rule: every beat below [slowBpm] (or every 2nd if under [verySlowBpm]), every 2nd above [fastBpm],

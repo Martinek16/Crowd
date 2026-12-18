@@ -19,10 +19,10 @@ Entry format:
 ---
 
 ### 2026-12-18 — Basic: an octave flip of the tempo changes the stride, not the swap rate (issue-137, dark)
-**What:** With `bl_octave_stride` the ShowClock BarCadence answers a published-tempo flip to 2x by doubling the stride (2 → 4) and to 0.5x by halving it (4 → 2, 2 → 1), on the next beat, with the beat count rescaled instead of a re-seed and bar re-align. While the tempo sits an octave away from where the stride was chosen the tempo rule holds the stride. If the grid says the old pattern sits on the "and" of the new grid, the pattern moves one fast beat later (one longer gap).
+**What:** With `bl_octave_stride` the ShowClock BarCadence answers a published-tempo flip to 2x by doubling the stride (2 → 4) and to 0.5x by halving it (4 → 2, 2 → 1), on the next beat, with the beat count rescaled instead of a re-seed and bar re-align. While the tempo sits an octave away from where the stride was chosen the tempo rule holds the stride. If the grid says the old pattern sits on the "and" of the new grid, the pattern moves one fast beat later (one longer gap). A 0.5x step never swaps sooner than 3/4 of the visual period after the last swap.
 **Why:** Field 003b105e (166, Basic 7.6/10): 200 → 100 → 200 seven times in 6 min; each flip changed the swap rate 600 ↔ 1200 ms (strideCap seamless step 200@2 → 100@1, then the tempo rule's 8 s hold to 100@2, then the 8 % snap re-seed back to 200@2).
 **Flag / key:** `bl_octave_stride` (0).
-**A/B expectation:** Corpus, live row 39 config, 78 traces: total 65.35 → 65.78, worst track synth_song_11 −2.00, best synth_tempo_accel_break_decel +25.7, synth_song_23 +6.5. 6 Android field traces (Flash on Basic's stride): gap CV 0.215 → 0.209. Field: Basic `stride_changes` and `bpm_jump`-coupled rate changes down, webapp even-rhythm up on sessions with octave jumps.
+**A/B expectation:** Corpus, live row 39 config, 78 traces: total 65.35 → 65.45, worst track synth_song_11 −2.00, best synth_song_23 +6.5, synth_break_s2_drums_enter +2.1. Synthetic 200↔100 flip fuzz: min gap equal to flag off, max gap 1.6 s vs 2.6 s. Field: Basic `stride_changes` and `bpm_jump`-coupled rate changes down, webapp even-rhythm up on sessions with octave jumps.
 **Revert:** `bl_octave_stride=0`.
 **Outcome:** still measuring
 
