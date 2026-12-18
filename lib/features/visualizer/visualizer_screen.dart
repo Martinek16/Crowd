@@ -4,6 +4,7 @@ import '../../audio/analyzed_noise_gate.dart';
 import 'dart:async';
 import 'dart:convert' as dart_convert;
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:ui' show FramePhase;
 import 'dart:typed_data';
@@ -319,6 +320,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // collect from the first frame; parts are kept and uploaded only while the
   // flag is on.
   bool _showLogEnabled = false;
+  // issue-135 (dark): partial report off the UI isolate, and the 2-min
+  // checkpoint jobs spread over two frames 30 s apart instead of one.
+  bool _telOffload = false;
   // device-test only (probe marker): keep parts in the external files dir after
   // upload, so adb can pull them from a release build (no run-as, no key).
   bool _showLogKeepLocal = false;
@@ -840,6 +844,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   final SessionEventLogger _sessionEventLogger = SessionEventLogger();
   int _lastEventFlushMs = 0;
   static const int _eventFlushIntervalMs = 120000; // 2 minutes
+  static const int _telStaggerMs = 30000; // issue-135: beta flush 30 s after
 
   // ── Beta telemetry mid-session flush (crash protection) ───────────────────
   int _lastBetaFlushMs = 0;
@@ -1636,6 +1641,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _showClock.applyRemoteConfig(cfg);
     _sectionLevel.applyRemoteConfig(cfg);
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
+    // issue-135: delta telemetry checkpoints + off-frame checkpoint work.
+    SupabaseService.applyTelemetryConfig(cfg);
+    _telOffload = cfgBool(cfg, 'tel_offload_enabled') ?? _telOffload;
     _edgeGuardEnabled = cfgBool(cfg, 'ui_edge_guard') ?? _edgeGuardEnabled;
     _holdToExitEnabled = cfgBool(cfg, 'ui_hold_exit') ?? _holdToExitEnabled;
     final egw = cfgDouble(cfg, 'ui_edge_guard_width');
@@ -1784,6 +1792,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'feka': cfgNum('fe_kick_anchor'),
         // issue-134: parsed inside FlashEffect / PulseEffectV2.
         'febc': cfgNum('fe_basic_cadence'),
+        // issue-135: telemetry delta / off-frame checkpoint work.
+        'teld': cfgNum('tel_delta_enabled'),
+        'telo': cfgNum('tel_offload_enabled'),
         // issue-136: Flash basic-cadence guards.
         'febcb': cfgNum('fe_bc_min_beats'),
         'febcd': cfgNum('fe_bc_defer'),
@@ -2878,41 +2889,97 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     try {
       // The logger's clock, not the wall clock: startMs is on SessionClock (issue-94).
       final durationS = (_sessionEventLogger.elapsedMs / 1000).round();
-      final report = SessionReport.compute(
-        snapshots: BetaTelemetryService.snapshotCopy(),
-        beatEvents: BetaTelemetryService.beatEventsCopy(),
-        sessionEvents: _sessionEventLogger.currentEvents,
-        durationS: durationS,
-        appVersion: AppInfo.version,
-        role: widget.role.name,
-        venueProfile: _capturedVenueProfile,
-        batteryStart: BetaTelemetryService.batteryStart,
-        batteryEnd: BetaTelemetryService.batteryEnd,
-        thermalPeak: BetaTelemetryService.thermalPeak,
-        lowPowerSeen: BetaTelemetryService.lowPowerSeen,
-        isChargingSeen: BetaTelemetryService.isChargingSeen,
-        pluggedType: BetaTelemetryService.pluggedType,
-        batteryCurrentAvgMa: BetaTelemetryService.batteryCurrentAvgMa,
-        batteryTempStartC: BetaTelemetryService.batteryTempStartC,
-        batteryTempPeakC: BetaTelemetryService.batteryTempPeakC,
-        batteryVoltageMv: BetaTelemetryService.batteryVoltageMv,
-        batteryChargeStartMah: BetaTelemetryService.batteryChargeStartMah,
-        batteryChargeEndMah: BetaTelemetryService.batteryChargeEndMah,
-        batteryCapacityMah: BetaTelemetryService.batteryCapacityMah,
-        remoteConfig: _remoteConfig,
-        appHealth: AppHealthDiagnostics.instance.toJson(),
-      );
-      final data = Map<String, dynamic>.from(report.data)..['partial'] = true;
-      unawaited(
-        SupabaseService.patchAppSessionProgress(
-          sessionId: _supabaseSessionId,
-          durationS: durationS,
-          peakMembers: _analyticsPeakDeviceCount,
-          venueProfile: _capturedVenueProfile,
-          hasNativeDsp: _hasNativeDsp,
-          report: data,
-        ),
-      );
+      final snapshotsV = BetaTelemetryService.snapshotCopy();
+      final beatEventsV = BetaTelemetryService.beatEventsCopy();
+      final sessionEventsV = _sessionEventLogger.currentEvents;
+      final durationSV = durationS;
+      final appVersionV = AppInfo.version;
+      final roleV = widget.role.name;
+      final venueProfileV = _capturedVenueProfile;
+      final batteryStartV = BetaTelemetryService.batteryStart;
+      final batteryEndV = BetaTelemetryService.batteryEnd;
+      final thermalPeakV = BetaTelemetryService.thermalPeak;
+      final lowPowerSeenV = BetaTelemetryService.lowPowerSeen;
+      final isChargingSeenV = BetaTelemetryService.isChargingSeen;
+      final pluggedTypeV = BetaTelemetryService.pluggedType;
+      final batteryCurrentAvgMaV = BetaTelemetryService.batteryCurrentAvgMa;
+      final batteryTempStartCV = BetaTelemetryService.batteryTempStartC;
+      final batteryTempPeakCV = BetaTelemetryService.batteryTempPeakC;
+      final batteryVoltageMvV = BetaTelemetryService.batteryVoltageMv;
+      final batteryChargeStartMahV = BetaTelemetryService.batteryChargeStartMah;
+      final batteryChargeEndMahV = BetaTelemetryService.batteryChargeEndMah;
+      final batteryCapacityMahV = BetaTelemetryService.batteryCapacityMah;
+      final remoteConfigV = _remoteConfig;
+      final appHealthV = AppHealthDiagnostics.instance.toJson();
+      // issue-135 `tel_offload_enabled`: the report walks every snapshot and
+      // beat of the session; off the UI isolate it cannot drop frames. The
+      // inputs are copies, so the isolate sees a frozen view. SessionReport
+      // reads four DspParams (the OSF gate), which a fresh isolate holds at
+      // their defaults — they are carried over explicitly.
+      final relK = DspParams.srOsfGateRelK.value;
+      final gLo = DspParams.srOsfGateLo.value;
+      final gMid = DspParams.srOsfGateMid.value;
+      final gHi = DspParams.srOsfGateHi.value;
+      Map<String, dynamic> build() => SessionReport.compute(
+          snapshots: snapshotsV,
+          beatEvents: beatEventsV,
+          sessionEvents: sessionEventsV,
+          durationS: durationSV,
+          appVersion: appVersionV,
+          role: roleV,
+          venueProfile: venueProfileV,
+          batteryStart: batteryStartV,
+          batteryEnd: batteryEndV,
+          thermalPeak: thermalPeakV,
+          lowPowerSeen: lowPowerSeenV,
+          isChargingSeen: isChargingSeenV,
+          pluggedType: pluggedTypeV,
+          batteryCurrentAvgMa: batteryCurrentAvgMaV,
+          batteryTempStartC: batteryTempStartCV,
+          batteryTempPeakC: batteryTempPeakCV,
+          batteryVoltageMv: batteryVoltageMvV,
+          batteryChargeStartMah: batteryChargeStartMahV,
+          batteryChargeEndMah: batteryChargeEndMahV,
+          batteryCapacityMah: batteryCapacityMahV,
+          remoteConfig: remoteConfigV,
+          appHealth: appHealthV,
+        ).data;
+      final offload = _telOffload;
+      final sessionId = _supabaseSessionId;
+      final peak = _analyticsPeakDeviceCount;
+      final venue = _capturedVenueProfile;
+      final nativeDsp = _hasNativeDsp;
+      unawaited(() async {
+        try {
+          Map<String, dynamic>? reportData;
+          if (offload) {
+            try {
+              reportData = await Isolate.run(() {
+                DspParams.srOsfGateRelK.setOverride(relK);
+                DspParams.srOsfGateLo.setOverride(gLo);
+                DspParams.srOsfGateMid.setOverride(gMid);
+                DspParams.srOsfGateHi.setOverride(gHi);
+                return build();
+              });
+            } catch (e) {
+              // Unsendable input or no isolate: the old, on-thread path.
+              AppLogger.w('Telemetry', 'partial report off-isolate failed: $e');
+            }
+          }
+          reportData ??= build();
+          final data = Map<String, dynamic>.from(reportData)..['partial'] = true;
+          await SupabaseService.patchAppSessionProgress(
+            sessionId: sessionId,
+            durationS: durationSV,
+            peakMembers: peak,
+            venueProfile: venue,
+            hasNativeDsp: nativeDsp,
+            report: data,
+          );
+        } catch (_) {
+          /* checkpoint must never break the audio path */
+        }
+      }());
     } catch (_) {
       /* checkpoint must never break the audio path */
     }
@@ -3785,7 +3852,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final betaFlushInterval = _betaFirstFlushDone
         ? _betaFlushIntervalMs
         : _betaFirstFlushIntervalMs;
-    if (nowMs - _lastBetaFlushMs >= betaFlushInterval) {
+    if (nowMs - _lastBetaFlushMs >= betaFlushInterval &&
+        (!_telOffload || nowMs - _lastEventFlushMs >= _telStaggerMs)) {
       _betaFirstFlushDone = true;
       _lastBetaFlushMs = nowMs;
       BetaTelemetryService.flushMidSession(_supabaseSessionId);

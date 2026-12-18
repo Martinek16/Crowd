@@ -567,18 +567,33 @@ abstract final class SupabaseService {
     String? contact,
   }) async {
     if (_notReady('sendFeedback')) return false;
+    Map<String, dynamic>? payload;
     try {
       final deviceId = await getDeviceId();
-      await _db.from('feedback').insert({
+      payload = {
         'device_id': deviceId,
         'message': message,
         'app_version': appVersion,
         'platform': Platform.isAndroid ? 'android' : 'ios',
         if (sessionId != null && sessionId.isNotEmpty) 'session_id': sessionId,
         if (contact != null && contact.isNotEmpty) 'contact': contact,
-      });
+      };
+      await _db.from('feedback').insert(payload);
       return true;
     } catch (e) {
+      // issue-135: offline is not a failure the user should retype for — the
+      // message goes to the outbox and uploads on a later flush.
+      // The outbox only uploads with telemetry opt-in; without it a queued
+      // message would never leave the phone, so it is a failure the user sees.
+      if (payload != null &&
+          _telemetryOptIn &&
+          await _queueIfOffline('sendFeedback', e, PendingWrite(
+            table: 'feedback',
+            mode: WriteMode.insert,
+            payload: payload,
+          ))) {
+        return true;
+      }
       AppLogger.w('Supabase', 'sendFeedback failed: $e');
       return false;
     }
@@ -1024,10 +1039,28 @@ abstract final class SupabaseService {
 
     // 2. Events checkpoint: send up to maxCount events.
     if (events != null && events.isNotEmpty) {
+      // issue-135: append only the new entries when the server holds a prefix.
+      if (telDelta) {
+        final sent = _eventsSent[sessionId] ?? 0;
+        if (sent == events.length && sent <= 1200) return;
+        final offset = eventsDeltaOffset(sent, events.length);
+        if (offset != null &&
+            await appendSessionEvents(
+              sessionId: sessionId,
+              events: events,
+              offset: offset,
+            )) {
+          _eventsSent[sessionId] = events.length;
+          return;
+        }
+      }
       final capped = capEvents(events, maxCount: 1200);
       try {
         await _db.from('app_sessions').update({'events': capped}).eq('session_id', sessionId);
+        // Only an uncapped write leaves a prefix to append to.
+        _eventsSent[sessionId] = events.length <= 1200 ? events.length : 0;
       } catch (e) {
+        _eventsSent.remove(sessionId);
         AppLogger.w('Supabase', 'patchAppSessionProgress (events) failed: $e');
       }
     }
@@ -1071,104 +1104,102 @@ abstract final class SupabaseService {
 
   // ── Beta telemetry ────────────────────────────────────────────────────────
 
-  /// Upsert DSP time-series into beta_dsp_log as a single row per session.
-  /// Column-oriented layout (one array per metric) is far more space-efficient
-  /// than one row per 2-second snapshot.
-  /// [role]: 'solo' | 'host' | 'client' — lets us compare DSP quality across roles.
-  /// [packetLossCount] / [totalPackets]: UDP gap counts, clients only (0 for solo/host).
-  static Future<void> sendBetaDspBatch({
+  /// beta_dsp_log row payload. Per-window columns hold `snapshots[offset:]`;
+  /// `summary` (jsonb, not appended by the server trigger) always holds the
+  /// whole session. With [offset] > 0 the payload carries `flush_offset`, so
+  /// the `beta_dsp_log_append_arrays` trigger keeps the first [offset] stored
+  /// windows and appends these (issue-135). It only does that on an UPDATE:
+  /// an upsert runs the INSERT branch first, which clears `flush_offset`.
+  static Map<String, dynamic> betaDspPayload({
     required String sessionId,
     required List<Map<String, dynamic>> snapshots,
     String? role,
     int packetLossCount = 0,
     int totalPackets = 0,
-  }) async {
-    if (_telemetryBlocked('sendBetaDspBatch') ||
-        _notReady('sendBetaDspBatch') ||
-        snapshots.isEmpty) {
-      return;
-    }
-    final fullPayload = <String, dynamic>{
+    int offset = 0,
+  }) {
+    final cols = offset > 0 ? snapshots.sublist(offset) : snapshots;
+    return <String, dynamic>{
       'session_id': sessionId,
-      't_s':         [for (final s in snapshots) s['t_s']],
-      'bpm':         [for (final s in snapshots) s['bpm']],
-      'bpm_conf':    [for (final s in snapshots) s['bpm_conf']],
-      'is_beat_pct': [for (final s in snapshots) s['is_beat_pct']],
-      'src_nat':     [for (final s in snapshots) s['src_nat'] ?? 0.0],
-      'dart_bpm':    [for (final s in snapshots) s['dart_bpm'] ?? 0.0],
-      'energy':      [for (final s in snapshots) s['energy']],
-      'rms':         [for (final s in snapshots) s['rms']],
-      'bands':       [for (final s in snapshots) s['bands']],
-      'centroid':    [for (final s in snapshots) s['centroid']],
-      'agc_gain':    [for (final s in snapshots) s['agc_gain']],
-      'osf':         [for (final s in snapshots) s['osf_avg'] ?? 0.0],
-      'osf_max':     [for (final s in snapshots) s['osf_max'] ?? 0.0],
-      'silent_pct':  [for (final s in snapshots) s['silent_pct'] ?? 0.0],
-      'rms_db':      [for (final s in snapshots) s['rms_db'] ?? -60.0],
-      'clarity':     [for (final s in snapshots) s['clarity'] ?? 0.0],
-      'bpm_vel_avg': [for (final s in snapshots) s['bpm_vel_avg'] ?? 0.0],
-      'bpm_vel_max': [for (final s in snapshots) s['bpm_vel_max'] ?? 0.0],
-      'freeze_pct':  [for (final s in snapshots) s['freeze_pct'] ?? 0.0],
-      'pulse_conf_avg': [for (final s in snapshots) s['pulse_conf_avg'] ?? 0.0],
-      'locked_pct':  [for (final s in snapshots) s['locked_pct'] ?? 0.0],
-      'drifting_pct':[for (final s in snapshots) s['drifting_pct'] ?? 0.0],
-      'searching_pct':[for (final s in snapshots) s['searching_pct'] ?? 0.0],
-      'steady_pct':   [for (final s in snapshots) s['steady_pct'] ?? 0.0],
-      'buildup_pct':  [for (final s in snapshots) s['buildup_pct'] ?? 0.0],
-      'drop_pct':     [for (final s in snapshots) s['drop_pct'] ?? 0.0],
-      'break_pct':    [for (final s in snapshots) s['break_pct'] ?? 0.0],
-      'swap_count':  [for (final s in snapshots) s['swap_count'] ?? 0],
-      'freeze_escapes': [for (final s in snapshots) s['freeze_escapes'] ?? 0],
-      'kick_refractories': [for (final s in snapshots) s['kick_refractories'] ?? 0],
+      't_s':         [for (final s in cols) s['t_s']],
+      'bpm':         [for (final s in cols) s['bpm']],
+      'bpm_conf':    [for (final s in cols) s['bpm_conf']],
+      'is_beat_pct': [for (final s in cols) s['is_beat_pct']],
+      'src_nat':     [for (final s in cols) s['src_nat'] ?? 0.0],
+      'dart_bpm':    [for (final s in cols) s['dart_bpm'] ?? 0.0],
+      'energy':      [for (final s in cols) s['energy']],
+      'rms':         [for (final s in cols) s['rms']],
+      'bands':       [for (final s in cols) s['bands']],
+      'centroid':    [for (final s in cols) s['centroid']],
+      'agc_gain':    [for (final s in cols) s['agc_gain']],
+      'osf':         [for (final s in cols) s['osf_avg'] ?? 0.0],
+      'osf_max':     [for (final s in cols) s['osf_max'] ?? 0.0],
+      'silent_pct':  [for (final s in cols) s['silent_pct'] ?? 0.0],
+      'rms_db':      [for (final s in cols) s['rms_db'] ?? -60.0],
+      'clarity':     [for (final s in cols) s['clarity'] ?? 0.0],
+      'bpm_vel_avg': [for (final s in cols) s['bpm_vel_avg'] ?? 0.0],
+      'bpm_vel_max': [for (final s in cols) s['bpm_vel_max'] ?? 0.0],
+      'freeze_pct':  [for (final s in cols) s['freeze_pct'] ?? 0.0],
+      'pulse_conf_avg': [for (final s in cols) s['pulse_conf_avg'] ?? 0.0],
+      'locked_pct':  [for (final s in cols) s['locked_pct'] ?? 0.0],
+      'drifting_pct':[for (final s in cols) s['drifting_pct'] ?? 0.0],
+      'searching_pct':[for (final s in cols) s['searching_pct'] ?? 0.0],
+      'steady_pct':   [for (final s in cols) s['steady_pct'] ?? 0.0],
+      'buildup_pct':  [for (final s in cols) s['buildup_pct'] ?? 0.0],
+      'drop_pct':     [for (final s in cols) s['drop_pct'] ?? 0.0],
+      'break_pct':    [for (final s in cols) s['break_pct'] ?? 0.0],
+      'swap_count':  [for (final s in cols) s['swap_count'] ?? 0],
+      'freeze_escapes': [for (final s in cols) s['freeze_escapes'] ?? 0],
+      'kick_refractories': [for (final s in cols) s['kick_refractories'] ?? 0],
       // Network RTT per window (client role; 0 for solo/host). DB column is
       // integer[]; round each window average to an int. Kept out of the
       // fallback levels so older schemas without the column still upsert.
-      'latency_ms': [for (final s in snapshots) (s['latency_ms'] as num?)?.round() ?? 0],
+      'latency_ms': [for (final s in cols) (s['latency_ms'] as num?)?.round() ?? 0],
       // Audio-to-visual latency per window (ms): avg + peak (real[]) and sample
       // count (integer[]). Measures perceived swap-lag-behind-beat. Kept out of
       // the fallback levels so older schemas without the columns still upsert.
-      'a2v_lat_avg_ms': [for (final s in snapshots) (s['a2v_lat_avg_ms'] as num?)?.toDouble() ?? 0.0],
-      'a2v_lat_max_ms': [for (final s in snapshots) (s['a2v_lat_max_ms'] as num?)?.toDouble() ?? 0.0],
-      'a2v_lat_samples': [for (final s in snapshots) (s['a2v_lat_samples'] as num?)?.toInt() ?? 0],
+      'a2v_lat_avg_ms': [for (final s in cols) (s['a2v_lat_avg_ms'] as num?)?.toDouble() ?? 0.0],
+      'a2v_lat_max_ms': [for (final s in cols) (s['a2v_lat_max_ms'] as num?)?.toDouble() ?? 0.0],
+      'a2v_lat_samples': [for (final s in cols) (s['a2v_lat_samples'] as num?)?.toInt() ?? 0],
       // Battery / thermal per window. battery_pct is real[] (fraction 0..1,
       // null before first sample); thermal is int2[] (0=nominal..3=critical).
-      'battery_pct': [for (final s in snapshots) s['battery_pct']],
-      'thermal':     [for (final s in snapshots) s['thermal'] ?? 0],
+      'battery_pct': [for (final s in cols) s['battery_pct']],
+      'thermal':     [for (final s in cols) s['thermal'] ?? 0],
       // Phase 6/7: pipeline watchdog + visual-boredom rotation telemetry.
       // If the DB schema lacks these columns the upsert fails and the
       // catch below cascades to the v2 layout (which omits them).
-      'pipeline_susp_pct':    [for (final s in snapshots) s['pipeline_susp_pct'] ?? 0.0],
-      'soft_resets':          [for (final s in snapshots) s['soft_resets'] ?? 0],
-      'plugin_frozen_pct':    [for (final s in snapshots) s['plugin_frozen_pct'] ?? 0.0],
-      'boredom_force_events': [for (final s in snapshots) s['boredom_force_events'] ?? 0],
-      'boredom_soft_events':  [for (final s in snapshots) s['boredom_soft_events'] ?? 0],
+      'pipeline_susp_pct':    [for (final s in cols) s['pipeline_susp_pct'] ?? 0.0],
+      'soft_resets':          [for (final s in cols) s['soft_resets'] ?? 0],
+      'plugin_frozen_pct':    [for (final s in cols) s['plugin_frozen_pct'] ?? 0.0],
+      'boredom_force_events': [for (final s in cols) s['boredom_force_events'] ?? 0],
+      'boredom_soft_events':  [for (final s in cols) s['boredom_soft_events'] ?? 0],
       // Per-window frame render metrics (real[]): p95 frame time in ms and
       // dropped-frame fraction 0–1 (>33.3 ms). Kept out of the fallback
       // levels so older schemas without the columns still upsert.
-      'frame_p95_ms':   [for (final s in snapshots) s['frame_p95_ms'] ?? 0.0],
-      'frame_drop_pct': [for (final s in snapshots) s['frame_drop_pct'] ?? 0.0],
+      'frame_p95_ms':   [for (final s in cols) s['frame_p95_ms'] ?? 0.0],
+      'frame_drop_pct': [for (final s in cols) s['frame_drop_pct'] ?? 0.0],
       // v1.0.2 channels that were collected per window but never uploaded
       // until v1.2.7: transient-guard rejections, acoustic presence, spectral
       // kick classifier and forced swaps. The webapp reads all four
       // (analysis.ts) — they close the "no telemetry" gaps in the version
       // report. Kept out of the fallback levels so older schemas still upsert.
-      'tg_rejects':     [for (final s in snapshots) (s['tg_rejects'] as num?)?.toInt() ?? 0],
-      'presence_avg':   [for (final s in snapshots) (s['presence_avg'] as num?)?.toDouble() ?? 0.0],
-      'bass_ratio_avg': [for (final s in snapshots) (s['bass_ratio_avg'] as num?)?.toDouble() ?? 0.0],
-      'force_swaps':    [for (final s in snapshots) (s['force_swaps'] as num?)?.toInt() ?? 0],
+      'tg_rejects':     [for (final s in cols) (s['tg_rejects'] as num?)?.toInt() ?? 0],
+      'presence_avg':   [for (final s in cols) (s['presence_avg'] as num?)?.toDouble() ?? 0.0],
+      'bass_ratio_avg': [for (final s in cols) (s['bass_ratio_avg'] as num?)?.toDouble() ?? 0.0],
+      'force_swaps':    [for (final s in cols) (s['force_swaps'] as num?)?.toInt() ?? 0],
       // Phase 0: SNR-gate observability (real[]). Lets the webapp plot gate
       // snr/mask/noise-floor/knee-margin and open-rate against rms_db to size
       // the quiet-music gate fix. Kept out of the fallback levels so older
       // schemas without the columns still upsert.
-      'gate_snr_avg':         [for (final s in snapshots) (s['gate_snr_avg'] as num?)?.toDouble() ?? 0.0],
-      'gate_mask_avg':        [for (final s in snapshots) (s['gate_mask_avg'] as num?)?.toDouble() ?? 0.0],
-      'gate_nf_avg':          [for (final s in snapshots) (s['gate_nf_avg'] as num?)?.toDouble() ?? 0.0],
-      'gate_knee_margin_avg': [for (final s in snapshots) (s['gate_knee_margin_avg'] as num?)?.toDouble() ?? 0.0],
-      'gate_pass_pct':        [for (final s in snapshots) (s['gate_pass_pct'] as num?)?.toDouble() ?? 0.0],
+      'gate_snr_avg':         [for (final s in cols) (s['gate_snr_avg'] as num?)?.toDouble() ?? 0.0],
+      'gate_mask_avg':        [for (final s in cols) (s['gate_mask_avg'] as num?)?.toDouble() ?? 0.0],
+      'gate_nf_avg':          [for (final s in cols) (s['gate_nf_avg'] as num?)?.toDouble() ?? 0.0],
+      'gate_knee_margin_avg': [for (final s in cols) (s['gate_knee_margin_avg'] as num?)?.toDouble() ?? 0.0],
+      'gate_pass_pct':        [for (final s in cols) (s['gate_pass_pct'] as num?)?.toDouble() ?? 0.0],
       // Native processFrame cost per window (real[], ms/buffer against a
       // 10.667 ms hop). Kept out of the fallback levels so older schemas
       // without the column still upsert.
-      'dsp_only_ms':          [for (final s in snapshots) (s['dsp_only_ms'] as num?)?.toDouble() ?? 0.0],
+      'dsp_only_ms':          [for (final s in cols) (s['dsp_only_ms'] as num?)?.toDouble() ?? 0.0],
       // Tempo-bank salience per window, aligned to t_s. It goes in the existing
       // (until now unused) `summary` jsonb rather than three new real[] columns
       // so observing it costs no schema change — and a metric nobody has read
@@ -1219,7 +1250,34 @@ abstract final class SupabaseService {
       'role': ?role,
       if (totalPackets > 0) 'packet_loss': packetLossCount,
       if (totalPackets > 0) 'total_packets': totalPackets,
+      if (offset > 0) 'flush_offset': offset,
     };
+  }
+
+  /// Upsert DSP time-series into beta_dsp_log as a single row per session.
+  /// Column-oriented layout (one array per metric) is far more space-efficient
+  /// than one row per 2-second snapshot.
+  /// [role]: 'solo' | 'host' | 'client' — lets us compare DSP quality across roles.
+  /// [packetLossCount] / [totalPackets]: UDP gap counts, clients only (0 for solo/host).
+  static Future<void> sendBetaDspBatch({
+    required String sessionId,
+    required List<Map<String, dynamic>> snapshots,
+    String? role,
+    int packetLossCount = 0,
+    int totalPackets = 0,
+  }) async {
+    if (_telemetryBlocked('sendBetaDspBatch') ||
+        _notReady('sendBetaDspBatch') ||
+        snapshots.isEmpty) {
+      return;
+    }
+    final fullPayload = betaDspPayload(
+      sessionId: sessionId,
+      snapshots: snapshots,
+      role: role,
+      packetLossCount: packetLossCount,
+      totalPackets: totalPackets,
+    );
     try {
       await _db.from('beta_dsp_log').upsert(fullPayload, onConflict: 'session_id');
       AppLogger.i('Supabase', 'sendBetaDspBatch OK — ${snapshots.length} snapshots');
@@ -1402,6 +1460,128 @@ abstract final class SupabaseService {
       }
     }
   }
+
+  // ── Delta checkpoints (issue-135, dark `tel_delta_enabled`) ────────────────
+  //
+  // Every 2-min checkpoint used to re-send the whole session so far: the
+  // `events` array (≤1200 entries) and every beta_dsp_log / beta_beat_events
+  // window. A 60-min session sends ~15x its final payload, all JSON-encoded
+  // on the UI isolate (pg_stat 2026-12-18: UPDATE app_sessions SET events
+  // 5,818x at 150 ms mean). With the flag on, a checkpoint sends only what the
+  // server does not hold yet. The final end-of-session upload stays a full
+  // write, so a lost checkpoint can never survive into the stored session.
+
+  /// Remote flag `tel_delta_enabled` (>= 0.5). Default OFF.
+  static bool telDelta = false;
+
+  static void applyTelemetryConfig(Map<String, dynamic> cfg) {
+    final v = cfg['tel_delta_enabled'];
+    if (v is num) telDelta = v >= 0.5;
+  }
+
+  /// beta_beat_events payload for a delta checkpoint: per-beat columns from
+  /// `events[offset:]`. `conf_raw` / `bass_raw` are not named by the
+  /// server's append trigger, so they would be replaced by the tail — they
+  /// carry the whole session instead.
+  static Map<String, dynamic> beatEventsDeltaPayload({
+    required String sessionId,
+    required List<Map<String, dynamic>> events,
+    required int offset,
+  }) {
+    final tail = offset > 0 ? events.sublist(offset) : events;
+    return <String, dynamic>{
+      'session_id': sessionId,
+      't_s':      [for (final e in tail) e['t_s']],
+      'osf':      [for (final e in tail) e['osf']],
+      'bpm_conf': [for (final e in tail) e['bpm_conf']],
+      'bpm':      [for (final e in tail) e['bpm']],
+      'bass':     [for (final e in tail) e['bass']],
+      'treble':   [for (final e in tail) e['treble']],
+      'bands':    [for (final e in tail) e['bands']],
+      'section':  [for (final e in tail) e['section'] ?? 'steady'],
+      'clk':      [for (final e in tail) e['clk'] ?? 'S'],
+      'conf_raw': [for (final e in events) e['conf_raw'] ?? 0.0],
+      'bass_raw': [for (final e in events) e['bass_raw'] ?? 0.0],
+      if (offset > 0) 'flush_offset': offset,
+    };
+  }
+
+  /// One delta checkpoint of a column-array row. [offset] 0 writes the row
+  /// whole (upsert); above 0 it UPDATEs with `flush_offset`, which the
+  /// server's append trigger only honours on an UPDATE. Returns true only when
+  /// the server took it — no offline queue (a queued delta would be replaced
+  /// by the next one under the same dedup key) and no schema-fallback ladder
+  /// (an older layout without `flush_offset` would overwrite the row with the
+  /// tail). On false the caller keeps its offset and the next checkpoint
+  /// re-sends from there.
+  static Future<bool> sendRowDelta({
+    required String table,
+    required String sessionId,
+    required Map<String, dynamic> payload,
+    required int offset,
+  }) async {
+    if (_telemetryBlocked('sendRowDelta') || _notReady('sendRowDelta')) {
+      return false;
+    }
+    try {
+      if (offset > 0) {
+        // An UPDATE that matched no row (row gone, RLS) must not advance the
+        // offset over data the server never took.
+        final rows = await _db
+            .from(table)
+            .update(payload)
+            .eq('session_id', sessionId)
+            .select('session_id');
+        return rows.isNotEmpty;
+      } else {
+        await _db.from(table).upsert(payload, onConflict: 'session_id');
+      }
+      return true;
+    } catch (e) {
+      AppLogger.w('Supabase', 'sendRowDelta($table, @$offset) failed: $e');
+      return false;
+    }
+  }
+
+  /// Appends `events[offset:]` to app_sessions.events through the
+  /// `append_session_events` RPC, which only appends when the stored array
+  /// holds exactly [offset] entries. Returns false on any mismatch or error,
+  /// and the caller falls back to a full write.
+  static Future<bool> appendSessionEvents({
+    required String sessionId,
+    required List<Map<String, dynamic>> events,
+    required int offset,
+  }) async {
+    if (_telemetryBlocked('appendSessionEvents') ||
+        _notReady('appendSessionEvents')) {
+      return false;
+    }
+    try {
+      final r = await _db.rpc('append_session_events', params: {
+        'p_session_id': sessionId,
+        'p_offset': offset,
+        'p_events': events.sublist(offset),
+      });
+      return r == true;
+    } catch (e) {
+      AppLogger.w('Supabase', 'appendSessionEvents failed: $e');
+      return false;
+    }
+  }
+
+  /// How many entries of each session's `events` the server is believed to
+  /// hold after the last checkpoint. A wrong belief costs one rejected RPC
+  /// and a full write, never data: the RPC checks the stored length.
+  static final Map<String, int> _eventsSent = {};
+
+  /// Pure decision for the events checkpoint: the offset to append from, or
+  /// null for a full write. Above the 1200 cap the stored array is a
+  /// head/tail cut of the buffer, not a prefix, so only a full write is right.
+  static int? eventsDeltaOffset(int sent, int length, {int cap = 1200}) {
+    if (length > cap || sent <= 0 || sent > length) return null;
+    return sent;
+  }
+
 
   /// Insert a post-session quality rating from a beta tester.
   static Future<void> sendSessionRating({
