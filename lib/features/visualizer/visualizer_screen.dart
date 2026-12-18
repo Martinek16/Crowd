@@ -1788,6 +1788,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'febcb': cfgNum('fe_bc_min_beats'),
         'febcd': cfgNum('fe_bc_defer'),
         'pecr': cfgNum('pe_clean_rings'),
+        // issue-138: area-even rings (parsed inside PulseEffectV2).
+        'pecra': cfgNum('pe_cr_area'),
+        'pecrs': cfgNum('pe_cr_b_share'),
         'fenp': cfgNum('fe_no_pulse_off'),
         'fets': cfgNum('fe_torch_sync'),
         'slog': cfgNum('showlog_enabled'),

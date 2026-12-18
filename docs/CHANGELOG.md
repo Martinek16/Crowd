@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-18 — Pulse: rings even in screen area, the share of colour B stays constant (issue-138, dark)
+**What:** With `pe_cr_area` (on top of `pe_clean_rings`) each ring moves at constant speed in screen AREA (u = share of the screen inside its radius), covers `pe_cr_b_share` / n of it, is born just before the beat at the centre and leaves past the corner; n stays a whole number (2 / 3 by tempo, as before), so the share of the screen in colour B is the same at every instant. Rings look thick near the centre and thin at the edge. Opacity stays 1.0; no rings and a plain colour A where the clock does not lead (unchanged); no drop waves.
+**Why:** 2026-12-18 audit: with constant radial speed the B share swings ~29 → 50 % once per beat at n = 2, seen from a distance as the whole screen pulsing ("bangs").
+**Flag / key:** `pe_cr_area` (0), `pe_cr_b_share` (0.40, 0.25–0.50). New effects_eval metrics `b_mean`, `b_sd`, `b_swing`, `b_p05`/`b_p95`.
+**A/B expectation:** 6 Android field traces (201 music min, live row 39): swing of the B share within a ring interval 10.5 → 2.7 points, p05–p95 31.5–48.1 % → 36.7–43.1 %, mean 40 % both; ring timing identical. Field: webapp Pulse rating unchanged (rings spawn on the same beats); owner look test from 5 m.
+**Revert:** `pe_cr_area=0`.
+**Outcome:** still measuring
+
 ### 2026-12-18 — Flash basic cadence: no 1-beat gaps, a blocked edge fires on the next beat (issue-136, dark)
 **What:** In `fe_basic_cadence` mode, `fe_bc_min_beats` adds a floor of N beats at the frame tempo (on top of `fe_bc_min_gap_ms`); `fe_bc_defer` keeps an edge the floor or the seam blocked and fires it on the next clock beat that clears the floor, instead of dropping it.
 **Why:** 166 field: 1-beat Flash gaps on tempo-jump sessions (aeef3e58 251/3093, c899492a 200/8002); dropped edges leave 4-beat gaps and flip ON/OFF against the bar.
