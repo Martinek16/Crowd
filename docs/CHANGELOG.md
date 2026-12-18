@@ -24,6 +24,8 @@ Entry format:
 **Flag / key:** `bl_octave_stride` (0).
 **A/B expectation:** Corpus, live row 39 config, 78 traces: total 65.35 → 65.45, worst track synth_song_11 −2.00, best synth_song_23 +6.5, synth_break_s2_drums_enter +2.1. Synthetic 200↔100 flip fuzz: min gap equal to flag off, max gap 1.6 s vs 2.6 s. Field: Basic `stride_changes` and `bpm_jump`-coupled rate changes down, webapp even-rhythm up on sessions with octave jumps.
 **Revert:** `bl_octave_stride=0`.
+**Outcome:** still measuring
+
 ### 2026-12-18 — Telemetry checkpoints send only what is new + feedback is optimistic (issue-135, dark)
 **What:** With `tel_delta_enabled` the 2-min mid-session checkpoints send only new entries: `beta_dsp_log` / `beta_beat_events` via an UPDATE with `flush_offset` (the server append triggers already supported it; the app never used it), `app_sessions.events` via the new RPC `append_session_events` (appends only when the stored length equals the offset, else the app does a full write). The end-of-session upload stays a full write. With `tel_offload_enabled` the partial `SessionReport` is computed in `Isolate.run` and the beta flush runs ≥ 30 s after the events flush instead of on the same frame. Feedback shows the thank-you at once; offline sends go to the outbox; a rejected send brings the form back with the text.
 **Why:** 2026-12-18 audit: DB at 387/500 MB; pg_stat `UPDATE app_sessions SET events` 5,818x at 150 ms mean; every checkpoint re-sent and re-encoded the whole session on the UI isolate (2–5 dropped frames every 2 min, estimated).
