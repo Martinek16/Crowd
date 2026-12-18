@@ -1792,6 +1792,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'feka': cfgNum('fe_kick_anchor'),
         // issue-134: parsed inside FlashEffect / PulseEffectV2.
         'febc': cfgNum('fe_basic_cadence'),
+        // issue-135: telemetry delta / off-frame checkpoint work.
+        'teld': cfgNum('tel_delta_enabled'),
+        'telo': cfgNum('tel_offload_enabled'),
         'pecr': cfgNum('pe_clean_rings'),
         'fenp': cfgNum('fe_no_pulse_off'),
         'fets': cfgNum('fe_torch_sync'),
