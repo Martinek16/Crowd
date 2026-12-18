@@ -58,4 +58,40 @@ void main() {
     await tester.tap(find.text('Tile'));
     expect(log, isEmpty);
   });
+
+  testWidgets('a parent that setStates from the callback survives disable '
+      'mid-press', (tester) async {
+    late StateSetter outer;
+    var enabled = true;
+    var pressed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            outer = setState;
+            return Center(
+              child: CrowdPressable(
+                enabled: enabled,
+                onPressedChanged: (p) => setState(() => pressed = p),
+                child: SizedBox(
+                  width: 80,
+                  height: 80,
+                  child: Text(pressed ? 'down' : 'up'),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    final g = await tester.startGesture(tester.getCenter(find.text('up')));
+    await tester.pump();
+    expect(find.text('down'), findsOneWidget);
+    outer(() => enabled = false);
+    await tester.pump();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('up'), findsOneWidget);
+    await g.up();
+  });
 }

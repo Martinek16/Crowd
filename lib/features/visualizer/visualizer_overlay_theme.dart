@@ -11,7 +11,7 @@ class ShowInk {
   static const ShowInk legacy = ShowInk._();
 
   Color get bg => const Color(0xFF161513);
-  Color get heroBg => const Color(0xFF161513);
+  Color get heroBg => const Color(0xFF1E2120);
   Color get surface => const Color(0xFF211F1C);
   Color get onHero => const Color(0xFFEFE9D3);
   Color get brandTeal => const Color(0xFF2399A3);

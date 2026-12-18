@@ -70,11 +70,14 @@ class _CrowdPressableState extends State<CrowdPressable>
   @override
   void didUpdateWidget(CrowdPressable old) {
     super.didUpdateWidget(old);
-    // Disabled mid-press: let go, or the tile stays stuck pressed.
+    // Disabled mid-press: let go, or the tile stays stuck pressed. The parent
+    // is told after this frame — it may be the widget rebuilding right now.
     if (!widget.enabled && _pressed) {
       _pressed = false;
       _c.value = 0;
-      widget.onPressedChanged?.call(false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onPressedChanged?.call(false);
+      });
     }
   }
 
