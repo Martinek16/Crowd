@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-17 — 1.0.0+166: Flash on Basic's cadence, clean Pulse rings (issue-134, dark)
+**What:** `ShowClock.strideEdgeThisFrame` (= Basic's BarCadence swap edge, also in standalone ticks); `MusicalFrame` gains `clockBeat`, `clockStrideEdge`, `clockLeading`. Flash `fe_basic_cadence`: the torch toggles only on that stride edge (Basic's stride, 2 beats), pure ON/OFF, holds through NO PULSE / uncertainty, OFF only after 1.5 s of real silence, floor `fe_bc_min_gap_ms` 600 (334–1500); wins over `fe_punch`, `fe_fade`, `fe_tempo_stride`, `fe_kick_anchor`. Pulse `pe_clean_rings`: one ring per ShowClock beat (stride 2 above 150 / back below 140 BPM), `n` = 2 / 3 rings on screen (below 95 / above 105 BPM), life `n` × interval, constant speed, colour B at opacity 1.0 over A, width `0.40 · spacing` (≤ spacing/2), never evicted mid-screen; the screen holds brightness at the ceiling (no `brt_env`). Telemetry tags `febc`, `pecr`. New `tools/eval/effects_eval.dart` (Flash gap shares / CV, Pulse rings per min / CV) A vs B on feature traces.
+**Why:** Owner (2026-12-17): Flash = Basic with the torch, Pulse = simple rings with steady colours. 165: Flash 2-beat gaps 85 % vs Basic 96 %; Pulse brightness/opacity chaos.
+**Flag / key:** `fe_basic_cadence` (0), `fe_bc_min_gap_ms` (600), `pe_clean_rings` (0).
+**A/B expectation:** Flash share of 2-beat gaps → ~95 %, even rhythm up; Pulse even rhythm up, no brightness pumping. Basic unchanged.
+**Revert:** `fe_basic_cadence=0`, `pe_clean_rings=0`.
+**Outcome:** still measuring (not yet on a phone)
+
 ### 2026-12-15 — 1.0.0+165: Whole-session A/B (`alt_per_session`) + combined Flash/Pulse visual fixes (issue-130, 131, 132, 133)
 **What:** Added `alt_per_session` (dark, default 0, logged `aps`) in `AltSplit.apply`: when `>= 0.5`, selects arm once per session via `AbSplit.n` (`A, B, B, A`) with zero mid-session switching (`nextMs == null`), for any numeric keys in `alt_b`. Combined with PR #23 (`issue-130` Pulse v2 & Flash punch redesign), PR #24 (`issue-131` `pe_adapt` rings follow music), and PR #25 (`issue-132` `fe_kick_anchor` Flash ON on kick) into `1.0.0+165`.
 **Why:** Owner wants whole-session A/B without 5-minute mid-session switches while testing Flash & Pulse improvements across multi-hour runs.

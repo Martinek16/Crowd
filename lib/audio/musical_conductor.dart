@@ -76,6 +76,20 @@ class MusicalFrame {
   final int kickParity;
   final int kickPos;
 
+  /// issue-134: the ShowClock's own beat this frame (or the host's beat for a
+  /// group client), NOT gated by [isConfidentPulse] and never from
+  /// EffectBeatGrid. False while the clock does not lead (out of scope and
+  /// not coasting) and in silence. Pulse `pe_clean_rings` spawns on it.
+  final bool clockBeat;
+
+  /// issue-134: Basic's colour-swap edge this frame (BarCadence stride edge,
+  /// in scope or coasting), same gates as [clockBeat]. Flash
+  /// `fe_basic_cadence` toggles on it. Always false for host-driven frames.
+  final bool clockStrideEdge;
+
+  /// issue-134: the ShowClock leads this frame (in scope or coasting).
+  final bool clockLeading;
+
   const MusicalFrame({
     required this.nowMs,
     required this.isSilent,
@@ -103,6 +117,9 @@ class MusicalFrame {
     this.isHostBeat = false,
     this.kickParity = -1,
     this.kickPos = -1,
+    this.clockBeat = false,
+    this.clockStrideEdge = false,
+    this.clockLeading = false,
   });
 }
 
@@ -476,6 +493,12 @@ class MusicalConductor {
       isAccentBeat: isAccentBeat,
       isSecondaryAccent: isSecondaryAccent,
       isHostBeat: hostBeats,
+      clockBeat: hostBeats
+          ? (!isSilent && a.isBeat)
+          : (useClock && !isSilent && clock.beatThisFrame),
+      clockStrideEdge:
+          !hostBeats && useClock && !isSilent && clock.strideEdgeThisFrame,
+      clockLeading: useClock,
     );
     _lastFrame = frame;
     return frame;

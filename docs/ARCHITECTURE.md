@@ -196,6 +196,10 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   `syncTick` extends backward-compatibly to 102 bytes: byte `[74]` bit 5 (`kShowClockAccentFlag`),
   byte `[99]` bits 4..5 (`SectionLevel.encodeDynRateBits`), and bytes `[100..102)` u16 LE
   `ShowClock.pos` (aligning both Pulse v2 and Flash mask/bar-split across dropped packets).
+  issue-134 (dark): `ShowClock.strideEdgeThisFrame` exposes Basic's swap edge; `MusicalFrame`
+  carries `clockBeat` / `clockStrideEdge` / `clockLeading`. `FlashEffect` under `fe_basic_cadence`
+  toggles only on that edge (Basic's cadence on the torch); `PulseEffectV2` under `pe_clean_rings`
+  spawns one ring per `clockBeat` with fixed geometry and the screen holds brightness.
   issue-104 (all dark): `flash_stride.dart` (`FlashStride`, `fe_tempo_stride`) picks the
   held ON/OFF state per beat in `FlashEffect` (1, 2 or 4 beats by tempo); `PulseEffectV2` `pe_sharp` paints hard-edged
   rings; "Half opposite" (`grp_invert_enabled`, `settingsSync`

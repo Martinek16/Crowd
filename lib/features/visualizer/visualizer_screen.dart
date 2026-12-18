@@ -1782,6 +1782,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'pev2bg': cfgNum('pe_v2_bg'),
         'fep': cfgNum('fe_punch'),
         'feka': cfgNum('fe_kick_anchor'),
+        // issue-134: parsed inside FlashEffect / PulseEffectV2.
+        'febc': cfgNum('fe_basic_cadence'),
+        'pecr': cfgNum('pe_clean_rings'),
         'fenp': cfgNum('fe_no_pulse_off'),
         'fets': cfgNum('fe_torch_sync'),
         'slog': cfgNum('showlog_enabled'),
@@ -2422,6 +2425,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       return;
     }
 
+    // issue-134 `pe_clean_rings`: one fixed panel level while music plays —
+    // the rings' colour must not drift with loudness (silence still dims,
+    // above).
+    if (eff is PulseEffectV2 && eff.cleanActive) {
+      final dt = _brtEnvLastMs > 0
+          ? (nowMs - _brtEnvLastMs).clamp(10, 1000).toDouble()
+          : 100.0;
+      _brtEnvLastMs = nowMs;
+      _smoothBrightness = brtEnvStep(_smoothBrightness, ceiling, dt)
+          .clamp(floor, ceiling);
+      _writeBrightness(_smoothBrightness);
+      return;
+    }
     if (_brtEnv && eff is! SwapEffect && conductorBrightnessEnv != null) {
       final dt = _brtEnvLastMs > 0
           ? (nowMs - _brtEnvLastMs).clamp(10, 1000).toDouble()

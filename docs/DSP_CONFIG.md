@@ -348,6 +348,9 @@ does not move). All dark; see `work/issue-104.md`.
 | `fe_fade_frac` / `fe_punch_fade_min_ms` / `fe_punch_fade_max_ms` | 0.45 / 250 / 900 | [0.15, 0.85] / [100, 600] / [400, 2000] | issue-128: `fade_ms = clamp(fe_fade_frac * gap_ms, fe_punch_fade_min_ms, fe_punch_fade_max_ms)`; since issue-130 the curve is perceptual `(1 − x)^2.2` (torch ≥ 16 levels, OFF as soon as it rounds to 0); fewer levels: ON = `clamp(hold + 0.3 * fade, 150, 300)` then OFF |
 | `fe_kick_anchor` | 0 | `>= 0.5` = on | issue-132: Flash tempo-stride ON edge on the kick slot learned by the shared `AccentSelector` (parity for 1/2-beat holds, position for 4-beat holds) instead of the guessed downbeat; legacy path when unknown or bar-locked; logged as `feka` |
 | `fe_kick_margin` | 0.12 | [0.03, 0.60] | issue-132: kick-score margin a parity/position must win by (2 bars in a row) before it becomes the anchor |
+| `fe_basic_cadence` | 0 | `>= 0.5` = on | issue-134: Flash toggles the torch only on Basic's swap edge (`ShowClock.strideEdgeThisFrame`), pure ON/OFF, holds through NO PULSE, OFF after 1.5 s silence; overrides fe_punch/fe_fade/fe_tempo_stride/fe_kick_anchor; logged `febc` |
+| `fe_bc_min_gap_ms` | 600 | [334, 1500] | issue-134: minimum ms between torch toggles under `fe_basic_cadence` |
+| `pe_clean_rings` | 0 | `>= 0.5` = on | issue-134: Pulse rings on the ShowClock beat only, stride 1/2 (150/140 BPM), 2/3 rings (95/105 BPM), width 0.40·spacing, colour B opaque, never cut mid-screen, fixed screen brightness; logged `pecr` |
 | `alt_per_session` | 0 | `>= 0.5` = on | issue-133: when on with `alt_b`, assigns the whole session to A or B via `AbSplit.n` (`A, B, B, A`) with zero mid-session switching; logged as `aps` |
 | `fe_punch_gap_ms` | 360 | [360, 1000] | Hard minimum gap between leading edges (ms, ITU-R BT.1702) |
 | `fe_punch_no_pulse_grace_ms` | 1500 | [0, 3000] | Grace (ms) on NO PULSE without blind keep-alive before turning OFF |
