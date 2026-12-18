@@ -332,6 +332,9 @@ abstract final class BetaTelemetryService {
   // and translations/beats are missed deeper into long sessions.
   static int _lastFlushedSnapshotCount = 0;
   static int _lastFlushedBeatCount = 0;
+  // issue-135: windows / beats the server CONFIRMED holding (delta mode only).
+  static int _dspDeltaSent = 0;
+  static int _beatDeltaSent = 0;
 
   // ── Control ────────────────────────────────────────────────────────────────
 
@@ -540,6 +543,8 @@ abstract final class BetaTelemetryService {
     _beatEvents.clear();
     _lastFlushedSnapshotCount = 0;
     _lastFlushedBeatCount = 0;
+    _dspDeltaSent = 0;
+    _beatDeltaSent = 0;
     _lastSnapshotMs = DateTime.now().millisecondsSinceEpoch;
     _lastBoredomUrgency = RotateUrgency.none;
     osfGateEff = 0.0;
@@ -1079,6 +1084,11 @@ abstract final class BetaTelemetryService {
     // — that is the dominant cause of late-session jank.
     if (!snapsChanged && !beatsChanged) return;
 
+    if (SupabaseService.telDelta) {
+      await _flushDelta(sessionId, snapCount, beatCount);
+      return;
+    }
+
     if (snapsChanged && _snapshots.isNotEmpty) {
       try {
         await SupabaseService.sendBetaDspBatch(
@@ -1111,6 +1121,100 @@ abstract final class BetaTelemetryService {
     }
     // Snapshots / beat events intentionally NOT trimmed — UPSERT replaces the
     // whole row, so trimming would discard early-session history.
+  }
+
+  /// issue-135 delta checkpoint: only the windows / beats the server does not
+  /// hold yet. Offsets advance only on a confirmed write, so a failed
+  /// checkpoint is re-sent whole by the next one.
+  static Future<void> _flushDelta(
+    String sessionId,
+    int snapCount,
+    int beatCount,
+  ) async {
+    // Single flight: two overlapping checkpoints on a slow network would both
+    // send from the same offset, and out-of-order answers could leave the
+    // offset above what is stored.
+    if (_deltaInFlight) return;
+    _deltaInFlight = true;
+    try {
+      // Both slices before any await — the buffers may be cleared meanwhile.
+      final snaps = _snapshots.sublist(0, snapCount);
+      final beats = _beatEvents.sublist(0, beatCount);
+      await _flushDeltaSlices(sessionId, snaps, beats);
+    } finally {
+      _deltaInFlight = false;
+    }
+  }
+
+  static bool _deltaInFlight = false;
+
+  /// The row writer behind [_flushDelta]; a test swaps it for a fake.
+  @visibleForTesting
+  static Future<bool> Function({
+    required String table,
+    required String sessionId,
+    required Map<String, dynamic> payload,
+    required int offset,
+  }) rowDeltaSender = SupabaseService.sendRowDelta;
+
+  @visibleForTesting
+  static int get dspDeltaSent => _dspDeltaSent;
+  @visibleForTesting
+  static int get beatDeltaSent => _beatDeltaSent;
+
+  /// Test entry: one delta checkpoint over the given buffers.
+  @visibleForTesting
+  static Future<void> flushDeltaForTest(
+    String sessionId,
+    List<Map<String, dynamic>> snaps,
+    List<Map<String, dynamic>> beats,
+  ) => _flushDeltaSlices(sessionId, snaps, beats);
+
+  @visibleForTesting
+  static void resetDeltaForTest() {
+    _dspDeltaSent = 0;
+    _beatDeltaSent = 0;
+    _deltaInFlight = false;
+  }
+
+  static Future<void> _flushDeltaSlices(
+    String sessionId,
+    List<Map<String, dynamic>> snaps,
+    List<Map<String, dynamic>> beats,
+  ) async {
+    final snapCount = snaps.length;
+    final beatCount = beats.length;
+    if (snapCount > _dspDeltaSent) {
+      if (await rowDeltaSender(
+        table: 'beta_dsp_log',
+        sessionId: sessionId,
+        offset: _dspDeltaSent,
+        payload: SupabaseService.betaDspPayload(
+          sessionId: sessionId,
+          snapshots: snaps,
+          role: _role,
+          offset: _dspDeltaSent,
+        ),
+      )) {
+        _dspDeltaSent = snapCount;
+        _lastFlushedSnapshotCount = snapCount;
+      }
+    }
+    if (beatCount > _beatDeltaSent) {
+      if (await rowDeltaSender(
+        table: 'beta_beat_events',
+        sessionId: sessionId,
+        offset: _beatDeltaSent,
+        payload: SupabaseService.beatEventsDeltaPayload(
+          sessionId: sessionId,
+          events: beats,
+          offset: _beatDeltaSent,
+        ),
+      )) {
+        _beatDeltaSent = beatCount;
+        _lastFlushedBeatCount = beatCount;
+      }
+    }
   }
 
   // ── Upload tier decision ───────────────────────────────────────────────────

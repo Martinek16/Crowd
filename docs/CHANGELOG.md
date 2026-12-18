@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-18 — Telemetry checkpoints send only what is new + feedback is optimistic (issue-135, dark)
+**What:** With `tel_delta_enabled` the 2-min mid-session checkpoints send only new entries: `beta_dsp_log` / `beta_beat_events` via an UPDATE with `flush_offset` (the server append triggers already supported it; the app never used it), `app_sessions.events` via the new RPC `append_session_events` (appends only when the stored length equals the offset, else the app does a full write). The end-of-session upload stays a full write. With `tel_offload_enabled` the partial `SessionReport` is computed in `Isolate.run` and the beta flush runs ≥ 30 s after the events flush instead of on the same frame. Feedback shows the thank-you at once; offline sends go to the outbox; a rejected send brings the form back with the text.
+**Why:** 2026-12-18 audit: DB at 387/500 MB; pg_stat `UPDATE app_sessions SET events` 5,818x at 150 ms mean; every checkpoint re-sent and re-encoded the whole session on the UI isolate (2–5 dropped frames every 2 min, estimated).
+**Flag / key:** `tel_delta_enabled` (0), `tel_offload_enabled` (0). Migration `supabase/telemetry_2026_12_18_append_session_events.sql` (applied, additive).
+**A/B expectation:** 60-min synthetic session (test/core/telemetry_delta_test.dart): beta checkpoint bytes −77 % (41.2 → 9.4 MB). Field: pg_stat mean/total time of the checkpoint statements down; `frame_drop_pct` around checkpoint windows down. Stored rows identical to full writes (verify on a phone session: `jsonb_array_length(events)` and array lengths in beta tables match the logger counts).
+**Revert:** set both flags 0; `drop function public.append_session_events(text, integer, jsonb)`.
+**Outcome:** still measuring
+
 ### 2026-12-18 — Flash basic cadence: no 1-beat gaps, a blocked edge fires on the next beat (issue-136, dark)
 **What:** In `fe_basic_cadence` mode, `fe_bc_min_beats` adds a floor of N beats at the frame tempo (on top of `fe_bc_min_gap_ms`); `fe_bc_defer` keeps an edge the floor or the seam blocked and fires it on the next clock beat that clears the floor, instead of dropping it.
 **Why:** 166 field: 1-beat Flash gaps on tempo-jump sessions (aeef3e58 251/3093, c899492a 200/8002); dropped edges leave 4-beat gaps and flip ON/OFF against the bar.
