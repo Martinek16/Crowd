@@ -4100,6 +4100,25 @@ class PulseEffectV2 extends VisualizerEffect {
   int _cleanBeatCount = 0;
   static const double cleanWidthFrac = 0.40;
   static const int cleanMaxRings = 8; // safety: skip a spawn, never evict
+
+  // `pe_cr_area` (2026-12-18, issue-138, dark, needs pe_clean_rings): rings
+  // move at constant speed in SCREEN AREA, not in radius. Audit of 166:
+  // with rings at constant radial speed the share of the screen in colour B
+  // swings 29 % -> 50 % once per beat at n = 2 (a ring near the centre is a
+  // small annulus, one near the edge a large one), which reads from a
+  // distance as the whole screen pulsing ("bangs"). On: u = (area of the
+  // screen within radius r) / (screen area) runs linearly in time; ring k
+  // covers u in [c - h, c + h], h = share / (2n), centres 1/n apart, born at
+  // c = -h (the leading edge leaves the centre on the beat) and gone at
+  // c = 1 + h (past the corner). A whole number n of rings per screen keeps
+  // the B share of the screen at exactly [_crShare] at every instant; the
+  // ring looks thick in the middle and thin at the edge. Opacity stays 1.0.
+  bool _crArea = false;
+  double _crShare = 0.40;
+  double get crShare => _crShare;
+  bool get crAreaActive => _clean && _crArea;
+  Size _crTableSize = Size.zero;
+  final List<double> _crTable = []; // r at u = i / (len - 1)
   /// True while `pe_clean_rings` draws the rings (the screen then holds a
   /// fixed panel brightness).
   bool get cleanActive => _clean;
@@ -4204,6 +4223,16 @@ class PulseEffectV2 extends VisualizerEffect {
         _cleanBeatCount = 0;
       }
       _clean = on;
+    }
+    final crArea = cfg['pe_cr_area'];
+    if (crArea is num && crArea.isFinite) {
+      final on = crArea >= 0.5;
+      if (on != _crArea) _cleanRings.clear();
+      _crArea = on;
+    }
+    final crShare = cfg['pe_cr_b_share'];
+    if (crShare is num && crShare.isFinite) {
+      _crShare = crShare.toDouble().clamp(0.25, 0.50);
     }
     final peLock = (cfg['pe_stride_bar_lock'] as num?)?.toDouble();
     if (peLock != null && peLock.isFinite) {
@@ -4360,7 +4389,9 @@ class PulseEffectV2 extends VisualizerEffect {
     if (_cleanStride == 2 && idx.isOdd) return;
     if (_cleanRings.length >= cleanMaxRings) return;
     final intervalMs = 60000.0 / bpm * _cleanStride;
-    final lifeMs = (intervalMs * _cleanN).round().clamp(600, 6000);
+    // Area mode travels 1 + 2h in u at 1/n per interval: (1 + 2h) · n.
+    final travel = _crArea ? 1 + _crShare / _cleanN : 1.0;
+    final lifeMs = (intervalMs * _cleanN * travel).round().clamp(600, 6000);
     _cleanRings.add(_CleanRing(lifeMs, _cleanN));
     BetaTelemetryService.onColorSwap();
     emitVisualEvent('pu', frame.leadMs);
@@ -4381,22 +4412,109 @@ class PulseEffectV2 extends VisualizerEffect {
       ring.ageMs += stepMs;
       final p = ring.ageMs / ring.lifeMs;
       if (p >= 1.0) return true;
-      final w = cleanRingWidth(exitR, ring.n);
-      final r = p * (exitR + w / 2);
-      final outer = r + w / 2;
-      final inner = r - w / 2;
+      final (inner, outer) = _cleanRadii(ring, s, exitR);
+      if (outer <= 0) return false;
       if (inner <= 0) {
         _ringPaint.style = PaintingStyle.fill;
         c.drawCircle(center, outer, _ringPaint);
       } else {
         _ringPaint
           ..style = PaintingStyle.stroke
-          ..strokeWidth = w;
-        c.drawCircle(center, r, _ringPaint);
+          ..strokeWidth = outer - inner;
+        c.drawCircle(center, (inner + outer) / 2, _ringPaint);
       }
       return false;
     });
     _ringPaint.style = PaintingStyle.fill;
+  }
+
+  /// Inner / outer radius (px) of [ring] now, on a screen of [s].
+  (double, double) _cleanRadii(_CleanRing ring, Size s, double exitR) {
+    final p = (ring.ageMs / ring.lifeMs).clamp(0.0, 1.0);
+    if (!_crArea) {
+      final w = cleanRingWidth(exitR, ring.n);
+      final r = p * (exitR + w / 2);
+      return (r - w / 2, r + w / 2);
+    }
+    final h = _crShare / (2 * ring.n);
+    final c = -h + p * (1 + 2 * h);
+    return (_crRadiusAt(s, c - h), _crRadiusAt(s, c + h));
+  }
+
+  /// Radius at which the screen area inside the circle is [u] of the
+  /// screen (u <= 0 -> 0, u >= 1 -> past the corner). Table per size.
+  double _crRadiusAt(Size s, double u) {
+    if (u <= 0) return 0;
+    final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0;
+    if (u >= 1) return exitR * (1 + (u - 1));
+    if (_crTableSize != s || _crTable.isEmpty) {
+      _crTableSize = s;
+      _crTable
+        ..clear()
+        ..addAll(_crBuildTable(s.width / 2, s.height / 2, 257));
+    }
+    final x = u * (_crTable.length - 1);
+    final i = x.floor().clamp(0, _crTable.length - 2);
+    final f = x - i;
+    return _crTable[i] + (_crTable[i + 1] - _crTable[i]) * f;
+  }
+
+  static List<double> _crBuildTable(double a, double b, int len) {
+    final exitR = sqrt(a * a + b * b);
+    final out = <double>[];
+    for (var i = 0; i < len; i++) {
+      final u = i / (len - 1);
+      var lo = 0.0, hi = exitR;
+      for (var k = 0; k < 40; k++) {
+        final mid = (lo + hi) / 2;
+        if (rectDiscShare(a, b, mid) < u) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      out.add((lo + hi) / 2);
+    }
+    return out;
+  }
+
+  /// Share of the centred rectangle with half sides [a] x [b] that lies
+  /// within radius [r] of its centre (exact, 0 … 1).
+  static double rectDiscShare(double a, double b, double r) {
+    if (r <= 0) return 0;
+    if (a > b) {
+      final t = a;
+      a = b;
+      b = t;
+    }
+    double f(double x) {
+      final xx = min(x, r);
+      return 0.5 * (xx * sqrt(max(0.0, r * r - xx * xx)) +
+          r * r * asin((xx / r).clamp(-1.0, 1.0)));
+    }
+
+    double q;
+    if (r <= b) {
+      q = f(min(a, r));
+    } else {
+      final xb = sqrt(r * r - b * b);
+      q = xb >= a ? a * b : b * xb + f(min(a, r)) - f(xb);
+    }
+    return (q / (a * b)).clamp(0.0, 1.0);
+  }
+
+  /// Share of a [s] screen in colour B right now (eval / tests): the rings
+  /// never overlap, so it is the sum of their annuli inside the screen.
+  double cleanBShare(Size s) {
+    final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0;
+    final a = s.width / 2, b = s.height / 2;
+    var sum = 0.0;
+    for (final ring in _cleanRings) {
+      final (inner, outer) = _cleanRadii(ring, s, exitR);
+      if (outer <= 0) continue;
+      sum += rectDiscShare(a, b, outer) - rectDiscShare(a, b, max(0.0, inner));
+    }
+    return sum.clamp(0.0, 1.0);
   }
 
   /// No pulse: one slow, dim ring every [_ambientRingIntervalMs].
