@@ -261,7 +261,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bex_weighted` | ACTIVE | 1 | T | beat_explanation | on (set) |
 | `bex_window_ms` | ACTIVE | 8000 | T | beat_explanation | set |
 
-### `bl_*` (26)
+### `bl_*` (27)
 
 | key | class | value | dup | read by | note |
 |---|---|---|---|---|---|
@@ -273,6 +273,7 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `bl_freq_gain` | DEFAULT |  |  | bar_cadence | Dart default |
 | `bl_grid_gain_kick` | DEFAULT |  |  | bar_cadence | Dart default |
 | `bl_hold_ms` | DEFAULT |  |  | bar_cadence | Dart default |
+| `bl_octave_stride` | DARK | 0 |  | bar_cadence | issue-137: octave flip = stride 2↔4 / 2↔1, no re-seed |
 | `bl_jump_beats` | DEFAULT |  |  | bar_cadence | Dart default |
 | `bl_jump_min_conf` | DEFAULT |  |  | bar_cadence | Dart default |
 | `bl_jump_pct` | DEFAULT |  |  | bar_cadence | Dart default |

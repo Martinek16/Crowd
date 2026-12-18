@@ -1839,6 +1839,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'bsg': cfgNum('bl_steady_gain'),
         // Parsed inside BarCadence, so `n` cannot show it arrived.
         'bshf': cfgNum('bl_snap_hold_freq'),
+        // issue-137: octave flip keeps the visual period (BarCadence).
+        'boct': cfgNum('bl_octave_stride'),
         'bre': cfgNum('brt_env'),
         'bkv': cfgNum('bank_veto'),
         // Parsed inside BankVeto, so `n` cannot show it arrived.

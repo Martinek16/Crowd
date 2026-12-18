@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-18 — Basic: an octave flip of the tempo changes the stride, not the swap rate (issue-137, dark)
+**What:** With `bl_octave_stride` the ShowClock BarCadence answers a published-tempo flip to 2x by doubling the stride (2 → 4) and to 0.5x by halving it (4 → 2, 2 → 1), on the next beat, with the beat count rescaled instead of a re-seed and bar re-align. While the tempo sits an octave away from where the stride was chosen the tempo rule holds the stride. If the grid says the old pattern sits on the "and" of the new grid, the pattern moves one fast beat later (one longer gap).
+**Why:** Field 003b105e (166, Basic 7.6/10): 200 → 100 → 200 seven times in 6 min; each flip changed the swap rate 600 ↔ 1200 ms (strideCap seamless step 200@2 → 100@1, then the tempo rule's 8 s hold to 100@2, then the 8 % snap re-seed back to 200@2).
+**Flag / key:** `bl_octave_stride` (0).
+**A/B expectation:** Corpus, live row 39 config, 78 traces: total 65.35 → 65.78, worst track synth_song_11 −2.00, best synth_tempo_accel_break_decel +25.7, synth_song_23 +6.5. 6 Android field traces (Flash on Basic's stride): gap CV 0.215 → 0.209. Field: Basic `stride_changes` and `bpm_jump`-coupled rate changes down, webapp even-rhythm up on sessions with octave jumps.
+**Revert:** `bl_octave_stride=0`.
+**Outcome:** still measuring
+
 ### 2026-12-18 — Flash basic cadence: no 1-beat gaps, a blocked edge fires on the next beat (issue-136, dark)
 **What:** In `fe_basic_cadence` mode, `fe_bc_min_beats` adds a floor of N beats at the frame tempo (on top of `fe_bc_min_gap_ms`); `fe_bc_defer` keeps an edge the floor or the seam blocked and fires it on the next clock beat that clears the floor, instead of dropping it.
 **Why:** 166 field: 1-beat Flash gaps on tempo-jump sessions (aeef3e58 251/3093, c899492a 200/8002); dropped edges leave 4-beat gaps and flip ON/OFF against the bar.
