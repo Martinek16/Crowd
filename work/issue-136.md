@@ -9,6 +9,7 @@ Status: implemented, dark (`fe_bc_min_beats`, `fe_bc_defer` default OFF). Unveri
 ## Change (FlashEffect, basic-cadence mode only)
 - `fe_bc_min_beats` (0 = off, clamp 1.0–4.0): floor = max(`fe_bc_min_gap_ms`, N beats at the frame tempo, tempo clamped 40–240). `FlashEffect.bcFloorMs`.
 - `fe_bc_defer` (>= 0.5): a blocked stride edge is kept and fires on the next clock beat that clears the floor; a new stride edge or silence drops it.
+- After a late (deferred) fire, the next early stride edge is dropped, not deferred again, so Flash cannot stay a beat behind Basic (QA round 1).
 - Logged in `remote_cfg` as `febcb` / `febcd`.
 - Not done: removing the "dead" Flash keys (`fe_tempo_stride`, `fe_no_pulse_*`, trust gate). They are dead only while `fe_basic_cadence` = 1; the revert path (`fe_basic_cadence` = 0) still runs on them. Remove after phone proof.
 

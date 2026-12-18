@@ -117,17 +117,71 @@ void main() {
       expect(gaps.every((g) => (g - 4).abs() < 0.05), isTrue, reason: '$gaps');
     });
 
-    test('on: the blocked edge fires on the first beat past the floor', () {
-      final fx = FlashEffect()
-        ..applyRemoteConfig(
-            {...on, 'fe_bc_min_gap_ms': 1500, 'fe_bc_defer': 1});
-      final gaps = _gapsInBeats(_run(fx, 128, 32, (i) => i.isEven), 128);
-      // 1500 ms = 3.2 beats → next beat after it is beat 4 of the gap;
-      // the kept edge (beat 2) waits until a beat clears the floor.
-      for (final g in gaps) {
-        expect(g * 60000 / 128, greaterThanOrEqualTo(1500 - 2));
-        expect(g, lessThanOrEqualTo(4 + 0.05));
+    test('on: a just-blocked edge fires a beat late instead of a 4-beat hole',
+        () {
+      // 128 BPM, 2-beat edges = 938 ms against a 1000 ms floor: every edge
+      // after a toggle is 62 ms too early.
+      List<double> gaps(bool defer) {
+        final fx = FlashEffect()
+          ..applyRemoteConfig({
+            ...on,
+            'fe_bc_min_gap_ms': 1000,
+            'fe_bc_defer': defer ? 1 : 0,
+          });
+        return _gapsInBeats(_run(fx, 128, 40, (i) => i.isEven), 128);
       }
+
+      final off = gaps(false), onG = gaps(true);
+      expect(off.every((g) => (g - 4).abs() < 0.05), isTrue, reason: '$off');
+      expect(onG.every((g) => (g - 3).abs() < 0.05), isTrue, reason: '$onG');
+    });
+
+    test('after a late fire the next early edge is dropped: phase re-locks',
+        () {
+      // QA trace: 100 BPM, Basic's edges move from even beats (0, 2) to odd
+      // beats (3, 5, …). Edge 3 is 1 beat after the toggle on 2 → kept, fires
+      // late on beat 4. Edge 5 is then 1 beat early again; deferring it too
+      // would keep Flash on even beats for good. It must be dropped so the
+      // toggles return to the edges (odd beats).
+      final fx = FlashEffect()
+        ..applyRemoteConfig({...on, 'fe_bc_min_beats': 1.5, 'fe_bc_defer': 1});
+      const bpm = 100.0;
+      final t = _run(fx, bpm, 40, (i) => i == 0 || i == 2 || (i >= 3 && i.isOdd));
+      final beats = [for (final x in t) ((x - 10000) * bpm / 60000).round()];
+      expect(beats.take(3), [0, 2, 4], reason: 'late fire on beat 4: $beats');
+      final late = beats.where((b) => b >= 6).toList();
+      expect(late, isNotEmpty);
+      expect(late.every((b) => b.isOdd), isTrue, reason: '$beats');
+    });
+
+    test('a deferred fire followed by an early edge: dropped, not deferred',
+        () {
+      final fx = FlashEffect()..applyRemoteConfig({...on, 'fe_bc_defer': 1});
+      // 120 BPM (500 ms beats), 600 ms floor.
+      fx.onMusicalFrame(_f(10000, bpm: 120, clockBeat: true, strideEdge: true),
+          _flash); // toggle
+      fx.onMusicalFrame(_f(10400, bpm: 120, strideEdge: true), _flash); // kept
+      fx.onMusicalFrame(_f(10650, bpm: 120, clockBeat: true), _flash); // fired
+      final s1 = fx.torchOn;
+      fx.onMusicalFrame(
+          _f(11000, bpm: 120, clockBeat: true, strideEdge: true), _flash);
+      expect(fx.torchOn, s1, reason: '350 ms after the late fire: blocked');
+      expect(fx.basicCadencePending, isFalse, reason: 'dropped, not kept');
+      fx.onMusicalFrame(_f(11500, bpm: 120, clockBeat: true), _flash);
+      expect(fx.torchOn, s1, reason: 'no stride edge, nothing pending');
+      fx.onMusicalFrame(
+          _f(12000, bpm: 120, clockBeat: true, strideEdge: true), _flash);
+      expect(fx.torchOn, !s1, reason: 'next edge on phase toggles');
+    });
+
+    test('turning fe_basic_cadence off and on clears a kept edge', () {
+      final fx = FlashEffect()..applyRemoteConfig({...on, 'fe_bc_defer': 1});
+      fx.onMusicalFrame(_f(10000, clockBeat: true, strideEdge: true), _flash);
+      fx.onMusicalFrame(_f(10300, strideEdge: true), _flash);
+      expect(fx.basicCadencePending, isTrue);
+      fx.applyRemoteConfig({'fe_basic_cadence': 0});
+      fx.applyRemoteConfig({'fe_basic_cadence': 1});
+      expect(fx.basicCadencePending, isFalse);
     });
 
     test('a single blocked edge comes back one beat later, parity kept', () {

@@ -5544,6 +5544,11 @@ class FlashEffect extends VisualizerEffect {
   double _bcMinBeats = 0;
   bool _bcDefer = false;
   bool _bcPending = false;
+  // The last toggle was a kept edge fired late. The next stride edge then
+  // comes a beat early relative to it; deferring that one too would keep
+  // Flash a beat behind Basic for good, so it is dropped and the phase
+  // re-locks on the edge after.
+  bool _bcLastDeferred = false;
   @visibleForTesting
   bool get basicCadenceActive => _basicCadence;
   @visibleForTesting
@@ -5844,7 +5849,14 @@ class FlashEffect extends VisualizerEffect {
       _screenBlack = screenBlack >= 0.5;
     }
     final bc = cfg['fe_basic_cadence'];
-    if (bc is num && bc.isFinite) _basicCadence = bc >= 0.5;
+    if (bc is num && bc.isFinite) {
+      final was = _basicCadence;
+      _basicCadence = bc >= 0.5;
+      if (was != _basicCadence) {
+        _bcPending = false;
+        _bcLastDeferred = false;
+      }
+    }
     final bcGap = cfg['fe_bc_min_gap_ms'];
     if (bcGap is num && bcGap.isFinite) {
       _bcMinGapMs =
@@ -6009,6 +6021,7 @@ class FlashEffect extends VisualizerEffect {
     if (frame.isSilent) {
       _silentMs += dt;
       _bcPending = false;
+      _bcLastDeferred = false;
       if (_silentMs > _bcSilenceOffMs && _screenOn) _forceOff(nowMs);
       active = _screenOn;
       return;
@@ -6018,6 +6031,7 @@ class FlashEffect extends VisualizerEffect {
     _togglePending = false;
     final floorMs = bcFloorMs(_bcMinGapMs, _bcMinBeats, frame.bpm);
     if (frame.clockStrideEdge || (_bcPending && frame.clockBeat)) {
+      final deferredFire = !frame.clockStrideEdge;
       // A fresh stride edge supersedes a kept one.
       if (frame.clockStrideEdge) _bcPending = false;
       // Time went backwards (clock switch): restart the floor from now.
@@ -6030,10 +6044,14 @@ class FlashEffect extends VisualizerEffect {
         _screenOn = !_screenOn;
         _lastToggleMs = nowMs;
         _bcPending = false;
+        _bcLastDeferred = deferredFire;
         BetaTelemetryService.onColorSwap();
         emitVisualEvent('fx', frame.leadMs);
-      } else if (frame.clockStrideEdge && _bcDefer) {
+      } else if (frame.clockStrideEdge && _bcDefer && !_bcLastDeferred) {
         _bcPending = true;
+      } else if (frame.clockStrideEdge) {
+        // Dropped after a late fire: the next edge is back on phase.
+        _bcLastDeferred = false;
       }
     }
     active = _screenOn;
