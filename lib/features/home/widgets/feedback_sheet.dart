@@ -131,7 +131,9 @@ class _FeedbackFormState extends State<FeedbackForm> {
           variant: CrowdButtonVariant.quiet,
           fillColor: t.optionCard,
           onFillColor: t.text,
-          onTap: _done,
+          // Not until the server answered: a rejection must still find the
+          // form to come back to (issue-135).
+          onTap: _sending ? null : _done,
         ),
         children: [
           Text(

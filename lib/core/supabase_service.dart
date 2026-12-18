@@ -583,7 +583,10 @@ abstract final class SupabaseService {
     } catch (e) {
       // issue-135: offline is not a failure the user should retype for — the
       // message goes to the outbox and uploads on a later flush.
+      // The outbox only uploads with telemetry opt-in; without it a queued
+      // message would never leave the phone, so it is a failure the user sees.
       if (payload != null &&
+          _telemetryOptIn &&
           await _queueIfOffline('sendFeedback', e, PendingWrite(
             table: 'feedback',
             mode: WriteMode.insert,
@@ -1522,7 +1525,14 @@ abstract final class SupabaseService {
     }
     try {
       if (offset > 0) {
-        await _db.from(table).update(payload).eq('session_id', sessionId);
+        // An UPDATE that matched no row (row gone, RLS) must not advance the
+        // offset over data the server never took.
+        final rows = await _db
+            .from(table)
+            .update(payload)
+            .eq('session_id', sessionId)
+            .select('session_id');
+        return rows.isNotEmpty;
       } else {
         await _db.from(table).upsert(payload, onConflict: 'session_id');
       }

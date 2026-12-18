@@ -4,6 +4,7 @@
 // session uploads with and without the flag. No network.
 import 'dart:convert';
 
+import 'package:crowd/core/beta_telemetry_service.dart';
 import 'package:crowd/core/supabase_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -121,6 +122,77 @@ void main() {
     test('above the cap the stored array is a cut, not a prefix → full', () {
       expect(SupabaseService.eventsDeltaOffset(1200, 1201), isNull);
       expect(SupabaseService.eventsDeltaOffset(1100, 1200), 1100);
+    });
+  });
+
+
+  group('BetaTelemetryService delta checkpoints', () {
+    final calls = <(String, int, int)>[]; // table, offset, rows sent
+    var accept = true;
+
+    setUp(() {
+      calls.clear();
+      accept = true;
+      BetaTelemetryService.resetDeltaForTest();
+      BetaTelemetryService.rowDeltaSender = ({
+        required String table,
+        required String sessionId,
+        required Map<String, dynamic> payload,
+        required int offset,
+      }) async {
+        calls.add((table, offset, (payload['t_s'] as List).length));
+        return accept;
+      };
+    });
+    tearDown(() {
+      BetaTelemetryService.rowDeltaSender = SupabaseService.sendRowDelta;
+      BetaTelemetryService.resetDeltaForTest();
+    });
+
+    List<Map<String, dynamic>> snaps(int n) => [for (var i = 0; i < n; i++) _snap(i)];
+    List<Map<String, dynamic>> beats(int n) => [for (var i = 0; i < n; i++) _beat(i)];
+
+    test('first checkpoint is a full row, then only the tail', () async {
+      await BetaTelemetryService.flushDeltaForTest('s', snaps(10), beats(20));
+      await BetaTelemetryService.flushDeltaForTest('s', snaps(15), beats(29));
+      expect(calls, [
+        ('beta_dsp_log', 0, 10),
+        ('beta_beat_events', 0, 20),
+        ('beta_dsp_log', 10, 5),
+        ('beta_beat_events', 20, 9),
+      ]);
+      expect(BetaTelemetryService.dspDeltaSent, 15);
+      expect(BetaTelemetryService.beatDeltaSent, 29);
+    });
+
+    test('a rejected checkpoint does not advance; the next re-sends from there',
+        () async {
+      await BetaTelemetryService.flushDeltaForTest('s', snaps(10), beats(20));
+      accept = false;
+      await BetaTelemetryService.flushDeltaForTest('s', snaps(15), beats(29));
+      expect(BetaTelemetryService.dspDeltaSent, 10);
+      expect(BetaTelemetryService.beatDeltaSent, 20);
+      accept = true;
+      calls.clear();
+      await BetaTelemetryService.flushDeltaForTest('s', snaps(20), beats(35));
+      expect(calls, [('beta_dsp_log', 10, 10), ('beta_beat_events', 20, 15)]);
+    });
+
+    test('a failed first write keeps offset 0 → the retry is a full row',
+        () async {
+      accept = false;
+      await BetaTelemetryService.flushDeltaForTest('s', snaps(10), beats(20));
+      accept = true;
+      calls.clear();
+      await BetaTelemetryService.flushDeltaForTest('s', snaps(12), beats(22));
+      expect(calls, [('beta_dsp_log', 0, 12), ('beta_beat_events', 0, 22)]);
+    });
+
+    test('nothing new → nothing sent', () async {
+      await BetaTelemetryService.flushDeltaForTest('s', snaps(10), beats(20));
+      calls.clear();
+      await BetaTelemetryService.flushDeltaForTest('s', snaps(10), beats(20));
+      expect(calls, isEmpty);
     });
   });
 

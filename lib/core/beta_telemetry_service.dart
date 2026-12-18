@@ -1131,9 +1131,61 @@ abstract final class BetaTelemetryService {
     int snapCount,
     int beatCount,
   ) async {
-    if (snapCount > _dspDeltaSent) {
+    // Single flight: two overlapping checkpoints on a slow network would both
+    // send from the same offset, and out-of-order answers could leave the
+    // offset above what is stored.
+    if (_deltaInFlight) return;
+    _deltaInFlight = true;
+    try {
+      // Both slices before any await — the buffers may be cleared meanwhile.
       final snaps = _snapshots.sublist(0, snapCount);
-      if (await SupabaseService.sendRowDelta(
+      final beats = _beatEvents.sublist(0, beatCount);
+      await _flushDeltaSlices(sessionId, snaps, beats);
+    } finally {
+      _deltaInFlight = false;
+    }
+  }
+
+  static bool _deltaInFlight = false;
+
+  /// The row writer behind [_flushDelta]; a test swaps it for a fake.
+  @visibleForTesting
+  static Future<bool> Function({
+    required String table,
+    required String sessionId,
+    required Map<String, dynamic> payload,
+    required int offset,
+  }) rowDeltaSender = SupabaseService.sendRowDelta;
+
+  @visibleForTesting
+  static int get dspDeltaSent => _dspDeltaSent;
+  @visibleForTesting
+  static int get beatDeltaSent => _beatDeltaSent;
+
+  /// Test entry: one delta checkpoint over the given buffers.
+  @visibleForTesting
+  static Future<void> flushDeltaForTest(
+    String sessionId,
+    List<Map<String, dynamic>> snaps,
+    List<Map<String, dynamic>> beats,
+  ) => _flushDeltaSlices(sessionId, snaps, beats);
+
+  @visibleForTesting
+  static void resetDeltaForTest() {
+    _dspDeltaSent = 0;
+    _beatDeltaSent = 0;
+    _deltaInFlight = false;
+  }
+
+  static Future<void> _flushDeltaSlices(
+    String sessionId,
+    List<Map<String, dynamic>> snaps,
+    List<Map<String, dynamic>> beats,
+  ) async {
+    final snapCount = snaps.length;
+    final beatCount = beats.length;
+    if (snapCount > _dspDeltaSent) {
+      if (await rowDeltaSender(
         table: 'beta_dsp_log',
         sessionId: sessionId,
         offset: _dspDeltaSent,
@@ -1149,8 +1201,7 @@ abstract final class BetaTelemetryService {
       }
     }
     if (beatCount > _beatDeltaSent) {
-      final beats = _beatEvents.sublist(0, beatCount);
-      if (await SupabaseService.sendRowDelta(
+      if (await rowDeltaSender(
         table: 'beta_beat_events',
         sessionId: sessionId,
         offset: _beatDeltaSent,
