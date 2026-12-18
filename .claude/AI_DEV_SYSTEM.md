@@ -49,6 +49,11 @@ Auto-loaded by Claude when the task matches:
 - `dsp-change` — evidence -> design -> break-it tests -> eval gate -> config/docs -> hand-off.
 - `investigate-bug` — known false leads, offline repro, competing hypotheses, bisect.
 - `crowd-native`, `crowd-networking` — platform and wire facts + change procedure.
+- UI design (third-party, text-only copies, scripts/hooks/network calls removed, 2026-12-18):
+  `flutter-ui-essentials` (everyday Flutter UI details), `flutter-improve-design` (review ->
+  plan, writes no code), `impeccable` (design audit/critique/polish, anti-slop; brief = CLAUDE.md
+  UI conventions), `apple-design` (springs, gestures, interruptible motion; written for web),
+  `review-animations` (strict motion review, manual `/review-animations` only).
 
 Your shortcuts (never auto-run): `/verify [--full] [--base ref]`, `/deep-review [ref]`,
 `/dev-health [project]`.
