@@ -5533,8 +5533,21 @@ class FlashEffect extends VisualizerEffect {
   // 600 ms lets a 2-beat stride through up to 200 BPM, < 1.7 changes/s.
   int _bcMinGapMs = 600;
   static const int _bcSilenceOffMs = 1500;
+  // issue-136 (dark). Field 166: Flash gaps of ONE beat appeared on the
+  // sessions with the most tempo jumps (aeef3e58 s1 251/3093, c899492a
+  // 200/8002), and an edge the floor or the seam blocks was dropped, which
+  // leaves a 4-beat gap and flips ON/OFF against the bar.
+  // `fe_bc_min_beats` (0 = off, else 1.0–4.0): the floor is also this many
+  // beats at the frame's tempo. `fe_bc_defer` (>= 0.5): a blocked edge is
+  // kept and fires on the next clock beat that passes the floor; the next
+  // stride edge or silence drops it.
+  double _bcMinBeats = 0;
+  bool _bcDefer = false;
+  bool _bcPending = false;
   @visibleForTesting
   bool get basicCadenceActive => _basicCadence;
+  @visibleForTesting
+  bool get basicCadencePending => _bcPending;
 
   // Beat flash + slow fade (issue-119, dark `fe_fade`): needs a dimmable
   // torch, which the screen reports through [setTorchDimmable]. Without one
@@ -5837,6 +5850,15 @@ class FlashEffect extends VisualizerEffect {
       _bcMinGapMs =
           bcGap.round().clamp(VisualSafetySeam.hardMinTorchGapMs, 1500);
     }
+    final bcBeats = cfg['fe_bc_min_beats'];
+    if (bcBeats is num && bcBeats.isFinite) {
+      _bcMinBeats = bcBeats <= 0 ? 0 : bcBeats.toDouble().clamp(1.0, 4.0);
+    }
+    final bcDefer = cfg['fe_bc_defer'];
+    if (bcDefer is num && bcDefer.isFinite) {
+      _bcDefer = bcDefer >= 0.5;
+      if (!_bcDefer) _bcPending = false;
+    }
     _anticipator.applyRemoteConfig(cfg);
     _stride.applyRemoteConfig(cfg);
     _fade.applyRemoteConfig(cfg);
@@ -5986,6 +6008,7 @@ class FlashEffect extends VisualizerEffect {
     final nowMs = frame.nowMs;
     if (frame.isSilent) {
       _silentMs += dt;
+      _bcPending = false;
       if (_silentMs > _bcSilenceOffMs && _screenOn) _forceOff(nowMs);
       active = _screenOn;
       return;
@@ -5993,21 +6016,37 @@ class FlashEffect extends VisualizerEffect {
     _silentMs = 0;
     _dropFlash = false;
     _togglePending = false;
-    if (frame.clockStrideEdge) {
+    final floorMs = bcFloorMs(_bcMinGapMs, _bcMinBeats, frame.bpm);
+    if (frame.clockStrideEdge || (_bcPending && frame.clockBeat)) {
+      // A fresh stride edge supersedes a kept one.
+      if (frame.clockStrideEdge) _bcPending = false;
       // Time went backwards (clock switch): restart the floor from now.
       if (nowMs < _lastToggleMs) {
-        _lastToggleMs = nowMs - _bcMinGapMs;
-        safetySeam.recordTorchToggle(nowMs - _bcMinGapMs);
+        _lastToggleMs = nowMs - floorMs;
+        safetySeam.recordTorchToggle(nowMs - floorMs);
       }
-      if (nowMs - _lastToggleMs >= _bcMinGapMs &&
-          safetySeam.admitTorchToggle(nowMs, minGapMs: _bcMinGapMs)) {
+      if (nowMs - _lastToggleMs >= floorMs &&
+          safetySeam.admitTorchToggle(nowMs, minGapMs: floorMs)) {
         _screenOn = !_screenOn;
         _lastToggleMs = nowMs;
+        _bcPending = false;
         BetaTelemetryService.onColorSwap();
         emitVisualEvent('fx', frame.leadMs);
+      } else if (frame.clockStrideEdge && _bcDefer) {
+        _bcPending = true;
       }
     }
     active = _screenOn;
+  }
+
+  /// Floor between two toggles in basic-cadence mode: [gapMs], and with
+  /// [minBeats] > 0 also that many beats at [bpm] (tempo clamped 40–240 so a
+  /// bad reading cannot stretch it past 6 s or shrink it below the gap).
+  @visibleForTesting
+  static int bcFloorMs(int gapMs, double minBeats, double bpm) {
+    if (minBeats <= 0 || !bpm.isFinite || bpm <= 0) return gapMs;
+    final beatsMs = (minBeats * 60000 / bpm.clamp(40.0, 240.0)).round();
+    return beatsMs > gapMs ? beatsMs : gapMs;
   }
 
   /// Tempo-adaptive hold: move to the state [FlashStride] picks for this
