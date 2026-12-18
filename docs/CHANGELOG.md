@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-18 — Basic: an octave flip of the tempo changes the stride, not the swap rate (issue-137, dark)
+**What:** With `bl_octave_stride` the ShowClock BarCadence answers a published-tempo flip to 2x by doubling the stride (2 → 4) and to 0.5x by halving it (4 → 2, 2 → 1), on the next beat, with the beat count rescaled instead of a re-seed and bar re-align. While the tempo sits an octave away from where the stride was chosen the tempo rule holds the stride. If the grid says the old pattern sits on the "and" of the new grid, the pattern moves one fast beat later (one longer gap). A 0.5x step never swaps sooner than 3/4 of the visual period after the last swap.
+**Why:** Field 003b105e (166, Basic 7.6/10): 200 → 100 → 200 seven times in 6 min; each flip changed the swap rate 600 ↔ 1200 ms (strideCap seamless step 200@2 → 100@1, then the tempo rule's 8 s hold to 100@2, then the 8 % snap re-seed back to 200@2).
+**Flag / key:** `bl_octave_stride` (0).
+**A/B expectation:** Corpus, live row 39 config, 78 traces: total 65.35 → 65.45, worst track synth_song_11 −2.00, best synth_song_23 +6.5, synth_break_s2_drums_enter +2.1. Synthetic 200↔100 flip fuzz: min gap equal to flag off, max gap 1.6 s vs 2.6 s. Field: Basic `stride_changes` and `bpm_jump`-coupled rate changes down, webapp even-rhythm up on sessions with octave jumps.
+**Revert:** `bl_octave_stride=0`.
+**Outcome:** still measuring
+
 ### 2026-12-18 — Pulse: rings even in screen area, the share of colour B stays constant (issue-138, dark)
 **What:** With `pe_cr_area` (on top of `pe_clean_rings`) each ring moves at constant speed in screen AREA (u = share of the screen inside its radius), covers `pe_cr_b_share` / n of it, is born just before the beat at the centre and leaves past the corner; n stays a whole number (2 / 3 by tempo, as before), so the share of the screen in colour B is the same at every instant. Rings look thick near the centre and thin at the edge. Opacity stays 1.0; no rings and a plain colour A where the clock does not lead (unchanged); no drop waves.
 **Why:** 2026-12-18 audit: with constant radial speed the B share swings ~29 → 50 % once per beat at n = 2, seen from a distance as the whole screen pulsing ("bangs").
