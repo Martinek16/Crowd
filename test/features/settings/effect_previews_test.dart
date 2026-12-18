@@ -50,7 +50,7 @@ Widget _app(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     theme: ThemeData.light().copyWith(
-      extensions: const <ThemeExtension<dynamic>>[CrowdTokens.light],
+      extensions: const <ThemeExtension<dynamic>>[CrowdTokens.dark],
     ),
     home: MediaQuery(
       data: MediaQueryData(
@@ -99,7 +99,7 @@ void main() {
             c1: c1,
             c2: c2,
             t: effectPreviewStillT[style]!,
-            tokens: CrowdTokens.light,
+            tokens: CrowdTokens.dark,
           ),
           const Size(80, 80),
         );
@@ -119,7 +119,7 @@ void main() {
     final colors = resolveColors(settings);
     expect(colors, hasLength(2));
     expect(
-      heroLitColor(colors, CrowdTokens.light.heroBg),
+      heroLitColor(colors, CrowdTokens.dark.heroBg),
       const Color(0xFFF26838),
     );
   });

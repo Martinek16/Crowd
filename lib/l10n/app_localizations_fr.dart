@@ -1106,9 +1106,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get homeTileFollow => 'Suis-nous';
 
   @override
-  String get settingsDarkMode => 'Mode sombre';
-
-  @override
   String get settingsDeleteData => 'Supprimer mes données';
 
   @override

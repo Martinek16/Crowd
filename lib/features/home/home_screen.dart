@@ -12,6 +12,7 @@ import '../../app/di.dart';
 import '../../common/app_router.dart';
 import '../../common/color_safety.dart';
 import '../../common/crowd_confirm.dart';
+import '../../common/crowd_grain.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/models.dart';
 import '../../core/analytics.dart';
@@ -596,6 +597,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       t.heroBg,
     );
 
+    final isIOS = Theme.of(context).platform == TargetPlatform.iOS;
     final scaler = media.textScaler;
     final grow = scaler.scale(100) / 100;
     final wordmarkBand = CrowdTokens.wordmarkBandFor(scaler);
@@ -606,6 +608,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       navBarInset: media.viewPadding.bottom,
       textGrow: grow,
       horizontalInset: media.padding.horizontal,
+      isIOS: isIOS,
     );
 
     /// How far the sheet has covered the wordmark row: 0 while the row still
@@ -651,6 +654,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               Positioned.fill(
                 child: RepaintBoundary(child: HeroBackground(color: lit)),
               ),
+              const Positioned.fill(child: CrowdGrain()),
               Positioned(
                 left: media.padding.left,
                 right: media.padding.right,
@@ -779,6 +783,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           final bottomPadding = to(
                             CrowdTokens.gestureBottomReserve(
                               media.viewPadding.bottom,
+                              isIOS: isIOS,
                             ),
                             e.bottomReserve,
                           );
@@ -1140,6 +1145,7 @@ homeMetrics({
   required double navBarInset,
   required double textGrow,
   double horizontalInset = 0,
+  bool isIOS = false,
 }) {
   // Width, gutters and the two gaps define one square grid unit.
   // Cap width at [CrowdTokens.maxContentWidth] so unfolded foldables and
@@ -1153,7 +1159,7 @@ homeMetrics({
   // Android's gesture pill starts one 4 pt step inside the reported navigation
   // inset, so reserving the rest produces an 8 pt optical gap. A phone that
   // reports no inset keeps that same gap to the screen edge.
-  final reserve = CrowdTokens.gestureBottomReserve(navBarInset);
+  final reserve = CrowdTokens.gestureBottomReserve(navBarInset, isIOS: isIOS);
   final isShort = screen.height < CrowdTokens.shortViewportHeight;
   final minHero = isShort ? 96.0 : 220.0;
   final row = usableWidth > CrowdTokens.maxContentWidth

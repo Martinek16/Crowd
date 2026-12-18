@@ -1106,9 +1106,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get homeTileFollow => 'Seguici';
 
   @override
-  String get settingsDarkMode => 'Modalità scura';
-
-  @override
   String get settingsDeleteData => 'Elimina i miei dati';
 
   @override

@@ -1091,9 +1091,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get homeTileFollow => 'Ikuti kami';
 
   @override
-  String get settingsDarkMode => 'Mode gelap';
-
-  @override
   String get settingsDeleteData => 'Hapus data saya';
 
   @override

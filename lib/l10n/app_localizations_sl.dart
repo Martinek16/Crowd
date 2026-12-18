@@ -1089,9 +1089,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get homeTileFollow => 'Sledi nam';
 
   @override
-  String get settingsDarkMode => 'Temni način';
-
-  @override
   String get settingsDeleteData => 'Izbriši moje podatke';
 
   @override

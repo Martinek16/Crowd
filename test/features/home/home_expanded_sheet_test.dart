@@ -33,7 +33,7 @@ Widget _harness({
     home: MediaQuery(
       data: MediaQueryData(size: size, textScaler: scaler),
       child: Scaffold(
-        backgroundColor: CrowdTokens.light.bg,
+        backgroundColor: CrowdTokens.dark.bg,
         body: Align(
           alignment: Alignment.topLeft,
           child: SizedBox(
@@ -95,8 +95,8 @@ Widget _harness({
                               icon: Icons.shield_outlined,
                               label: label,
                               height: e.option,
-                              color: CrowdTokens.light.optionCard,
-                              foreground: CrowdTokens.light.text,
+                              color: CrowdTokens.dark.optionCard,
+                              foreground: CrowdTokens.dark.text,
                               onTap: () {},
                             ),
                           ),
@@ -108,8 +108,8 @@ Widget _harness({
                             icon: Icons.shield_outlined,
                             label: 'Settings',
                             height: e.option,
-                            color: CrowdTokens.light.optionCard,
-                            foreground: CrowdTokens.light.text,
+                            color: CrowdTokens.dark.optionCard,
+                            foreground: CrowdTokens.dark.text,
                             onTap: () {},
                           ),
                         ),

@@ -2104,12 +2104,6 @@ abstract class AppLocalizations {
   /// **'Follow us'**
   String get homeTileFollow;
 
-  /// No description provided for @settingsDarkMode.
-  ///
-  /// In en, this message translates to:
-  /// **'Dark mode'**
-  String get settingsDarkMode;
-
   /// No description provided for @settingsDeleteData.
   ///
   /// In en, this message translates to:

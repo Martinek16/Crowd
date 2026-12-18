@@ -235,7 +235,7 @@ void main() {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       theme: ThemeData.light().copyWith(
-        extensions: const <ThemeExtension<dynamic>>[CrowdTokens.light],
+        extensions: const <ThemeExtension<dynamic>>[CrowdTokens.dark],
       ),
       home: MediaQuery(
         data: MediaQueryData(

@@ -117,6 +117,8 @@ flutter:
     - assets/icons/crowd_mark_1024.png
     - assets/licenses/OFL.txt
     - assets/dsp_config_default.json
+    # Design System v1.0 §3: static fine grain over the canvas and Start.
+    - assets/textures/grain_128.png
 
   # Bundled variable fonts — shipped in-app so text renders in its final
   # typeface on the very first frame (no runtime download, no reflow/flicker).

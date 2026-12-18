@@ -6,6 +6,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -32,6 +33,15 @@ class MainActivity: FlutterActivity() {
 
     private var deviceStatePlugin: DeviceStatePlugin? = null
     private var clickPlayer: BeatClickPlayer? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Design System v1.0 §2.2: no system-drawn grey scrim behind the
+        // 3-button navigation bar; Home's canvas runs edge to edge.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+    }
 
     private fun ensureWifiLockHandler(): Handler {
         wifiLockHandler?.let { return it }

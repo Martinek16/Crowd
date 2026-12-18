@@ -177,7 +177,7 @@ Future<Widget> _wrapWithOverrides({
       locale: const Locale('en'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      theme: buildCrowdTheme(CrowdTokens.light),
+      theme: buildCrowdTheme(CrowdTokens.dark),
       darkTheme: buildCrowdTheme(CrowdTokens.dark),
       themeMode: ThemeMode.light,
       navigatorObservers: observers,
@@ -658,7 +658,7 @@ void main() {
             locale: const Locale('en'),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            theme: buildCrowdTheme(CrowdTokens.light),
+            theme: buildCrowdTheme(CrowdTokens.dark),
             home: Builder(
               builder: (context) => TextButton(
                 onPressed: () {
@@ -801,7 +801,7 @@ void main() {
               supportedLocales: AppLocalizations.supportedLocales,
               locale: const Locale('en'),
               theme: ThemeData.light().copyWith(
-                extensions: const <ThemeExtension<dynamic>>[CrowdTokens.light],
+                extensions: const <ThemeExtension<dynamic>>[CrowdTokens.dark],
               ),
               home: const HomeScreen(),
             ),

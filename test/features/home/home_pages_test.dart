@@ -443,7 +443,6 @@ void main() {
           expect(find.text('Brightness follows the music'), findsOneWidget);
           expect(find.text('Allow flashlight'), findsOneWidget);
           expect(find.text('Language'), findsOneWidget);
-          expect(find.text('Dark mode'), findsOneWidget);
           expect(find.text('About'), findsOneWidget);
           expect(find.text('Permissions'), findsNothing);
           expect(find.byType(BetaTile), findsOneWidget);
@@ -559,7 +558,7 @@ void main() {
           tester.element(find.byType(SettingsPage)),
         );
         // A one-word label laid out on more than one line was split mid-word.
-        for (final label in [l10n.settingsLanguage, l10n.settingsDarkMode]) {
+        for (final label in [l10n.settingsLanguage]) {
           if (label.trim().contains(' ')) continue;
           final p = tester.renderObject<RenderParagraph>(find.text(label));
           final lines = p.getBoxesForSelection(

@@ -27,7 +27,7 @@ Widget _harness({
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       theme: ThemeData.light(useMaterial3: true).copyWith(
-        extensions: const [CrowdTokens.light],
+        extensions: const [CrowdTokens.dark],
       ),
       home: const SettingsPage(),
     ),

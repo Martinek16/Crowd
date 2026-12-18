@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../../common/color_safety.dart';
 import '../../../common/models.dart';
 import '../../../common/crowd_pressable.dart';
+import '../../../common/crowd_grain.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../settings/setup_cards.dart'
     show
@@ -22,9 +23,9 @@ import '../../settings/setup_cards.dart'
 /// searches, which already has its own muted fill, and at half opacity on top
 /// of that the first seconds on Home looked broken.
 ///
-/// Uses [CrowdPressable] (0.97 scale when animations are enabled) paired with
-/// a light haptic selection click when tapped.
-class CrowdTile extends StatelessWidget {
+/// Uses [CrowdPressable] (0.965 press scale when animations are enabled)
+/// with a light impact haptic on tap.
+class CrowdTile extends StatefulWidget {
   const CrowdTile({
     super.key,
     required this.color,
@@ -33,11 +34,14 @@ class CrowdTile extends StatelessWidget {
     required this.semanticLabel,
     required this.child,
     this.onTap,
-    this.radius = CrowdTokens.r12,
+    this.radius = CrowdTokens.rTile,
     this.padding = CrowdTokens.s16,
     this.background,
   }) : assert(height != null || minHeight != null);
 
+  /// Fill. The theme's Surface 1 is drawn as its top-lit gradient and turns
+  /// Surface 2 while pressed (Design System v1.0 §3, §6); any other colour is
+  /// a flat fill.
   final Color color;
   final double? height;
   final double? minHeight;
@@ -48,42 +52,59 @@ class CrowdTile extends StatelessWidget {
   /// Null disables the tile: no haptic, no callback.
   final VoidCallback? onTap;
 
+  /// Squircle radius.
   final double radius;
 
   /// Painted edge to edge under [child], clipped to the tile's corners.
   final Widget? background;
 
   @override
+  State<CrowdTile> createState() => _CrowdTileState();
+}
+
+class _CrowdTileState extends State<CrowdTile> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    final background = this.background;
+    final t = CrowdTokens.of(context);
+    final enabled = widget.onTap != null;
+    final background = widget.background;
+    final padding = widget.padding;
+    final shape = CrowdTokens.squircle(widget.radius);
+    final isSurface = widget.color == t.surface1;
+    final decoration = isSurface
+        ? ShapeDecoration(
+            shape: shape,
+            gradient: _pressed ? t.surface2Gradient : t.surface1Gradient,
+          )
+        : ShapeDecoration(shape: shape, color: widget.color);
     final box = AnimatedContainer(
-      duration: CrowdTokens.medium,
+      duration: _pressed ? CrowdPressable.downDuration : CrowdTokens.medium,
       curve: CrowdTokens.standard,
-      height: height != null ? double.infinity : null,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(radius),
-      ),
+      height: widget.height != null ? double.infinity : null,
+      decoration: decoration,
       clipBehavior: background == null ? Clip.none : Clip.antiAlias,
       padding: background == null ? EdgeInsets.all(padding) : null,
       child: background == null
-          ? child
+          ? widget.child
           : Stack(
-              fit: height != null ? StackFit.expand : StackFit.passthrough,
+              fit: widget.height != null
+                  ? StackFit.expand
+                  : StackFit.passthrough,
               children: [
                 background,
-                Padding(padding: EdgeInsets.all(padding), child: child),
+                Padding(padding: EdgeInsets.all(padding), child: widget.child),
               ],
             ),
     );
 
-    final sized = height != null
-        ? SizedBox(width: double.infinity, height: height, child: box)
+    final sized = widget.height != null
+        ? SizedBox(width: double.infinity, height: widget.height, child: box)
         : ConstrainedBox(
             constraints: BoxConstraints(
               minWidth: double.infinity,
-              minHeight: minHeight!,
+              minHeight: widget.minHeight!,
             ),
             child: box,
           );
@@ -91,14 +112,15 @@ class CrowdTile extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: enabled,
-      label: semanticLabel,
+      label: widget.semanticLabel,
       child: CrowdPressable(
         enabled: enabled,
+        onPressedChanged: (p) => setState(() => _pressed = p),
         child: GestureDetector(
           onTap: enabled
               ? () {
-                  HapticFeedback.selectionClick();
-                  onTap!();
+                  HapticFeedback.lightImpact();
+                  widget.onTap!();
                 }
               : null,
           child: sized,
@@ -132,7 +154,13 @@ class StartTile extends StatelessWidget {
       height: height,
       semanticLabel: title,
       onTap: onTap,
-      background: const CustomPaint(painter: _RipplePainter(_playSize)),
+      background: const Stack(
+        fit: StackFit.expand,
+        children: [
+          CustomPaint(painter: _RipplePainter(_playSize)),
+          CrowdGrain(),
+        ],
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -258,7 +286,9 @@ class NearbyTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
-    final fg = t.onAccentJoin;
+    // Idle sits on Surface 1, so its copy takes the surface ink; only a
+    // found show (accent fill) uses the on-accent ink.
+    final fg = found ? t.onAccentJoin : t.text1;
     return CrowdTile(
       color: found ? t.accentJoin : t.nearbyIdle,
       height: height,

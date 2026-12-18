@@ -62,7 +62,7 @@ void main() {
       );
       expect(
         tester.widget<Text>(find.text('Send')).style!.color,
-        CrowdTokens.light.onAccentStart.withValues(alpha: 0.4),
+        CrowdTokens.dark.onAccentStart.withValues(alpha: 0.4),
       );
 
       await tester.enterText(find.byType(TextField).first, 'Hello');
@@ -73,7 +73,7 @@ void main() {
       );
       expect(
         tester.widget<Text>(find.text('Send')).style!.color,
-        CrowdTokens.light.onAccentStart,
+        CrowdTokens.dark.onAccentStart,
       );
     });
 
@@ -106,11 +106,11 @@ void main() {
       final field = fields.first;
       expect(
         (field.decoration!.enabledBorder! as OutlineInputBorder).borderSide,
-        BorderSide(color: CrowdTokens.light.optionCard),
+        BorderSide(color: CrowdTokens.dark.optionCard),
       );
       expect(
         (field.decoration!.focusedBorder! as OutlineInputBorder).borderSide,
-        BorderSide(color: CrowdTokens.light.optionCard),
+        BorderSide(color: CrowdTokens.dark.optionCard),
       );
 
       await tester.tap(find.byType(TextField).first);
@@ -119,7 +119,7 @@ void main() {
       final focused = tester.widget<TextField>(find.byType(TextField).first);
       expect(
         (focused.decoration!.focusedBorder! as OutlineInputBorder).borderSide,
-        BorderSide(color: CrowdTokens.light.optionCard),
+        BorderSide(color: CrowdTokens.dark.optionCard),
       );
     });
 

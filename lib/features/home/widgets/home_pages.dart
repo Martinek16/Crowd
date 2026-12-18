@@ -161,6 +161,9 @@ class CrowdSubpage extends StatelessWidget {
                           ? (alignFooterToGestureBar
                                 ? CrowdTokens.gestureBottomReserve(
                                     media.viewPadding.bottom,
+                                    isIOS:
+                                        Theme.of(context).platform ==
+                                        TargetPlatform.iOS,
                                   )
                                 : CrowdTokens.s24) +
                               media.viewInsets.bottom
@@ -635,7 +638,7 @@ class FeedbackPage extends StatelessWidget {
 /// what we get, what we never get, the opt-in and the way to ask for the data
 /// to be deleted.
 ///
-/// Dark mode flips the app's palette through [darkModeProvider]. There is no
+/// No dark-mode row: the app is dark-only (Design System v1.0). No
 /// notifications row: the app sends none, and a switch that does nothing is
 /// worse than no switch.
 class SettingsPage extends ConsumerStatefulWidget {
@@ -842,15 +845,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               detail: SettingsPage
                   ._languageNames[Localizations.localeOf(context).languageCode],
               onChanged: (_) => _pickLanguage(),
-            ),
-            _SettingRow(
-              icon: Icons.dark_mode_rounded,
-              label: l10n.settingsDarkMode,
-              value: ref.watch(darkModeProvider),
-              onChanged: (v) {
-                _setPref(darkModeKey, v);
-                ref.read(darkModeProvider.notifier).state = v;
-              },
             ),
             _SettingRow(
               icon: Icons.info_rounded,

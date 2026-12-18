@@ -9,17 +9,24 @@
 //   flutter test test/ui_shots --dart-define=SHOTS_OUT=/tmp/shots \
 //     --dart-define=SHOTS_DEVICES=se_320x568,fold_open_673x841 \
 //     --dart-define=SHOTS_LOCALES=en,sl,id --dart-define=SHOTS_SCALES=1.0,1.3 \
-//     [--dart-define=SHOTS_ONLY=home,setup] [--dart-define=SHOTS_DARK=true]
+//     [--dart-define=SHOTS_ONLY=home,setup] [--dart-define=SHOTS_PALETTE=opulence]
+//
+// The app is dark-only; SHOTS_PALETTE picks the show palette, and with it the
+// tonal theme the UI follows (CrowdTokens.forColor).
 //
 // Without backend dart-defines Home shows its MISBUILD banner; that is expected.
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:crowd/app/app.dart';
 import 'package:crowd/app/di.dart';
+import 'package:crowd/common/app_state.dart';
 import 'package:crowd/common/crowd_tokens.dart';
+import 'package:crowd/common/models.dart';
 import 'package:crowd/features/group_mode/event_info_screen.dart';
 import 'package:crowd/features/home/home_screen.dart';
+import 'package:crowd/features/home/widgets/hero_background.dart';
 import 'package:crowd/features/home/widgets/home_pages.dart';
 import 'package:crowd/features/settings/setup_screen.dart';
 import 'package:crowd/l10n/app_localizations.dart';
@@ -35,7 +42,7 @@ const _only = String.fromEnvironment('SHOTS_ONLY');
 const _locales = String.fromEnvironment('SHOTS_LOCALES', defaultValue: 'en');
 const _scales = String.fromEnvironment('SHOTS_SCALES', defaultValue: '1.0');
 const _devicesSel = String.fromEnvironment('SHOTS_DEVICES');
-const _dark = bool.fromEnvironment('SHOTS_DARK');
+const _palette = String.fromEnvironment('SHOTS_PALETTE');
 
 class _Device {
   const _Device(this.name, this.size, this.pad, {this.dpr = 3, this.hinge});
@@ -208,11 +215,17 @@ void main() {
         for (final s in _scales.split(',')) {
           final scale = double.parse(s);
           final id =
-              '${screen.key}__${d.name}__${loc}__x$s${_dark ? '_dark' : ''}';
+              '${screen.key}__${d.name}__${loc}__x$s'
+              '${_palette.isEmpty ? '' : '_$_palette'}';
           testWidgets(id, (tester) async {
+            final show = _palette.isEmpty
+                ? AppStateNotifier.defaultSettings
+                : AppStateNotifier.defaultSettings.copyWith(
+                    palette: ColorPalette.values.byName(_palette),
+                  );
             SharedPreferences.setMockInitialValues({
               'app_locale': loc,
-              if (_dark) 'settings_dark_mode': true,
+              AppStateNotifier.showSettingsKey: jsonEncode(show.toJson()),
             });
             final prefs = await SharedPreferences.getInstance();
             tester.view.devicePixelRatio = d.dpr;
@@ -249,7 +262,9 @@ void main() {
               final msg = details.exceptionAsString().split('\n').first;
               errors.add(msg);
             };
-            final tokens = _dark ? CrowdTokens.dark : CrowdTokens.light;
+            final tokens = CrowdTokens.forColor(
+              heroLitColor(resolveColors(show), CrowdTokens.dark.surface0),
+            );
             final key = GlobalKey();
             await tester.pumpWidget(
               ProviderScope(

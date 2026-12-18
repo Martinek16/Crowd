@@ -4,7 +4,7 @@ import 'package:crowd/common/crowd_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Widget _wrap(Widget child, {CrowdTokens tokens = CrowdTokens.light}) {
+Widget _wrap(Widget child, {CrowdTokens tokens = CrowdTokens.dark}) {
   return MaterialApp(
     theme: ThemeData(extensions: <ThemeExtension<dynamic>>[tokens]),
     home: Scaffold(body: Center(child: Padding(padding: const EdgeInsets.all(16), child: child))),
@@ -52,7 +52,7 @@ void main() {
       final primaryBtn = tester.widget<FilledButton>(find.byType(FilledButton));
       expect(
         primaryBtn.style?.backgroundColor?.resolve({}),
-        equals(CrowdTokens.light.accentStart),
+        equals(CrowdTokens.dark.accentStart),
       );
 
       await tester.pumpWidget(
@@ -67,7 +67,7 @@ void main() {
       final connectBtn = tester.widget<FilledButton>(find.byType(FilledButton));
       expect(
         connectBtn.style?.backgroundColor?.resolve({}),
-        equals(CrowdTokens.light.accentJoin),
+        equals(CrowdTokens.dark.accentJoin),
       );
     });
 
@@ -114,17 +114,23 @@ void main() {
       final gesture = await tester.startGesture(
         tester.getCenter(find.text('Tile')),
       );
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale,
-        equals(0.97),
-      );
+      double scale() => tester
+          .widget<Transform>(
+            find.descendant(
+              of: find.byType(CrowdPressable),
+              matching: find.byType(Transform),
+            ),
+          )
+          .transform
+          .entry(0, 0);
+      // Down: 90 ms easeOutCubic to 0.965 (Design System v1.0 §6).
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(scale(), closeTo(CrowdPressable.pressedScale, 1e-6));
       await gesture.up();
+      // Up: a spring with a little bounce, settled back at rest.
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale,
-        equals(1.0),
-      );
+      expect(scale(), closeTo(1.0, 1e-3));
     });
   });
 }

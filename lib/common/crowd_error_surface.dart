@@ -22,14 +22,7 @@ class CrowdErrorSurface extends StatelessWidget {
 
   static CrowdTokens _resolveTokens(BuildContext context) {
     final theme = Theme.of(context);
-    final ext = theme.extension<CrowdTokens>();
-    if (ext != null) return ext;
-    final brightness = theme.brightness == Brightness.dark
-        ? Brightness.dark
-        : (MediaQuery.maybePlatformBrightnessOf(context) ?? theme.brightness);
-    return brightness == Brightness.dark
-        ? CrowdTokens.dark
-        : CrowdTokens.light;
+    return theme.extension<CrowdTokens>() ?? CrowdTokens.dark;
   }
 
   static String _compactSummary(FlutterErrorDetails details) {

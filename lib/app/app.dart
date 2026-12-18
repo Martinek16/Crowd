@@ -11,7 +11,9 @@ import '../core/supabase_service.dart';
 import '../features/group_mode/event_info_screen.dart';
 import '../features/group_mode/invalid_qr_screen.dart';
 import '../features/group_mode/join_code.dart';
+import '../common/models.dart';
 import '../features/home/home_screen.dart';
+import '../features/home/widgets/hero_background.dart';
 
 /// Builds a complete Material 3 [ThemeData] (Light or Dark) directly from a
 /// Warm Signal [CrowdTokens] palette so native dialogs, sheets, switches,
@@ -34,8 +36,8 @@ ThemeData buildCrowdTheme(CrowdTokens tokens) {
     onError: tokens.onAccentStart,
   );
 
-  // Geist — variable neo-grotesque typeface (assets/fonts/Geist-VF.ttf).
-  const brandFont = 'Geist';
+  // The UI typeface, named once in CrowdTokens.fontFamily.
+  const brandFont = CrowdTokens.fontFamily;
   final base = isDark
       ? ThemeData.dark(useMaterial3: true)
       : ThemeData.light(useMaterial3: true);
@@ -328,9 +330,13 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = ref.watch(darkModeProvider);
-    final tokens = isDark ? CrowdTokens.dark : CrowdTokens.light;
-    final ink = tokens.isDark ? Brightness.light : Brightness.dark;
+    // Dark-only (Design System v1.0 §1). The theme follows the show palette:
+    // the hue nearest the colour that stands out most on the canvas.
+    final settings = ref.watch(appStateProvider.select((s) => s.settings));
+    final tokens = CrowdTokens.forColor(
+      heroLitColor(resolveColors(settings), CrowdTokens.dark.surface0),
+    );
+    const ink = Brightness.light;
 
     return MaterialApp(
       title: 'Crowd',
@@ -363,9 +369,11 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
         }
         return const Locale('en');
       },
-      theme: buildCrowdTheme(CrowdTokens.light),
-      darkTheme: buildCrowdTheme(CrowdTokens.dark),
-      themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+      theme: buildCrowdTheme(tokens),
+      darkTheme: buildCrowdTheme(tokens),
+      themeMode: ThemeMode.dark,
+      themeAnimationDuration: CrowdTokens.themeChange,
+      themeAnimationCurve: CrowdTokens.themeChangeCurve,
       // Default system-UI overlay: status-bar icons (clock/notifications) in
       // the palette's own ink — dark over the light canvas, light over the dark
       // one. The
@@ -382,12 +390,10 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
             ),
           ),
           child: AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle(
+            value: const SystemUiOverlayStyle(
               statusBarColor: Colors.transparent,
               statusBarIconBrightness: ink, // Android
-              statusBarBrightness: tokens.isDark
-                  ? Brightness.dark
-                  : Brightness.light, // iOS
+              statusBarBrightness: Brightness.dark, // iOS
               systemNavigationBarColor: Colors.transparent,
               systemNavigationBarDividerColor: Colors.transparent,
               systemNavigationBarContrastEnforced: false,

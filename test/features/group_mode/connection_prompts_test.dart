@@ -24,7 +24,7 @@ class _Dnd extends DeviceStateChannel {
 Widget _app(void Function(BuildContext) onTap) => MaterialApp(
   theme: ThemeData.light(
     useMaterial3: true,
-  ).copyWith(extensions: const [CrowdTokens.light]),
+  ).copyWith(extensions: const [CrowdTokens.dark]),
   localizationsDelegates: AppLocalizations.localizationsDelegates,
   supportedLocales: AppLocalizations.supportedLocales,
   locale: const Locale('en'),
