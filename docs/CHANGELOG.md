@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-18 — 1.0.0+167: telemetry delta, Flash guards, Basic octave stride, Pulse area rings (all dark)
+**What:** Version bump for the phone test of PR 27 (issue-135 `tel_delta_enabled`, `tel_offload_enabled`), PR 28 (issue-136 `fe_bc_min_beats`, `fe_bc_defer`), PR 29 (issue-137 `bl_octave_stride`), PR 30 (issue-138 `pe_cr_area`, `pe_cr_b_share`). No behaviour change by itself: every new flag defaults to 0.
+**Why:** Owner's phone test of the four sets (2026-12-18).
+**Flag / key:** none new.
+**A/B expectation:** see the four entries below.
+**Revert:** install 1.0.0+166.
+**Outcome:** still measuring
+
 ### 2026-12-18 — Basic: an octave flip of the tempo changes the stride, not the swap rate (issue-137, dark)
 **What:** With `bl_octave_stride` the ShowClock BarCadence answers a published-tempo flip to 2x by doubling the stride (2 → 4) and to 0.5x by halving it (4 → 2, 2 → 1), on the next beat, with the beat count rescaled instead of a re-seed and bar re-align. While the tempo sits an octave away from where the stride was chosen the tempo rule holds the stride. If the grid says the old pattern sits on the "and" of the new grid, the pattern moves one fast beat later (one longer gap). A 0.5x step never swaps sooner than 3/4 of the visual period after the last swap.
 **Why:** Field 003b105e (166, Basic 7.6/10): 200 → 100 → 200 seven times in 6 min; each flip changed the swap rate 600 ↔ 1200 ms (strideCap seamless step 200@2 → 100@1, then the tempo rule's 8 s hold to 100@2, then the 8 % snap re-seed back to 200@2).
