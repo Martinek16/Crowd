@@ -22,7 +22,7 @@ Entry format:
 **What:** In `fe_basic_cadence` mode, `fe_bc_min_beats` adds a floor of N beats at the frame tempo (on top of `fe_bc_min_gap_ms`); `fe_bc_defer` keeps an edge the floor or the seam blocked and fires it on the next clock beat that clears the floor, instead of dropping it.
 **Why:** 166 field: 1-beat Flash gaps on tempo-jump sessions (aeef3e58 251/3093, c899492a 200/8002); dropped edges leave 4-beat gaps and flip ON/OFF against the bar.
 **Flag / key:** `fe_bc_min_beats` (0, 1.0–4.0), `fe_bc_defer` (0).
-**A/B expectation:** Offline, 6 Android field traces, B = 1.5 + defer: 1-beat gaps 1.9 → 0.0 %, 2-beat 96.4 → 98.6 %, 4+-beat 0.7 → 0.2 %, CV 0.215 → 0.209. Field: stride_hist s1 → ~0, swap_interval_cv down.
+**A/B expectation:** Offline, 6 Android field traces: `fe_bc_min_beats` 1.5 alone: 1-beat gaps 1.9 → 0.0 %, 2-beat 96.4 → 97.9 %, 3-beat 1.0 → 1.3 %, CV 0.215 → 0.217; with defer too: 2-beat 97.6 %, 3-beat 2.2 %, 4+-beat 0.7 → 0.3 %. Field: stride_hist s1 → ~0, swap_interval_cv down.
 **Revert:** `fe_bc_min_beats=0`, `fe_bc_defer=0`.
 **Outcome:** still measuring
 

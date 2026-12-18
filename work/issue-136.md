@@ -13,15 +13,16 @@ Status: implemented, dark (`fe_bc_min_beats`, `fe_bc_defer` default OFF). Unveri
 - Logged in `remote_cfg` as `febcb` / `febcd`.
 - Not done: removing the "dead" Flash keys (`fe_tempo_stride`, `fe_no_pulse_*`, trust gate). They are dead only while `fe_basic_cadence` = 1; the revert path (`fe_basic_cadence` = 0) still runs on them. Remove after phone proof.
 
-## Offline result (tools/eval/effects_eval.dart, live row 39 as A, B = A + fe_bc_min_beats 1.5 + fe_bc_defer 1, 6 Android field traces, 201 music min)
-| | A | B |
-|---|---|---|
-| 1-beat gaps | 1.9 % | 0.0 % |
-| 2-beat gaps | 96.4 % | 98.6 % |
-| 3-beat gaps | 1.0 % | 1.2 % |
-| 4+-beat gaps | 0.7 % | 0.2 % |
-| gap CV | 0.215 | 0.209 |
-Pulse identical in both arms. Basic / `make eval` untouched (FlashEffect only).
+## Offline result (tools/eval/effects_eval.dart, live row 39 as A, 6 Android field traces, 201 music min; after QA round 1)
+| gaps | A (live) | B1 = min_beats 1.5 | B2 = min_beats 1.5 + defer |
+|---|---|---|---|
+| 1-beat | 1.9 % | 0.0 % | 0.0 % |
+| 2-beat | 96.4 % | 97.9 % | 97.6 % |
+| 3-beat | 1.0 % | 1.3 % | 2.2 % |
+| 4+-beat | 0.7 % | 0.7 % | 0.3 % |
+| gap CV | 0.215 | 0.217 | 0.217 |
+Pulse identical in all arms. Basic / `make eval` untouched (FlashEffect only).
+Recommendation: field A/B with B1 first; defer trades 4-beat holes for 3-beat steps and is not clearly better.
 
 ## A/B expectation
 Flash sessions: stride_hist s1 → ~0, s4 down, swap_interval_cv down; on-beat unchanged or slightly up.
