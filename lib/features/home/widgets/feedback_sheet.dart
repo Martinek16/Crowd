@@ -83,8 +83,12 @@ class _FeedbackFormState extends State<FeedbackForm> {
       setState(() => _errorText = l10n.feedbackErrorDetail);
       return;
     }
+    // issue-135: optimistic — the thank-you shows at once; a rejected send
+    // (not an offline one, which the outbox keeps) brings the form back with
+    // the text still in it and the error under it.
     setState(() {
       _sending = true;
+      _sent = true;
       _errorText = null;
     });
 
@@ -127,7 +131,9 @@ class _FeedbackFormState extends State<FeedbackForm> {
           variant: CrowdButtonVariant.quiet,
           fillColor: t.optionCard,
           onFillColor: t.text,
-          onTap: _done,
+          // Not until the server answered: a rejection must still find the
+          // form to come back to (issue-135).
+          onTap: _sending ? null : _done,
         ),
         children: [
           Text(

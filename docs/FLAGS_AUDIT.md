@@ -957,6 +957,13 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 |---|---|---|---|---|---|
 | `efx_tel_enabled` | DEFAULT |  | - | effect_event_probe, visualizer_screen | issue-112, telemetry only, dark |
 
+### `tel_*` (2)
+
+| key | class | value | dup | read by | note |
+|---|---|---|---|---|---|
+| `tel_delta_enabled` | DEFAULT |  | - | supabase_service, beta_telemetry_service | issue-135, checkpoints send only new entries, dark |
+| `tel_offload_enabled` | DEFAULT |  | - | visualizer_screen | issue-135, partial report off UI isolate + 30 s stagger, dark |
+
 ### `ugoff_*` (2)
 
 | key | class | value | dup | read by | note |
