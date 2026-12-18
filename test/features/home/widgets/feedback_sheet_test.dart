@@ -164,7 +164,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('shows spinner while onSend is pending', (tester) async {
+    testWidgets('shows the thank-you at once while onSend is pending (issue-135)', (tester) async {
       final completer = Completer<bool>();
 
       await tester.pumpWidget(
@@ -188,12 +188,12 @@ void main() {
       await tester.pump(); // button enabled
 
       await tester.tap(find.text('Send'));
-      await tester.pump(); // _sending = true, rebuild → spinner visible
+      await tester.pump(); // optimistic: _sent = true before the server answers
 
       expect(
-        find.byType(CircularProgressIndicator),
+        find.text('Done'),
         findsOneWidget,
-        reason: 'Spinner must show while send is in progress',
+        reason: 'The thank-you must not wait for the server',
       );
       expect(find.text('Send'), findsNothing);
 

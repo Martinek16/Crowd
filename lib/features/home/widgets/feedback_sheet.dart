@@ -83,8 +83,12 @@ class _FeedbackFormState extends State<FeedbackForm> {
       setState(() => _errorText = l10n.feedbackErrorDetail);
       return;
     }
+    // issue-135: optimistic — the thank-you shows at once; a rejected send
+    // (not an offline one, which the outbox keeps) brings the form back with
+    // the text still in it and the error under it.
     setState(() {
       _sending = true;
+      _sent = true;
       _errorText = null;
     });
 
