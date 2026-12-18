@@ -434,6 +434,8 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `fe_bc_min_beats` | DARK |  |  | visualizer_effects (FlashEffect) | issue-136, default 0 (off), 1.0–4.0 beats, logged `febcb` |
 | `fe_bc_defer` | DARK |  |  | visualizer_effects (FlashEffect) | issue-136, default 0, logged `febcd` |
 | `pe_clean_rings` | DARK |  |  | musical_conductor, visualizer_effects (PulseEffectV2), visualizer_screen (brightness) | issue-134, default 0, logged `pecr` |
+| `pe_cr_area` | DARK | 0 |  | visualizer_effects | issue-138: clean rings even in screen area → constant B share |
+| `pe_cr_b_share` | DARK | 0.40 |  | visualizer_effects | issue-138: B share of the screen, 0.25–0.50 |
 | `fe_punch` | DARK |  |  | flash_punch, visualizer_effects | issue-128, default 0, logged `fep` (+ fe_accent_thresh, fe_hold_frac/min_ms/max_ms, fe_fade_frac, fe_punch_fade_min_ms/max_ms, fe_punch_gap_ms/no_pulse_grace_ms, fe_torch_lead_ms, fe_punch_tick_ms (issue-130); fe_hold_accent_max_ms no longer read) |
 | `pe_v2` | DARK |  |  | pulse_v2_engine, visualizer_effects | issue-129 (look redesigned issue-130), default 0, logged `pev2` |
 | `pe_v2_bg` | DARK |  |  | pulse_v2_engine, visualizer_effects | issue-129, default 0, logged `pev2bg`; inert since issue-130 |

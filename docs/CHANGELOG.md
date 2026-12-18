@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-18 — Pulse: rings even in screen area, the share of colour B stays constant (issue-138, dark)
+**What:** With `pe_cr_area` (on top of `pe_clean_rings`) each ring moves at constant speed in screen AREA (u = share of the screen inside its radius), covers `pe_cr_b_share` / n of it, is born just before the beat at the centre and leaves past the corner; n stays a whole number (2 / 3 by tempo, as before), so the share of the screen in colour B is the same at every instant. Rings look thick near the centre and thin at the edge. Opacity stays 1.0; no rings and a plain colour A where the clock does not lead (unchanged); no drop waves.
+**Why:** 2026-12-18 audit: with constant radial speed the B share swings ~29 → 50 % once per beat at n = 2, seen from a distance as the whole screen pulsing ("bangs").
+**Flag / key:** `pe_cr_area` (0), `pe_cr_b_share` (0.40, 0.25–0.50). New effects_eval metrics `b_mean`, `b_sd`, `b_swing`, `b_p05`/`b_p95`.
+**A/B expectation:** 6 Android field traces (201 music min, live row 39): swing of the B share within a ring interval 10.5 → 2.7 points, p05–p95 31.5–48.1 % → 36.7–43.1 %, mean 40 % both; ring timing identical. Field: webapp Pulse rating unchanged (rings spawn on the same beats); owner look test from 5 m.
+**Revert:** `pe_cr_area=0`.
+**Outcome:** still measuring
+
 ### 2026-12-18 — Telemetry checkpoints send only what is new + feedback is optimistic (issue-135, dark)
 **What:** With `tel_delta_enabled` the 2-min mid-session checkpoints send only new entries: `beta_dsp_log` / `beta_beat_events` via an UPDATE with `flush_offset` (the server append triggers already supported it; the app never used it), `app_sessions.events` via the new RPC `append_session_events` (appends only when the stored length equals the offset, else the app does a full write). The end-of-session upload stays a full write. With `tel_offload_enabled` the partial `SessionReport` is computed in `Isolate.run` and the beta flush runs ≥ 30 s after the events flush instead of on the same frame. Feedback shows the thank-you at once; offline sends go to the outbox; a rejected send brings the form back with the text.
 **Why:** 2026-12-18 audit: DB at 387/500 MB; pg_stat `UPDATE app_sessions SET events` 5,818x at 150 ms mean; every checkpoint re-sent and re-encoded the whole session on the UI isolate (2–5 dropped frames every 2 min, estimated).

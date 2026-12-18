@@ -8,7 +8,10 @@
 //   flash: torch toggles, share of 1/2/3/4+-beat gaps (beat = frame bpm at
 //          the toggle), CV of the gaps in ms
 //   pulse: rings spawned ('pu' visual events) per minute, share of spawn
-//          intervals that are a whole stride (1 or 2 beats ±15 %), CV
+//          intervals that are a whole stride (1 or 2 beats ±15 %), CV;
+//          with pe_clean_rings also the share of a 390x844 screen in colour B
+//          per music frame (issue-138): b_mean, b_sd, b_swing = mean over
+//          ring intervals of (max − min) inside the interval, b_p05 / b_p95
 //
 // It is a `flutter test` file because visualizer_effects.dart imports Flutter.
 //   EFX_JOB=job.json flutter test tools/eval/effects_eval.dart
@@ -80,8 +83,26 @@ class _Acc {
   final gapsMs = <double>[];
   double musicMs = 0;
   int events = 0;
+  final bShare = <double>[];
+  final bSwing = <double>[];
+  double _bMin = 2, _bMax = -1;
+
+  void sampleB(double v) {
+    bShare.add(v);
+    _bMin = min(_bMin, v);
+    _bMax = max(_bMax, v);
+  }
+
+  /// A new ring interval starts: close the previous one's swing.
+  void closeSwing() {
+    if (_bMax >= 0) bSwing.add(_bMax - _bMin);
+    _bMin = 2;
+    _bMax = -1;
+  }
 
   void add(_Acc o) {
+    bShare.addAll(o.bShare);
+    bSwing.addAll(o.bSwing);
     gapsBeats.addAll(o.gapsBeats);
     gapsMs.addAll(o.gapsMs);
     musicMs += o.musicMs;
@@ -114,6 +135,21 @@ class _Acc {
     } else {
       m['whole_stride'] = r3(share((b) =>
           (b - 1).abs() <= 0.15 || (b - 2).abs() <= 0.3));
+      if (bShare.isNotEmpty) {
+        final sorted = [...bShare]..sort();
+        final bm = bShare.reduce((a, b) => a + b) / bShare.length;
+        final bsd = sqrt(bShare
+                .map((v) => (v - bm) * (v - bm))
+                .reduce((a, b) => a + b) /
+            bShare.length);
+        m['b_mean'] = r3(bm);
+        m['b_sd'] = r3(bsd);
+        m['b_p05'] = r3(sorted[(0.05 * (sorted.length - 1)).round()]);
+        m['b_p95'] = r3(sorted[(0.95 * (sorted.length - 1)).round()]);
+        m['b_swing'] = bSwing.isEmpty
+            ? 0
+            : r3(bSwing.reduce((a, b) => a + b) / bSwing.length);
+      }
     }
     return m;
   }
@@ -152,7 +188,10 @@ _Acc _run(File trace, Map<String, dynamic> cfg, String fxName) {
 
   var tNow = 0;
   pulse.onVisualEvent = (p, _) {
-    if (p == 'pu') onEvent(tNow);
+    if (p == 'pu') {
+      onEvent(tNow);
+      acc.closeSwing();
+    }
   };
 
   for (final line in trace.readAsLinesSync()) {
@@ -198,6 +237,9 @@ _Acc _run(File trace, Map<String, dynamic> cfg, String fxName) {
           const Color(0xFFC06F1E), settings, (t - lastPaintT).toDouble());
       rec.endRecording().dispose();
       lastPaintT = t;
+      if (pulse.cleanActive && !frame.isSilent) {
+        acc.sampleB(pulse.cleanBShare(const Size(390, 844)));
+      }
     }
   }
   DspParams.resetAll();
