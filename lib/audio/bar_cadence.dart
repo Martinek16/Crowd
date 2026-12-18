@@ -276,6 +276,7 @@ class BarCadence {
   /// is closer than one beat period (or stride interval), it is pushed forward so
   /// the new colour gets its full, equal display duration (50/50 duty cycle).
   void noteExternalSwap(double nowMs, {double? bpm}) {
+    _lastSwapMs = nowMs; // read only by the bl_octave_stride 0.5x guard
     if (!symmetryGuard) return;
     final effectiveBpm = (bpm != null && bpm > 0 && bpm.isFinite)
         ? bpm
@@ -290,7 +291,6 @@ class BarCadence {
     _count = 0;
     _beatsSinceSwap = 0;
     _externalAnchor = true;
-    _lastSwapMs = nowMs;
   }
 
   /// Pure test for the gate above. [pllBpm] native, [arbiterBpm] published.
