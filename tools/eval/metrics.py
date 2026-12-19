@@ -15,6 +15,9 @@ from pathlib import Path
 
 import numpy as np
 
+# end_tails (report only): how long after the last beat of a pulse part swaps are counted.
+END_TAIL_WINDOW_S = 8.0
+
 
 def load_events(path: Path):
     return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -220,6 +223,37 @@ def compute(events, ref, scoring, deterministic: bool):
     m["no_pulse_violations"] = len(viol)
     m["no_pulse_violations_per_min"] = (len(viol) / np_min) if np_min > 0 else None
     m["no_pulse_violations_by_reason"] = reasons
+
+    # ── Does the show hear the difference? (owner 2026-12-18, issue-140) ─────
+    # Report only, not in the score. np_rate_ratio: swaps per minute in
+    # no_pulse / swaps per minute in pulse, all paths, no grace. Field 167: the
+    # iPhone swapped as often with no beat heard as with one (ratio ~1.0).
+    # end_tails: for every pulse segment followed by no_pulse ("the music
+    # stopped"), the swaps SEEN after its last main beat (+ half a beat), up to
+    # END_TAIL_WINDOW_S or the end of the no_pulse part. Owner: "the last change
+    # must be the last beat" -> 0.
+    p_min = sum(s["end"] - s["start"] for s in pulse) / 60.0
+    q_min = sum(s["end"] - s["start"] for s in nopulse) / 60.0
+    n_q = sum(1 for ts, _ in seen if (s := seg_at(segs, ts)) and s["label"] == "no_pulse")
+    p_rate = len(in_pulse) / p_min if p_min > 0 else 0.0
+    m["np_swaps_per_min"] = round(n_q / q_min, 2) if q_min > 0 else None
+    m["np_rate_ratio"] = round((n_q / q_min) / p_rate, 3) if q_min > 0 and p_rate > 0 else None
+    tails = []
+    ordered = sorted(segs, key=lambda s: s["start"])
+    for s, nxt in zip(ordered, ordered[1:]):
+        if s["label"] != "pulse" or nxt["label"] != "no_pulse":
+            continue
+        b = beats[(beats >= s["start"]) & (beats < s["end"])]
+        if len(b) < 2:
+            continue
+        last = float(b[-1])
+        lo = last + 0.5 * float(np.median(np.diff(b[-8:])))
+        hi = min(last + END_TAIL_WINDOW_S, nxt["end"])
+        tts = [ts for ts, _ in seen if lo < ts <= hi]
+        tails.append({"last_beat": round(last, 2), "swaps": len(tts),
+                      "last_swap_after_s": round(max(tts) - last, 2) if tts else 0.0})
+    m["end_tails"] = tails
+    m["end_tail_swaps"] = sum(t["swaps"] for t in tails) if tails else None
 
     # ── R5 start-up and resume: latency to the first stable swap ─────────────
     def first_stable(seg):
