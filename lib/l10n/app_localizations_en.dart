@@ -62,10 +62,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get betaTitle => 'Join the Beta Programme';
 
   @override
-  String get betaBody =>
-      'Help us improve Crowd by sharing anonymous device and performance data. No personal info — just the stats we need to make the app better for everyone.';
-
-  @override
   String get betaInfoDevice => 'Device model and OS version';
 
   @override
@@ -854,10 +850,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Help improve Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Your phone will send us anonymous info when something goes wrong and which features you use — so we can fix problems and make the lights follow the music better. We never hear your audio and never know who you are.';
-
-  @override
   String get betaConfirmDisableTitle => 'Stop sharing?';
 
   @override
@@ -878,7 +870,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get betaPointData => 'Usage stats sharpen beat detection';
 
   @override
-  String get betaPointPrivate => 'Never your audio, name or location';
+  String get betaPointPrivate => 'Sound is never recorded';
 
   @override
   String get netWifiImprove =>
@@ -1091,25 +1083,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'After each show your phone sends us a short, anonymous report on how the lights worked.';
+      'Share crash reports, light show data, app usage, your phone model and approximate location. This helps us fix bugs and match the lights to the music.';
 
   @override
-  String get settingsBetaGet => 'We get';
+  String get settingsBetaNote =>
+      'Sound is never recorded. The data is stored under a random ID, not your name. You can turn this off at any time.';
 
   @override
-  String get settingsBetaGetList =>
-      'Lights and beat\nCrashes and use\nPhone and system';
+  String get settingsSectionShow => 'Light show';
 
   @override
-  String get settingsBetaNever => 'Never';
-
-  @override
-  String get settingsBetaNeverList =>
-      'Your sound\nYour name\nYour exact location';
+  String get settingsSectionGeneral => 'General';
 
   @override
   String get settingsDeleteBody =>
-      'Permanently deletes anonymous session and crash logs linked to this phone and turns off sharing.';
+      'Permanently deletes the session and crash logs linked to this phone and turns off sharing.';
 
   @override
   String get settingsDeleteConfirmCta => 'Delete permanently';

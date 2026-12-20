@@ -4,10 +4,13 @@
 setting on its own, and "Help improve" thought through.
 
 **Settings**
-- Plain rows on the palette's ground, one setting per line, no cards and no icons (owner, after
-  seeing a first version with a card per setting).
-- "Help improve" is the only card: a concert print, one sentence, "We get" next to "Never", and one
-  button instead of a switch. Only the button is a target.
+- Plain rows on the palette's ground, one setting per line, no cards and no icons, in two sections:
+  "Light show" and "General".
+- "Help improve" is the only card: what is shared and why in one paragraph, a smaller privacy note,
+  and one button instead of a switch. Only the button is a target.
+- The text follows the code: rows are keyed by a persistent random `device_id`, so nothing says
+  "anonymous" any more, and the approximate location (PostHog GeoIP) is named. The first-launch
+  prompt uses the same paragraph.
 - "Delete my data" is a row instead of a link in a sentence. The flow behind it is the same.
 - Code: `settings_page.dart`, split out of `home_pages.dart`.
 

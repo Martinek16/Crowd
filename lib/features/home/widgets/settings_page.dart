@@ -17,7 +17,8 @@ import 'home_pages.dart';
 import 'home_palette.dart';
 import 'home_tiles.dart';
 
-/// Settings: plain rows on the bare ground, in the colours of the palette picked
+/// Settings: plain rows on the bare ground in two sections (how the show
+/// behaves, then the app in general), in the colours of the palette picked
 /// in "Your show". One card only, for the one thing here that asks something of
 /// the user: helping to improve the app.
 class SettingsPage extends ConsumerStatefulWidget {
@@ -195,7 +196,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final brightness = ref.watch(musicBrightnessProvider);
     final torch = ref.watch(torchAllowedProvider);
     final rows = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _SectionTitle(l10n.settingsSectionShow),
         _Row(
           palette: palette,
           label: l10n.settingsMusicBrightness,
@@ -214,6 +217,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ref.read(torchAllowedProvider.notifier).state = !torch;
           },
         ),
+        const SizedBox(height: CrowdTokens.s24),
+        _SectionTitle(l10n.settingsSectionGeneral),
         _Row(
           palette: palette,
           label: l10n.settingsLanguage,
@@ -239,10 +244,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       palette: palette,
       title: l10n.settingsBetaTitle,
       body: l10n.settingsBetaBody,
-      getTitle: l10n.settingsBetaGet,
-      getList: l10n.settingsBetaGetList,
-      neverTitle: l10n.settingsBetaNever,
-      neverList: l10n.settingsBetaNeverList,
+      note: l10n.settingsBetaNote,
       enableLabel: l10n.betaConfirmEnableCta,
       disableLabel: l10n.betaConfirmDisableCta,
       value: ref.watch(analyticsOptInProvider),
@@ -268,12 +270,33 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           )
         else ...[
           rows,
-          const SizedBox(height: CrowdTokens.s16),
+          const SizedBox(height: CrowdTokens.s24),
           improve,
         ],
       ],
     );
   }
+}
+
+/// Names the rows under it.
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    header: true,
+    child: Text(
+      text,
+      style: CrowdTokens.body.copyWith(
+        fontSize: 14,
+        height: 20 / 14,
+        fontWeight: FontWeight.w500,
+        color: HomePalette.ink.withValues(alpha: 0.65),
+      ),
+    ),
+  );
 }
 
 /// One setting on one line: its name, then a switch or what is picked now.

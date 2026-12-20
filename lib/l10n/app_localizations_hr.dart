@@ -62,10 +62,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get betaTitle => 'Pridruži se beta programu';
 
   @override
-  String get betaBody =>
-      'Pomozi nam poboljšati Crowd dijeljenjem anonimnih podataka o uređaju i performansama. Bez osobnih podataka — samo statistika koja nam je potrebna da aplikaciju učinimo boljom za sve.';
-
-  @override
   String get betaInfoDevice => 'Model uređaja i verzija OS-a';
 
   @override
@@ -863,10 +859,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Pomoći poboljšati Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Tvoj telefon slat će nam anonimne podatke kad nešto pođe po zlu i koje značajke koristiš — kako bismo popravili probleme i poboljšali praćenje glazbe svjetlima. Nikad ne čujemo tvoj zvuk i ne znamo tko si.';
-
-  @override
   String get betaConfirmDisableTitle => 'Prestati dijeliti?';
 
   @override
@@ -886,7 +878,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get betaPointData => 'Statistika poboljšava prepoznavanje';
 
   @override
-  String get betaPointPrivate => 'Nikad tvoj zvuk, ime ili lokacija';
+  String get betaPointPrivate => 'Zvuk se nikad ne snima';
 
   @override
   String get netWifiImprove =>
@@ -1097,25 +1089,21 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Nakon svakog showa mobitel nam pošalje kratko, anonimno izvješće o tome kako su svjetla radila.';
+      'Dijeli izvješća o greškama, podatke o svjetlosnom showu i korištenju aplikacije, model telefona i približnu lokaciju. Tako lakše ispravljamo greške i bolje usklađujemo svjetla s glazbom.';
 
   @override
-  String get settingsBetaGet => 'Dobivamo';
+  String get settingsBetaNote =>
+      'Zvuk se nikad ne snima. Podaci se spremaju pod nasumičnom oznakom, a ne pod tvojim imenom. Možeš isključiti u bilo kojem trenutku.';
 
   @override
-  String get settingsBetaGetList =>
-      'Svjetla i ritam\nGreške i korištenje\nMobitel i sustav';
+  String get settingsSectionShow => 'Svjetlosni show';
 
   @override
-  String get settingsBetaNever => 'Nikad';
-
-  @override
-  String get settingsBetaNeverList =>
-      'Tvoj zvuk\nTvoje ime\nTvoja točna lokacija';
+  String get settingsSectionGeneral => 'Općenito';
 
   @override
   String get settingsDeleteBody =>
-      'Trajno briše anonimne zapise sesija i padova povezane s ovim uređajem te isključuje dijeljenje.';
+      'Trajno briše zapise sesija i padova povezane s ovim uređajem te isključuje dijeljenje.';
 
   @override
   String get settingsDeleteConfirmCta => 'Trajno izbriši';

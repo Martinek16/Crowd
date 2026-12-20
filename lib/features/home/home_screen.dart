@@ -1138,7 +1138,7 @@ class _DemoPromptSheet extends StatelessWidget {
             ),
             const SizedBox(height: CrowdTokens.s12),
             Text(
-              l10n.betaConfirmEnableBody,
+              l10n.settingsBetaBody,
               style: CrowdTokens.body.copyWith(color: t.textMuted),
             ),
             const SizedBox(height: CrowdTokens.s16),

@@ -62,10 +62,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get betaTitle => 'Partecipa al programma beta';
 
   @override
-  String get betaBody =>
-      'Aiutaci a migliorare Crowd condividendo dati anonimi sul dispositivo e sulle prestazioni. Nessuna informazione personale — solo le statistiche necessarie per migliorare l\'app per tutti.';
-
-  @override
   String get betaInfoDevice =>
       'Modello del dispositivo e versione del sistema operativo';
 
@@ -878,10 +874,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Aiutare a migliorare Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Il tuo telefono ci invierà informazioni anonime quando qualcosa non va e quali funzioni usi — così possiamo correggere i problemi e far seguire meglio la musica alle luci. Non sentiamo mai il tuo audio e non sappiamo chi sei.';
-
-  @override
   String get betaConfirmDisableTitle => 'Smettere di condividere?';
 
   @override
@@ -902,7 +894,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get betaPointData => 'L\'uso migliora il rilevamento del ritmo';
 
   @override
-  String get betaPointPrivate => 'Mai il tuo audio, nome o posizione';
+  String get betaPointPrivate => 'L\'audio non viene mai registrato';
 
   @override
   String get netWifiImprove =>
@@ -1116,25 +1108,21 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Dopo ogni show il tuo telefono ci invia un breve rapporto anonimo su come hanno funzionato le luci.';
+      'Condividi segnalazioni di crash, dati sullo show di luci e sull\'uso dell\'app, il modello del telefono e la tua posizione approssimativa. Ci aiuta a correggere gli errori e ad adattare meglio le luci alla musica.';
 
   @override
-  String get settingsBetaGet => 'Riceviamo';
+  String get settingsBetaNote =>
+      'L\'audio non viene mai registrato. I dati sono salvati con un ID casuale, non con il tuo nome. Puoi disattivare tutto in qualsiasi momento.';
 
   @override
-  String get settingsBetaGetList =>
-      'Luci e ritmo\nErrori e utilizzo\nTelefono e sistema';
+  String get settingsSectionShow => 'Show di luci';
 
   @override
-  String get settingsBetaNever => 'Mai';
-
-  @override
-  String get settingsBetaNeverList =>
-      'Il tuo audio\nIl tuo nome\nLa tua posizione esatta';
+  String get settingsSectionGeneral => 'Generali';
 
   @override
   String get settingsDeleteBody =>
-      'Elimina definitivamente i log anonimi di sessione e crash collegati a questo telefono e disattiva la condivisione.';
+      'Elimina definitivamente i log di sessione e crash collegati a questo telefono e disattiva la condivisione.';
 
   @override
   String get settingsDeleteConfirmCta => 'Elimina definitivamente';

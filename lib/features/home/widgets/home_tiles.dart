@@ -482,20 +482,16 @@ class QrTile extends StatelessWidget {
   );
 }
 
-/// The "help improve" card, the only card in Settings: a concert printed on
-/// the card's colour, one sentence, what we get next to what we never get, and
-/// one button. Only the button is a target: consent is not given by brushing
-/// against a paragraph.
+/// The "help improve" card, the only card in Settings: what is shared and why,
+/// a smaller note on privacy, and one button. Only the button is a target:
+/// consent is not given by brushing against a paragraph.
 class BetaTile extends StatelessWidget {
   const BetaTile({
     super.key,
     required this.palette,
     required this.title,
     required this.body,
-    required this.getTitle,
-    required this.getList,
-    required this.neverTitle,
-    required this.neverList,
+    required this.note,
     required this.enableLabel,
     required this.disableLabel,
     required this.value,
@@ -505,12 +501,7 @@ class BetaTile extends StatelessWidget {
   final HomePalette palette;
   final String title;
   final String body;
-  final String getTitle;
-
-  /// One item per line.
-  final String getList;
-  final String neverTitle;
-  final String neverList;
+  final String note;
   final String enableLabel;
   final String disableLabel;
   final bool value;
@@ -519,77 +510,45 @@ class BetaTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = palette.onNear;
-    final small = CrowdTokens.tileMeta.copyWith(
-      fontSize: 14,
-      height: 22 / 14,
-      color: ink,
-    );
-    Widget list(String title, String items) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: small.copyWith(fontWeight: FontWeight.w700)),
-        Text(items, style: small),
-      ],
-    );
-    final get = list(getTitle, getList);
-    final never = list(neverTitle, neverList);
     return MatteGlassSurface(
       topColor: palette.near,
       bottomColor: palette.near,
       radius: homeRadius(double.infinity),
       specularAlpha: 0,
-      child: Stack(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: 165,
-            child: HomePrint(
-              photo: HeroBackground.photos[0],
-              alignment: const Alignment(0, -0.1),
+          WordSafeText(
+            title,
+            style: CrowdTokens.tileTitle.copyWith(
+              fontSize: 26,
+              height: 30 / 26,
+              fontWeight: FontWeight.w500,
+              letterSpacing: -0.8,
+              color: ink,
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 104, 20, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                WordSafeText(
-                  title,
-                  style: CrowdTokens.tileTitle.copyWith(
-                    fontSize: 28,
-                    height: 32 / 28,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: -0.9,
-                    color: ink,
-                  ),
-                ),
-                const SizedBox(height: CrowdTokens.s8),
-                Text(
-                  body,
-                  style: small.copyWith(fontSize: 15, height: 21 / 15),
-                ),
-                const SizedBox(height: CrowdTokens.s16),
-                // Side by side the words would break at large text.
-                if (MediaQuery.textScalerOf(context).scale(1) >= 1.3) ...[
-                  get,
-                  const SizedBox(height: CrowdTokens.s12),
-                  never,
-                ] else
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: get),
-                      const SizedBox(width: CrowdTokens.s16),
-                      Expanded(child: never),
-                    ],
-                  ),
-                const SizedBox(height: 20),
-                _button(value ? disableLabel : enableLabel),
-              ],
+          const SizedBox(height: CrowdTokens.s12),
+          Text(
+            body,
+            style: CrowdTokens.body.copyWith(
+              fontSize: 16,
+              height: 23 / 16,
+              color: ink,
             ),
           ),
+          const SizedBox(height: CrowdTokens.s12),
+          Text(
+            note,
+            style: CrowdTokens.tileMeta.copyWith(
+              fontSize: 14,
+              height: 20 / 14,
+              color: ink,
+            ),
+          ),
+          const SizedBox(height: 20),
+          _button(value ? disableLabel : enableLabel),
         ],
       ),
     );

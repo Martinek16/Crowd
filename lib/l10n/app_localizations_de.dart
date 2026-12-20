@@ -62,10 +62,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get betaTitle => 'Am Beta-Programm teilnehmen';
 
   @override
-  String get betaBody =>
-      'Hilf uns, Crowd zu verbessern, indem du anonyme Geräte- und Leistungsdaten teilst. Keine persönlichen Daten — nur die Statistiken, die wir brauchen, um die App für alle besser zu machen.';
-
-  @override
   String get betaInfoDevice => 'Gerätemodell und OS-Version';
 
   @override
@@ -874,10 +870,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Crowd verbessern helfen?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Dein Telefon sendet uns anonyme Infos, wenn etwas schiefgeht, und welche Funktionen du nutzt — damit wir Probleme beheben und die Lichter besser zur Musik passen. Wir hören nie dein Audio und wissen nie, wer du bist.';
-
-  @override
   String get betaConfirmDisableTitle => 'Teilen beenden?';
 
   @override
@@ -898,7 +890,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get betaPointData => 'Nutzungsdaten verbessern die Erkennung';
 
   @override
-  String get betaPointPrivate => 'Nie dein Audio, Name oder Standort';
+  String get betaPointPrivate => 'Ton wird nie aufgenommen';
 
   @override
   String get netWifiImprove =>
@@ -1114,25 +1106,21 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Nach jeder Show schickt uns dein Handy einen kurzen, anonymen Bericht, wie die Lichter liefen.';
+      'Teile Absturzberichte, Daten zur Lichtshow und App-Nutzung, dein Handymodell und deinen ungefähren Standort. So können wir Fehler beheben und das Licht besser an die Musik anpassen.';
 
   @override
-  String get settingsBetaGet => 'Wir erhalten';
+  String get settingsBetaNote =>
+      'Ton wird nie aufgenommen. Die Daten werden unter einer zufälligen ID gespeichert, nicht unter deinem Namen. Du kannst das jederzeit ausschalten.';
 
   @override
-  String get settingsBetaGetList =>
-      'Licht und Beat\nFehler und Nutzung\nHandy und System';
+  String get settingsSectionShow => 'Lichtshow';
 
   @override
-  String get settingsBetaNever => 'Niemals';
-
-  @override
-  String get settingsBetaNeverList =>
-      'Dein Ton\nDein Name\nDein genauer Standort';
+  String get settingsSectionGeneral => 'Allgemein';
 
   @override
   String get settingsDeleteBody =>
-      'Löscht dauerhaft anonyme Sitzungs- und Absturzberichte dieses Geräts und beendet das Teilen.';
+      'Löscht dauerhaft die Sitzungs- und Absturzberichte dieses Geräts und beendet das Teilen.';
 
   @override
   String get settingsDeleteConfirmCta => 'Endgültig löschen';

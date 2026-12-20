@@ -62,10 +62,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get betaTitle => 'Pridruži se beta programu';
 
   @override
-  String get betaBody =>
-      'Pomagaj nam izboljšati Crowd z deljenjem anonimnih podatkov o napravi in zmogljivosti. Brez osebnih podatkov — le statistika, ki jo potrebujemo, da bo aplikacija boljša za vse.';
-
-  @override
   String get betaInfoDevice => 'Model naprave in različica OS';
 
   @override
@@ -864,10 +860,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Pomagaš izboljšati Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Tvoj telefon nam bo poslal anonimne podatke, kadar gre kaj narobe, in katere funkcije uporabljaš — da lahko odpravimo napake in izboljšamo, kako luči sledijo glasbi. Nikoli ne slišimo tvojega zvoka in ne vemo, kdo si.';
-
-  @override
   String get betaConfirmDisableTitle => 'Nehaš deliti?';
 
   @override
@@ -888,7 +880,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get betaPointData => 'Statistika izboljša zaznavanje ritma';
 
   @override
-  String get betaPointPrivate => 'Nikoli tvoj zvok, ime ali lokacija';
+  String get betaPointPrivate => 'Zvoka nikoli ne snemamo';
 
   @override
   String get netWifiImprove =>
@@ -1099,25 +1091,21 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Po vsakem šovu nam telefon pošlje kratko, anonimno poročilo o tem, kako so delovale luči.';
+      'Deli poročila o napakah, podatke o svetlobnem šovu in uporabi aplikacije, model telefona in približno lokacijo. Tako lažje odpravimo napake in luči bolje uskladimo z glasbo.';
 
   @override
-  String get settingsBetaGet => 'Dobimo';
+  String get settingsBetaNote =>
+      'Zvoka nikoli ne snemamo. Podatki so shranjeni pod naključno oznako, ne pod tvojim imenom. Izklopiš lahko kadar koli.';
 
   @override
-  String get settingsBetaGetList =>
-      'Luči in ritem\nNapake in uporaba\nTelefon in sistem';
+  String get settingsSectionShow => 'Svetlobni šov';
 
   @override
-  String get settingsBetaNever => 'Nikoli';
-
-  @override
-  String get settingsBetaNeverList =>
-      'Tvoj zvok\nTvoje ime\nTvoja točna lokacija';
+  String get settingsSectionGeneral => 'Splošno';
 
   @override
   String get settingsDeleteBody =>
-      'Trajno izbriše anonimne dnevnike sej in sesutij, povezane s tem telefonom, ter izklopi deljenje.';
+      'Trajno izbriše dnevnike sej in sesutij, povezane s tem telefonom, ter izklopi deljenje.';
 
   @override
   String get settingsDeleteConfirmCta => 'Trajno izbriši';

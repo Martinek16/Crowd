@@ -62,10 +62,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get betaTitle => 'Participe do programa beta';
 
   @override
-  String get betaBody =>
-      'Ajude-nos a melhorar o Crowd compartilhando dados anônimos do dispositivo e de desempenho. Sem informações pessoais — apenas as estatísticas necessárias para tornar o app melhor para todos.';
-
-  @override
   String get betaInfoDevice => 'Modelo do dispositivo e versão do SO';
 
   @override
@@ -871,10 +867,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Ajudar a melhorar o Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'O teu telemóvel enviará informação anónima quando algo corre mal e que funções usas — para corrigirmos problemas e fazer as luzes acompanharem melhor a música. Nunca ouvimos o teu áudio nem sabemos quem és.';
-
-  @override
   String get betaConfirmDisableTitle => 'Parar de partilhar?';
 
   @override
@@ -895,7 +887,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get betaPointData => 'O uso melhora a deteção do ritmo';
 
   @override
-  String get betaPointPrivate => 'Nunca o teu áudio, nome ou localização';
+  String get betaPointPrivate => 'O som nunca é gravado';
 
   @override
   String get netWifiImprove =>
@@ -1109,25 +1101,21 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Depois de cada show, o teu telemóvel envia-nos um relatório curto e anónimo sobre como as luzes funcionaram.';
+      'Partilha relatórios de falhas, dados do espetáculo de luzes e da utilização da app, o modelo do telemóvel e a tua localização aproximada. Isto ajuda-nos a corrigir erros e a ajustar melhor as luzes à música.';
 
   @override
-  String get settingsBetaGet => 'Recebemos';
+  String get settingsBetaNote =>
+      'O som nunca é gravado. Os dados são guardados com um ID aleatório, não com o teu nome. Podes desativar a qualquer momento.';
 
   @override
-  String get settingsBetaGetList =>
-      'Luzes e ritmo\nFalhas e utilização\nTelemóvel e sistema';
+  String get settingsSectionShow => 'Espetáculo de luzes';
 
   @override
-  String get settingsBetaNever => 'Nunca';
-
-  @override
-  String get settingsBetaNeverList =>
-      'O teu som\nO teu nome\nA tua localização exata';
+  String get settingsSectionGeneral => 'Geral';
 
   @override
   String get settingsDeleteBody =>
-      'Elimina permanentemente os registos anónimos de sessão e falhas associados a este telemóvel e desativa a partilha.';
+      'Elimina permanentemente os registos de sessão e falhas associados a este telemóvel e desativa a partilha.';
 
   @override
   String get settingsDeleteConfirmCta => 'Eliminar permanentemente';

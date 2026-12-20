@@ -214,12 +214,6 @@ abstract class AppLocalizations {
   /// **'Join the Beta Programme'**
   String get betaTitle;
 
-  /// No description provided for @betaBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Help us improve Crowd by sharing anonymous device and performance data. No personal info — just the stats we need to make the app better for everyone.'**
-  String get betaBody;
-
   /// No description provided for @betaInfoDevice.
   ///
   /// In en, this message translates to:
@@ -1684,12 +1678,6 @@ abstract class AppLocalizations {
   /// **'Help improve Crowd?'**
   String get betaConfirmEnableTitle;
 
-  /// No description provided for @betaConfirmEnableBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Your phone will send us anonymous info when something goes wrong and which features you use — so we can fix problems and make the lights follow the music better. We never hear your audio and never know who you are.'**
-  String get betaConfirmEnableBody;
-
   /// No description provided for @betaConfirmDisableTitle.
   ///
   /// In en, this message translates to:
@@ -1720,7 +1708,7 @@ abstract class AppLocalizations {
   /// **'You\'re testing an early version — and helping shape it'**
   String get betaPointHelp;
 
-  /// Beta explainer bullet: what beta stores (anonymous crash and usage data).
+  /// Beta explainer bullet: what beta stores (crash and usage data).
   ///
   /// In en, this message translates to:
   /// **'Usage stats sharpen beat detection'**
@@ -1729,7 +1717,7 @@ abstract class AppLocalizations {
   /// Beta explainer bullet: what beta never collects (your audio or identity).
   ///
   /// In en, this message translates to:
-  /// **'Never your audio, name or location'**
+  /// **'Sound is never recorded'**
   String get betaPointPrivate;
 
   /// Tip shown for the Wi-Fi tier in the connection info sheet
@@ -2125,37 +2113,31 @@ abstract class AppLocalizations {
   /// No description provided for @settingsBetaBody.
   ///
   /// In en, this message translates to:
-  /// **'After each show your phone sends us a short, anonymous report on how the lights worked.'**
+  /// **'Share crash reports, light show data, app usage, your phone model and approximate location. This helps us fix bugs and match the lights to the music.'**
   String get settingsBetaBody;
 
-  /// No description provided for @settingsBetaGet.
+  /// No description provided for @settingsBetaNote.
   ///
   /// In en, this message translates to:
-  /// **'We get'**
-  String get settingsBetaGet;
+  /// **'Sound is never recorded. The data is stored under a random ID, not your name. You can turn this off at any time.'**
+  String get settingsBetaNote;
 
-  /// No description provided for @settingsBetaGetList.
+  /// No description provided for @settingsSectionShow.
   ///
   /// In en, this message translates to:
-  /// **'Lights and beat\nCrashes and use\nPhone and system'**
-  String get settingsBetaGetList;
+  /// **'Light show'**
+  String get settingsSectionShow;
 
-  /// No description provided for @settingsBetaNever.
+  /// No description provided for @settingsSectionGeneral.
   ///
   /// In en, this message translates to:
-  /// **'Never'**
-  String get settingsBetaNever;
-
-  /// No description provided for @settingsBetaNeverList.
-  ///
-  /// In en, this message translates to:
-  /// **'Your sound\nYour name\nYour exact location'**
-  String get settingsBetaNeverList;
+  /// **'General'**
+  String get settingsSectionGeneral;
 
   /// No description provided for @settingsDeleteBody.
   ///
   /// In en, this message translates to:
-  /// **'Permanently deletes anonymous session and crash logs linked to this phone and turns off sharing.'**
+  /// **'Permanently deletes the session and crash logs linked to this phone and turns off sharing.'**
   String get settingsDeleteBody;
 
   /// No description provided for @settingsDeleteConfirmCta.
