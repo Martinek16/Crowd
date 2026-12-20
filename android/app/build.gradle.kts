@@ -340,5 +340,6 @@ afterEvaluate {
 // choice is exactly the class of bug that never shows up in a Dart test.
 // Run: ./gradlew :app:testDebugUnitTest
 dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     testImplementation("junit:junit:4.13.2")
 }

@@ -17,6 +17,7 @@ import 'device_threshold_normalizer.dart';
 import 'half_tempo_guard.dart';
 import 'attack_detector.dart';
 import 'beat_explanation.dart';
+import 'beat_this_live_tracker.dart';
 import 'pulse_periodicity.dart';
 import 'tempo_consensus.dart';
 import 'tempo_support_gate.dart';
@@ -893,6 +894,9 @@ class AudioAnalyzer {
   /// Exposed for telemetry/diagnostics.
   final HalfTempoGuard halfTempoGuard = HalfTempoGuard();
 
+  /// On-device Beat This! Live (INT8 ONNX, issue-140, dark `btl_tempo_src`).
+  final BeatThisLiveTracker btlTracker = BeatThisLiveTracker();
+
   // ── §6.5: the explanatory measure as a tempo source ──────────────────────
   //
   // The measure estimates the period FROM THE EVENTS. A pinned cell, a
@@ -1423,6 +1427,7 @@ class AudioAnalyzer {
       rangeFold.reset();
       // issue-115: nor may the last song's tempo hold back the next one's.
       supportGate.reset();
+      btlTracker.reset();
     }
 
     _bexFrames++;
@@ -1681,9 +1686,27 @@ class AudioAnalyzer {
       rangeFold.reset(); // the octave memory must not outlive an htg episode
     }
 
+    // issue-140 (dark btl_tempo_src): Beat This! Live (INT8 ONNX) overrides
+    // tempo and phase when fresh and confident. Bit-exact when off or absent.
+    btlTracker.onFrame(
+      nowMs: features.timestamp.toDouble(),
+      btlBpm: features.btlBpm,
+      btlConf: features.btlConf,
+      btlBeatAgeMs: features.btlBeatAgeMs,
+      btlDownAgeMs: features.btlDownAgeMs,
+      btlRunMs: features.btlRunMs,
+    );
+    if (btlTracker.active) {
+      effectiveBpm = btlTracker.bpm;
+      if (btlTracker.conf > effectiveConf) {
+        effectiveConf = btlTracker.conf;
+      }
+    }
+
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
-    var effectivePhase =
-        features.nativeBeatPhase ?? _beatDetector.beatPhase;
+    var effectivePhase = btlTracker.active
+        ? btlTracker.phase
+        : (features.nativeBeatPhase ?? _beatDetector.beatPhase);
 
     // ── Phase-crossing beat detection ──────────────────────────────────────────
     // When BPM is established, derive isBeat from the phase oscillator crossing 0
@@ -2522,6 +2545,7 @@ class AudioAnalyzer {
     jumpHold.applyRemoteConfig(cfg);
     rangeFold.applyRemoteConfig(cfg);
     supportGate.applyRemoteConfig(cfg);
+    btlTracker.applyRemoteConfig(cfg);
     _bpHold.applyRemoteConfig(cfg);
     final bexSrc = (cfg['bex_tempo_src'] as num?)?.toDouble();
     if (bexSrc != null) _bexTempoSrc = bexSrc >= 0.5;
@@ -2572,6 +2596,7 @@ class AudioAnalyzer {
     jumpHold.reset();
     rangeFold.reset();
     supportGate.reset();
+    btlTracker.reset();
     _period.reset();
     _periodNextMs = -1;
     _periodBpm = 0;

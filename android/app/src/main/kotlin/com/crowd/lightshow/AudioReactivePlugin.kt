@@ -369,6 +369,28 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var captureLatHead = 0
     private var captureLatCount = 0
 
+    // Dark launch (issue-140, native_btl_enabled): on-device Beat This! Live
+    // (INT8 ONNX). Decoupled behind BtlEngine so tools/jvm-harness compiles
+    // without onnxruntime-android.
+    data class BtlSnapshot(
+        val bpm: Double,
+        val conf: Double,
+        val lastBeatMs: Double,
+        val lastDownbeatMs: Double,
+        val runMs: Double
+    )
+
+    interface BtlEngine {
+        fun setEnabled(on: Boolean)
+        fun pushPcm(samples: FloatArray, count: Int, sampleRate: Int, nowMs: Long)
+        fun snapshot(nowMs: Long): BtlSnapshot?
+        fun reset()
+        fun release()
+    }
+
+    @Volatile private var btlEnabled = false
+    private var btlEngine: BtlEngine? = null
+
     // ─── Per-bin adaptive whitening (PPK-style peak tracking) ────────────────
     // Each bin is normalized by its own slowly-decaying peak so a loud
     // sustained pad/bassline cannot mask kick transients in the OSF diff.
@@ -433,6 +455,12 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
+        btlEngine = try {
+            val cls = Class.forName("com.crowd.lightshow.BeatThisLiveEngine")
+            cls.getConstructor(Context::class.java).newInstance(binding.applicationContext) as? BtlEngine
+        } catch (_: Throwable) {
+            null
+        }
         methodChannel = MethodChannel(binding.binaryMessenger, "crowd/audio_reactive")
         eventChannel = EventChannel(binding.binaryMessenger, "crowd/audio_reactive_stream")
 
@@ -442,6 +470,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         stopEncoding()
+        btlEngine?.release()
+        btlEngine = null
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
     }
@@ -586,6 +616,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         (args["native_mic_src"]              as? Number)?.let { micSrcPref = it.toInt().coerceIn(0, 3) }
         (args["native_pcm_float"]            as? Number)?.let { pcmFloatPref = it.toFloat() >= 0.5f }
         (args["native_ts_lpf_enabled"]       as? Number)?.let { tsLpfEnabled = it.toFloat() >= 0.5f }
+        (args["native_btl_enabled"]          as? Number)?.let {
+            btlEnabled = it.toFloat() >= 0.5f
+            btlEngine?.setEnabled(btlEnabled)
+        }
         (args["native_mic_field_dim"]        as? Number)?.let {
             micFieldDim = it.toFloat().coerceIn(-1f, 1f)
             applyMicFieldDimension()
@@ -1020,6 +1054,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         captureLatHead = 0
         captureLatCount = 0
         prevTsLpfEnabled = false
+        btlEngine?.reset()
         whiteningPeaks.fill(0f)
         adaptiveOsfRing.fill(0f)
         adaptiveOsfHead = 0
@@ -1325,6 +1360,9 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             }
 
             audioTrace?.write(dspSamples, readSize, nowMs, captureLatencyMs)
+            if (file == null && btlEnabled) {
+                btlEngine?.pushPcm(dspSamples, readSize, sampleRate, nowMs)
+            }
             processFrame(dspSamples, readSize, nowMs, startDsp)
         }
         audioTrace?.close()
@@ -1492,32 +1530,41 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // Dart side (arbiter falls back to its local freshness heuristic).
         tempoStale: Boolean? = null,
     ) {
-        val event = mapOf(
-            "type" to "features",
-            "t" to t,
-            "env" to env,
-            "onset" to onset,
-            "bands" to bands.toList(),
-            "rms" to rms,
-            "peak" to peak,
-            "spectralCentroid" to spectralCentroid,
-            "spectralFlux" to spectralFlux,
-            "nativeTempoBpm" to tempoBpm,
-            "nativeTempoConf" to tempoConf,
-            "nativeBeatPhase" to beatPhase,
-            "nativeIsBeat" to isBeatNative,
-            "nativeOsf" to osfValue,
-            "nativeSalience" to salience,
-            "bassRaw" to bassRaw,
-            "nativeTempoStale" to tempoStale,
-            // The PLL's own tempo — never published before 2026-09-26; nbpm is
-            // the bank winner, which the PLL follows only at conf > 0.3.
-            "pllBpm" to (if (pllPeriodMs > 0f) 60000f / pllPeriodMs else 0f),
-            // The bank's raw winner and confidence this hop (nb_v2 telemetry,
-            // v1 or v2 whichever runs); nativeTempoBpm is the smoothed output.
-            "bankBpm" to bankBpm,
-            "bankConf" to bankConf,
-        )
+        val event = HashMap<String, Any?>(28)
+        event["type"] = "features"
+        event["t"] = t
+        event["env"] = env
+        event["onset"] = onset
+        event["bands"] = bands.toList()
+        event["rms"] = rms
+        event["peak"] = peak
+        event["spectralCentroid"] = spectralCentroid
+        event["spectralFlux"] = spectralFlux
+        event["nativeTempoBpm"] = tempoBpm
+        event["nativeTempoConf"] = tempoConf
+        event["nativeBeatPhase"] = beatPhase
+        event["nativeIsBeat"] = isBeatNative
+        event["nativeOsf"] = osfValue
+        event["nativeSalience"] = salience
+        event["bassRaw"] = bassRaw
+        event["nativeTempoStale"] = tempoStale
+        // The PLL's own tempo — never published before 2026-09-26; nbpm is
+        // the bank winner, which the PLL follows only at conf > 0.3.
+        event["pllBpm"] = if (pllPeriodMs > 0f) 60000f / pllPeriodMs else 0f
+        // The bank's raw winner and confidence this hop (nb_v2 telemetry,
+        // v1 or v2 whichever runs); nativeTempoBpm is the smoothed output.
+        event["bankBpm"] = bankBpm
+        event["bankConf"] = bankConf
+        if (fileSink == null && btlEnabled) {
+            val snap = btlEngine?.snapshot(t)
+            if (snap != null) {
+                event["btlBpm"] = snap.bpm
+                event["btlConf"] = snap.conf
+                event["btlBeatAgeMs"] = if (snap.lastBeatMs > 0.0) (t.toDouble() - snap.lastBeatMs) else -1.0
+                event["btlDownAgeMs"] = if (snap.lastDownbeatMs > 0.0) (t.toDouble() - snap.lastDownbeatMs) else -1.0
+                event["btlRunMs"] = snap.runMs
+            }
+        }
         val sink = fileSink
         if (sink != null) {
             // The SAME map, serialised. Not a second construction of it: a

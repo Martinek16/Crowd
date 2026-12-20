@@ -68,6 +68,13 @@ the previous one:
       has had two at least once since adoption; the held value follows its backers. Adopted after
       `tsg_grace_ms` without that backing or at `tsg_max_hold_ms`. Skipped while htg is folded;
       reset on a track-gap flush. Bit-exact when off.
+   11. **`btl_tempo_src` + `native_btl_enabled`** (`BeatThisLiveTracker`, issue-140, dark) —
+      on-device Beat This! Live (INT8 ONNX, `assets/models/beat_this_live_int8.onnx`, 3.3 MB,
+      MIT) running on Android (`BeatThisLiveEngine.kt`, `onnxruntime-android`) and iOS
+      (`BeatThisLiveEngine` in `AudioReactivePlugin.swift`, `onnxruntime-objc`) every 240 ms over
+      a 5 s Slaney log-mel window. Lazy-loaded only when `native_btl_enabled = 1` (0 RAM/CPU when
+      off). With `btl_tempo_src = 1`, overrides `effectiveBpm`, `effectiveConf`, and
+      `effectivePhase` in `AudioAnalyzer` while preserving Crowd's `PulseState` (`NO PULSE`) gate.
 
 The **phase** does not come from this chain: it is the native PLL phase (`aa_unified_clock`
 is off), and the PLL runs at the *bank's* tempo. BarCadence therefore picks its own phase

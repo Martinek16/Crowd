@@ -86,6 +86,13 @@ class AudioFeatures {
   /// heuristic.
   final bool? nativeTempoStale;
 
+  // ── Beat This! Live (INT8 ONNX, issue-140, dark native_btl_enabled) ──────
+  final double? btlBpm;
+  final double? btlConf;
+  final double? btlBeatAgeMs;
+  final double? btlDownAgeMs;
+  final double? btlRunMs;
+
   const AudioFeatures({
     required this.env,
     required this.onset,
@@ -106,6 +113,11 @@ class AudioFeatures {
     this.nativeBankBpm,
     this.nativeBankConf,
     this.nativeTempoStale,
+    this.btlBpm,
+    this.btlConf,
+    this.btlBeatAgeMs,
+    this.btlDownAgeMs,
+    this.btlRunMs,
   });
 
   factory AudioFeatures.fromMap(Map<dynamic, dynamic> map) {
@@ -129,6 +141,11 @@ class AudioFeatures {
       nativeBankBpm: (map['bankBpm'] as num?)?.toDouble(),
       nativeBankConf: (map['bankConf'] as num?)?.toDouble(),
       nativeTempoStale: map['nativeTempoStale'] as bool?,
+      btlBpm: (map['btlBpm'] as num?)?.toDouble(),
+      btlConf: (map['btlConf'] as num?)?.toDouble(),
+      btlBeatAgeMs: (map['btlBeatAgeMs'] as num?)?.toDouble(),
+      btlDownAgeMs: (map['btlDownAgeMs'] as num?)?.toDouble(),
+      btlRunMs: (map['btlRunMs'] as num?)?.toDouble(),
     );
   }
 

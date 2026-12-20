@@ -14,7 +14,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In iOS, build-name is used as CFBundleShortVersionString while build-number is used as CFBundleVersion.
 # Read more about iOS versioning at
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
-version: 1.0.0+168
+version: 1.0.0+169
 
 environment:
   sdk: ^3.10.7
@@ -117,6 +117,7 @@ flutter:
     - assets/icons/crowd_mark_1024.png
     - assets/licenses/OFL.txt
     - assets/dsp_config_default.json
+    - assets/models/beat_this_live_int8.onnx
 
   # Bundled variable fonts — shipped in-app so text renders in its final
   # typeface on the very first frame (no runtime download, no reflow/flicker).

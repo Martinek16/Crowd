@@ -2,6 +2,7 @@ import Flutter
 import UIKit
 import AVFoundation
 import Accelerate
+import onnxruntime_objc
 
 public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     private var eventSink: FlutterEventSink?
@@ -186,6 +187,9 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     // on the setConfig-triggered restart.
     private var inputGainCfg: Float = -1
 
+    // Dark launch (issue-140, native_btl_enabled): on-device Beat This! Live (INT8 ONNX).
+    private let btlEngine = BeatThisLiveEngine()
+
     // Adaptive direct-onset threshold (Android parity, recomputeAdaptiveOsfThresh).
     // Hardware AGC at max speaker volume squashes OSF dynamics: normalized peaks
     // land at 0.5–0.65 and the fixed threshold misses every beat. Track ~4 s of
@@ -362,6 +366,9 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if let v = num("native_octave_sticky_frames") { octaveStickyFrames = min(max(Int(v.rounded()), 1), 1000) }
         if let v = num("native_reblend_conf")         { reblendConfThresh = Float(min(max(v, 0.05), 0.60)) }
         if let v = num("native_input_gain")           { inputGainCfg = Float(min(max(v, -1.0), 1.0)) }
+        if let v = num("native_btl_enabled") {
+            btlEngine.setEnabled(v >= 0.5)
+        }
     }
 
     private func getPlatformInfo() -> [String: Any] {
@@ -461,6 +468,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         audioEngine.inputNode.removeTap(onBus: 0)
         audioEngine.stop()
         isRunning = false
+        btlEngine.reset()
     }
 
     private func restartAudio() {
@@ -619,6 +627,10 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         let frames = Int(buffer.frameLength)
         guard frames > 0 else { return }
         let ptr = channelData[0]
+
+        if btlEngine.isEnabled {
+            btlEngine.pushPcm(samples: ptr, count: frames, sampleRate: currentSampleRate, nowMs: callbackStart * 1000.0)
+        }
 
         let hopSec = Double(fftSize) / max(currentSampleRate, 8000.0)
         let pendingHops = (pcmHopPos + frames) / fftSize
@@ -1289,6 +1301,14 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if let tempoStale = tempoStale {
             event["nativeTempoStale"] = tempoStale
         }
+        if btlEngine.isEnabled, let snap = btlEngine.snapshot() {
+            let nowMs = now * 1000.0
+            event["btlBpm"] = snap.bpm
+            event["btlConf"] = snap.conf
+            event["btlBeatAgeMs"] = snap.lastBeatMs > 0 ? (nowMs - snap.lastBeatMs) : -1.0
+            event["btlDownAgeMs"] = snap.lastDownbeatMs > 0 ? (nowMs - snap.lastDownbeatMs) : -1.0
+            event["btlRunMs"] = snap.runMs
+        }
 
         DispatchQueue.main.async {
             self.eventSink?(event)
@@ -1317,5 +1337,429 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         DispatchQueue.main.async {
             self.eventSink?(event)
         }
+    }
+}
+
+// MARK: - Beat This! Live (INT8 ONNX, issue-140)
+
+private struct BtlSnapshot {
+    let bpm: Double
+    let conf: Double
+    let lastBeatMs: Double
+    let lastDownbeatMs: Double
+    let runMs: Double
+}
+
+/// On-device Beat This! Live (INT8 ONNX) engine for iOS.
+/// Loaded lazily ONLY when `native_btl_enabled >= 0.5`. Uses Accelerate vDSP
+/// for 1024-pt STFT + 128-bin Slaney log-mel (`22.05 kHz`, `hop=441`,
+/// `log1p(1000 * x)`) and runs ONNX inference every 240 ms on a serial queue.
+private final class BeatThisLiveEngine {
+    private static let assetPath = "assets/models/beat_this_live_int8.onnx"
+    private static let targetSr: Double = 22050.0
+    private static let nFft = 1024
+    private static let log2n: vDSP_Length = 10
+    private static let nBins = 513 // nFft / 2 + 1
+    private static let hop = 441
+    private static let nMels = 128
+    private static let winFrames = 250
+    private static let stepFrames = 12 // 240 ms
+    // vDSP_fft_zrip produces 2x DFT; torchaudio normalized="frame_length" divides by sqrt(1024)=32.
+    private static let normScale: Float = 1.0 / 64.0
+    private static let sclmThresh: Float = 1.0
+    private static let sclmCooldown = 5
+
+    private let queue = DispatchQueue(label: "com.crowd.btl", qos: .userInitiated)
+    private let stateLock = NSLock()
+    private var enabled = false
+    private var busy = false
+    private var loadFailed = false
+    private var resetGen: UInt64 = 0
+    private var ortEnv: ORTEnv?
+    private var ortSession: ORTSession?
+    private var lastSnap: BtlSnapshot?
+
+    var isEnabled: Bool {
+        stateLock.lock()
+        let v = enabled
+        stateLock.unlock()
+        return v
+    }
+
+    // Audio-thread resampler + STFT + mel ring (pre-allocated, zero hot-path allocs).
+    private var lpState: Double = 0.0
+    private var resamplePos: Double = 0.0
+    private var prevSample: Float = 0.0
+    private var pcmRing = [Float](repeating: 0, count: nFft)
+    private var pcmHead = 0
+    private var pcmFill = 0
+    private var hopAccum = 0
+
+    private let fftSetup: FFTSetup?
+    private var hann = [Float](repeating: 0, count: nFft)
+    private var windowed = [Float](repeating: 0, count: nFft)
+    private var splitReal = [Float](repeating: 0, count: nFft / 2)
+    private var splitImag = [Float](repeating: 0, count: nFft / 2)
+    private var mag = [Float](repeating: 0, count: nBins)
+
+    private var melStart = [Int](repeating: 0, count: nMels)
+    private var melEnd = [Int](repeating: 0, count: nMels)
+    private var melWeights = [[Float]](repeating: [], count: nMels)
+
+    private var melRing = [Float](repeating: 0, count: winFrames * nMels)
+    private var melHead = 0
+    private var melCount = 0
+    private var framesSinceRun = 0
+    private var workerInput = [Float](repeating: 0, count: winFrames * nMels)
+
+    init() {
+        fftSetup = vDSP_create_fftsetup(Self.log2n, FFTRadix(kFFTRadix2))
+        for i in 0 ..< Self.nFft {
+            hann[i] = Float(0.5 * (1.0 - cos(2.0 * Double.pi * Double(i) / Double(Self.nFft))))
+        }
+        buildSlaneyFilterbank()
+    }
+
+    deinit {
+        if let setup = fftSetup {
+            vDSP_destroy_fftsetup(setup)
+        }
+    }
+
+    private static func hzToMelSlaney(_ f: Double) -> Double {
+        let fSp = 200.0 / 3.0
+        let minLogHz = 1000.0
+        let minLogMel = minLogHz / fSp
+        let logStep = log(6.4) / 27.0
+        return f >= minLogHz ? minLogMel + log(f / minLogHz) / logStep : f / fSp
+    }
+
+    private static func melToHzSlaney(_ m: Double) -> Double {
+        let fSp = 200.0 / 3.0
+        let minLogHz = 1000.0
+        let minLogMel = minLogHz / fSp
+        let logStep = log(6.4) / 27.0
+        return m >= minLogMel ? minLogHz * exp(logStep * (m - minLogMel)) : fSp * m
+    }
+
+    private func buildSlaneyFilterbank() {
+        let mMin = Self.hzToMelSlaney(30.0)
+        let mMax = Self.hzToMelSlaney(11000.0)
+        var fPts = [Double](repeating: 0, count: Self.nMels + 2)
+        for i in 0 ..< (Self.nMels + 2) {
+            fPts[i] = Self.melToHzSlaney(mMin + (mMax - mMin) * Double(i) / Double(Self.nMels + 1))
+        }
+        let binHz = Self.targetSr / Double(Self.nFft)
+        for m in 0 ..< Self.nMels {
+            let fLeft = fPts[m]
+            let fCenter = fPts[m + 1]
+            let fRight = fPts[m + 2]
+            let dLeft = max(1e-9, fCenter - fLeft)
+            let dRight = max(1e-9, fRight - fCenter)
+            var s = Self.nBins
+            var e = 0
+            var tmp = [Float](repeating: 0, count: Self.nBins)
+            for k in 0 ..< Self.nBins {
+                let freq = Double(k) * binHz
+                let up = (freq - fLeft) / dLeft
+                let down = (fRight - freq) / dRight
+                let w = Float(max(0.0, min(up, down)))
+                if w > 0 {
+                    if k < s { s = k }
+                    if k + 1 > e { e = k + 1 }
+                    tmp[k] = w
+                }
+            }
+            if e > s {
+                melStart[m] = s
+                melEnd[m] = e
+                melWeights[m] = Array(tmp[s ..< e])
+            }
+        }
+    }
+
+    func setEnabled(_ on: Bool) {
+        stateLock.lock()
+        let changed = (enabled != on)
+        enabled = on
+        let needLoad = on && ortSession == nil && !loadFailed
+        stateLock.unlock()
+        if changed && needLoad {
+            queue.async { [weak self] in self?.ensureLoaded() }
+        }
+    }
+
+    private func ensureLoaded() {
+        stateLock.lock()
+        let already = (ortSession != nil || loadFailed)
+        stateLock.unlock()
+        if already { return }
+
+        do {
+            let key = FlutterDartProject.lookupKey(forAsset: Self.assetPath)
+            guard let modelPath = Bundle.main.path(forResource: key, ofType: nil) else {
+                stateLock.lock(); loadFailed = true; stateLock.unlock()
+                return
+            }
+            let env = try ORTEnv(loggingLevel: .warning)
+            let opts = try ORTSessionOptions()
+            try opts.setIntraOpNumThreads(2)
+            let session = try ORTSession(env: env, modelPath: modelPath, sessionOptions: opts)
+            stateLock.lock()
+            ortEnv = env
+            ortSession = session
+            stateLock.unlock()
+        } catch {
+            stateLock.lock(); loadFailed = true; stateLock.unlock()
+        }
+    }
+
+    func pushPcm(samples: UnsafePointer<Float>, count: Int, sampleRate: Double, nowMs: Double) {
+        guard count > 0, sampleRate > 0 else { return }
+        let ratio = sampleRate / Self.targetSr
+        let msPerSample = 1000.0 / sampleRate
+        let alpha: Double = sampleRate > 25000.0 ? 0.72 : 1.0
+
+        for i in 0 ..< count {
+            let raw = Double(samples[i])
+            lpState += alpha * (raw - lpState)
+            let cur = Float(lpState)
+            let sampleNowMs = nowMs - Double(count - 1 - i) * msPerSample
+
+            while resamplePos < 1.0 {
+                let frac = Float(resamplePos)
+                let interp = prevSample + frac * (cur - prevSample)
+                push22kSample(interp, nowMs: sampleNowMs)
+                resamplePos += ratio
+            }
+            resamplePos -= 1.0
+            prevSample = cur
+        }
+    }
+
+    private func push22kSample(_ s: Float, nowMs: Double) {
+        pcmRing[pcmHead] = s
+        pcmHead = (pcmHead + 1) & (Self.nFft - 1)
+        if pcmFill < Self.nFft {
+            pcmFill += 1
+            if pcmFill == Self.nFft {
+                hopAccum = Self.hop
+            } else {
+                return
+            }
+        } else {
+            hopAccum += 1
+        }
+        if hopAccum >= Self.hop {
+            hopAccum -= Self.hop
+            computeMelFrame()
+            framesSinceRun += 1
+            if framesSinceRun >= Self.stepFrames {
+                stateLock.lock()
+                let canRun = (ortSession != nil && !busy)
+                let gen = resetGen
+                if canRun { busy = true }
+                stateLock.unlock()
+                if canRun {
+                    framesSinceRun = 0
+                    dispatchInference(windowEndMs: nowMs, gen: gen)
+                }
+            }
+        }
+    }
+
+    private func computeMelFrame() {
+        guard let setup = fftSetup else { return }
+        let mask = Self.nFft - 1
+        for i in 0 ..< Self.nFft {
+            windowed[i] = pcmRing[(pcmHead + i) & mask] * hann[i]
+        }
+        let half = Self.nFft / 2
+        splitReal.withUnsafeMutableBufferPointer { rBuf in
+            splitImag.withUnsafeMutableBufferPointer { iBuf in
+                var split = DSPSplitComplex(realp: rBuf.baseAddress!, imagp: iBuf.baseAddress!)
+                windowed.withUnsafeBufferPointer { wBuf in
+                    wBuf.baseAddress!.withMemoryRebound(to: DSPComplex.self, capacity: half) { cPtr in
+                        vDSP_ctoz(cPtr, 2, &split, 1, vDSP_Length(half))
+                    }
+                }
+                vDSP_fft_zrip(setup, &split, 1, Self.log2n, FFTDirection(FFT_FORWARD))
+                mag[0] = abs(rBuf[0]) * Self.normScale
+                mag[half] = abs(iBuf[0]) * Self.normScale
+                for k in 1 ..< half {
+                    let re = rBuf[k]
+                    let im = iBuf[k]
+                    mag[k] = sqrt(re * re + im * im) * Self.normScale
+                }
+            }
+        }
+
+        let rowOff = melHead * Self.nMels
+        for m in 0 ..< Self.nMels {
+            let s = melStart[m]
+            let e = melEnd[m]
+            let w = melWeights[m]
+            var acc: Float = 0
+            var j = 0
+            var k = s
+            while k < e {
+                acc += mag[k] * w[j]
+                k += 1
+                j += 1
+            }
+            melRing[rowOff + m] = Float(log(1.0 + 1000.0 * Double(acc)))
+        }
+        melHead = (melHead + 1) % Self.winFrames
+        if melCount < Self.winFrames { melCount += 1 }
+    }
+
+    private func dispatchInference(windowEndMs: Double, gen: UInt64) {
+        let padFrames = Self.winFrames - melCount
+        if padFrames > 0 {
+            for i in 0 ..< (padFrames * Self.nMels) { workerInput[i] = 0 }
+        }
+        let oldest = melCount < Self.winFrames ? 0 : melHead
+        for i in 0 ..< melCount {
+            let srcRow = (oldest + i) % Self.winFrames
+            let dstRow = padFrames + i
+            let srcStart = srcRow * Self.nMels
+            let dstStart = dstRow * Self.nMels
+            for m in 0 ..< Self.nMels {
+                workerInput[dstStart + m] = melRing[srcStart + m]
+            }
+        }
+        let inputCopy = workerInput
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            defer {
+                self.stateLock.lock()
+                self.busy = false
+                self.stateLock.unlock()
+            }
+            self.runInference(inputData: inputCopy, windowEndMs: windowEndMs, gen: gen)
+        }
+    }
+
+    private func runInference(inputData: [Float], windowEndMs: Double, gen: UInt64) {
+        stateLock.lock()
+        let session = ortSession
+        stateLock.unlock()
+        guard let session = session else { return }
+
+        let t0 = CACurrentMediaTime()
+        do {
+            let byteCount = inputData.count * MemoryLayout<Float>.size
+            let mutableData = NSMutableData(capacity: byteCount)!
+            inputData.withUnsafeBytes { raw in
+                if let base = raw.baseAddress {
+                    mutableData.append(base, length: byteCount)
+                }
+            }
+            let inputVal = try ORTValue(
+                tensorData: mutableData,
+                elementType: .float,
+                shape: [1, NSNumber(value: Self.winFrames), NSNumber(value: Self.nMels)]
+            )
+            let outputs = try session.run(
+                withInputs: ["mel": inputVal],
+                outputNames: Set(["beat", "downbeat"]),
+                runOptions: nil
+            )
+            guard let bVal = outputs["beat"], let dVal = outputs["downbeat"] else { return }
+            let bData = try bVal.tensorData()
+            let dData = try dVal.tensorData()
+            var beatArr = [Float](repeating: 0, count: Self.winFrames)
+            var downArr = [Float](repeating: 0, count: Self.winFrames)
+            let outBytes = Self.winFrames * MemoryLayout<Float>.size
+            if bData.length >= outBytes && dData.length >= outBytes {
+                bData.getBytes(&beatArr, length: outBytes)
+                dData.getBytes(&downArr, length: outBytes)
+                let runMs = (CACurrentMediaTime() - t0) * 1000.0
+                parseSclm(beat: beatArr, down: downArr, windowEndMs: windowEndMs, runMs: runMs, gen: gen)
+            }
+        } catch {
+            // Keep last valid snapshot on transient failure.
+        }
+    }
+
+    private func parseSclm(beat: [Float], down: [Float], windowEndMs: Double, runMs: Double, gen: UInt64) {
+        var beatTimes: [Double] = []
+        beatTimes.reserveCapacity(24)
+        var lastBeatIdx = -1000
+        var lastDownIdx = -1000
+        var lastDownMs = -1.0
+        var peakLogit: Float = -10.0
+
+        for t in 2 ..< Self.winFrames {
+            let cB = beat[t - 1]
+            if cB >= Self.sclmThresh && cB >= beat[t - 2] && cB >= beat[t] && (t - lastBeatIdx) >= Self.sclmCooldown {
+                let timeMs = windowEndMs + Double(t - (Self.winFrames - 1)) * 20.0
+                beatTimes.append(timeMs)
+                if cB > peakLogit { peakLogit = cB }
+                lastBeatIdx = t
+
+                let maxD = max(down[t - 2], max(down[t - 1], down[t]))
+                if maxD >= Self.sclmThresh && (t - lastDownIdx) >= Self.sclmCooldown * 2 {
+                    lastDownMs = timeMs
+                    lastDownIdx = t
+                }
+            }
+        }
+
+        let snap: BtlSnapshot
+        if beatTimes.count < 2 {
+            snap = BtlSnapshot(bpm: 0, conf: 0, lastBeatMs: -1, lastDownbeatMs: -1, runMs: runMs)
+        } else {
+            var ibis: [Double] = []
+            let start = max(1, beatTimes.count - 6)
+            for i in start ..< beatTimes.count {
+                let dt = beatTimes[i] - beatTimes[i - 1]
+                if dt >= 270.0 && dt <= 1350.0 { ibis.append(dt) }
+            }
+            if ibis.isEmpty {
+                snap = BtlSnapshot(bpm: 0, conf: 0, lastBeatMs: -1, lastDownbeatMs: -1, runMs: runMs)
+            } else {
+                ibis.sort()
+                let medIbi = ibis[ibis.count / 2]
+                let bpm = 60000.0 / medIbi
+                let conf = min(1.0, max(0.0, 1.0 / (1.0 + exp(-Double(peakLogit)))))
+                snap = BtlSnapshot(
+                    bpm: bpm,
+                    conf: conf,
+                    lastBeatMs: beatTimes.last ?? -1,
+                    lastDownbeatMs: lastDownMs,
+                    runMs: runMs
+                )
+            }
+        }
+        stateLock.lock()
+        if resetGen == gen {
+            lastSnap = snap
+        }
+        stateLock.unlock()
+    }
+
+    func snapshot() -> BtlSnapshot? {
+        stateLock.lock()
+        let s = lastSnap
+        stateLock.unlock()
+        return s
+    }
+
+    func reset() {
+        lpState = 0
+        resamplePos = 0
+        prevSample = 0
+        pcmHead = 0
+        pcmFill = 0
+        hopAccum = 0
+        melHead = 0
+        melCount = 0
+        framesSinceRun = 0
+        for i in 0 ..< melRing.count { melRing[i] = 0 }
+        stateLock.lock()
+        resetGen &+= 1
+        lastSnap = nil
+        stateLock.unlock()
     }
 }
