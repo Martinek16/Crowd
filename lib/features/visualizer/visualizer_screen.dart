@@ -6346,7 +6346,7 @@ class _HostCountBadge extends StatelessWidget {
     const d = CrowdTokens.dark;
     final nearLimit = count >= 7;
     final bgColor = nearLimit
-        ? d.accentQr.withValues(alpha: 0.88)
+        ? d.accentStart.withValues(alpha: 0.90)
         : d.bg.withValues(alpha: 0.72);
     final textColor =
         nearLimit ? d.onHero : d.onHero.withValues(alpha: 0.85);

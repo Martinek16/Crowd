@@ -382,6 +382,8 @@
   "settingsDeleteSuccess": "Datamu telah dihapus.",
   "settingsDeleteFailed": "Tidak dapat menghapus saat ini. Periksa koneksimu dan coba lagi.",
   "homeTileWebsite": "Situs web",
+  "homeEventName": "Nama acara",
+  "homeEventYours": "Acaramu di sini",
   "settingsLanguage": "Bahasa",
   "settingsPermissions": "Izin",
   "settingsTerms": "Ketentuan penggunaan",

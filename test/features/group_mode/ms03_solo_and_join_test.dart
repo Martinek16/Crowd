@@ -177,9 +177,9 @@ Future<Widget> _wrapWithOverrides({
       locale: const Locale('en'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      theme: buildCrowdTheme(CrowdTokens.light),
+      theme: buildCrowdTheme(CrowdTokens.dark),
       darkTheme: buildCrowdTheme(CrowdTokens.dark),
-      themeMode: ThemeMode.light,
+      themeMode: ThemeMode.dark,
       navigatorObservers: observers,
       home: home,
     ),
@@ -414,7 +414,7 @@ void main() {
 
         expect(ensureNanBleCalls, 0);
         expect(find.text('Enter code'), findsNothing);
-        expect(find.byIcon(Icons.qr_code_scanner_rounded), findsOneWidget);
+        expect(find.bySemanticsLabel('Scan QR Code'), findsOneWidget);
 
         await tester.ensureVisible(find.text('Find shows nearby'));
         await tester.pump();
@@ -466,9 +466,9 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
 
-        await tester.ensureVisible(find.byIcon(Icons.qr_code_scanner_rounded));
+        await tester.ensureVisible(find.bySemanticsLabel('Scan QR Code'));
         await tester.pump();
-        await tester.tap(find.byIcon(Icons.qr_code_scanner_rounded));
+        await tester.tap(find.bySemanticsLabel('Scan QR Code'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         expect(ensureCameraCalls, 1);
@@ -658,7 +658,7 @@ void main() {
             locale: const Locale('en'),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            theme: buildCrowdTheme(CrowdTokens.light),
+            theme: buildCrowdTheme(CrowdTokens.dark),
             home: Builder(
               builder: (context) => TextButton(
                 onPressed: () {
@@ -801,7 +801,7 @@ void main() {
               supportedLocales: AppLocalizations.supportedLocales,
               locale: const Locale('en'),
               theme: ThemeData.light().copyWith(
-                extensions: const <ThemeExtension<dynamic>>[CrowdTokens.light],
+                extensions: const <ThemeExtension<dynamic>>[CrowdTokens.dark],
               ),
               home: const HomeScreen(),
             ),

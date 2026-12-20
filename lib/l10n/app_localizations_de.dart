@@ -1150,6 +1150,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get homeTileWebsite => 'Website';
 
   @override
+  String get homeEventName => 'Name des Events';
+
+  @override
+  String get homeEventYours => 'Dein Event hier';
+
+  @override
   String get settingsLanguage => 'Sprache';
 
   @override

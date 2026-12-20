@@ -16,7 +16,9 @@ import 'package:crowd/features/group_mode/group_repository.dart';
 import 'package:crowd/features/group_mode/qr_scanner_screen.dart';
 import 'package:crowd/features/home/home_screen.dart';
 import 'package:crowd/features/home/widgets/home_hero.dart';
+import 'package:crowd/features/home/widgets/home_icons.dart';
 import 'package:crowd/features/home/widgets/home_pages.dart';
+import 'package:crowd/features/home/widgets/home_palette.dart';
 import 'package:crowd/features/home/widgets/home_tiles.dart';
 import 'package:crowd/features/settings/setup_cards.dart';
 import 'package:crowd/features/settings/setup_screen.dart';
@@ -28,6 +30,8 @@ import 'package:crowd/features/visualizer/visualizer_screen.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'package:crowd/platform/channels/ble_channel.dart';
 import 'package:crowd/platform/channels/wifi_aware_channel.dart';
+
+final _palette = HomePalette.of(const [Color(0xFF0F95B0), Color(0xFFF26838)]);
 
 /// Representative phone, foldable, tablet and split-screen viewports currently
 /// on the market.
@@ -60,7 +64,7 @@ Widget _appShell({
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     theme: ThemeData.light().copyWith(
-      extensions: const <ThemeExtension<dynamic>>[CrowdTokens.light],
+      extensions: const <ThemeExtension<dynamic>>[CrowdTokens.dark],
     ),
     builder: (context, inner) {
       final media = MediaQueryData(
@@ -120,6 +124,7 @@ void main() {
                           child: Column(
                             children: [
                               StartTile(
+                                palette: _palette,
                                 title: 'Začni svetlobni šov',
                                 meta: 'Spremeni glasbo v barve',
                                 height: m.start,
@@ -131,9 +136,9 @@ void main() {
                                   Expanded(
                                     flex: 2,
                                     child: NearbyTile(
-                                      label: 'Iskanje v bližini',
-                                      meta: 'Začni s skupino',
-                                      found: true,
+                                      palette: _palette,
+                                      label: 'Aurora Glow',
+                                      meta: '14 povezanih',
                                       height: m.row,
                                       onTap: () {},
                                     ),
@@ -142,6 +147,7 @@ void main() {
                                   Expanded(
                                     flex: 1,
                                     child: QrTile(
+                                      palette: _palette,
                                       label: 'Optično preberi kodo QR',
                                       height: m.row,
                                       onTap: () {},
@@ -153,36 +159,31 @@ void main() {
                               Row(
                                 children: [
                                   Expanded(
-                                    child: HomeLinkTile(
-                                      leading: const InstagramMark(
-                                        color: Colors.black,
-                                      ),
+                                    child: OptionTile(
+                                      palette: _palette,
+                                      icon: HomeToolIconKind.follow,
                                       label: 'Sledi nam',
                                       height: m.option,
-                                      color: CrowdTokens.light.tileFollow,
-                                      foreground: CrowdTokens.light.text,
-                                      onTap: () {},
-                                    ),
-                                  ),
-                                  const SizedBox(width: homeGap),
-                                  Expanded(
-                                    child: HomeLinkTile(
-                                      icon: Icons.language_outlined,
-                                      label: 'Spletna stran',
-                                      height: m.option,
-                                      color: CrowdTokens.light.tileWebsite,
-                                      foreground: CrowdTokens.light.text,
                                       onTap: () {},
                                     ),
                                   ),
                                   const SizedBox(width: homeGap),
                                   Expanded(
                                     child: OptionTile(
-                                      icon: Icons.flag_outlined,
+                                      palette: _palette,
+                                      icon: HomeToolIconKind.website,
+                                      label: 'Spletna stran',
+                                      height: m.option,
+                                      onTap: () {},
+                                    ),
+                                  ),
+                                  const SizedBox(width: homeGap),
+                                  Expanded(
+                                    child: OptionTile(
+                                      palette: _palette,
+                                      icon: HomeToolIconKind.feedback,
                                       label: 'Povratne informacije',
                                       height: m.option,
-                                      color: CrowdTokens.light.tileFeedback,
-                                      foreground: CrowdTokens.light.text,
                                       onTap: () {},
                                     ),
                                   ),
@@ -193,11 +194,10 @@ void main() {
                                 children: [
                                   Expanded(
                                     child: OptionTile(
-                                      icon: Icons.settings_outlined,
+                                      palette: _palette,
+                                      icon: HomeToolIconKind.settings,
                                       label: 'Einstellungen',
                                       height: m.option,
-                                      color: CrowdTokens.light.tileSettings,
-                                      foreground: CrowdTokens.light.text,
                                       onTap: () {},
                                     ),
                                   ),
@@ -238,11 +238,10 @@ void main() {
             body: SizedBox(
               width: m.option,
               child: OptionTile(
-                icon: Icons.flag_outlined,
+                palette: _palette,
+                icon: HomeToolIconKind.feedback,
                 label: 'Povratne informacije',
                 height: m.option,
-                color: CrowdTokens.light.tileFeedback,
-                foreground: CrowdTokens.light.text,
                 onTap: () {},
               ),
             ),
@@ -255,7 +254,7 @@ void main() {
     });
 
     testWidgets(
-      'HomeHero + HomeEffectCarousel + MicrophonePermissionView fit short/narrow/landscape screens',
+      'HomeHero + HomeEventCarousel + MicrophonePermissionView fit short/narrow/landscape screens',
       (tester) async {
         for (final size in [
           const Size(320, 568),
@@ -303,9 +302,10 @@ void main() {
                               ),
                             ),
                           ),
-                          HomeEffectCarousel(
+                          HomeEventCarousel(
+                            palette: _palette,
                             height: 2 * m.option + homeGap,
-                            onSelected: (_) {},
+                            titles: const ['Ime dogodka'],
                           ),
                         ],
                       ),
@@ -353,7 +353,7 @@ void main() {
               navBarInset: navBarInset,
               textGrow: 1.0,
             );
-            final reserve = CrowdTokens.gestureBottomReserve(navBarInset);
+            final reserve = CrowdTokens.smartBottomPadding(navBarInset);
 
             await tester.pumpWidget(
               _appShell(
@@ -369,14 +369,15 @@ void main() {
                           constraints: BoxConstraints(maxWidth: m.contentWidth),
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(
-                              CrowdTokens.gutter,
-                              CrowdTokens.gutter,
-                              CrowdTokens.gutter,
+                              homeSidePad,
+                              0,
+                              homeSidePad,
                               reserve,
                             ),
                             child: Column(
                               children: [
                                 StartTile(
+                                  palette: _palette,
                                   title: 'Start Light Show',
                                   meta: 'Turn music into color',
                                   height: m.start,
@@ -388,9 +389,9 @@ void main() {
                                     Expanded(
                                       flex: 2,
                                       child: NearbyTile(
-                                        label: 'Shows nearby',
-                                        meta: 'Tap to choose',
-                                        found: true,
+                                        palette: _palette,
+                                        label: 'Aurora Glow +2',
+                                        meta: '3 shows',
                                         height: m.row,
                                         onTap: () {},
                                       ),
@@ -398,6 +399,7 @@ void main() {
                                     const SizedBox(width: homeGap),
                                     Expanded(
                                       child: QrTile(
+                                        palette: _palette,
                                         label: 'Scan QR Code',
                                         height: m.row,
                                         onTap: () {},
@@ -422,7 +424,7 @@ void main() {
 
             expect(
               tester.getTopLeft(find.byType(StartTile)).dy,
-              closeTo(CrowdTokens.gutter, 0.5),
+              closeTo(0.0, 0.5),
             );
             final primaryBottomOnScreen =
                 m.hero + tester.getBottomLeft(find.byType(NearbyTile)).dy;
@@ -431,68 +433,6 @@ void main() {
               lessThanOrEqualTo(size.height - reserve + 0.5),
             );
             expect(tester.takeException(), isNull);
-          },
-        );
-      }
-    }
-  });
-
-  group('Flexible room tile (minHeight) at large text scales', () {
-    for (final size in [const Size(320, 568), const Size(360, 640)]) {
-      for (final scale in [1.6, 2.0]) {
-        testWidgets(
-          'CrowdTile(minHeight: 76) grows without overflow at ${size.width} @ $scale',
-          (tester) async {
-            tester.view.physicalSize = size;
-            tester.view.devicePixelRatio = 1.0;
-            addTearDown(tester.view.reset);
-
-            await tester.pumpWidget(
-              _appShell(
-                size: size,
-                textScale: scale,
-                child: Scaffold(
-                  body: Padding(
-                    padding: const EdgeInsets.all(CrowdTokens.gutter),
-                    child: CrowdTile(
-                      color: CrowdTokens.light.optionCard,
-                      minHeight: 76,
-                      semanticLabel: 'Room',
-                      onTap: () {},
-                      child: const Row(
-                        children: [
-                          SizedBox(width: 40, height: 40),
-                          SizedBox(width: CrowdTokens.s12),
-                          Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Club Festival Main Stage',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: CrowdTokens.tileLabel,
-                                ),
-                                SizedBox(height: CrowdTokens.s4),
-                                Text(
-                                  '18 phones · Private event',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: CrowdTokens.tileMeta,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            );
-            expect(tester.takeException(), isNull);
-            expect(tester.getSize(find.byType(CrowdTile)).height, greaterThan(76));
           },
         );
       }

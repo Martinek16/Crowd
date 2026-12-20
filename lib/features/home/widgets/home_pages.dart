@@ -635,7 +635,7 @@ class FeedbackPage extends StatelessWidget {
 /// what we get, what we never get, the opt-in and the way to ask for the data
 /// to be deleted.
 ///
-/// Dark mode flips the app's palette through [darkModeProvider]. There is no
+/// The app is dark-only (Warm Espresso / Charcoal Dark Matte-Glass).
 /// notifications row: the app sends none, and a switch that does nothing is
 /// worse than no switch.
 class SettingsPage extends ConsumerStatefulWidget {
@@ -842,15 +842,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               detail: SettingsPage
                   ._languageNames[Localizations.localeOf(context).languageCode],
               onChanged: (_) => _pickLanguage(),
-            ),
-            _SettingRow(
-              icon: Icons.dark_mode_rounded,
-              label: l10n.settingsDarkMode,
-              value: ref.watch(darkModeProvider),
-              onChanged: (v) {
-                _setPref(darkModeKey, v);
-                ref.read(darkModeProvider.notifier).state = v;
-              },
             ),
             _SettingRow(
               icon: Icons.info_rounded,
@@ -1854,7 +1845,7 @@ class _AudioPageState extends State<AudioPage> {
           ? Icons.info_outline_rounded
           : Icons.check_circle_outline_rounded;
       text = s.spreadOnlyFailure ? l10n.latencyCalNoisy : l10n.latencyCalOk;
-      colour = s.spreadOnlyFailure ? t.textMuted : t.accentJoin;
+      colour = s.spreadOnlyFailure ? t.textMuted : t.statusOk;
     } else {
       return null;
     }

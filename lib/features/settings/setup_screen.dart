@@ -224,10 +224,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   static const Color _gold = Color(0xFFD4A017);
 
   static final List<Color> _eventColors = [
-    CrowdTokens.light.brandTeal, // teal
+    CrowdTokens.dark.brandTeal, // teal
     const Color(0xFF4C875A), // sage
-    CrowdTokens.light.accentQr, // amber
-    CrowdTokens.light.accentStart, // terracotta
+    const Color(0xFFC06F1E), // amber
+    CrowdTokens.dark.accentStart, // terracotta
     const Color(0xFF2C7A9E), // slate blue
     _gold, // gold
     const Color(0xFF9E4B6C), // muted berry
@@ -1389,7 +1389,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       variant: CrowdButtonVariant.primary,
       busy: _isStarting,
       fillColor: _goldUnlocked ? _gold : null,
-      onFillColor: _goldUnlocked ? CrowdTokens.light.text : null,
+      onFillColor: _goldUnlocked ? CrowdTokens.darkInk : null,
       onTap: startDisabled ? null : _start,
     );
 
@@ -1485,13 +1485,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       );
       final qrImage = QrImage(qrCode);
 
-      final decoration = PrettyQrDecoration(
-        background: CrowdTokens.light.bg,
+      const decoration = PrettyQrDecoration(
+        background: CrowdTokens.qrPaper,
         shape: PrettyQrSmoothSymbol(
-          color: CrowdTokens.light.text,
+          color: CrowdTokens.darkInk,
           roundFactor: 0.6,
         ),
-        image: const PrettyQrDecorationImage(
+        image: PrettyQrDecorationImage(
           image: AssetImage('assets/icons/crowd_mark_1024.png'),
           position: PrettyQrDecorationImagePosition.embedded,
           scale: 0.22,
@@ -1637,9 +1637,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 final maxByHeight = MediaQuery.sizeOf(context).height * 0.48;
                 final side = min(maxByWidth, maxByHeight).clamp(140.0, 320.0);
                 // Always dark-on-light (#161B1A on #FBF7EC) inside a padded r12
-                // light card so optical scanners read cleanly even in Dark Mode.
-                final qrSurface = CrowdTokens.light.surface;
-                final qrInk = _goldUnlocked ? _gold : CrowdTokens.light.text;
+                // light card so optical scanners read cleanly in the dark.
+                const qrSurface = CrowdTokens.qrPaper;
+                final qrInk = _goldUnlocked ? _gold : CrowdTokens.darkInk;
                 return Semantics(
                   button: true,
                   label: l10n.actionShare,

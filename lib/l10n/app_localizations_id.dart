@@ -1136,6 +1136,12 @@ class AppLocalizationsId extends AppLocalizations {
   String get homeTileWebsite => 'Situs web';
 
   @override
+  String get homeEventName => 'Nama acara';
+
+  @override
+  String get homeEventYours => 'Acaramu di sini';
+
+  @override
   String get settingsLanguage => 'Bahasa';
 
   @override

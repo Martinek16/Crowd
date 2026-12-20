@@ -53,13 +53,6 @@ final appLocaleProvider = StateProvider<Locale?>((ref) {
   return code == null ? null : Locale(code);
 });
 
-// Dark mode from the Settings switch; off by default. Swaps [CrowdTokens]
-// Swapped app-wide in `CrowdApp` via `buildCrowdTheme` (Material light & dark).
-const darkModeKey = 'settings_dark_mode';
-final darkModeProvider = StateProvider<bool>(
-  (ref) => ref.watch(sharedPreferencesProvider).getBool(darkModeKey) ?? false,
-);
-
 // Show settings from the top of Settings. Both default ON, which is how every
 // show behaved before the switches existed.
 //

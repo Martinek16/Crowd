@@ -9,8 +9,6 @@ import 'package:crowd/common/models.dart';
 import 'package:crowd/core/udp_transport.dart';
 import 'package:crowd/features/group_mode/group_controller.dart';
 import 'package:crowd/features/group_mode/group_repository.dart';
-import 'package:crowd/features/home/widgets/hero_background.dart';
-import 'package:crowd/features/home/widgets/home_tiles.dart';
 import 'package:crowd/features/settings/setup_cards.dart';
 import 'package:crowd/features/settings/setup_screen.dart';
 import 'package:crowd/l10n/app_localizations.dart';
@@ -50,7 +48,7 @@ Widget _app(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     theme: ThemeData.light().copyWith(
-      extensions: const <ThemeExtension<dynamic>>[CrowdTokens.light],
+      extensions: const <ThemeExtension<dynamic>>[CrowdTokens.dark],
     ),
     home: MediaQuery(
       data: MediaQueryData(
@@ -99,7 +97,7 @@ void main() {
             c1: c1,
             c2: c2,
             t: effectPreviewStillT[style]!,
-            tokens: CrowdTokens.light,
+            tokens: CrowdTokens.dark,
           ),
           const Size(80, 80),
         );
@@ -107,67 +105,6 @@ void main() {
         expect(bytes, isNotNull);
       }
     });
-  });
-
-  test('resolveColors returns 2 colors and heroLitColor avoids white for Custom', () {
-    final settings = VisualizerSettings(
-      palette: ColorPalette.custom,
-      style: EffectStyle.basic,
-      customColor1: const Color(0xFF0F95B0),
-      customColor2: const Color(0xFFF26838),
-    );
-    final colors = resolveColors(settings);
-    expect(colors, hasLength(2));
-    expect(
-      heroLitColor(colors, CrowdTokens.light.heroBg),
-      const Color(0xFFF26838),
-    );
-  });
-
-  testWidgets('HomeEffectCarousel shows all 4 effects and emits tapped style', (
-    tester,
-  ) async {
-    EffectStyle? picked;
-    await tester.pumpWidget(
-      _app(
-        Scaffold(
-          body: SizedBox(
-            width: 240,
-            child: HomeEffectCarousel(
-              height: 150,
-              colors: const [Color(0xFF0F95B0), Color(0xFFF26838)],
-              onSelected: (s) => picked = s,
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump();
-
-    // Slide 0 = Basic
-    expect(find.text('Basic'), findsOneWidget);
-    await tester.tap(find.byType(HomeEffectCarousel));
-    await tester.pump();
-    expect(picked, EffectStyle.basic);
-
-    // Swipe through Pulse -> Flow -> Flash and tap Flash
-    await tester.drag(find.byType(PageView), const Offset(-240, 0));
-    await tester.pumpAndSettle();
-    expect(find.text('Pulse'), findsOneWidget);
-    await tester.tap(find.byType(HomeEffectCarousel));
-    await tester.pump();
-    expect(picked, EffectStyle.pulse);
-
-    await tester.drag(find.byType(PageView), const Offset(-240, 0));
-    await tester.pumpAndSettle();
-    expect(find.text('Flow'), findsOneWidget);
-
-    await tester.drag(find.byType(PageView), const Offset(-240, 0));
-    await tester.pumpAndSettle();
-    expect(find.text('Flash'), findsOneWidget);
-    await tester.tap(find.byType(HomeEffectCarousel));
-    await tester.pump();
-    expect(picked, EffectStyle.flash);
   });
 
   group('SetupScreen MS-05 guards & palette order', () {
@@ -347,13 +284,11 @@ void main() {
     expect(await TorchService.hasTorch(), isTrue);
   });
 
-  test('Dead preview painters, lib/styles dir, and carousel bundle entry are removed', () {
+  test('Dead preview painters and lib/styles dir are removed', () {
     expect(Directory('lib/styles').existsSync(), isFalse);
     final cardsSource = File('lib/features/settings/setup_cards.dart')
         .readAsStringSync();
     expect(cardsSource.contains('CrowdScenePainter'), isFalse);
     expect(cardsSource.contains('AudienceScenePainter'), isFalse);
-    final pubspec = File('pubspec.yaml').readAsStringSync();
-    expect(pubspec.contains('assets/images/carousel/'), isFalse);
   });
 }

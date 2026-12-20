@@ -10,33 +10,32 @@ double _contrast(Color a, Color b) {
 }
 
 void main() {
-  for (final (name, t) in [
-    ('light', CrowdTokens.light),
-    ('dark', CrowdTokens.dark),
-  ]) {
-    test('$name: every card carries readable copy', () {
-      for (final fill in [
-        t.tileFollow,
-        t.tileWebsite,
-        t.tileAudio,
-        t.tileFeedback,
-        t.tileSettings,
-      ]) {
-        expect(_contrast(fill, t.text), greaterThanOrEqualTo(4.0));
-      }
-      // The primary cards' titles are 17-24 pt semibold: the large-text bar.
-      expect(_contrast(t.accentStart, t.onAccentStart), greaterThan(3.0));
-      expect(_contrast(t.accentJoin, t.onAccentJoin), greaterThan(3.0));
-      expect(_contrast(t.nearbyIdle, t.onAccentJoin), greaterThan(3.0));
-      // A 40 dp glyph: the 3:1 bar for graphics, not the text bar.
-      expect(_contrast(t.accentQr, t.onAccentQr), greaterThan(3.0));
-      expect(_contrast(t.bg, t.textMuted), greaterThan(4.5));
-      expect(_contrast(t.bg, t.error), greaterThan(3.0));
-    });
-  }
+  test('dark-only: every Home surface carries readable copy', () {
+    const t = CrowdTokens.dark;
+    for (final fill in [
+      t.surface1Top,
+      t.surface1Bottom,
+      t.surface2Top,
+      t.surface2Bottom,
+      t.nearbyActiveTop,
+      t.nearbyActiveBottom,
+      t.tileFollow,
+      t.tileWebsite,
+      t.tileAudio,
+      t.tileFeedback,
+      t.tileSettings,
+    ]) {
+      expect(_contrast(fill, t.text), greaterThanOrEqualTo(4.5));
+    }
+    expect(_contrast(t.accentStart, t.onAccentStart), greaterThan(3.0));
+    expect(_contrast(t.accentJoin, t.onAccentJoin), greaterThan(3.0));
+    expect(_contrast(t.nearbyIdle, t.onAccentJoin), greaterThan(3.0));
+    expect(_contrast(t.accentQr, t.onAccentQr), greaterThan(3.0));
+    expect(_contrast(t.bg, t.textMuted), greaterThan(4.5));
+    expect(_contrast(t.bg, t.error), greaterThan(3.0));
+  });
 
-  test('the palette says which way the system bars go', () {
-    expect(CrowdTokens.light.isDark, isFalse);
+  test('the palette is strictly dark-only for system bars', () {
     expect(CrowdTokens.dark.isDark, isTrue);
   });
 }

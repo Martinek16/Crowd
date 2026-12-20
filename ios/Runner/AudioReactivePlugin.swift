@@ -2,7 +2,9 @@ import Flutter
 import UIKit
 import AVFoundation
 import Accelerate
+#if canImport(onnxruntime_objc)
 import onnxruntime_objc
+#endif
 
 public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     private var eventSink: FlutterEventSink?
@@ -1375,8 +1377,10 @@ private final class BeatThisLiveEngine {
     private var busy = false
     private var loadFailed = false
     private var resetGen: UInt64 = 0
+#if canImport(onnxruntime_objc)
     private var ortEnv: ORTEnv?
     private var ortSession: ORTSession?
+#endif
     private var lastSnap: BtlSnapshot?
 
     var isEnabled: Bool {
@@ -1479,6 +1483,7 @@ private final class BeatThisLiveEngine {
     }
 
     func setEnabled(_ on: Bool) {
+#if canImport(onnxruntime_objc)
         stateLock.lock()
         let changed = (enabled != on)
         enabled = on
@@ -1487,9 +1492,15 @@ private final class BeatThisLiveEngine {
         if changed && needLoad {
             queue.async { [weak self] in self?.ensureLoaded() }
         }
+#else
+        stateLock.lock()
+        enabled = false
+        stateLock.unlock()
+#endif
     }
 
     private func ensureLoaded() {
+#if canImport(onnxruntime_objc)
         stateLock.lock()
         let already = (ortSession != nil || loadFailed)
         stateLock.unlock()
@@ -1512,6 +1523,7 @@ private final class BeatThisLiveEngine {
         } catch {
             stateLock.lock(); loadFailed = true; stateLock.unlock()
         }
+#endif
     }
 
     func pushPcm(samples: UnsafePointer<Float>, count: Int, sampleRate: Double, nowMs: Double) {
@@ -1555,6 +1567,7 @@ private final class BeatThisLiveEngine {
             computeMelFrame()
             framesSinceRun += 1
             if framesSinceRun >= Self.stepFrames {
+#if canImport(onnxruntime_objc)
                 stateLock.lock()
                 let canRun = (ortSession != nil && !busy)
                 let gen = resetGen
@@ -1564,6 +1577,9 @@ private final class BeatThisLiveEngine {
                     framesSinceRun = 0
                     dispatchInference(windowEndMs: nowMs, gen: gen)
                 }
+#else
+                framesSinceRun = 0
+#endif
             }
         }
     }
@@ -1641,6 +1657,7 @@ private final class BeatThisLiveEngine {
     }
 
     private func runInference(inputData: [Float], windowEndMs: Double, gen: UInt64) {
+#if canImport(onnxruntime_objc)
         stateLock.lock()
         let session = ortSession
         stateLock.unlock()
@@ -1680,6 +1697,7 @@ private final class BeatThisLiveEngine {
         } catch {
             // Keep last valid snapshot on transient failure.
         }
+#endif
     }
 
     private func parseSclm(beat: [Float], down: [Float], windowEndMs: Double, runMs: Double, gen: UInt64) {

@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crowd/common/crowd_tokens.dart';
 import 'package:crowd/features/home/home_screen.dart';
+import 'package:crowd/features/home/widgets/home_icons.dart';
+import 'package:crowd/features/home/widgets/home_palette.dart';
 import 'package:crowd/features/home/widgets/home_tiles.dart';
+
+final _palette = HomePalette.of(const [Color(0xFF0F95B0), Color(0xFFF26838)]);
 
 /// The Home sheet at the top of the scroll, as `home_screen` stacks it once the
 /// hand-off is complete — the same column, with `m.expanded`'s heights and the
@@ -33,26 +37,27 @@ Widget _harness({
     home: MediaQuery(
       data: MediaQueryData(size: size, textScaler: scaler),
       child: Scaffold(
-        backgroundColor: CrowdTokens.light.bg,
+        backgroundColor: CrowdTokens.dark.bg,
         body: Align(
           alignment: Alignment.topLeft,
           child: SizedBox(
             // Everything under the wordmark row: the window the expanded sheet
             // has to fill exactly.
             height:
-                size.height - topInset - CrowdTokens.wordmarkBandFor(scaler),
+                size.height - topInset - homeWordmarkBand(scaler.scale(100) / 100),
             width: size.width,
             child: SingleChildScrollView(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
-                  CrowdTokens.gutter,
+                  homeSidePad,
                   e.topGap,
-                  CrowdTokens.gutter,
+                  homeSidePad,
                   e.bottomReserve,
                 ),
                 child: Column(
                   children: [
                     StartTile(
+                      palette: _palette,
                       title: 'Start the Show',
                       meta: 'Turn music into color',
                       height: e.start,
@@ -64,9 +69,9 @@ Widget _harness({
                         Expanded(
                           flex: 2,
                           child: NearbyTile(
-                            label: 'Shows nearby',
-                            meta: 'Tap to choose',
-                            found: true,
+                            palette: _palette,
+                            label: 'Aurora Glow +2',
+                            meta: '3 shows',
                             height: e.row,
                             onTap: () {},
                           ),
@@ -74,6 +79,7 @@ Widget _harness({
                         const SizedBox(width: homeGap),
                         Expanded(
                           child: QrTile(
+                            palette: _palette,
                             label: 'Scan QR Code',
                             height: e.row,
                             onTap: () {},
@@ -83,7 +89,7 @@ Widget _harness({
                     ),
                     SizedBox(height: e.sectionGap),
                     SizedBox(
-                      key: const ValueKey('effect-showcase'),
+                      key: const ValueKey('events'),
                       height: 2 * e.row + homeGap,
                     ),
                     const SizedBox(height: homeGap),
@@ -92,11 +98,10 @@ Widget _harness({
                         for (final label in ['Audio', 'Feedback']) ...[
                           Expanded(
                             child: OptionTile(
-                              icon: Icons.shield_outlined,
+                              palette: _palette,
+                              icon: HomeToolIconKind.audio,
                               label: label,
                               height: e.option,
-                              color: CrowdTokens.light.optionCard,
-                              foreground: CrowdTokens.light.text,
                               onTap: () {},
                             ),
                           ),
@@ -105,11 +110,10 @@ Widget _harness({
                         Expanded(
                           child: OptionTile(
                             key: const ValueKey('last-option'),
-                            icon: Icons.shield_outlined,
+                            palette: _palette,
+                            icon: HomeToolIconKind.audio,
                             label: 'Settings',
                             height: e.option,
-                            color: CrowdTokens.light.optionCard,
-                            foreground: CrowdTokens.light.text,
                             onTap: () {},
                           ),
                         ),
@@ -157,10 +161,10 @@ void main() {
     // Square: as tall as it is wide.
     final last = tester.getSize(find.byKey(const ValueKey('last-option')));
     expect(last.height, closeTo(last.width, 0.5));
-    expect(_height(tester, find.byType(StartTile)), closeTo(m.start, 0.5));
+    expect(_height(tester, find.byType(StartTile)), closeTo(m.expanded.start, 0.5));
     expect(m.expanded.sectionGap, greaterThanOrEqualTo(expSectionGap));
     expect(
-      _height(tester, find.byKey(const ValueKey('effect-showcase'))),
+      _height(tester, find.byKey(const ValueKey('events'))),
       closeTo(2 * m.row + homeGap, 0.5),
     );
   });

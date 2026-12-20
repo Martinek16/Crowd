@@ -376,6 +376,8 @@
   "settingsDeleteSuccess": "Deine Daten wurden gelöscht.",
   "settingsDeleteFailed": "Löschen derzeit nicht möglich. Prüfe deine Verbindung und versuche es erneut.",
   "homeTileWebsite": "Website",
+  "homeEventName": "Name des Events",
+  "homeEventYours": "Dein Event hier",
   "settingsLanguage": "Sprache",
   "settingsPermissions": "Berechtigungen",
   "settingsTerms": "Nutzungsbedingungen",

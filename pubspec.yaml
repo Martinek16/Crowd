@@ -74,7 +74,7 @@ flutter_native_splash:
   # strokes, which only disappear on a white canvas. `crowd_mark_1024.png`
   # separates them with transparency instead. Neither file is bundled — both are
   # read from the path at build time.
-  color: "#EFE9D3"
+  color: "#161513"
   color_dark: "#161513"
   image: assets/icons/crowd_mark_1024.png
   android: true
@@ -118,6 +118,8 @@ flutter:
     - assets/licenses/OFL.txt
     - assets/dsp_config_default.json
     - assets/models/beat_this_live_int8.onnx
+    # Home's backdrop and events block; stand-ins until the looping video.
+    - assets/images/carousel/
 
   # Bundled variable fonts — shipped in-app so text renders in its final
   # typeface on the very first frame (no runtime download, no reflow/flicker).

@@ -1135,6 +1135,12 @@ class AppLocalizationsSl extends AppLocalizations {
   String get homeTileWebsite => 'Spletna stran';
 
   @override
+  String get homeEventName => 'Ime dogodka';
+
+  @override
+  String get homeEventYours => 'Tukaj je lahko tvoj dogodek';
+
+  @override
   String get settingsLanguage => 'Jezik';
 
   @override

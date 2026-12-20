@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crowd/common/crowd_tokens.dart';
 import 'package:crowd/features/home/home_screen.dart';
 import 'package:crowd/features/home/widgets/home_hero.dart';
+import 'package:crowd/features/home/widgets/home_icons.dart';
+import 'package:crowd/features/home/widgets/home_palette.dart';
 import 'package:crowd/features/home/widgets/home_tiles.dart';
 
-/// The Home action area as `home_screen` composes it, minus the Riverpod and
-/// platform plumbing. The point of the test is the geometry inside the tiles:
-/// their heights are fixed, so copy that does not fit at a large text scale is a
-/// shipped visual bug. The column itself scrolls, exactly as it does on Home.
-Widget _harness({required double scale, required Size size}) {
+final _palette = HomePalette.of(const [Color(0xFF0F95B0), Color(0xFFF26838)]);
+
+Widget _harness({
+  required double scale,
+  required Size size,
+  bool compactStart = false,
+}) {
   final scaler = TextScaler.linear(
     scale,
   ).clamp(maxScaleFactor: CrowdTokens.maxTextScale);
@@ -19,95 +24,89 @@ Widget _harness({required double scale, required Size size}) {
     navBarInset: 0,
     textGrow: scaler.scale(100) / 100,
   );
-  // The scaler has to be applied *inside* `MaterialApp`: it inserts its own
-  // `MediaQuery.fromView`, which would shadow a wrapper placed outside and let
-  // the text render at scale 1.0 while the tile heights grow.
   return MaterialApp(
+    theme: ThemeData.dark(
+      useMaterial3: true,
+    ).copyWith(extensions: const [CrowdTokens.dark]),
     home: MediaQuery(
       data: MediaQueryData(size: size, textScaler: scaler),
       child: Scaffold(
+        backgroundColor: CrowdTokens.dark.bg,
         body: SingleChildScrollView(
-          child: Column(
-            children: [
-              SizedBox(
-                height: m.hero,
-                child: const HomeHero(headline: 'Light up\nthe crowd.'),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(CrowdTokens.gutter),
-                child: Column(
+          child: Padding(
+            padding: const EdgeInsets.all(homeSidePad),
+            child: Column(
+              children: [
+                const HomeHero(headline: 'One beat.\nEvery light.'),
+                const SizedBox(height: CrowdTokens.s16),
+                StartTile(
+                  palette: _palette,
+                  title: 'Start the Show',
+                  meta: 'Turn music into color',
+                  height: compactStart ? 56.0 : m.start,
+                  onTap: () {},
+                ),
+                const SizedBox(height: homeGap),
+                Row(
                   children: [
-                    StartTile(
-                      title: 'Start the Show',
-                      meta: 'Turn music into color',
-                      height: m.start,
-                      onTap: () {},
+                    Expanded(
+                      flex: 2,
+                      child: NearbyTile(
+                        palette: _palette,
+                        label: 'Aurora Glow',
+                        meta: '14 joined',
+                        height: m.row,
+                        onTap: () {},
+                      ),
                     ),
-                    const SizedBox(height: homeGap),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: NearbyTile(
-                            label: 'Shows nearby',
-                            meta: 'Tap to choose',
-                            found: true,
-                            height: m.row,
-                            onTap: () {},
-                          ),
-                        ),
-                        const SizedBox(width: homeGap),
-                        Expanded(
-                          flex: 1,
-                          child: QrTile(
-                            label: 'Scan QR Code',
-                            height: m.row,
-                            onTap: () {},
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: homeGap),
-                    Row(
-                      children: [
-                        for (final label in ['Report', 'Audio', 'Privacy'])
-                          Expanded(
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                right: label == 'Privacy' ? 0 : homeGap,
-                              ),
-                              child: OptionTile(
-                                icon: Icons.shield_outlined,
-                                label: label,
-                                height: m.option,
-                                color: CrowdTokens.light.optionCard,
-                                foreground: CrowdTokens.light.text,
-                                onTap: () {},
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: homeGap),
-                    BetaTile(
-                      title: 'Help improve Crowd',
-                      info: const [
-                        (Icons.bug_report_outlined, 'Phone model and OS'),
-                        (
-                          Icons.lock_outline_rounded,
-                          'Never your audio or name',
-                        ),
-                        (Icons.toggle_off_outlined, 'Off whenever you like'),
-                      ],
-                      color: CrowdTokens.light.optionBeta,
-                      foreground: CrowdTokens.light.text,
-                      value: true,
-                      onChanged: (_) {},
+                    const SizedBox(width: homeGap),
+                    Expanded(
+                      flex: 1,
+                      child: QrTile(
+                        palette: _palette,
+                        label: 'Scan QR Code',
+                        height: m.row,
+                        onTap: () {},
+                      ),
                     ),
                   ],
                 ),
-              ),
-            ],
+                const SizedBox(height: homeGap),
+                Row(
+                  children: [
+                    for (final (i, item) in const [
+                      (HomeToolIconKind.follow, 'Follow us'),
+                      (HomeToolIconKind.website, 'Website'),
+                      (HomeToolIconKind.feedback, 'Feedback'),
+                    ].indexed) ...[
+                      if (i > 0) const SizedBox(width: homeGap),
+                      Expanded(
+                        child: OptionTile(
+                          palette: _palette,
+                          icon: item.$1,
+                          label: item.$2,
+                          height: m.option,
+                          onTap: () {},
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: homeGap),
+                BetaTile(
+                  title: 'Help improve Crowd',
+                  info: const [
+                    (Icons.bug_report_outlined, 'Phone model and OS'),
+                    (Icons.lock_outline_rounded, 'Never your audio or name'),
+                    (Icons.toggle_off_outlined, 'Off whenever you like'),
+                  ],
+                  color: CrowdTokens.dark.optionBeta,
+                  foreground: CrowdTokens.dark.text,
+                  value: true,
+                  onChanged: (_) {},
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -116,9 +115,12 @@ Widget _harness({required double scale, required Size size}) {
 }
 
 void main() {
-  // The three reference phones: smallest supported, the design baseline, and a
-  // tall device.
-  const sizes = [Size(360, 640), Size(390, 844), Size(430, 932)];
+  const sizes = [
+    Size(360, 640),
+    Size(375, 667),
+    Size(393, 852),
+    Size(430, 932),
+  ];
 
   for (final size in sizes) {
     for (final scale in [1.0, 1.3, 1.6, 2.0]) {
@@ -135,6 +137,24 @@ void main() {
     }
   }
 
+  testWidgets(
+    'compact 56 px StartTile bar renders cleanly on SE-class screens',
+    (tester) async {
+      const size = Size(375, 667);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        _harness(scale: 1.0, size: size, compactStart: true),
+      );
+      expect(find.text('Start the Show'), findsOneWidget);
+      // A bar has room for one line.
+      expect(find.text('Turn music into color'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('a disabled tile reports itself disabled to a11y', (
     tester,
   ) async {
@@ -142,7 +162,7 @@ void main() {
       const MaterialApp(
         home: Scaffold(
           body: CrowdTile(
-            color: Colors.black,
+            color: Color(0xFF211F1C),
             height: 80,
             semanticLabel: 'Nearby',
             child: SizedBox.shrink(),
@@ -154,5 +174,81 @@ void main() {
     final node = tester.getSemantics(find.bySemanticsLabel('Nearby'));
     expect(node.flagsCollection.isButton, isTrue);
     expect(node.flagsCollection.isEnabled.toBoolOrNull(), isFalse);
+  });
+
+  testWidgets('events block shows one line per slide and turns on tap', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 237,
+            child: HomeEventCarousel(
+              palette: _palette,
+              height: 236,
+              titles: const ['One', 'Two', 'Three'],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(Text), findsOneWidget);
+    for (final next in ['Two', 'Three', 'One']) {
+      await tester.tap(find.byType(HomeEventCarousel));
+      await tester.pumpAndSettle();
+      expect(find.text(next), findsOneWidget);
+    }
+    // And on its own.
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+    expect(find.text('Two'), findsOneWidget);
+  });
+
+  testWidgets('events block stands still under Reduce motion', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: Scaffold(
+            body: HomeEventCarousel(
+              palette: _palette,
+              height: 236,
+              titles: const ['One', 'Two', 'Three'],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 20));
+    expect(find.text('One'), findsOneWidget);
+  });
+
+  testWidgets('a long one-word label shrinks instead of breaking mid-word', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 92,
+            child: OptionTile(
+              palette: _palette,
+              icon: HomeToolIconKind.settings,
+              label: 'Einstellungen',
+              height: 92,
+              onTap: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    final label = tester.renderObject<RenderParagraph>(
+      find.text('Einstellungen'),
+    );
+    // One line high, wider than the tile, scaled down to fit it.
+    expect(label.size.width, greaterThan(92));
+    expect(label.size.height, lessThan(24));
+    expect(tester.takeException(), isNull);
   });
 }

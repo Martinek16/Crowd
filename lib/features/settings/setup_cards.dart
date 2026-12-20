@@ -1116,7 +1116,7 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
   /// Dark or light ink, whichever reads on [color].
   static Color _inkOn(Color color) =>
       color.computeLuminance() > 0.35
-          ? CrowdTokens.light.text
+          ? CrowdTokens.darkInk
           : CrowdTokens.dark.onHero;
 
   void _swap() {
@@ -1371,7 +1371,7 @@ class _HueBarState extends State<_HueBar> {
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: CrowdTokens.light.text
+                                  color: CrowdTokens.darkInk
                                       .withValues(alpha: 0.25),
                                   blurRadius: 4,
                                 ),
@@ -1436,7 +1436,7 @@ class _HueBarState extends State<_HueBar> {
                           color: CrowdTokens.dark.onHero,
                           borderRadius: BorderRadius.circular(2),
                           border: Border.all(
-                            color: CrowdTokens.light.text
+                            color: CrowdTokens.darkInk
                                 .withValues(alpha: 0.35),
                             width: 0.5,
                           ),
