@@ -2,9 +2,7 @@ import Flutter
 import UIKit
 import AVFoundation
 import Accelerate
-#if canImport(onnxruntime_objc)
-import onnxruntime_objc
-#endif
+import CoreML
 
 public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     private var eventSink: FlutterEventSink?
@@ -1352,12 +1350,13 @@ private struct BtlSnapshot {
     let runMs: Double
 }
 
-/// On-device Beat This! Live (INT8 ONNX) engine for iOS.
+/// On-device Beat This! Live (Apple CoreML FP16, issue-140) engine for iOS.
 /// Loaded lazily ONLY when `native_btl_enabled >= 0.5`. Uses Accelerate vDSP
 /// for 1024-pt STFT + 128-bin Slaney log-mel (`22.05 kHz`, `hop=441`,
-/// `log1p(1000 * x)`) and runs ONNX inference every 240 ms on a serial queue.
+/// `log1p(1000 * x)`) and runs CoreML inference every 240 ms on a serial queue
+/// (Apple Neural Engine / GPU / CPU via `.all` computeUnits, zero third-party pods).
 private final class BeatThisLiveEngine {
-    private static let assetPath = "assets/models/beat_this_live_int8.onnx"
+    private static let modelResourceName = "BeatThisLive"
     private static let targetSr: Double = 22050.0
     private static let nFft = 1024
     private static let log2n: vDSP_Length = 10
@@ -1377,10 +1376,7 @@ private final class BeatThisLiveEngine {
     private var busy = false
     private var loadFailed = false
     private var resetGen: UInt64 = 0
-#if canImport(onnxruntime_objc)
-    private var ortEnv: ORTEnv?
-    private var ortSession: ORTSession?
-#endif
+    private var mlModel: MLModel?
     private var lastSnap: BtlSnapshot?
 
     var isEnabled: Bool {
@@ -1483,47 +1479,39 @@ private final class BeatThisLiveEngine {
     }
 
     func setEnabled(_ on: Bool) {
-#if canImport(onnxruntime_objc)
         stateLock.lock()
         let changed = (enabled != on)
         enabled = on
-        let needLoad = on && ortSession == nil && !loadFailed
+        let needLoad = on && mlModel == nil && !loadFailed
         stateLock.unlock()
         if changed && needLoad {
             queue.async { [weak self] in self?.ensureLoaded() }
         }
-#else
-        stateLock.lock()
-        enabled = false
-        stateLock.unlock()
-#endif
     }
 
     private func ensureLoaded() {
-#if canImport(onnxruntime_objc)
         stateLock.lock()
-        let already = (ortSession != nil || loadFailed)
+        let already = (mlModel != nil || loadFailed)
         stateLock.unlock()
         if already { return }
 
         do {
-            let key = FlutterDartProject.lookupKey(forAsset: Self.assetPath)
-            guard let modelPath = Bundle.main.path(forResource: key, ofType: nil) else {
+            guard let modelUrl = Bundle.main.url(
+                forResource: Self.modelResourceName,
+                withExtension: "mlmodelc"
+            ) else {
                 stateLock.lock(); loadFailed = true; stateLock.unlock()
                 return
             }
-            let env = try ORTEnv(loggingLevel: .warning)
-            let opts = try ORTSessionOptions()
-            try opts.setIntraOpNumThreads(2)
-            let session = try ORTSession(env: env, modelPath: modelPath, sessionOptions: opts)
+            let config = MLModelConfiguration()
+            config.computeUnits = .all
+            let model = try MLModel(contentsOf: modelUrl, configuration: config)
             stateLock.lock()
-            ortEnv = env
-            ortSession = session
+            mlModel = model
             stateLock.unlock()
         } catch {
             stateLock.lock(); loadFailed = true; stateLock.unlock()
         }
-#endif
     }
 
     func pushPcm(samples: UnsafePointer<Float>, count: Int, sampleRate: Double, nowMs: Double) {
@@ -1567,9 +1555,8 @@ private final class BeatThisLiveEngine {
             computeMelFrame()
             framesSinceRun += 1
             if framesSinceRun >= Self.stepFrames {
-#if canImport(onnxruntime_objc)
                 stateLock.lock()
-                let canRun = (ortSession != nil && !busy)
+                let canRun = (mlModel != nil && !busy)
                 let gen = resetGen
                 if canRun { busy = true }
                 stateLock.unlock()
@@ -1577,9 +1564,6 @@ private final class BeatThisLiveEngine {
                     framesSinceRun = 0
                     dispatchInference(windowEndMs: nowMs, gen: gen)
                 }
-#else
-                framesSinceRun = 0
-#endif
             }
         }
     }
@@ -1656,48 +1640,55 @@ private final class BeatThisLiveEngine {
         }
     }
 
+    private static func readLogits(_ arr: MLMultiArray, into dst: inout [Float]) -> Bool {
+        let count = min(arr.count, dst.count)
+        guard count == dst.count else { return false }
+        if arr.dataType == .float32 {
+            let ptr = arr.dataPointer.assumingMemoryBound(to: Float.self)
+            for i in 0 ..< count {
+                dst[i] = ptr[i]
+            }
+        } else {
+            for i in 0 ..< count {
+                dst[i] = arr[i].floatValue
+            }
+        }
+        return true
+    }
+
     private func runInference(inputData: [Float], windowEndMs: Double, gen: UInt64) {
-#if canImport(onnxruntime_objc)
         stateLock.lock()
-        let session = ortSession
+        let model = mlModel
         stateLock.unlock()
-        guard let session = session else { return }
+        guard let model = model else { return }
 
         let t0 = CACurrentMediaTime()
         do {
-            let byteCount = inputData.count * MemoryLayout<Float>.size
-            let mutableData = NSMutableData(capacity: byteCount)!
-            inputData.withUnsafeBytes { raw in
-                if let base = raw.baseAddress {
-                    mutableData.append(base, length: byteCount)
+            let mlArray = try MLMultiArray(
+                shape: [1, NSNumber(value: Self.winFrames), NSNumber(value: Self.nMels)],
+                dataType: .float32
+            )
+            let dst = mlArray.dataPointer.assumingMemoryBound(to: Float.self)
+            inputData.withUnsafeBufferPointer { src in
+                if let base = src.baseAddress {
+                    dst.update(from: base, count: inputData.count)
                 }
             }
-            let inputVal = try ORTValue(
-                tensorData: mutableData,
-                elementType: .float,
-                shape: [1, NSNumber(value: Self.winFrames), NSNumber(value: Self.nMels)]
+            let inputProvider = try MLDictionaryFeatureProvider(
+                dictionary: ["mel": MLFeatureValue(multiArray: mlArray)]
             )
-            let outputs = try session.run(
-                withInputs: ["mel": inputVal],
-                outputNames: Set(["beat", "downbeat"]),
-                runOptions: nil
-            )
-            guard let bVal = outputs["beat"], let dVal = outputs["downbeat"] else { return }
-            let bData = try bVal.tensorData()
-            let dData = try dVal.tensorData()
+            let outputs = try model.prediction(from: inputProvider)
+            guard let bArr = outputs.featureValue(for: "beat")?.multiArrayValue,
+                  let dArr = outputs.featureValue(for: "downbeat")?.multiArrayValue else { return }
             var beatArr = [Float](repeating: 0, count: Self.winFrames)
             var downArr = [Float](repeating: 0, count: Self.winFrames)
-            let outBytes = Self.winFrames * MemoryLayout<Float>.size
-            if bData.length >= outBytes && dData.length >= outBytes {
-                bData.getBytes(&beatArr, length: outBytes)
-                dData.getBytes(&downArr, length: outBytes)
+            if Self.readLogits(bArr, into: &beatArr) && Self.readLogits(dArr, into: &downArr) {
                 let runMs = (CACurrentMediaTime() - t0) * 1000.0
                 parseSclm(beat: beatArr, down: downArr, windowEndMs: windowEndMs, runMs: runMs, gen: gen)
             }
         } catch {
             // Keep last valid snapshot on transient failure.
         }
-#endif
     }
 
     private func parseSclm(beat: [Float], down: [Float], windowEndMs: Double, runMs: Double, gen: UInt64) {

@@ -33,10 +33,7 @@ flutter_ios_podfile_setup
 target 'Runner' do
   use_frameworks!
 
-  # NOTE (issue-140): Microsoft's download.onnxruntime.ai CDN currently serves a
-  # mismatched *.azureedge.net SSL cert, breaking `pod install` for onnxruntime-objc.
-  # BeatThisLiveEngine in AudioReactivePlugin.swift is guarded by `#if canImport(onnxruntime_objc)`
-  # so iOS builds cleanly until Microsoft fixes the CDN or we ship a CoreML .mlpackage.
+  # iOS Beat This! Live (issue-140) uses built-in Apple CoreML (zero third-party pods).
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
   target 'RunnerTests' do
     inherit! :search_paths
