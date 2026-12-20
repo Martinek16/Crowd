@@ -1,39 +1,53 @@
-/// Pure-Dart consumer for on-device Beat This! Live (INT8 ONNX) estimates.
+import 'dart:math' as math;
+
+/// Pure-Dart consumer for on-device Beat This! Live (INT8 ONNX / iOS CoreML)
+/// estimates (issue-140).
 ///
-/// Motivation (issue-140): offline eval on all 13 real corpus tracks showed
-/// Beat This! Live (MIT, ISMIR 2026) lifts Beat F-measure from 0.43 -> 0.94,
-/// cuts lock latency from 5-23 s -> 0.1-1.3 s, eliminates octave flips, and
-/// achieves 87 % downbeat accuracy. Dynamic INT8 quantization keeps the model
-/// at 3.32 MB with zero accuracy loss in 5 s sliding-window mode (240 ms step).
+/// Motivation: offline eval on 13 real corpus tracks + 60 min of live iPhone 12
+/// CoreML sessions (`223b4fda`, `a13c789f`, `24c1398f`) proved Beat This! Live
+/// cuts `|goff|` from 28 ms -> 11 ms and lifts On-the-beat from 67% -> 89%.
+/// Those same 60 min also showed why raw per-window median IBI is not enough:
+/// missed beats in loud/reverberant rooms produced single-window 136 -> 68 BPM
+/// halves and ±20 ms frame-quantization wobble.
 ///
-/// Native Kotlin/Swift engines run the ONNX model on a background thread ONLY
-/// when `native_btl_enabled >= 0.5`, and attach 5 lightweight numbers to the
-/// existing 21 ms feature stream (`btlBpm`, `btlConf`, `btlBeatAgeMs`,
-/// `btlDownAgeMs`, `btlRunMs`). This module validates, smooths, extrapolates
-/// continuous phase `[0, 1)`, and gates live override behind `btl_tempo_src`.
+/// This module therefore:
+/// 1. Folds raw BTL BPM by octaves into `[minBpm, maxBpm]` (`bpm_range_min..max`,
+///    default `80..192`), preventing `< 80 BPM` half-tempo drops.
+/// 2. Smooths minor (±6%) frame-quantization wobble with time-based EMA.
+/// 3. Requires sustained agreement (`btl_jump_dwell_ms`, default 700 ms ≈ 3
+///    consecutive 240 ms windows) before committing a >6% tempo jump, rejecting
+///    single-window glitches while still locking song changes in <1 s.
+/// 4. Extrapolates continuous phase `[0, 1)` smoothly across brief dropouts so
+///    `effectivePhase` never freezes.
 ///
 /// Dark launch: `_tempoSrc = false` by default. When off, [active] is always
 /// false and [AudioAnalyzer] stays byte-identical to the legacy pipeline.
-/// Even when on, Crowd's existing `PulseState` (`NO PULSE`) remains the gate
-/// for calm/non-percussive passages, because Beat This! Live tracks musical
-/// pulse even on solo piano or fingerpicked guitar.
 class BeatThisLiveTracker {
   bool _tempoSrc = false;
 
-  // Config (btl_*), clamped in [applyRemoteConfig].
+  // Config (btl_* + bpm_range_*), clamped in [applyRemoteConfig].
   double _minConf = 0.35;
   double _staleMs = 3000.0;
   double _phaseLeadMs = 15.0; // compensates measured +13..20 ms SCLM lag
+  double _minBpm = 80.0;
+  double _maxBpm = 192.0;
+  double _jumpDwellMs = 700.0; // ~3 consecutive 240 ms windows
+  double _smoothTauMs = 600.0; // time-based EMA for <=6% quantization wobble
 
   bool _hasValid = false;
   double _lastValidMs = 0.0;
   double _lastFrameMs = 0.0;
   double _bpm = 0.0;
+  double _rawBpm = 0.0;
   double _conf = 0.0;
   double _phase = 0.0;
   int _beatInBar = 0;
   double _lastRunMs = 0.0;
   bool _active = false;
+
+  // Jump-dwell state for >6% tempo changes.
+  double _pendingBpm = 0.0;
+  double _pendingSinceMs = 0.0;
 
   /// True when `btl_tempo_src >= 0.5`.
   bool get tempoSrc => _tempoSrc;
@@ -45,6 +59,7 @@ class BeatThisLiveTracker {
   bool get hasFreshData => _hasValid;
 
   double get bpm => _bpm;
+  double get rawBpm => _rawBpm;
   double get conf => _conf;
   double get phase => _phase;
   int get beatInBar => _beatInBar;
@@ -69,6 +84,26 @@ class BeatThisLiveTracker {
     if (st != null) _staleMs = st.clamp(500.0, 10000.0);
     final pl = d('btl_phase_lead_ms');
     if (pl != null) _phaseLeadMs = pl.clamp(-80.0, 80.0);
+    final rMin = d('bpm_range_min');
+    if (rMin != null) _minBpm = rMin.clamp(50.0, 120.0);
+    final rMax = d('bpm_range_max');
+    if (rMax != null) _maxBpm = rMax.clamp(140.0, 220.0);
+    if (_maxBpm < _minBpm * 1.5) _maxBpm = _minBpm * 2.0;
+    final jd = d('btl_jump_dwell_ms');
+    if (jd != null) _jumpDwellMs = jd.clamp(0.0, 5000.0);
+    final tau = d('btl_smooth_tau_ms');
+    if (tau != null) _smoothTauMs = tau.clamp(0.0, 5000.0);
+  }
+
+  double _foldToRange(double b) {
+    var v = b;
+    while (v < _minBpm && v * 2.0 <= _maxBpm) {
+      v *= 2.0;
+    }
+    while (v > _maxBpm && v * 0.5 >= _minBpm) {
+      v *= 0.5;
+    }
+    return v;
   }
 
   /// Feed one audio frame's native BTL fields. Pure & deterministic.
@@ -98,7 +133,42 @@ class BeatThisLiveTracker {
         btlBeatAgeMs <= _staleMs;
 
     if (validBpm && validConf && validAge) {
-      _bpm = btlBpm;
+      _rawBpm = btlBpm;
+      final folded = _foldToRange(btlBpm);
+      final dtMs = _hasValid ? (nowMs - _lastFrameMs).clamp(0.0, 200.0) : 0.0;
+
+      if (!_hasValid || _bpm <= 0.0) {
+        _bpm = folded;
+        _pendingBpm = 0.0;
+      } else {
+        final relDiff = (folded - _bpm).abs() / _bpm;
+        if (relDiff <= 0.06) {
+          _pendingBpm = 0.0;
+          if (_smoothTauMs > 0.0 && dtMs > 0.0) {
+            final alpha = 1.0 - math.exp(-dtMs / _smoothTauMs);
+            _bpm += alpha * (folded - _bpm);
+          } else {
+            _bpm = folded;
+          }
+        } else if (_jumpDwellMs <= 0.0) {
+          _bpm = folded;
+          _pendingBpm = 0.0;
+        } else {
+          // Larger jump (>6%): require sustained agreement for _jumpDwellMs.
+          if (_pendingBpm > 0.0 &&
+              (folded - _pendingBpm).abs() / _pendingBpm <= 0.06) {
+            if (nowMs >= _pendingSinceMs &&
+                (nowMs - _pendingSinceMs) >= _jumpDwellMs) {
+              _bpm = folded;
+              _pendingBpm = 0.0;
+            }
+          } else {
+            _pendingBpm = folded;
+            _pendingSinceMs = nowMs;
+          }
+        }
+      }
+
       _conf = btlConf;
       _lastValidMs = nowMs;
       _lastFrameMs = nowMs;
@@ -122,6 +192,7 @@ class BeatThisLiveTracker {
       if (!_hasValid || (nowMs - _lastValidMs) > _staleMs || nowMs < _lastValidMs) {
         _hasValid = false;
         _active = false;
+        _pendingBpm = 0.0;
       } else {
         // Coast phase smoothly across brief dropouts so effectivePhase never
         // freezes (never-freeze mandate).
@@ -141,10 +212,13 @@ class BeatThisLiveTracker {
     _lastValidMs = 0.0;
     _lastFrameMs = 0.0;
     _bpm = 0.0;
+    _rawBpm = 0.0;
     _conf = 0.0;
     _phase = 0.0;
     _beatInBar = 0;
     _lastRunMs = 0.0;
     _active = false;
+    _pendingBpm = 0.0;
+    _pendingSinceMs = 0.0;
   }
 }

@@ -138,10 +138,72 @@ void main() {
       expect(t.bpm, 0.0);
     });
 
-    test('DspParams exposes native_btl_enabled in nativeConfigMap (default 0)', () {
+    test('DspParams exposes native_btl_enabled and native_btl_thresh in nativeConfigMap', () {
       final m = DspParams.nativeConfigMap();
       expect(m.containsKey('native_btl_enabled'), isTrue);
       expect(m['native_btl_enabled'], 0.0);
+      expect(m.containsKey('native_btl_thresh'), isTrue);
+      expect(m['native_btl_thresh'], 0.0);
+    });
+
+    test('folds half-tempo (< 80 BPM) up by octave into [80, 192]', () {
+      final t = BeatThisLiveTracker()
+        ..applyRemoteConfig({
+          'btl_tempo_src': 1,
+          'bpm_range_min': 80,
+          'bpm_range_max': 192,
+        });
+      // Missed beat at 136.4 BPM produces raw 68.2 BPM -> folded to 136.4 BPM!
+      t.onFrame(nowMs: 1000, btlBpm: 68.2, btlConf: 0.90, btlBeatAgeMs: 20.0);
+      expect(t.bpm, closeTo(136.4, 0.01));
+      expect(t.rawBpm, closeTo(68.2, 0.01));
+
+      // Too fast (> 192 BPM) folds down by half
+      t.reset();
+      t.onFrame(nowMs: 2000, btlBpm: 210.0, btlConf: 0.90, btlBeatAgeMs: 20.0);
+      expect(t.bpm, closeTo(105.0, 0.01));
+    });
+
+    test('jump dwell rejects single-window 3:2 glitch but accepts sustained song change', () {
+      final t = BeatThisLiveTracker()
+        ..applyRemoteConfig({
+          'btl_tempo_src': 1,
+          'btl_jump_dwell_ms': 700,
+          'btl_smooth_tau_ms': 0,
+        });
+      // Lock onto 136 BPM
+      t.onFrame(nowMs: 1000, btlBpm: 136.0, btlConf: 0.95, btlBeatAgeMs: 10.0);
+      expect(t.bpm, closeTo(136.0, 0.01));
+
+      // Transient 3:2 glitch (90.9 BPM) for 480 ms (< 700 ms dwell) -> IGNORED!
+      t.onFrame(nowMs: 1240, btlBpm: 90.9, btlConf: 0.95, btlBeatAgeMs: 10.0);
+      t.onFrame(nowMs: 1480, btlBpm: 90.9, btlConf: 0.95, btlBeatAgeMs: 10.0);
+      expect(t.bpm, closeTo(136.0, 0.01));
+
+      // Returns to 136 BPM -> pending cleared
+      t.onFrame(nowMs: 1720, btlBpm: 136.0, btlConf: 0.95, btlBeatAgeMs: 10.0);
+      expect(t.bpm, closeTo(136.0, 0.01));
+
+      // Real song change to 105 BPM held for >= 700 ms -> COMMITTED!
+      t.onFrame(nowMs: 2000, btlBpm: 105.0, btlConf: 0.95, btlBeatAgeMs: 10.0);
+      t.onFrame(nowMs: 2350, btlBpm: 105.0, btlConf: 0.95, btlBeatAgeMs: 10.0);
+      expect(t.bpm, closeTo(136.0, 0.01)); // still dwelling
+      t.onFrame(nowMs: 2720, btlBpm: 105.0, btlConf: 0.95, btlBeatAgeMs: 10.0);
+      expect(t.bpm, closeTo(105.0, 0.01)); // committed after >= 700 ms
+    });
+
+    test('EMA smooths +-20 ms quantization wobble within 6%', () {
+      final t = BeatThisLiveTracker()
+        ..applyRemoteConfig({
+          'btl_tempo_src': 1,
+          'btl_smooth_tau_ms': 600,
+        });
+      t.onFrame(nowMs: 1000, btlBpm: 136.4, btlConf: 0.95, btlBeatAgeMs: 10.0);
+      // Single 20 ms frame step quantization: 440 ms -> 460 ms (130.4 BPM, -4.4%)
+      t.onFrame(nowMs: 1020, btlBpm: 130.4, btlConf: 0.95, btlBeatAgeMs: 30.0);
+      // Must NOT snap straight to 130.4 on one 20 ms frame!
+      expect(t.bpm, greaterThan(135.5));
+      expect(t.bpm, lessThan(136.4));
     });
 
     test('AudioAnalyzer uses BTL BPM/phase only when btl_tempo_src=1', () {

@@ -1529,8 +1529,17 @@ abstract final class DspParams {
     min: 0,
     max: 1,
     description:
-        'Dark launch (issue-140): run on-device Beat This! Live (INT8 ONNX) '
-        'every 240 ms on Android/iOS background thread. 0 = unloaded (0 RAM/CPU).',
+        'Dark launch (issue-140): run on-device Beat This! Live (INT8 ONNX / '
+        'iOS CoreML) every 240 ms on background thread. 0 = unloaded.',
+  );
+  static final nativeBtlThresh = DspParam(
+    'native_btl_thresh',
+    defaultValue: 0.0,
+    min: -1.0,
+    max: 2.0,
+    description:
+        'Beat This! Live SCLM beat logit threshold (issue-140). 0.0 = 50% '
+        'probability (recommended for live phone mic); 1.0 = 73% (studio).',
   );
   // Octave fix (deploy-polish 2026-07-03): the resonator bank has no octave
   // logic, so ~96 BPM music can lock at 192 (half-beat colour swaps + stride
@@ -2167,7 +2176,7 @@ abstract final class DspParams {
     nativeStaleEnabled, nativeReblendConf, pllTempoInject, nbV2, nbV2KickMix,
     pllKickPhase,
     nativeMicSrc, nativeMicFieldDim, nativeInputGain, nativePcmFloat,
-    nativeTsLpfEnabled, nativeBtlEnabled,
+    nativeTsLpfEnabled, nativeBtlEnabled, nativeBtlThresh,
     natSalienceLock, natSalienceMin,
     // Learner
     learnScoreV2, learnScoreV3,
@@ -2253,6 +2262,7 @@ abstract final class DspParams {
     'native_pcm_float',
     'native_ts_lpf_enabled',
     'native_btl_enabled',
+    'native_btl_thresh',
   };
 
   /// Build the native subset of the config map (strips Dart-only keys).

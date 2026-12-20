@@ -3601,6 +3601,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       bexPrec: analyzer.bexPrecision,
       bexStable: analyzer.bexStable,
       bexIsSource: analyzer.bexIsTempoSource,
+      btlBpm: analyzer.btlTracker.hasFreshData ? analyzer.btlTracker.bpm : 0.0,
+      btlRunMs: analyzer.btlTracker.lastRunMs,
       bexIsHeld: analyzer.bexIsHeld,
       nativeConfEma: analyzer.nativeConfEma,
       clockConfirms: analyzer.clockConfirms,

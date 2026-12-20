@@ -382,6 +382,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
     interface BtlEngine {
         fun setEnabled(on: Boolean)
+        fun setThreshold(thresh: Float)
         fun pushPcm(samples: FloatArray, count: Int, sampleRate: Int, nowMs: Long)
         fun snapshot(nowMs: Long): BtlSnapshot?
         fun reset()
@@ -619,6 +620,9 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         (args["native_btl_enabled"]          as? Number)?.let {
             btlEnabled = it.toFloat() >= 0.5f
             btlEngine?.setEnabled(btlEnabled)
+        }
+        (args["native_btl_thresh"]           as? Number)?.let {
+            btlEngine?.setThreshold(it.toFloat().coerceIn(-1.0f, 2.0f))
         }
         (args["native_mic_field_dim"]        as? Number)?.let {
             micFieldDim = it.toFloat().coerceIn(-1f, 1f)

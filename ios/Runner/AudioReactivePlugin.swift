@@ -369,6 +369,9 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if let v = num("native_btl_enabled") {
             btlEngine.setEnabled(v >= 0.5)
         }
+        if let v = num("native_btl_thresh") {
+            btlEngine.setThreshold(Float(min(max(v, -1.0), 2.0)))
+        }
     }
 
     private func getPlatformInfo() -> [String: Any] {
@@ -1367,12 +1370,13 @@ private final class BeatThisLiveEngine {
     private static let stepFrames = 12 // 240 ms
     // vDSP_fft_zrip produces 2x DFT; torchaudio normalized="frame_length" divides by sqrt(1024)=32.
     private static let normScale: Float = 1.0 / 64.0
-    private static let sclmThresh: Float = 1.0
+    private static let defaultSclmThresh: Float = 0.0 // 50% prob for live phone mic
     private static let sclmCooldown = 5
 
     private let queue = DispatchQueue(label: "com.crowd.btl", qos: .userInitiated)
     private let stateLock = NSLock()
     private var enabled = false
+    private var sclmThresh: Float = defaultSclmThresh
     private var busy = false
     private var loadFailed = false
     private var resetGen: UInt64 = 0
@@ -1487,6 +1491,12 @@ private final class BeatThisLiveEngine {
         if changed && needLoad {
             queue.async { [weak self] in self?.ensureLoaded() }
         }
+    }
+
+    func setThreshold(_ thresh: Float) {
+        stateLock.lock()
+        sclmThresh = min(max(thresh, -1.0), 2.0)
+        stateLock.unlock()
     }
 
     private func ensureLoaded() {
@@ -1692,6 +1702,10 @@ private final class BeatThisLiveEngine {
     }
 
     private func parseSclm(beat: [Float], down: [Float], windowEndMs: Double, runMs: Double, gen: UInt64) {
+        stateLock.lock()
+        let thresh = sclmThresh
+        stateLock.unlock()
+
         var beatTimes: [Double] = []
         beatTimes.reserveCapacity(24)
         var lastBeatIdx = -1000
@@ -1701,14 +1715,14 @@ private final class BeatThisLiveEngine {
 
         for t in 2 ..< Self.winFrames {
             let cB = beat[t - 1]
-            if cB >= Self.sclmThresh && cB >= beat[t - 2] && cB >= beat[t] && (t - lastBeatIdx) >= Self.sclmCooldown {
+            if cB >= thresh && cB >= beat[t - 2] && cB >= beat[t] && (t - lastBeatIdx) >= Self.sclmCooldown {
                 let timeMs = windowEndMs + Double(t - (Self.winFrames - 1)) * 20.0
                 beatTimes.append(timeMs)
                 if cB > peakLogit { peakLogit = cB }
                 lastBeatIdx = t
 
                 let maxD = max(down[t - 2], max(down[t - 1], down[t]))
-                if maxD >= Self.sclmThresh && (t - lastDownIdx) >= Self.sclmCooldown * 2 {
+                if maxD >= thresh && (t - lastDownIdx) >= Self.sclmCooldown * 2 {
                     lastDownMs = timeMs
                     lastDownIdx = t
                 }
@@ -1719,17 +1733,32 @@ private final class BeatThisLiveEngine {
         if beatTimes.count < 2 {
             snap = BtlSnapshot(bpm: 0, conf: 0, lastBeatMs: -1, lastDownbeatMs: -1, runMs: runMs)
         } else {
-            var ibis: [Double] = []
-            let start = max(1, beatTimes.count - 6)
-            for i in start ..< beatTimes.count {
+            var rawIbis: [Double] = []
+            rawIbis.reserveCapacity(beatTimes.count)
+            for i in 1 ..< beatTimes.count {
                 let dt = beatTimes[i] - beatTimes[i - 1]
-                if dt >= 270.0 && dt <= 1350.0 { ibis.append(dt) }
+                if dt >= 250.0 && dt <= 1400.0 { rawIbis.append(dt) }
             }
-            if ibis.isEmpty {
+            if rawIbis.isEmpty {
                 snap = BtlSnapshot(bpm: 0, conf: 0, lastBeatMs: -1, lastDownbeatMs: -1, runMs: runMs)
             } else {
-                ibis.sort()
-                let medIbi = ibis[ibis.count / 2]
+                rawIbis.sort()
+                // Missed-beat-aware IBI folding: lower quartile estimates true beat
+                // period even when up to ~50% of intervals are 2x missed-beat gaps.
+                let base = rawIbis[min(rawIbis.count - 1, rawIbis.count / 4)]
+                var folded: [Double] = []
+                folded.reserveCapacity(rawIbis.count)
+                for dt in rawIbis {
+                    if dt >= base * 1.75 && dt <= base * 2.25 && (dt * 0.5) >= 250.0 {
+                        folded.append(dt * 0.5)
+                    } else if dt >= base * 2.75 && dt <= base * 3.25 && (dt / 3.0) >= 250.0 {
+                        folded.append(dt / 3.0)
+                    } else {
+                        folded.append(dt)
+                    }
+                }
+                folded.sort()
+                let medIbi = folded[folded.count / 2]
                 let bpm = 60000.0 / medIbi
                 let conf = min(1.0, max(0.0, 1.0 / (1.0 + exp(-Double(peakLogit)))))
                 snap = BtlSnapshot(

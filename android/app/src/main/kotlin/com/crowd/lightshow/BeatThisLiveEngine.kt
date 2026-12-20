@@ -40,7 +40,7 @@ class BeatThisLiveEngine(private val context: Context) : AudioReactivePlugin.Btl
         private const val WIN_FRAMES = 250
         private const val STEP_FRAMES = 12 // 240 ms
         private const val NORM_SCALE = 1.0f / 32.0f // 1 / sqrt(1024)
-        private const val SCLM_THRESH = 1.0f
+        private const val DEFAULT_SCLM_THRESH = 0.0f // 50% prob for live phone mic
         private const val SCLM_COOLDOWN = 5
     }
 
@@ -50,6 +50,7 @@ class BeatThisLiveEngine(private val context: Context) : AudioReactivePlugin.Btl
     private val busy = AtomicBoolean(false)
     private val resetGen = AtomicLong(0L)
     @Volatile private var enabled = false
+    @Volatile private var sclmThresh = DEFAULT_SCLM_THRESH
     @Volatile private var closed = false
     @Volatile private var ortEnv: OrtEnvironment? = null
     @Volatile private var ortSession: OrtSession? = null
@@ -153,6 +154,10 @@ class BeatThisLiveEngine(private val context: Context) : AudioReactivePlugin.Btl
             } catch (_: RejectedExecutionException) {
             }
         }
+    }
+
+    override fun setThreshold(thresh: Float) {
+        sclmThresh = thresh.coerceIn(-1.0f, 2.0f)
     }
 
     private fun ensureLoaded() {
@@ -306,6 +311,7 @@ class BeatThisLiveEngine(private val context: Context) : AudioReactivePlugin.Btl
     }
 
     private fun parseSclm(beat: FloatArray, down: FloatArray, windowEndMs: Double, runMs: Double, gen: Long) {
+        val thresh = sclmThresh
         val beatTimes = ArrayList<Double>(24)
         var lastBeatIdx = -1000
         var lastDownIdx = -1000
@@ -314,14 +320,14 @@ class BeatThisLiveEngine(private val context: Context) : AudioReactivePlugin.Btl
 
         for (t in 2 until WIN_FRAMES) {
             val cB = beat[t - 1]
-            if (cB >= SCLM_THRESH && cB >= beat[t - 2] && cB >= beat[t] && (t - lastBeatIdx) >= SCLM_COOLDOWN) {
+            if (cB >= thresh && cB >= beat[t - 2] && cB >= beat[t] && (t - lastBeatIdx) >= SCLM_COOLDOWN) {
                 val timeMs = windowEndMs + (t - (WIN_FRAMES - 1)) * 20.0
                 beatTimes.add(timeMs)
                 if (cB > peakLogit) peakLogit = cB
                 lastBeatIdx = t
 
                 val maxD = max(down[t - 2], max(down[t - 1], down[t]))
-                if (maxD >= SCLM_THRESH && (t - lastDownIdx) >= SCLM_COOLDOWN * 2) {
+                if (maxD >= thresh && (t - lastDownIdx) >= SCLM_COOLDOWN * 2) {
                     lastDownMs = timeMs
                     lastDownIdx = t
                 }
@@ -334,18 +340,30 @@ class BeatThisLiveEngine(private val context: Context) : AudioReactivePlugin.Btl
             return
         }
 
-        val ibis = ArrayList<Double>(8)
-        val start = max(1, beatTimes.size - 6)
-        for (i in start until beatTimes.size) {
+        val rawIbis = ArrayList<Double>(20)
+        for (i in 1 until beatTimes.size) {
             val dt = beatTimes[i] - beatTimes[i - 1]
-            if (dt in 270.0..1350.0) ibis.add(dt)
+            if (dt in 250.0..1400.0) rawIbis.add(dt)
         }
-        if (ibis.isEmpty()) {
+        if (rawIbis.isEmpty()) {
             lastSnap = AudioReactivePlugin.BtlSnapshot(0.0, 0.0, -1.0, -1.0, runMs)
             return
         }
-        ibis.sort()
-        val medIbi = ibis[ibis.size / 2]
+        rawIbis.sort()
+        // Missed-beat-aware IBI folding: lower quartile estimates the true beat
+        // period even when up to ~50% of intervals are 2x missed-beat gaps.
+        val base = rawIbis[min(rawIbis.size - 1, rawIbis.size / 4)]
+        val folded = ArrayList<Double>(rawIbis.size)
+        for (dt in rawIbis) {
+            val adj = when {
+                dt >= base * 1.75 && dt <= base * 2.25 && (dt * 0.5) >= 250.0 -> dt * 0.5
+                dt >= base * 2.75 && dt <= base * 3.25 && (dt / 3.0) >= 250.0 -> dt / 3.0
+                else -> dt
+            }
+            folded.add(adj)
+        }
+        folded.sort()
+        val medIbi = folded[folded.size / 2]
         val bpm = 60000.0 / medIbi
         val conf = (1.0 / (1.0 + exp(-peakLogit.toDouble()))).coerceIn(0.0, 1.0)
         if (resetGen.get() != gen) return
