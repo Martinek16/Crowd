@@ -247,7 +247,7 @@ void main() {
       expect(find.text('Not yet'), findsOneWidget);
       // Three rows, three subjects — and the delay figure appears under
       // Advanced, not on the summary.
-      expect(find.byType(Divider), findsNWidgets(2));
+      expect(find.byType(SubpageDivider), findsNWidgets(2));
       expect(find.textContaining('Measured delay'), findsNothing);
     });
 

@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
 
+import '../../../common/crowd_tokens.dart';
+
 /// Home's colours, derived from the palette picked in "Your show".
 ///
 /// One rule for every pair, the user's custom one included: colour A, dark and
@@ -56,6 +58,38 @@ class HomePalette {
 
   /// Ink on [bg], [surface] and [raised].
   static const Color ink = Color(0xFFF4F1EA);
+
+  /// The app's tokens in this palette, so every page, sheet and dialog sits on
+  /// the same ground as Home instead of the old warm charcoal.
+  CrowdTokens tokens() {
+    Color inkAt(double alpha) =>
+        Color.alphaBlend(ink.withValues(alpha: alpha), bg);
+    return CrowdTokens.dark.copyWith(
+      bg: bg,
+      heroBg: bg,
+      surface: surface,
+      optionCard: surface,
+      nearbyIdle: surface,
+      surface1Top: surface,
+      surface1Bottom: surface,
+      surface2Top: raised,
+      surface2Bottom: raised,
+      accentQr: raised,
+      accentJoin: raised,
+      onAccentJoin: ink,
+      nearbyActiveTop: raised,
+      nearbyActiveBottom: raised,
+      text: ink,
+      onHero: ink,
+      onAccentQr: ink,
+      textMuted: inkAt(0.68),
+      textSubtle: inkAt(0.58),
+      accentStart: start,
+      accentStartTop: start,
+      accentStartBottom: start,
+      onAccentStart: onStart,
+    );
+  }
 }
 
 double _cbrt(double v) =>

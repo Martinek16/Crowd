@@ -198,7 +198,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final rows = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionTitle(l10n.settingsSectionShow),
+        SubpageSection(l10n.settingsSectionShow),
         _Row(
           palette: palette,
           label: l10n.settingsMusicBrightness,
@@ -219,7 +219,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           },
         ),
         const SizedBox(height: CrowdTokens.s24),
-        _SectionTitle(l10n.settingsSectionGeneral),
+        SubpageSection(l10n.settingsSectionGeneral),
         _Row(
           palette: palette,
           label: l10n.settingsLanguage,
@@ -278,27 +278,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ],
     );
   }
-}
-
-/// Names the rows under it.
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Text(
-      text,
-      style: CrowdTokens.body.copyWith(
-        fontSize: 12,
-        height: 16 / 12,
-        fontWeight: FontWeight.w500,
-        color: HomePalette.ink.withValues(alpha: 0.65),
-      ),
-    ),
-  );
 }
 
 /// One setting on one line: its name, then a switch or what is picked now.

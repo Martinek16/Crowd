@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show LicenseRegistry, kDebugMode;
 import 'package:flutter/material.dart';
@@ -11,6 +10,7 @@ import '../../../audio/latency_calibration.dart';
 import '../../../common/app_router.dart';
 import '../../../common/crowd_button.dart';
 import '../../../common/crowd_confirm.dart';
+import '../../../common/crowd_pressable.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../../core/analytics.dart';
 import '../../../core/app_info.dart';
@@ -362,106 +362,72 @@ class _BackButton extends StatelessWidget {
   }
 }
 
-/// A group heading over the rows or items it covers.
-///
-/// Uppercase and tracked out, in the body ink rather than the muted one, over a
-/// hairline that spans the gutter: without the rule the pages read as one
-/// undifferentiated column of text, and a heading a shade lighter than the copy
-/// under it cannot hold a group together on its own.
-///
-/// It is also the largest type in the body of a page — a step above the item
-/// titles under it. A section heading smaller than the things it covers reads
-/// as a label on the first one rather than as the start of a group.
+/// A group heading over the rows or items it covers: one small line in the
+/// muted ink, the same on every page (owner, 2026-12-20: Settings' sections).
 class SubpageSection extends StatelessWidget {
   const SubpageSection(
     this.title, {
     super.key,
-    this.rule = true,
+    this.rule = false,
     this.dense = false,
   });
 
   final String title;
 
-  /// The hairline under the heading. Off on a page whose sections are already
-  /// separated by air — a rule there draws a second line over rows that carry
-  /// their own.
+  /// A hairline under the heading, for a page whose items carry no lines.
   final bool rule;
 
-  /// Half the air, over and under. For a page that has to hold everything on
-  /// one screen: the heading is one small line and it does not need a band of
-  /// its own on both sides of it.
+  /// Less air under it, for a page that has to fit on one screen.
   final bool dense;
 
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
-    return Padding(
-      // The item above already carries its own bottom air, so the heading adds
-      // only the difference — the whole point of the rule is that a section
-      // starts here, not that there is a hole above it.
-      padding: EdgeInsets.only(top: dense ? 0 : CrowdTokens.s4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title.toUpperCase(),
-            style: CrowdTokens.sectionHeader.copyWith(
-              color: t.textMuted,
-              letterSpacing: 1.0,
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: dense ? CrowdTokens.s4 : CrowdTokens.s8,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: CrowdTokens.body.copyWith(
+                fontSize: 12,
+                height: 16 / 12,
+                color: t.textMuted,
+              ),
             ),
-          ),
-          // Tight to its own rule: the line belongs to the heading, and any
-          // more air here reads as a gap rather than as an underline.
-          const SizedBox(height: CrowdTokens.s4),
-          if (rule) Container(height: 1, color: t.text.withValues(alpha: 0.18)),
-          SizedBox(height: dense ? CrowdTokens.s4 : CrowdTokens.s8),
-        ],
+            if (rule) ...[
+              const SizedBox(height: CrowdTokens.s4),
+              Container(height: 1, color: t.text.withValues(alpha: 0.1)),
+            ],
+          ],
+        ),
       ),
     );
   }
 }
 
-/// The rows of one section, held together by a warm raised fill.
-///
-/// The rows are controls, not prose — they are the one thing on these pages
-/// that earns a surface. Text never gets one: a paragraph in a box is the card
-/// layout these pages exist to replace.
+/// The rows of one section, on the bare ground with a hairline between them.
 class SubpageGroup extends StatelessWidget {
   const SubpageGroup({super.key, required this.children});
 
-  /// Group rows; hairlines between items are drawn here so callers pass the
-  /// rows alone.
+  /// Group rows; the lines between them are drawn here.
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) {
-    final t = CrowdTokens.of(context);
-    final rows = <Widget>[];
-    for (var i = 0; i < children.length; i++) {
-      if (i > 0) {
-        rows.add(
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s16),
-            child: Container(height: 1, color: t.text.withValues(alpha: 0.07)),
-          ),
-        );
-      }
-      rows.add(children[i]);
-    }
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: t.cardFill,
-        borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        border: Border.all(color: t.hairline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: rows,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (var i = 0; i < children.length; i++) ...[
+        if (i > 0) const SubpageDivider(),
+        children[i],
+      ],
+    ],
+  );
 }
 
 /// The hairline between two items — the only rule on these pages, with no
@@ -632,17 +598,11 @@ class FeedbackPage extends StatelessWidget {
   }
 }
 
-/// One row of a [SubpageGroup]: icon, label, an optional [detail] and a chevron
-/// to what it opens. The whole row is the target.
+/// One row of a [SubpageGroup]: its name, and what is set now on the right.
+/// The whole row is the target.
 class _SettingRow extends StatelessWidget {
-  const _SettingRow({
-    required this.icon,
-    required this.label,
-    this.detail,
-    required this.onTap,
-  });
+  const _SettingRow({required this.label, this.detail, required this.onTap});
 
-  final IconData icon;
   final String label;
   final String? detail;
   final VoidCallback onTap;
@@ -650,113 +610,47 @@ class _SettingRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
-    return Semantics(
-      button: true,
-      label: label,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap();
-          },
-          borderRadius: BorderRadius.circular(CrowdTokens.r12),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-              final stackDetail = textScale >= 1.5 && detail != null;
-              // The detail ("Bahasa Indonesia") ellipsizes before the label
-              // has to break a word ("Bahas / a"): it gets what is left once
-              // the label's longest word, the icon, the chevron and the gaps
-              // have their room.
-              final labelWord = longestWordWidth(
-                label,
-                DefaultTextStyle.of(context).style.merge(
-                  CrowdTokens.body.copyWith(fontSize: 14, height: 19 / 14),
-                ),
-                MediaQuery.textScalerOf(context),
-              );
-              final roomForDetail =
-                  constraints.maxWidth -
-                  2 * CrowdTokens.s16 -
-                  2 * 22 -
-                  2 * CrowdTokens.s12 -
-                  labelWord -
-                  2;
-              final maxDetailWidth = math.min(
-                (constraints.maxWidth * 0.44).clamp(96.0, 220.0),
-                math.max(48.0, roomForDetail),
-              );
-              return Container(
-                constraints: const BoxConstraints(minHeight: 52),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: CrowdTokens.s16,
-                  vertical: CrowdTokens.s8,
-                ),
-                child: Row(
+    final style = CrowdTokens.body.copyWith(
+      fontSize: 15,
+      height: 20 / 15,
+      color: t.text,
+    );
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: CrowdPressable(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s8),
+              alignment: AlignmentDirectional.centerStart,
+              // The detail drops under the label when both do not fit.
+              child: SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: CrowdTokens.s16,
+                  runSpacing: 2,
                   children: [
-                    Icon(icon, size: 22, color: t.text),
-                    const SizedBox(width: CrowdTokens.s12),
-                    Expanded(
-                      child: stackDetail
-                          ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                WordSafeText(
-                                  label,
-                                  style: CrowdTokens.body.copyWith(
-                                    color: t.text,
-                                    fontSize: 14,
-                                    height: 19 / 14,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  detail!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: CrowdTokens.tileMeta.copyWith(
-                                    color: t.textMuted,
-                                  ),
-                                ),
-                              ],
-                            )
-                          : WordSafeText(
-                              label,
-                              style: CrowdTokens.body.copyWith(
-                                color: t.text,
-                                fontSize: 14,
-                                height: 19 / 14,
-                              ),
-                            ),
-                    ),
-                    const SizedBox(width: CrowdTokens.s12),
-                    if (!stackDetail)
-                      if (detail case final d?)
-                        ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: maxDetailWidth),
-                          child: Text(
-                            d,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.end,
-                            style: CrowdTokens.body.copyWith(
-                              color: t.textMuted,
-                              fontSize: 14,
-                              height: 19 / 14,
-                            ),
-                          ),
+                    Text(label, style: style),
+                    if (detail case final d?)
+                      Text(
+                        d,
+                        style: style.copyWith(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w400,
+                          color: t.textMuted,
                         ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 22,
-                      color: t.textMuted,
-                    ),
+                      ),
                   ],
                 ),
-              );
-            },
+              ),
+            ),
           ),
         ),
       ),
@@ -802,13 +696,17 @@ class AboutPage extends StatelessWidget {
           child: Column(
             children: [
               const CustomPaint(
-                size: Size(96, 96 * CrowdMarkPainter.aspect),
+                size: Size(56, 56 * CrowdMarkPainter.aspect),
                 painter: CrowdMarkPainter(),
               ),
               const SizedBox(height: CrowdTokens.s12),
               Text.rich(
                 TextSpan(
-                  style: CrowdTokens.wordmark.copyWith(color: t.text),
+                  style: CrowdTokens.wordmark.copyWith(
+                    color: t.text,
+                    fontSize: 32,
+                    height: 36 / 32,
+                  ),
                   children: [
                     const TextSpan(text: 'Crowd'),
                     TextSpan(
@@ -827,7 +725,11 @@ class AboutPage extends StatelessWidget {
               Text(
                 l10n.aboutTagline,
                 textAlign: TextAlign.center,
-                style: CrowdTokens.body.copyWith(color: t.text),
+                style: CrowdTokens.body.copyWith(
+                  fontSize: 13.5,
+                  height: 19 / 13.5,
+                  color: t.textMuted,
+                ),
               ),
             ],
           ),
@@ -835,23 +737,13 @@ class AboutPage extends StatelessWidget {
         const SizedBox(height: CrowdTokens.s24),
         SubpageGroup(
           children: [
+            _SettingRow(label: l10n.aboutPrivacy, onTap: () => web('privacy')),
+            _SettingRow(label: l10n.settingsTerms, onTap: () => web('terms')),
             _SettingRow(
-              icon: Icons.shield_rounded,
-              label: l10n.aboutPrivacy,
-              onTap: () => web('privacy'),
-            ),
-            _SettingRow(
-              icon: Icons.description_rounded,
-              label: l10n.settingsTerms,
-              onTap: () => web('terms'),
-            ),
-            _SettingRow(
-              icon: Icons.code_rounded,
               label: l10n.aboutLicences,
               onTap: () => openHomePage(context, HomePage.licences),
             ),
             _SettingRow(
-              icon: Icons.mail_rounded,
               label: l10n.aboutContact,
               detail: l10n.aboutEmail,
               onTap: () => unawaited(_mail(context)),
@@ -1078,145 +970,113 @@ class _AudioFacts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
-    return Container(
-      decoration: BoxDecoration(
-        color: t.cardFill,
-        borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        border: Border.all(color: t.hairline),
-      ),
-      child: Column(
-        children: [
-          for (final (i, row) in rows.indexed) ...[
-            if (i > 0)
-              Divider(
-                height: 1,
-                thickness: 1,
-                indent: CrowdTokens.s16,
-                endIndent: CrowdTokens.s16,
-                color: t.text.withValues(alpha: 0.07),
-              ),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: CrowdTokens.s16,
-                vertical: CrowdTokens.s12,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Icon(row.icon, size: 25, color: t.text),
-                  const SizedBox(width: CrowdTokens.s12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (MediaQuery.textScalerOf(context).scale(1) >= 1.35)
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                row.label,
-                                style: CrowdTokens.body.copyWith(
+    // Plain rows on the ground, like Settings.
+    return Column(
+      children: [
+        for (final (i, row) in rows.indexed) ...[
+          if (i > 0) const SubpageDivider(),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(row.icon, size: 20, color: t.textMuted),
+                const SizedBox(width: CrowdTokens.s12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (MediaQuery.textScalerOf(context).scale(1) >= 1.35)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              row.label,
+                              style: CrowdTokens.body.copyWith(
+                                color: t.text,
+                                fontSize: 14,
+                                height: 19 / 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: CrowdTokens.s4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              child: Text(
+                                row.value,
+                                style: CrowdTokens.footnote.copyWith(
                                   color: t.text,
-                                  fontSize: 14,
-                                  height: 19 / 14,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              const SizedBox(height: CrowdTokens.s4),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: t.isDark
-                                      ? t.bg.withValues(alpha: 0.6)
-                                      : t.text.withValues(alpha: 0.06),
-                                  borderRadius: BorderRadius.circular(
-                                    CrowdTokens.r8,
-                                  ),
-                                ),
+                            ),
+                          ],
+                        )
+                      else
+                        LayoutBuilder(
+                          builder: (context, constraints) => Row(
+                            children: [
+                              Expanded(
                                 child: Text(
-                                  row.value,
-                                  style: CrowdTokens.footnote.copyWith(
+                                  row.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: CrowdTokens.body.copyWith(
                                     color: t.text,
+                                    fontSize: 14,
+                                    height: 19 / 14,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
-                            ],
-                          )
-                        else
-                          LayoutBuilder(
-                            builder: (context, constraints) => Row(
-                              children: [
-                                Expanded(
+                              const SizedBox(width: CrowdTokens.s8),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: constraints.maxWidth * 0.55,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
                                   child: Text(
-                                    row.label,
+                                    row.value,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: CrowdTokens.body.copyWith(
+                                    textAlign: TextAlign.right,
+                                    style: CrowdTokens.footnote.copyWith(
                                       color: t.text,
-                                      fontSize: 14,
-                                      height: 19 / 14,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: CrowdTokens.s8),
-                                ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxWidth: constraints.maxWidth * 0.55,
-                                  ),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: t.isDark
-                                          ? t.bg.withValues(alpha: 0.6)
-                                          : t.text.withValues(alpha: 0.06),
-                                      borderRadius: BorderRadius.circular(
-                                        CrowdTokens.r8,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      row.value,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.right,
-                                      style: CrowdTokens.footnote.copyWith(
-                                        color: t.text,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                        if (row.hint != null) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            row.hint!,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: CrowdTokens.footnote.copyWith(
-                              color: t.textMuted,
-                              height: 16 / 12,
-                            ),
+                        ),
+                      if (row.hint != null) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          row.hint!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: CrowdTokens.footnote.copyWith(
+                            color: t.textMuted,
+                            height: 16 / 12,
                           ),
-                        ],
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ],
-      ),
+      ],
     );
   }
 }

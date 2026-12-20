@@ -49,6 +49,23 @@ void main() {
     }
   });
 
+  test('the app tokens built from a palette keep their text readable', () {
+    for (final pair in paletteColors.values) {
+      final t = HomePalette.of(pair).tokens();
+      final why = pair.map(colorToHex).join(' / ');
+      for (final fill in [t.bg, t.surface]) {
+        for (final ink in [t.text, t.textMuted, t.textSubtle, t.accentStart]) {
+          expect(_contrast(fill, ink), greaterThanOrEqualTo(4.5), reason: why);
+        }
+      }
+      expect(
+        _contrast(t.accentStart, t.onAccentStart),
+        greaterThanOrEqualTo(4.5),
+        reason: why,
+      );
+    }
+  });
+
   test('each palette gives Home its own ground and accent', () {
     final live = paletteColors.entries.where(
       (e) => !retiredPalettes.contains(e.key) && e.key != ColorPalette.custom,

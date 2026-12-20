@@ -14,6 +14,10 @@ setting on its own, and "Help improve" thought through.
 - Type scale (owner: everything was the same large size): page title 22, card title 17, rows 15,
   card text 13.5, values 13, section names and the privacy note 12. The page title is a token, so
   every subpage gets it.
+- Every page now sits on the palette: `HomePalette.tokens()` turns the palette into the app's
+  `CrowdTokens`, built in `app.dart`, so subpages, sheets and dialogs use the same ground and accent
+  as Home. Shared section headings, groups and rows are plain, like Settings: no fills, no icons on
+  About, small sentence-case headings, Audio's facts as rows.
 - "Delete my data" is a row instead of a link in a sentence. The flow behind it is the same.
 - Code: `settings_page.dart`, split out of `home_pages.dart`.
 
