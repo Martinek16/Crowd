@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import 'analytics.dart';
 import 'app_info.dart';
 import 'beat_probe.dart';
+import 'consent_record.dart';
 import 'crash_reporter.dart';
 import 'dsp_config_v2.dart';
 import 'logger.dart';
@@ -305,6 +306,7 @@ abstract final class SupabaseService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('device_id');
     await prefs.setBool('analytics_opt_in', false);
+    await ConsentRecord.clear(prefs);
     _deviceId = null;
     _syncDeviceHeader(null);
     await Analytics.resetIdentity();

@@ -51,8 +51,6 @@
 		<string>Crowd uses the local network to discover and sync with other devices for synchronized light shows.</string>
 		<key>NSBluetoothAlwaysUsageDescription</key>
 		<string>Crowd uses Bluetooth to discover nearby Android devices hosting a light show when no Wi-Fi is available.</string>
-		<key>NSBluetoothPeripheralUsageDescription</key>
-		<string>Crowd uses Bluetooth to discover nearby Android devices hosting a light show when no Wi-Fi is available.</string>
 		<key>NSBonjourServices</key>
 		<array>
 			<string>_crowd-sync._udp</string>
