@@ -62,10 +62,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get betaTitle => 'Únete al programa beta';
 
   @override
-  String get betaBody =>
-      'Ayúdanos a mejorar Crowd compartiendo datos anónimos del dispositivo y de rendimiento. Sin información personal: solo las estadísticas que necesitamos para mejorar la app para todos.';
-
-  @override
   String get betaInfoDevice => 'Modelo del dispositivo y versión del SO';
 
   @override
@@ -886,10 +882,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get betaConfirmEnableTitle => '¿Ayudar a mejorar Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Tu teléfono nos enviará información anónima cuando algo falle y qué funciones usas, para que podamos corregir problemas y hacer que las luces sigan mejor la música. Nunca escuchamos tu audio ni sabemos quién eres.';
-
-  @override
   String get betaConfirmDisableTitle => '¿Dejar de compartir?';
 
   @override
@@ -910,7 +902,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get betaPointData => 'El uso mejora la detección del ritmo';
 
   @override
-  String get betaPointPrivate => 'Nunca tu audio, nombre o ubicación';
+  String get betaPointPrivate => 'Nunca se graba sonido';
 
   @override
   String get netWifiImprove =>
@@ -1124,27 +1116,21 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Después de cada show, tu teléfono nos envía un informe breve y anónimo sobre cómo funcionaron las luces.';
+      'Comparte informes de fallos, datos del show de luces y del uso de la app, el modelo de tu teléfono y tu ubicación aproximada. Así podemos corregir errores y ajustar mejor las luces a la música.';
 
   @override
-  String get settingsBetaGetBeat => 'Si las luces siguieron el ritmo';
+  String get settingsBetaNote =>
+      'Nunca se graba sonido. Los datos se guardan con un ID aleatorio, no con tu nombre. Puedes desactivarlo cuando quieras.';
 
   @override
-  String get settingsBetaGetCrash => 'Si la app se bloqueó o se cerró';
+  String get settingsSectionShow => 'Show de luces';
 
   @override
-  String get settingsBetaGetPhone =>
-      'El modelo de tu teléfono y la versión del sistema';
-
-  @override
-  String get settingsBetaNever => 'Nunca tu sonido, nombre ni ubicación';
-
-  @override
-  String get settingsBetaDeleteAsk => '¿Quieres que los borremos? ';
+  String get settingsSectionGeneral => 'General';
 
   @override
   String get settingsDeleteBody =>
-      'Elimina de forma permanente los registros anónimos de sesión y fallos vinculados a este teléfono y desactiva el envío.';
+      'Elimina de forma permanente los registros de sesión y fallos vinculados a este teléfono y desactiva el envío.';
 
   @override
   String get settingsDeleteConfirmCta => 'Eliminar para siempre';
@@ -1158,12 +1144,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get homeTileWebsite => 'Sitio web';
-
-  @override
-  String get homeEventName => 'Nombre del evento';
-
-  @override
-  String get homeEventYours => 'Tu evento aquí';
 
   @override
   String get settingsLanguage => 'Idioma';

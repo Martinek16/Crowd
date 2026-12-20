@@ -48,7 +48,6 @@ class HomePalette {
       onNear: a(0.20, 0.03),
       start: start,
       onStart: onStart,
-      dots: a(0.39, 0.13),
     );
   }
 
@@ -106,7 +105,6 @@ class HomePalette {
     required this.onNear,
     required this.start,
     required this.onStart,
-    required this.dots,
   });
 
   /// Screen ground.
@@ -122,10 +120,9 @@ class HomePalette {
   final Color near;
   final Color onNear;
 
-  /// The Start card, its ink, and the dot wave drawn on it.
+  /// The Start card and its ink.
   final Color start;
   final Color onStart;
-  final Color dots;
 
   /// Warm off-white ink on [bg], [surface], [raised], and dark Start fills.
   static const Color ink = Color(0xFFF4F1EA);

@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../core/app_health_diagnostics.dart';
 
-/// One shared clock for Home's ambient motion (backdrop and dot wave).
+/// One shared clock for Home's ambient motion (backdrop and the Start card).
 ///
 /// Stands still under Reduce motion and while the app reports jank, which it
 /// re-checks once a second. Everything drawn from [seconds] must use whole

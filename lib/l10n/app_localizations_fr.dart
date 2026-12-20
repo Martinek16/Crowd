@@ -62,10 +62,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get betaTitle => 'Rejoindre le programme bêta';
 
   @override
-  String get betaBody =>
-      'Aidez-nous à améliorer Crowd en partageant des données anonymes sur l\'appareil et les performances. Aucune information personnelle — juste les statistiques nécessaires pour améliorer l\'application pour tous.';
-
-  @override
   String get betaInfoDevice => 'Modèle de l\'appareil et version de l\'OS';
 
   @override
@@ -887,10 +883,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Aider à améliorer Crowd ?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Ton téléphone nous enverra des infos anonymes quand quelque chose ne va pas et quelles fonctions tu utilises — pour corriger les problèmes et mieux synchroniser les lumières avec la musique. Nous n\'entendons jamais ton audio et ne savons jamais qui tu es.';
-
-  @override
   String get betaConfirmDisableTitle => 'Arrêter de partager ?';
 
   @override
@@ -911,7 +903,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get betaPointData => 'L\'usage affine la détection du rythme';
 
   @override
-  String get betaPointPrivate => 'Jamais ton audio, nom ou position';
+  String get betaPointPrivate => 'Le son n\'est jamais enregistré';
 
   @override
   String get netWifiImprove =>
@@ -1128,27 +1120,21 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Après chaque show, ton téléphone nous envoie un court rapport anonyme sur le fonctionnement des lumières.';
+      'Partage les rapports de plantage, les données du show lumineux et d\'utilisation de l\'app, le modèle de ton téléphone et ta position approximative. Cela nous aide à corriger les bugs et à mieux caler les lumières sur la musique.';
 
   @override
-  String get settingsBetaGetBeat => 'Si les lumières ont suivi le rythme';
+  String get settingsBetaNote =>
+      'Le son n\'est jamais enregistré. Les données sont conservées sous un identifiant aléatoire, pas sous ton nom. Tu peux désactiver le partage à tout moment.';
 
   @override
-  String get settingsBetaGetCrash => 'Si l\'app s\'est figée ou fermée';
+  String get settingsSectionShow => 'Show lumineux';
 
   @override
-  String get settingsBetaGetPhone =>
-      'Le modèle de ton téléphone et la version du système';
-
-  @override
-  String get settingsBetaNever => 'Jamais ton son, ton nom ou ta position';
-
-  @override
-  String get settingsBetaDeleteAsk => 'Tu veux qu\'on les supprime ? ';
+  String get settingsSectionGeneral => 'Général';
 
   @override
   String get settingsDeleteBody =>
-      'Supprime définitivement les journaux anonymes de session et de plantage liés à ce téléphone et désactive le partage.';
+      'Supprime définitivement les journaux de session et de plantage liés à ce téléphone et désactive le partage.';
 
   @override
   String get settingsDeleteConfirmCta => 'Supprimer définitivement';
@@ -1162,12 +1148,6 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get homeTileWebsite => 'Site web';
-
-  @override
-  String get homeEventName => 'Nom de l’événement';
-
-  @override
-  String get homeEventYours => 'Ton événement ici';
 
   @override
   String get settingsLanguage => 'Langue';

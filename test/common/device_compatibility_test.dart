@@ -305,7 +305,6 @@ void main() {
                           HomeEventCarousel(
                             palette: _palette,
                             height: 2 * m.option + homeGap,
-                            titles: const ['Ime dogodka'],
                           ),
                         ],
                       ),

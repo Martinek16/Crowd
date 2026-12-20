@@ -1,16 +1,19 @@
-import 'dart:math' as math;
-import 'dart:typed_data';
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 
+import 'hero_background.dart';
 import 'home_loop.dart';
+import 'home_palette.dart';
 
-/// The Start card's backdrop: a field of dots that swells on a slow beat.
+/// The Start card's picture: an audience with its hands up, printed in one
+/// light ink on the card's own colour. Every few seconds a beam of light passes
+/// over it.
+///
+/// Only the lit parts of the photo are drawn, so it takes the colour of any
+/// palette, and it thins out to nothing where the title starts.
 class HomeWave extends StatefulWidget {
-  const HomeWave({super.key, required this.color});
+  const HomeWave({super.key, this.opacity = 1});
 
-  final Color color;
+  final double opacity;
 
   @override
   State<HomeWave> createState() => _HomeWaveState();
@@ -18,102 +21,100 @@ class HomeWave extends StatefulWidget {
 
 class _HomeWaveState extends State<HomeWave>
     with SingleTickerProviderStateMixin, HomeLoop {
+  /// Seconds between beams (a whole number per loop) and for one to cross.
+  static const double _every = 6, _cross = 2.6;
+
+  /// Half the beam's width, as a share of the card.
+  static const double _beam = 0.34;
+
+  /// How much of the print shows outside the beam.
+  static const double _rest = 0.5;
+
+  Shader _light(Rect rect) {
+    // From fully outside on the left to fully outside on the right.
+    final p = (((loop.isAnimating ? seconds : 0) % _every) / _cross).clamp(
+      0.0,
+      1.0,
+    );
+    final x = -_beam + p * (1 + 2 * _beam);
+    Color a(double v) => Colors.white.withValues(alpha: v);
+    return LinearGradient(
+      // Leaning, like a moving head over a floor.
+      begin: Alignment(2 * (x - _beam) - 1, -0.35),
+      end: Alignment(2 * (x + _beam) - 1, 0.35),
+      colors: [a(_rest), a(1), a(_rest)],
+    ).createShader(rect);
+  }
+
   @override
   Widget build(BuildContext context) {
     syncLoop();
     return RepaintBoundary(
-      child: CustomPaint(
-        painter: _WavePainter(loop, () => seconds, widget.color),
-        child: const SizedBox.expand(),
+      child: AnimatedBuilder(
+        animation: loop,
+        builder: (context, child) => ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: _light,
+          child: child,
+        ),
+        child: HomePrint(
+          photo: HeroBackground.photos[2],
+          alignment: const Alignment(0, 0.2),
+          opacity: widget.opacity,
+        ),
       ),
     );
   }
 }
 
-class _Dot {
-  const _Dot(this.x, this.u, this.z, this.env);
-  final double x, u, z, env;
-}
+/// A photo printed in one light ink on whatever is under it, thinning out to
+/// nothing towards the bottom.
+class HomePrint extends StatelessWidget {
+  const HomePrint({
+    super.key,
+    required this.photo,
+    this.alignment = Alignment.center,
+    this.opacity = 1,
+  });
 
-/// Dots sharing one size and opacity, so a frame is a few dozen point batches
-/// instead of 1500 circles. Only `y` changes between frames.
-class _Batch {
-  _Batch(this.radius, this.alpha, this.dots)
-    : points = Float32List(dots.length * 2);
-  final double radius, alpha;
-  final List<_Dot> dots;
-  final Float32List points;
-}
+  final ImageProvider photo;
+  final Alignment alignment;
+  final double opacity;
 
-class _WavePainter extends CustomPainter {
-  _WavePainter(Animation<double> loop, this.seconds, this.color)
-    : super(repaint: loop);
-
-  final double Function() seconds;
-  final Color color;
-
-  // The field is laid out in this box and scaled to the card.
-  static const double _w = 358, _h = 237;
-  static const int _rows = 26, _cols = 58;
-  static const double _tau = 2 * math.pi;
-
-  static final List<_Batch> _batches = _layout();
-
-  static List<_Batch> _layout() {
-    final groups = <(int, int), List<_Dot>>{};
-    for (var j = 0; j < _rows; j++) {
-      final z = j / (_rows - 1);
-      for (var i = 0; i < _cols; i++) {
-        final u = i / (_cols - 1) - 0.5;
-        final x = _w / 2 + u * 400 * (0.52 + 0.62 * z);
-        if (x < -2 || x > _w + 2) continue;
-        final env = math.exp(-math.pow(u * 2.5, 2)).toDouble();
-        final radius = (0.525 + 0.975 * z) * (0.75 + 0.2 * env);
-        final floor = 46 + z * 75 + (1 - env) * 13;
-        final alpha =
-            (0.35 + 0.65 * env) *
-            (0.4 + 0.6 * z) *
-            ((148 - floor) / 25).clamp(0.0, 1.0);
-        final key = ((radius * 6).round(), (alpha * 10).round());
-        if (key.$2 == 0) continue;
-        groups.putIfAbsent(key, () => []).add(_Dot(x, u, z, env));
-      }
-    }
-    return [
-      for (final MapEntry(:key, :value) in groups.entries)
-        _Batch(key.$1 / 6, key.$2 / 10, value),
-    ];
-  }
+  /// Brightness becomes opacity; the colour is always the ink. Blue is left
+  /// out: it is what haze is made of in these photos.
+  static final ColorFilter _ink = ColorFilter.matrix([
+    0, 0, 0, 0, HomePalette.ink.r * 255, //
+    0, 0, 0, 0, HomePalette.ink.g * 255, //
+    0, 0, 0, 0, HomePalette.ink.b * 255, //
+    0.6, 0.6, 0, 0, -24, //
+  ]);
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final s = seconds();
-    final sx = size.width / _w, sy = size.height / _h;
-    final beat = math.exp(-3.2 * ((s * 2) % 1));
-    final paint = Paint()..strokeCap = StrokeCap.round;
-    for (final b in _batches) {
-      for (var i = 0; i < b.dots.length; i++) {
-        final d = b.dots[i];
-        final h =
-            math.sin(d.u * 7 + s * _tau * 7 / HomeLoop.period + d.z * 2.2) *
-                0.55 +
-            math.sin(d.u * 13 - s * _tau * 4 / HomeLoop.period + d.z * 4.5) *
-                0.3;
-        final y =
-            46 +
-            d.z * 75 -
-            (h * 0.5 + 0.55) * d.env * (42 + 6 * beat) +
-            (1 - d.env) * 13;
-        b.points[2 * i] = d.x * sx;
-        b.points[2 * i + 1] = y * sy;
-      }
-      paint
-        ..color = color.withValues(alpha: b.alpha)
-        ..strokeWidth = 2 * b.radius * sx;
-      canvas.drawRawPoints(ui.PointMode.points, b.points, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_WavePainter old) => old.color != color;
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) => LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        stops: const [0.4, 0.72],
+        colors: [
+          Colors.white.withValues(alpha: opacity),
+          Colors.white.withValues(alpha: 0),
+        ],
+      ).createShader(rect),
+      child: ColorFiltered(
+        colorFilter: _ink,
+        child: Image(
+          image: photo,
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: double.infinity,
+          alignment: alignment,
+          gaplessPlayback: true,
+          excludeFromSemantics: true,
+        ),
+      ),
+    ),
+  );
 }

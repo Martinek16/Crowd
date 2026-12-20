@@ -8,12 +8,14 @@ import '../../../common/crowd_tokens.dart';
 import '../../../common/matte_glass.dart';
 import 'hero_background.dart';
 import 'home_icons.dart';
+import 'home_pages.dart' show WordSafeText;
 import 'home_palette.dart';
 import 'home_wave.dart';
 
-/// Corner of a Home card: 28 on a full card, less on a short one so a compact
-/// bar does not turn into a pill.
-double homeRadius(double height) => math.min(28.0, height * 0.36);
+/// Corner of a Home card: 20 on a full card, less on a short one so a compact
+/// bar does not turn into a pill. Small enough that four corners meeting leave
+/// no hole in the grid.
+double homeRadius(double height) => math.min(20.0, height * 0.28);
 
 /// The press-and-haptics shell every Home card is built from.
 ///
@@ -74,7 +76,10 @@ class CrowdTile extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   ?background,
-                  Padding(padding: padding, child: child),
+                  // [semanticLabel] already says it all.
+                  ExcludeSemantics(
+                    child: Padding(padding: padding, child: child),
+                  ),
                 ],
               ),
             ),
@@ -160,9 +165,9 @@ TextStyle _cardTitle(Color ink) => CrowdTokens.tileLabel.copyWith(
 /// At this height and below, [StartTile] lays out as a bar.
 const double homeStartBarMax = 120.0;
 
-/// The primary card: title bottom-left, a filled play disc bottom-right, the
-/// dot wave behind both. On short screens the expanded sheet gives it a bar's
-/// height; there it drops the wave and the second line.
+/// The primary card: title bottom-left, a filled play disc bottom-right, an
+/// audience in the card's own colour behind both. On short screens the expanded sheet
+/// gives it a bar's height; there it drops the picture and the second line.
 class StartTile extends StatelessWidget {
   const StartTile({
     super.key,
@@ -191,7 +196,12 @@ class StartTile extends StatelessWidget {
       height: height,
       semanticLabel: title,
       onTap: onTap,
-      background: bar ? null : HomeWave(color: palette.dots),
+      background: bar
+          ? null
+          : HomeWave(
+              // Gone before the card is too short for a picture and a title.
+              opacity: ((height - homeStartBarMax) / 40).clamp(0.0, 1.0),
+            ),
       padding: EdgeInsets.fromLTRB(20, edge, edge, edge),
       child: Row(
         crossAxisAlignment: bar
@@ -353,24 +363,18 @@ class OptionTile extends StatelessWidget {
   }
 }
 
-/// The 2×2 events block: one photo and one line of text per slide, turning on
-/// its own every seven seconds; a swipe or a tap turns it sooner.
-///
-/// Placeholder content until real events exist — the last slide is the offer to
-/// put one here.
+/// The 2×2 events block: one photo per slide, turning on its own every seven
+/// seconds; a swipe or a tap turns it sooner. Photos only, so screen readers
+/// skip it.
 class HomeEventCarousel extends StatefulWidget {
   const HomeEventCarousel({
     super.key,
     required this.palette,
     required this.height,
-    required this.titles,
   });
 
   final HomePalette palette;
   final double height;
-
-  /// One slide per title; slides past the photos get a plain card.
-  final List<String> titles;
 
   @override
   State<HomeEventCarousel> createState() => _HomeEventCarouselState();
@@ -380,8 +384,6 @@ class _HomeEventCarouselState extends State<HomeEventCarousel> {
   final PageController _pages = PageController();
   Timer? _advance;
   int _page = 0;
-
-  static final List<ImageProvider> _photos = HeroBackground.photos.sublist(1);
 
   @override
   void didChangeDependencies() {
@@ -419,67 +421,30 @@ class _HomeEventCarouselState extends State<HomeEventCarousel> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final surface = widget.palette.surface;
-    return CrowdTile(
-      color: surface,
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: CrowdTile(
+      color: widget.palette.surface,
       height: widget.height,
-      semanticLabel: widget.titles[_page % widget.titles.length],
+      semanticLabel: '',
       onTap: _next,
-      child: ExcludeSemantics(
-        child: PageView.builder(
-          controller: _pages,
-          onPageChanged: (page) {
-            setState(() => _page = page);
-            _schedule();
-          },
-          // Endless, so the last slide turns into the first like any other.
-          itemBuilder: (context, page) {
-            final i = page % widget.titles.length;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                if (i < _photos.length)
-                  // Two pixels short: on the clip's antialiased last row the
-                  // photo shone through the gradient as a bright line.
-                  Positioned.fill(
-                    bottom: 2,
-                    child: Image(
-                      image: _photos[i],
-                      fit: BoxFit.cover,
-                      alignment: const Alignment(0, 0.3),
-                      gaplessPlayback: true,
-                    ),
-                  ),
-                if (i < _photos.length)
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: const [0.35, 0.9],
-                        colors: [surface.withValues(alpha: 0), surface],
-                      ),
-                    ),
-                  ),
-                Positioned(
-                  left: 20,
-                  right: 20,
-                  bottom: 16,
-                  child: Text(
-                    widget.titles[i],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _cardTitle(HomePalette.ink),
-                  ),
-                ),
-              ],
-            );
-          },
+      child: PageView.builder(
+        controller: _pages,
+        onPageChanged: (page) {
+          _page = page;
+          _schedule();
+        },
+        // Endless, so the last slide turns into the first like any other. One
+        // ahead of the backdrop, which opens on the first photo.
+        itemBuilder: (context, page) => Image(
+          image:
+              HeroBackground.photos[(page + 1) % HeroBackground.photos.length],
+          fit: BoxFit.cover,
+          alignment: const Alignment(0, 0.3),
+          gaplessPlayback: true,
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// The tile that opens the camera scanner: a third of the primary row.
@@ -517,180 +482,118 @@ class QrTile extends StatelessWidget {
   );
 }
 
-/// The beta opt-in card (used in SettingsPage).
+/// The "help improve" card, the only card in Settings: what is shared and why,
+/// a smaller note on privacy, and one button. Only the button is a target:
+/// consent is not given by brushing against a paragraph.
 class BetaTile extends StatelessWidget {
   const BetaTile({
     super.key,
+    required this.palette,
     required this.title,
-    required this.info,
-    required this.color,
-    required this.foreground,
+    required this.body,
+    required this.note,
+    required this.enableLabel,
+    required this.disableLabel,
     required this.value,
     required this.onChanged,
-    this.body,
-    this.footer,
-    this.minHeight = 0,
   });
 
-  final Widget? footer;
+  final HomePalette palette;
   final String title;
-  final String? body;
-  final List<(IconData, String)> info;
-  final Color color;
-  final Color foreground;
+  final String body;
+  final String note;
+  final String enableLabel;
+  final String disableLabel;
   final bool value;
   final ValueChanged<bool> onChanged;
-  final double minHeight;
-
-  static bool _isPrivacyItem(IconData icon) =>
-      icon == Icons.mic_off_outlined ||
-      icon == Icons.mic_off_rounded ||
-      icon == Icons.lock_outline_rounded ||
-      icon == Icons.lock_rounded;
 
   @override
   Widget build(BuildContext context) {
-    final regularInfo = [
-      for (final item in info)
-        if (!_isPrivacyItem(item.$1)) item,
-    ];
-    final privacyInfo = [
-      for (final item in info)
-        if (_isPrivacyItem(item.$1)) item,
-    ];
-
-    final t = CrowdTokens.of(context);
-    return AnimatedContainer(
-      duration: CrowdTokens.fast,
-      curve: CrowdTokens.standard,
-      width: double.infinity,
-      constraints: BoxConstraints(minHeight: minHeight),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        border: Border.all(color: t.hairline),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(CrowdTokens.s16),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    value
-                        ? Icons.auto_awesome_rounded
-                        : Icons.auto_awesome_outlined,
-                    size: 24,
-                    color: foreground,
-                  ),
-                  const SizedBox(width: CrowdTokens.s12),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: CrowdTokens.optionLabel.copyWith(
-                        color: foreground,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: CrowdTokens.s16),
-                  Semantics(
-                    toggled: value,
-                    button: true,
-                    label: title,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        onChanged(!value);
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: CrowdTokens.s4,
-                        ),
-                        child: CrowdToggle(
-                          value: value,
-                          foreground: foreground,
-                          knob: color,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (body case final text?)
-                Padding(
-                  padding: const EdgeInsets.only(
-                    top: CrowdTokens.s12,
-                    bottom: CrowdTokens.s4,
-                  ),
-                  child: Text(
-                    text,
-                    style: CrowdTokens.tileMeta.copyWith(
-                      color: foreground.withValues(alpha: 0.9),
-                      height: 19 / 13,
-                    ),
-                  ),
-                ),
-              for (final (icon, line) in regularInfo)
-                Padding(
-                  padding: const EdgeInsets.only(top: CrowdTokens.s8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Icon(
-                        icon,
-                        size: 18,
-                        color: foreground.withValues(alpha: 0.9),
-                      ),
-                      const SizedBox(width: CrowdTokens.s8),
-                      Expanded(
-                        child: Text(
-                          line,
-                          style: CrowdTokens.tileMeta.copyWith(
-                            color: foreground.withValues(alpha: 0.88),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              for (final (icon, line) in privacyInfo)
-                Padding(
-                  padding: const EdgeInsets.only(top: CrowdTokens.s8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Icon(icon, size: 18, color: foreground),
-                      const SizedBox(width: CrowdTokens.s8),
-                      Expanded(
-                        child: Text(
-                          line,
-                          style: CrowdTokens.tileMeta.copyWith(
-                            color: foreground,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (footer case final f?)
-                Padding(
-                  padding: const EdgeInsets.only(top: CrowdTokens.s12),
-                  child: f,
-                ),
-            ],
+    final ink = palette.onNear;
+    return MatteGlassSurface(
+      topColor: palette.near,
+      bottomColor: palette.near,
+      radius: homeRadius(double.infinity),
+      specularAlpha: 0,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          WordSafeText(
+            title,
+            style: CrowdTokens.tileTitle.copyWith(
+              fontSize: 17,
+              height: 22 / 17,
+              letterSpacing: -0.3,
+              color: ink,
+            ),
           ),
-        ),
+          const SizedBox(height: CrowdTokens.s4),
+          Text(
+            body,
+            style: CrowdTokens.body.copyWith(
+              fontSize: 13.5,
+              height: 19 / 13.5,
+              color: ink,
+            ),
+          ),
+          const SizedBox(height: CrowdTokens.s8),
+          Text(
+            note,
+            style: CrowdTokens.tileMeta.copyWith(
+              fontSize: 12,
+              height: 16 / 12,
+              color: ink.withValues(alpha: 0.75),
+            ),
+          ),
+          const SizedBox(height: CrowdTokens.s8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _button(value ? disableLabel : enableLabel),
+          ),
+        ],
       ),
     );
   }
+
+  /// Filled while it invites, an outline once there is nothing left to ask.
+  Widget _button(String label) => Semantics(
+    button: true,
+    child: CrowdPressable(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onChanged(!value);
+        },
+        // A 48 target around a 40 button.
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s4),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(
+              horizontal: CrowdTokens.s16,
+              vertical: CrowdTokens.s8,
+            ),
+            decoration: BoxDecoration(
+              color: value ? null : palette.onNear,
+              border: Border.all(color: palette.onNear, width: 1.5),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: CrowdTokens.body.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: value ? palette.onNear : palette.near,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// A toggle's state, drawn from the two colours of whatever holds it.
@@ -711,8 +614,8 @@ class CrowdToggle extends StatelessWidget {
     return AnimatedContainer(
       duration: CrowdTokens.fast,
       curve: CrowdTokens.standard,
-      width: 46,
-      height: 28,
+      width: 40,
+      height: 24,
       padding: const EdgeInsets.all(3),
       alignment: value ? Alignment.centerRight : Alignment.centerLeft,
       decoration: BoxDecoration(
@@ -720,8 +623,8 @@ class CrowdToggle extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
       ),
       child: Container(
-        width: 22,
-        height: 22,
+        width: 18,
+        height: 18,
         decoration: BoxDecoration(color: knob, shape: BoxShape.circle),
       ),
     );

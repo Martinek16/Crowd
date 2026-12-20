@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crowd/common/crowd_tokens.dart';
 import 'package:crowd/features/home/home_screen.dart';
+import 'package:crowd/features/home/widgets/hero_background.dart';
 import 'package:crowd/features/home/widgets/home_hero.dart';
 import 'package:crowd/features/home/widgets/home_icons.dart';
 import 'package:crowd/features/home/widgets/home_palette.dart';
@@ -94,14 +95,12 @@ Widget _harness({
                 ),
                 const SizedBox(height: homeGap),
                 BetaTile(
+                  palette: _palette,
                   title: 'Help improve Crowd',
-                  info: const [
-                    (Icons.bug_report_outlined, 'Phone model and OS'),
-                    (Icons.lock_outline_rounded, 'Never your audio or name'),
-                    (Icons.toggle_off_outlined, 'Off whenever you like'),
-                  ],
-                  color: CrowdTokens.dark.optionBeta,
-                  foreground: CrowdTokens.dark.text,
+                  body: 'A short, anonymous report.',
+                  note: 'Sound is never recorded.',
+                  enableLabel: 'Yes, help',
+                  disableLabel: 'Turn off',
                   value: true,
                   onChanged: (_) {},
                 ),
@@ -113,6 +112,11 @@ Widget _harness({
     ),
   );
 }
+
+/// The carousel starts one photo ahead of the backdrop.
+Finder _photo(int i) => find.byWidgetPredicate(
+  (w) => w is Image && w.image == HeroBackground.photos[(i + 1) % 3],
+);
 
 void main() {
   const sizes = [
@@ -176,7 +180,7 @@ void main() {
     expect(node.flagsCollection.isEnabled.toBoolOrNull(), isFalse);
   });
 
-  testWidgets('events block shows one line per slide and turns on tap', (
+  testWidgets('events block shows only a photo per slide and turns on tap', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -184,25 +188,22 @@ void main() {
         home: Scaffold(
           body: SizedBox(
             width: 237,
-            child: HomeEventCarousel(
-              palette: _palette,
-              height: 236,
-              titles: const ['One', 'Two', 'Three'],
-            ),
+            child: HomeEventCarousel(palette: _palette, height: 236),
           ),
         ),
       ),
     );
-    expect(find.byType(Text), findsOneWidget);
-    for (final next in ['Two', 'Three', 'One']) {
+    expect(find.byType(Text), findsNothing);
+    expect(_photo(0), findsOneWidget);
+    for (final next in [1, 2, 0]) {
       await tester.tap(find.byType(HomeEventCarousel));
       await tester.pumpAndSettle();
-      expect(find.text(next), findsOneWidget);
+      expect(_photo(next), findsOneWidget);
     }
     // And on its own.
     await tester.pump(const Duration(seconds: 7));
     await tester.pumpAndSettle();
-    expect(find.text('Two'), findsOneWidget);
+    expect(_photo(1), findsOneWidget);
   });
 
   testWidgets('events block stands still under Reduce motion', (tester) async {
@@ -211,17 +212,13 @@ void main() {
         home: MediaQuery(
           data: const MediaQueryData(disableAnimations: true),
           child: Scaffold(
-            body: HomeEventCarousel(
-              palette: _palette,
-              height: 236,
-              titles: const ['One', 'Two', 'Three'],
-            ),
+            body: HomeEventCarousel(palette: _palette, height: 236),
           ),
         ),
       ),
     );
     await tester.pump(const Duration(seconds: 20));
-    expect(find.text('One'), findsOneWidget);
+    expect(_photo(0), findsOneWidget);
   });
 
   testWidgets('a long one-word label shrinks instead of breaking mid-word', (

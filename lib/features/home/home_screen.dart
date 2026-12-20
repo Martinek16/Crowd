@@ -590,6 +590,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return media.disableAnimations ? (p >= 0.5 ? 1.0 : 0.0) : p;
     }
 
+    /// How far the Start card has risen from its place at rest.
+    double startRise() {
+      if (!_scrollController.hasClients) return 0;
+      final scrolled = _scrollController.offset.clamp(0.0, m.hero);
+      return math.max(0.0, scrolled - progress() * (band + m.expanded.topGap));
+    }
+
     /// Home's one column: centred, capped, inset from the display cutouts.
     Widget column(Widget child) => Padding(
       padding: EdgeInsets.only(
@@ -627,13 +634,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               child: RepaintBoundary(
                 child: AnimatedBuilder(
                   animation: _scrollController,
-                  builder: (context, _) => HeroBackground(
+                  builder: (context, child) => HeroBackground(
                     color: palette.bg,
                     heroHeight: m.hero,
                     topInset: media.padding.top,
                     progress: progress(),
-                    // As far as the Start card has travelled.
-                    offset: progress() * (m.hero - band - m.expanded.topGap),
+                    offset: startRise(),
+                    child: child,
+                  ),
+                  child: column(
+                    Padding(
+                      padding: EdgeInsets.only(
+                        top: math.min(
+                          band,
+                          math.max(0.0, m.hero - CrowdTokens.s32),
+                        ),
+                        bottom: CrowdTokens.s16,
+                      ),
+                      child: HomeHero(headline: l10n.homeHeadline),
+                    ),
                   ),
                 ),
               ),
@@ -647,30 +666,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 parent: const ClampingScrollPhysics(),
               ),
               slivers: [
-                SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: m.hero,
-                    child: AnimatedBuilder(
-                      animation: _scrollController,
-                      builder: (context, child) => Opacity(
-                        opacity: (1 - progress() * 2.6).clamp(0.0, 1.0),
-                        child: child,
-                      ),
-                      child: column(
-                        Padding(
-                          padding: EdgeInsets.only(
-                            top: math.min(
-                              band,
-                              math.max(0.0, m.hero - CrowdTokens.s32),
-                            ),
-                            bottom: CrowdTokens.s16,
-                          ),
-                          child: HomeHero(headline: l10n.homeHeadline),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                SliverToBoxAdapter(child: SizedBox(height: m.hero)),
                 SliverToBoxAdapter(
                   child: AnimatedBuilder(
                     animation: _scrollController,
@@ -873,11 +869,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                           child: HomeEventCarousel(
                             palette: palette,
                             height: 2 * e.option + homeGap,
-                            titles: [
-                              l10n.homeEventName,
-                              l10n.homeEventName,
-                              l10n.homeEventYours,
-                            ],
                           ),
                         ),
                       ],
@@ -1150,7 +1141,7 @@ class _DemoPromptSheet extends StatelessWidget {
             ),
             const SizedBox(height: CrowdTokens.s12),
             Text(
-              l10n.betaConfirmEnableBody,
+              l10n.settingsBetaBody,
               style: CrowdTokens.body.copyWith(color: t.textMuted),
             ),
             const SizedBox(height: CrowdTokens.s16),

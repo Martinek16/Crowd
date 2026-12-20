@@ -62,10 +62,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get betaTitle => 'Gabung Program Beta';
 
   @override
-  String get betaBody =>
-      'Bantu kami meningkatkan Crowd dengan membagikan data perangkat dan performa secara anonim. Tanpa info pribadi — hanya statistik yang kami butuhkan untuk membuat aplikasi lebih baik bagi semua orang.';
-
-  @override
   String get betaInfoDevice => 'Model perangkat dan versi OS';
 
   @override
@@ -875,10 +871,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Bantu tingkatkan Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Ponselmu akan mengirim info anonim saat ada masalah dan fitur mana yang kamu pakai — agar kami bisa memperbaiki masalah dan membuat lampu mengikuti musik lebih baik. Kami tidak pernah mendengar audiomu dan tidak tahu siapa kamu.';
-
-  @override
   String get betaConfirmDisableTitle => 'Berhenti berbagi?';
 
   @override
@@ -899,7 +891,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get betaPointData => 'Data pakai menajamkan deteksi ketukan';
 
   @override
-  String get betaPointPrivate => 'Tidak pernah audio, nama, atau lokasi';
+  String get betaPointPrivate => 'Suara tidak pernah direkam';
 
   @override
   String get netWifiImprove =>
@@ -1113,26 +1105,21 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Setelah setiap show, ponselmu mengirim laporan singkat dan anonim tentang cara kerja lampu.';
+      'Bagikan laporan error, data pertunjukan cahaya dan penggunaan aplikasi, model ponsel, serta perkiraan lokasimu. Ini membantu kami memperbaiki bug dan menyesuaikan lampu dengan musik.';
 
   @override
-  String get settingsBetaGetBeat => 'Apakah lampu mengikuti irama';
+  String get settingsBetaNote =>
+      'Suara tidak pernah direkam. Data disimpan dengan ID acak, bukan namamu. Kamu bisa mematikannya kapan saja.';
 
   @override
-  String get settingsBetaGetCrash => 'Apakah aplikasi macet atau tertutup';
+  String get settingsSectionShow => 'Pertunjukan cahaya';
 
   @override
-  String get settingsBetaGetPhone => 'Model ponsel dan versi sistemmu';
-
-  @override
-  String get settingsBetaNever => 'Tidak pernah suara, nama, atau lokasimu';
-
-  @override
-  String get settingsBetaDeleteAsk => 'Ingin datanya dihapus? ';
+  String get settingsSectionGeneral => 'Umum';
 
   @override
   String get settingsDeleteBody =>
-      'Menghapus permanen log sesi dan error anonim yang terkait dengan ponsel ini serta mematikan pengiriman data.';
+      'Menghapus permanen log sesi dan error yang terkait dengan ponsel ini serta mematikan pengiriman data.';
 
   @override
   String get settingsDeleteConfirmCta => 'Hapus permanen';
@@ -1146,12 +1133,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get homeTileWebsite => 'Situs web';
-
-  @override
-  String get homeEventName => 'Nama acara';
-
-  @override
-  String get homeEventYours => 'Acaramu di sini';
 
   @override
   String get settingsLanguage => 'Bahasa';

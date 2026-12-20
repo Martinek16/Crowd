@@ -453,8 +453,48 @@ void main() {
       );
     }
 
+    testWidgets('a switch row is kept; tapping again undoes it', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: const MaterialApp(
+            locale: Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: SettingsPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final torch = find.text('Allow flashlight');
+      bool value() => ProviderScope.containerOf(
+        tester.element(torch),
+      ).read(torchAllowedProvider);
+      // One node, one name, and it says it is a switch.
+      expect(
+        tester.getSemantics(torch),
+        isSemantics(
+          label: 'Allow flashlight',
+          isButton: true,
+          hasToggledState: true,
+          isToggled: value(),
+        ),
+      );
+      final before = value();
+      for (final expected in [!before, before]) {
+        await tester.tap(torch);
+        await tester.pumpAndSettle();
+        expect(value(), expected);
+        expect(prefs.getBool(torchAllowedKey), expected);
+      }
+    });
+
     testWidgets(
-      'BetaTile only opens Stop sharing confirmation when tapping the switch, not the card body',
+      'BetaTile only opens Stop sharing confirmation when tapping the button, not the card body',
       (tester) async {
         SharedPreferences.setMockInitialValues({'analytics_opt_in': true});
         final prefs = await SharedPreferences.getInstance();
@@ -484,12 +524,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Stop sharing?'), findsNothing);
 
-        // Tapping specifically on the BetaTile switch opens the confirmation sheet.
-        final betaToggle = find.descendant(
+        // Tapping specifically on the BetaTile button opens the confirmation sheet.
+        final turnOff = find.descendant(
           of: find.byType(BetaTile),
-          matching: find.byType(CrowdToggle),
+          matching: find.text('Turn off'),
         );
-        await tester.tap(betaToggle);
+        await tester.ensureVisible(turnOff);
+        await tester.pumpAndSettle();
+        await tester.tap(turnOff);
         await tester.pumpAndSettle();
         expect(find.text('Stop sharing?'), findsOneWidget);
       },

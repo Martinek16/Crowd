@@ -1,6 +1,6 @@
-# Issue 142: Color Architecture, Screen Calibration & WCAG 2.2 Safety (Build 171)
+# Issue 142: Color Architecture, Screen Calibration, WCAG 2.2 Safety & Home/Settings Polish
 
-**Owner, 2026-12-20:** Implement the full color architecture and screen calibration upgrade for build 171 (uncommitted until verified + screenshots approved):
+**Owner, 2026-12-20:** Implement the full color architecture and screen calibration upgrade + Home/Settings polish:
 
 1. **Shared pure-Dart color math (`lib/common/crowd_color_math.dart`)**:
    - IEC 61966-2-1 sRGB ↔ linear RGB, WCAG 2.x relative luminance, WCAG 2.2 linear saturated red, CIE 1976 UCS `(u', v')` & `Δu'v'`, OKLab / OKLCH (with gamut-preserving chroma clamp), APCA-W3 `0.0.98G`, and Machado (2009) 100% CVD simulation matrices.
@@ -20,6 +20,9 @@
 5. **P1 — OKLCH Custom Picker + 5-Stage Guardrail Engine**:
    - `lib/common/custom_palette_guardrails.dart`: visibility/purity (`L >= 0.48`, `C >= 0.10` or white zone `L >= 0.84`), rhythmic contrast (`OKLab ΔE >= 0.22`; if `ΔH < 55°` then `ΔL >= 0.24`), Machado CVD soft warning (`min(P,D,T) < 0.15`), targeted off-primary clamp (`max > 245 && min < 12` → 5–8% inward), WCAG 2.2 red-flash detection, and auto-contrast Color B suggestion.
    - Upgraded `CustomColorPickerSheet` with live ~115 BPM effect preview, 24 curated OKLCH hues + white zone + lightness slider, auto-contrast suggestion, and CVD hint (9 locales).
+6. **Home & Settings UI polish (`feat/home-polish`)**:
+   - Home: photo-only events, sound wave / quiet crowd of phones on Start, tighter card corners, ground covers the hero.
+   - Settings (`settings_page.dart`): plain rows on the palette's ground in two sections ("Light show" and "General"), one printed "Help improve" card with plain accurate sharing text, refined type scale (page title 22, card title 17, rows 15, card text 13.5, values 13, section names/privacy note 12), "Delete my data" as a row.
 
 ## Dark launch & rollback
 - `brt_os_floor` remains `0.0` (OFF) in Dart defaults; enable via `tools/cfg_write.sh set brt_os_floor=0.85` (or `1.0`) for A/B testing PWM banding vs LCD battery.
