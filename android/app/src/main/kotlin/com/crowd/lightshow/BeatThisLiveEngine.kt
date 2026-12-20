@@ -365,7 +365,17 @@ class BeatThisLiveEngine(private val context: Context) : AudioReactivePlugin.Btl
         folded.sort()
         val medIbi = folded[folded.size / 2]
         val bpm = 60000.0 / medIbi
-        val conf = (1.0 / (1.0 + exp(-peakLogit.toDouble()))).coerceIn(0.0, 1.0)
+        // IBI-regularity confidence: a single strong peak in a noisy/chaotic
+        // 5 s window must not report conf=0.99 when intervals scatter.
+        var inliers = 0
+        val tol = medIbi * 0.12
+        for (dt in folded) {
+            if (kotlin.math.abs(dt - medIbi) <= tol) inliers++
+        }
+        var regularity = inliers.toDouble() / folded.size.toDouble()
+        if (folded.size < 3) regularity *= 0.5
+        val peakConf = (1.0 / (1.0 + exp(-peakLogit.toDouble()))).coerceIn(0.0, 1.0)
+        val conf = (peakConf * regularity * regularity).coerceIn(0.0, 1.0)
         if (resetGen.get() != gen) return
         lastSnap = AudioReactivePlugin.BtlSnapshot(
             bpm = bpm,

@@ -1760,7 +1760,17 @@ private final class BeatThisLiveEngine {
                 folded.sort()
                 let medIbi = folded[folded.count / 2]
                 let bpm = 60000.0 / medIbi
-                let conf = min(1.0, max(0.0, 1.0 / (1.0 + exp(-Double(peakLogit)))))
+                // IBI-regularity confidence: a single strong peak in a noisy/chaotic
+                // 5 s window must not report conf=0.99 when intervals scatter.
+                var inliers = 0
+                let tol = medIbi * 0.12
+                for dt in folded {
+                    if abs(dt - medIbi) <= tol { inliers += 1 }
+                }
+                var regularity = Double(inliers) / Double(folded.count)
+                if folded.count < 3 { regularity *= 0.5 }
+                let peakConf = min(1.0, max(0.0, 1.0 / (1.0 + exp(-Double(peakLogit)))))
+                let conf = min(1.0, max(0.0, peakConf * regularity * regularity))
                 snap = BtlSnapshot(
                     bpm: bpm,
                     conf: conf,
