@@ -384,8 +384,6 @@
   "settingsDeleteSuccess": "Tvoji podatki so izbrisani.",
   "settingsDeleteFailed": "Brisanje trenutno ni uspelo. Preveri povezavo in poskusi znova.",
   "homeTileWebsite": "Spletna stran",
-  "homeEventName": "Ime dogodka",
-  "homeEventYours": "Tukaj je lahko tvoj dogodek",
   "settingsLanguage": "Jezik",
   "settingsPermissions": "Dovoljenja",
   "settingsTerms": "Pogoji uporabe",

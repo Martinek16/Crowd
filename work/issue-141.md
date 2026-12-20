@@ -7,13 +7,16 @@ in "Your show"; other pages and the palettes stay as they are. Replaces the Home
   and cards, B the accent (Start, the wordmark's dot). Applies to every palette and to Custom; the
   pick is already stored, so Home opens in the last one.
 - Backdrop: three photos cross-fading into the ground colour, standing in for the looping video.
-- Start: dot wave and play disc. Nearby: the earlier copy with its meta line. QR: the Material icon.
-- Events block (2x2) replaces the effect carousel: photo and one line of text.
+- Start: sound wave (each beat runs from the middle out) and play disc. Nearby: the earlier copy with its meta line. QR: the Material icon.
+- Events block (2x2) replaces the effect carousel: photos only, no text or gradient.
+- Pulling the sheet up: the ground rises with the cards and slowly covers the photo and the headline,
+  which stands still behind it. Before, the fade ended above the photo's lower edge, so the photo
+  showed between the cards half way up.
 - Motion stops under Reduce motion and while the app reports jank.
 
 **Not a flag:** a static screen, no audio or show behaviour; revert = revert this change.
 
-**Before a store release:** the event titles are placeholders, and the origin and licence of
+**Before a store release:** the event photos are placeholders, and the origin and licence of
 `assets/images/carousel/*.jpg` are not recorded.
 
 **Checks:** palette contrast >= 4.5:1 for all palettes and 729 custom pairs, layout on the device

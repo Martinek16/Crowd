@@ -382,8 +382,6 @@
   "settingsDeleteSuccess": "Se han eliminado tus datos.",
   "settingsDeleteFailed": "No se pudieron eliminar ahora. Revisa tu conexión e inténtalo de nuevo.",
   "homeTileWebsite": "Sitio web",
-  "homeEventName": "Nombre del evento",
-  "homeEventYours": "Tu evento aquí",
   "settingsLanguage": "Idioma",
   "settingsPermissions": "Permisos",
   "settingsTerms": "Condiciones de uso",

@@ -161,7 +161,7 @@ TextStyle _cardTitle(Color ink) => CrowdTokens.tileLabel.copyWith(
 const double homeStartBarMax = 120.0;
 
 /// The primary card: title bottom-left, a filled play disc bottom-right, the
-/// dot wave behind both. On short screens the expanded sheet gives it a bar's
+/// sound wave above them. On short screens the expanded sheet gives it a bar's
 /// height; there it drops the wave and the second line.
 class StartTile extends StatelessWidget {
   const StartTile({
@@ -191,7 +191,14 @@ class StartTile extends StatelessWidget {
       height: height,
       semanticLabel: title,
       onTap: onTap,
-      background: bar ? null : HomeWave(color: palette.dots),
+      background: bar
+          ? null
+          : HomeWave(
+              // Gone before the card is too short for a wave and a title.
+              color: palette.wave.withValues(
+                alpha: ((height - homeStartBarMax) / 40).clamp(0.0, 1.0),
+              ),
+            ),
       padding: EdgeInsets.fromLTRB(20, edge, edge, edge),
       child: Row(
         crossAxisAlignment: bar
@@ -353,24 +360,18 @@ class OptionTile extends StatelessWidget {
   }
 }
 
-/// The 2×2 events block: one photo and one line of text per slide, turning on
-/// its own every seven seconds; a swipe or a tap turns it sooner.
-///
-/// Placeholder content until real events exist — the last slide is the offer to
-/// put one here.
+/// The 2×2 events block: one photo per slide, turning on its own every seven
+/// seconds; a swipe or a tap turns it sooner. Photos only, so screen readers
+/// skip it.
 class HomeEventCarousel extends StatefulWidget {
   const HomeEventCarousel({
     super.key,
     required this.palette,
     required this.height,
-    required this.titles,
   });
 
   final HomePalette palette;
   final double height;
-
-  /// One slide per title; slides past the photos get a plain card.
-  final List<String> titles;
 
   @override
   State<HomeEventCarousel> createState() => _HomeEventCarouselState();
@@ -380,8 +381,6 @@ class _HomeEventCarouselState extends State<HomeEventCarousel> {
   final PageController _pages = PageController();
   Timer? _advance;
   int _page = 0;
-
-  static final List<ImageProvider> _photos = HeroBackground.photos.sublist(1);
 
   @override
   void didChangeDependencies() {
@@ -419,67 +418,30 @@ class _HomeEventCarouselState extends State<HomeEventCarousel> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final surface = widget.palette.surface;
-    return CrowdTile(
-      color: surface,
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: CrowdTile(
+      color: widget.palette.surface,
       height: widget.height,
-      semanticLabel: widget.titles[_page % widget.titles.length],
+      semanticLabel: '',
       onTap: _next,
-      child: ExcludeSemantics(
-        child: PageView.builder(
-          controller: _pages,
-          onPageChanged: (page) {
-            setState(() => _page = page);
-            _schedule();
-          },
-          // Endless, so the last slide turns into the first like any other.
-          itemBuilder: (context, page) {
-            final i = page % widget.titles.length;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                if (i < _photos.length)
-                  // Two pixels short: on the clip's antialiased last row the
-                  // photo shone through the gradient as a bright line.
-                  Positioned.fill(
-                    bottom: 2,
-                    child: Image(
-                      image: _photos[i],
-                      fit: BoxFit.cover,
-                      alignment: const Alignment(0, 0.3),
-                      gaplessPlayback: true,
-                    ),
-                  ),
-                if (i < _photos.length)
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: const [0.35, 0.9],
-                        colors: [surface.withValues(alpha: 0), surface],
-                      ),
-                    ),
-                  ),
-                Positioned(
-                  left: 20,
-                  right: 20,
-                  bottom: 16,
-                  child: Text(
-                    widget.titles[i],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _cardTitle(HomePalette.ink),
-                  ),
-                ),
-              ],
-            );
-          },
+      child: PageView.builder(
+        controller: _pages,
+        onPageChanged: (page) {
+          _page = page;
+          _schedule();
+        },
+        // Endless, so the last slide turns into the first like any other. One
+        // ahead of the backdrop, which opens on the first photo.
+        itemBuilder: (context, page) => Image(
+          image:
+              HeroBackground.photos[(page + 1) % HeroBackground.photos.length],
+          fit: BoxFit.cover,
+          alignment: const Alignment(0, 0.3),
+          gaplessPlayback: true,
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// The tile that opens the camera scanner: a third of the primary row.

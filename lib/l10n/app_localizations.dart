@@ -2188,18 +2188,6 @@ abstract class AppLocalizations {
   /// **'Website'**
   String get homeTileWebsite;
 
-  /// Home events block: placeholder title until real events exist
-  ///
-  /// In en, this message translates to:
-  /// **'Event name'**
-  String get homeEventName;
-
-  /// Home events block: last slide, an offer to organisers
-  ///
-  /// In en, this message translates to:
-  /// **'Your event here'**
-  String get homeEventYours;
-
   /// No description provided for @settingsLanguage.
   ///
   /// In en, this message translates to:

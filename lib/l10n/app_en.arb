@@ -507,14 +507,6 @@
   "settingsDeleteSuccess": "Your data has been deleted.",
   "settingsDeleteFailed": "Could not delete right now. Check your connection and try again.",
   "homeTileWebsite": "Website",
-  "homeEventName": "Event name",
-  "@homeEventName": {
-    "description": "Home events block: placeholder title until real events exist"
-  },
-  "homeEventYours": "Your event here",
-  "@homeEventYours": {
-    "description": "Home events block: last slide, an offer to organisers"
-  },
   "settingsLanguage": "Language",
   "settingsPermissions": "Permissions",
   "settingsTerms": "Terms of use",

@@ -1133,12 +1133,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get homeTileWebsite => 'Web stranica';
 
   @override
-  String get homeEventName => 'Naziv događaja';
-
-  @override
-  String get homeEventYours => 'Tvoj događaj ovdje';
-
-  @override
   String get settingsLanguage => 'Jezik';
 
   @override

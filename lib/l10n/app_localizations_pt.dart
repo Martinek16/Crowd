@@ -1145,12 +1145,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get homeTileWebsite => 'Site';
 
   @override
-  String get homeEventName => 'Nome do evento';
-
-  @override
-  String get homeEventYours => 'O seu evento aqui';
-
-  @override
   String get settingsLanguage => 'Idioma';
 
   @override

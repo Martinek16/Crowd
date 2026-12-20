@@ -7,8 +7,8 @@ import 'home_loop.dart';
 ///
 /// [heroHeight] is where the first card starts; the photos end a little under
 /// it and the ground is solid by then. [progress] (0 at rest, 1 expanded) and
-/// [offset] follow the scroll: the photos drift up and fade, the seam travels
-/// with the cards.
+/// [offset], how far the first card has risen, follow the scroll: the ground
+/// rises with the cards and slowly covers the photos and [child].
 class HeroBackground extends StatefulWidget {
   const HeroBackground({
     super.key,
@@ -17,6 +17,7 @@ class HeroBackground extends StatefulWidget {
     this.topInset = 0,
     this.progress = 0,
     this.offset = 0,
+    this.child,
   });
 
   final Color color;
@@ -24,6 +25,12 @@ class HeroBackground extends StatefulWidget {
   final double topInset;
   final double progress;
   final double offset;
+
+  /// Stands still over the photos, in the hero's box (the headline).
+  final Widget? child;
+
+  /// How far the ground fades in above the first card while it rises.
+  static const double _coverFade = 120;
 
   static const List<AssetImage> photos = [
     AssetImage('assets/images/carousel/slide_3.jpg'),
@@ -80,6 +87,7 @@ class _HeroBackgroundState extends State<HeroBackground>
     final bg = widget.color;
     final hero = widget.heroHeight;
     final visible = 1 - widget.progress;
+    final fade = math.min(HeroBackground._coverFade, widget.offset);
     Color veil(double a) => bg.withValues(alpha: a);
 
     return ClipRect(
@@ -168,6 +176,43 @@ class _HeroBackgroundState extends State<HeroBackground>
                   ],
                 ),
               ),
+            ),
+          ),
+          if (widget.child case final child? when visible > 0)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: hero,
+              child: Opacity(opacity: visible, child: child),
+            ),
+          // The rising ground, over everything and down to the screen's end:
+          // no photo or headline between or under the cards at any point of
+          // the drag. At rest it starts at the first card; its soft edge grows
+          // out above the card as that rises.
+          Positioned(
+            left: 0,
+            right: 0,
+            top: hero - widget.offset - fade,
+            bottom: 0,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: fade,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: const [0, 0.35, 0.75, 1],
+                        colors: [veil(0), veil(0.25), veil(0.85), bg],
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(child: ColoredBox(color: bg)),
+              ],
             ),
           ),
         ],
