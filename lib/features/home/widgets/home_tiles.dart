@@ -11,9 +11,10 @@ import 'home_icons.dart';
 import 'home_palette.dart';
 import 'home_wave.dart';
 
-/// Corner of a Home card: 28 on a full card, less on a short one so a compact
-/// bar does not turn into a pill.
-double homeRadius(double height) => math.min(28.0, height * 0.36);
+/// Corner of a Home card: 20 on a full card, less on a short one so a compact
+/// bar does not turn into a pill. Small enough that four corners meeting leave
+/// no hole in the grid.
+double homeRadius(double height) => math.min(20.0, height * 0.28);
 
 /// The press-and-haptics shell every Home card is built from.
 ///
@@ -160,9 +161,9 @@ TextStyle _cardTitle(Color ink) => CrowdTokens.tileLabel.copyWith(
 /// At this height and below, [StartTile] lays out as a bar.
 const double homeStartBarMax = 120.0;
 
-/// The primary card: title bottom-left, a filled play disc bottom-right, the
-/// sound wave above them. On short screens the expanded sheet gives it a bar's
-/// height; there it drops the wave and the second line.
+/// The primary card: title bottom-left, a filled play disc bottom-right, a
+/// crowd of phones lighting up behind both. On short screens the expanded sheet
+/// gives it a bar's height; there it drops the second line.
 class StartTile extends StatelessWidget {
   const StartTile({
     super.key,
@@ -191,14 +192,7 @@ class StartTile extends StatelessWidget {
       height: height,
       semanticLabel: title,
       onTap: onTap,
-      background: bar
-          ? null
-          : HomeWave(
-              // Gone before the card is too short for a wave and a title.
-              color: palette.wave.withValues(
-                alpha: ((height - homeStartBarMax) / 40).clamp(0.0, 1.0),
-              ),
-            ),
+      background: HomeWave(origin: Offset(edge + disc / 2, edge + disc / 2)),
       padding: EdgeInsets.fromLTRB(20, edge, edge, edge),
       child: Row(
         crossAxisAlignment: bar

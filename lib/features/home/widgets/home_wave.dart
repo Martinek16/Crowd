@@ -1,17 +1,18 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import 'home_loop.dart';
+import 'home_palette.dart';
 
-/// The Start card's picture: a sound wave. Each beat starts in the middle and
-/// runs out to both edges.
+/// The Start card's texture: a crowd of phones, seen as small panes of light
+/// on the card's own colour. A slow ring of light leaves the play button and
+/// the phones it passes light up, which is what the button does.
 class HomeWave extends StatefulWidget {
-  const HomeWave({super.key, required this.color});
+  const HomeWave({super.key, required this.origin});
 
-  final Color color;
+  /// Centre of the play button, measured from the card's bottom right corner.
+  final Offset origin;
 
   @override
   State<HomeWave> createState() => _HomeWaveState();
@@ -24,64 +25,61 @@ class _HomeWaveState extends State<HomeWave>
     syncLoop();
     return RepaintBoundary(
       child: CustomPaint(
-        painter: _WavePainter(loop, () => seconds, widget.color),
+        painter: _CrowdPainter(loop, () => seconds, widget.origin),
         child: const SizedBox.expand(),
       ),
     );
   }
 }
 
-class _WavePainter extends CustomPainter {
-  _WavePainter(Animation<double> loop, this.seconds, this.color)
+class _CrowdPainter extends CustomPainter {
+  _CrowdPainter(Animation<double> loop, this.seconds, this.origin)
     : super(repaint: loop);
 
   final double Function() seconds;
-  final Color color;
+  final Offset origin;
 
-  static const double _inset = 22, _bar = 5, _pitch = 11;
+  static const double _w = 10, _h = 18, _stepX = 20, _stepY = 27;
 
-  /// Seconds between beats (a whole number per loop), and how long one takes
-  /// to reach the edge.
-  static const double _beat = 0.75, _travel = 0.45;
+  /// Dark phones stay just visible; the ring adds the rest.
+  static const double _rest = 0.09, _lit = 0.28;
 
-  /// 0..1: a soft rise, then a longer fall.
-  /// The rise starts where the fall ended, so the beat has no step.
-  static double _pulse(double age) => age < 0.14
-      ? _tail + (1 - _tail) * age / 0.14
-      : math.exp(-3.4 * (age - 0.14));
-  static final double _tail = math.exp(-3.4 * 0.86);
+  /// Seconds between rings (a whole number per loop), the ring's speed in dp
+  /// per second, and how long a phone takes to go dark again.
+  static const double _every = 4, _speed = 150, _fade = 0.9;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = seconds();
-    // Odd, so one bar stands in the middle.
-    final side = ((size.width - 2 * _inset - _bar) / _pitch / 2).floor();
-    if (side < 1) return;
-    final centre = size.height * 0.31;
-    final reach = size.height * 0.2;
-    final points = Float32List((2 * side + 1) * 4);
-    for (var i = -side; i <= side; i++) {
-      final d = i.abs() / side;
-      // Uneven bars read as sound; a smooth outline reads as a hill.
-      final own = 0.55 + 0.45 * math.sin(i * 2.3 + 1.2).abs();
-      final pulse = _pulse(((s - d * _travel) / _beat) % 1);
-      final half = reach * (1 - 0.72 * d * d) * own * (0.3 + 0.7 * pulse);
-      final x = size.width / 2 + i * _pitch;
-      final k = (i + side) * 4;
-      points[k] = points[k + 2] = x;
-      points[k + 1] = centre - half;
-      points[k + 3] = centre + half;
+    final s = seconds() + 1.2;
+    final centre = Offset(size.width - origin.dx, size.height - origin.dy);
+    final paint = Paint();
+    // Laid out from the button, so the crowd stands still while the card
+    // changes height.
+    final rows = (centre.dy / _stepY).ceil();
+    for (var r = -2; r <= rows; r++) {
+      final y = centre.dy - r * _stepY;
+      final shift = r.isOdd ? _stepX / 2 : 0.0;
+      for (var x = centre.dx + shift + 3 * _stepX; x > -_w; x -= _stepX) {
+        final phone = Offset(x, y);
+        final age = (s - (phone - centre).distance / _speed) % _every;
+        // A short rise ahead of the ring, then a long fall.
+        final glow = age > _every - 0.25
+            ? 1 - (_every - age) / 0.25
+            : math.exp(-age / _fade);
+        paint.color = HomePalette.ink.withValues(
+          alpha: _rest + _lit * glow * glow,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(center: phone, width: _w, height: _h),
+            const Radius.circular(3),
+          ),
+          paint,
+        );
+      }
     }
-    canvas.drawRawPoints(
-      ui.PointMode.lines,
-      points,
-      Paint()
-        ..color = color
-        ..strokeWidth = _bar
-        ..strokeCap = StrokeCap.round,
-    );
   }
 
   @override
-  bool shouldRepaint(_WavePainter old) => old.color != color;
+  bool shouldRepaint(_CrowdPainter old) => old.origin != origin;
 }

@@ -24,7 +24,6 @@ class HomePalette {
       onNear: a(0.2, 0.03),
       start: _fromOklch((lb + 0.04).clamp(0.69, 0.89), math.min(cb, 0.16), hb),
       onStart: a(0.2, 0.03),
-      wave: a(0.39, 0.13),
     );
   }
 
@@ -36,7 +35,6 @@ class HomePalette {
     required this.onNear,
     required this.start,
     required this.onStart,
-    required this.wave,
   });
 
   /// Screen ground.
@@ -52,10 +50,9 @@ class HomePalette {
   final Color near;
   final Color onNear;
 
-  /// The Start card, its ink, and the sound wave drawn on it.
+  /// The Start card and its ink.
   final Color start;
   final Color onStart;
-  final Color wave;
 
   /// Ink on [bg], [surface] and [raised].
   static const Color ink = Color(0xFFF4F1EA);

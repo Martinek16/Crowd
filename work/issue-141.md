@@ -7,7 +7,8 @@ in "Your show"; other pages and the palettes stay as they are. Replaces the Home
   and cards, B the accent (Start, the wordmark's dot). Applies to every palette and to Custom; the
   pick is already stored, so Home opens in the last one.
 - Backdrop: three photos cross-fading into the ground colour, standing in for the looping video.
-- Start: sound wave (each beat runs from the middle out) and play disc. Nearby: the earlier copy with its meta line. QR: the Material icon.
+- Start: a quiet crowd of phones that lights up in rings from the play disc (dot field and sound wave were
+  both rejected by the owner). Nearby: the earlier copy with its meta line. QR: the Material icon.
 - Events block (2x2) replaces the effect carousel: photos only, no text or gradient.
 - Pulling the sheet up: the ground rises with the cards and slowly covers the photo and the headline,
   which stands still behind it. Before, the fade ended above the photo's lower edge, so the photo
