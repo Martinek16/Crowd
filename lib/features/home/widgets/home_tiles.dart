@@ -515,40 +515,42 @@ class BetaTile extends StatelessWidget {
       bottomColor: palette.near,
       radius: homeRadius(double.infinity),
       specularAlpha: 0,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           WordSafeText(
             title,
             style: CrowdTokens.tileTitle.copyWith(
-              fontSize: 26,
-              height: 30 / 26,
-              fontWeight: FontWeight.w500,
-              letterSpacing: -0.8,
+              fontSize: 17,
+              height: 22 / 17,
+              letterSpacing: -0.3,
               color: ink,
             ),
           ),
-          const SizedBox(height: CrowdTokens.s12),
+          const SizedBox(height: CrowdTokens.s4),
           Text(
             body,
             style: CrowdTokens.body.copyWith(
-              fontSize: 16,
-              height: 23 / 16,
+              fontSize: 13.5,
+              height: 19 / 13.5,
               color: ink,
             ),
           ),
-          const SizedBox(height: CrowdTokens.s12),
+          const SizedBox(height: CrowdTokens.s8),
           Text(
             note,
             style: CrowdTokens.tileMeta.copyWith(
-              fontSize: 14,
-              height: 20 / 14,
-              color: ink,
+              fontSize: 12,
+              height: 16 / 12,
+              color: ink.withValues(alpha: 0.75),
             ),
           ),
-          const SizedBox(height: 20),
-          _button(value ? disableLabel : enableLabel),
+          const SizedBox(height: CrowdTokens.s8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _button(value ? disableLabel : enableLabel),
+          ),
         ],
       ),
     );
@@ -564,25 +566,28 @@ class BetaTile extends StatelessWidget {
           HapticFeedback.selectionClick();
           onChanged(!value);
         },
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 52),
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(
-            horizontal: CrowdTokens.s16,
-            vertical: CrowdTokens.s8,
-          ),
-          decoration: BoxDecoration(
-            color: value ? null : palette.onNear,
-            border: Border.all(color: palette.onNear, width: 1.5),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: CrowdTokens.body.copyWith(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: value ? palette.onNear : palette.near,
+        // A 48 target around a 40 button.
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s4),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(
+              horizontal: CrowdTokens.s16,
+              vertical: CrowdTokens.s8,
+            ),
+            decoration: BoxDecoration(
+              color: value ? null : palette.onNear,
+              border: Border.all(color: palette.onNear, width: 1.5),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: CrowdTokens.body.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: value ? palette.onNear : palette.near,
+              ),
             ),
           ),
         ),
@@ -609,8 +614,8 @@ class CrowdToggle extends StatelessWidget {
     return AnimatedContainer(
       duration: CrowdTokens.fast,
       curve: CrowdTokens.standard,
-      width: 46,
-      height: 28,
+      width: 40,
+      height: 24,
       padding: const EdgeInsets.all(3),
       alignment: value ? Alignment.centerRight : Alignment.centerLeft,
       decoration: BoxDecoration(
@@ -618,8 +623,8 @@ class CrowdToggle extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
       ),
       child: Container(
-        width: 22,
-        height: 22,
+        width: 18,
+        height: 18,
         decoration: BoxDecoration(color: knob, shape: BoxShape.circle),
       ),
     );

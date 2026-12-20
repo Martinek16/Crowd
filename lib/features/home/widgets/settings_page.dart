@@ -212,6 +212,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           palette: palette,
           label: l10n.settingsTorch,
           value: torch,
+          last: true,
           onTap: () {
             _setPref(torchAllowedKey, !torch);
             ref.read(torchAllowedProvider.notifier).state = !torch;
@@ -235,6 +236,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         _Row(
           palette: palette,
           label: l10n.settingsDeleteData,
+          last: true,
           onTap: _requestDeletion,
         ),
       ],
@@ -290,8 +292,8 @@ class _SectionTitle extends StatelessWidget {
     child: Text(
       text,
       style: CrowdTokens.body.copyWith(
-        fontSize: 14,
-        height: 20 / 14,
+        fontSize: 12,
+        height: 16 / 12,
         fontWeight: FontWeight.w500,
         color: HomePalette.ink.withValues(alpha: 0.65),
       ),
@@ -307,6 +309,7 @@ class _Row extends StatelessWidget {
     required this.onTap,
     this.value,
     this.detail,
+    this.last = false,
   });
 
   final HomePalette palette;
@@ -315,11 +318,14 @@ class _Row extends StatelessWidget {
   final bool? value;
   final String? detail;
 
+  /// The last row of a section has no line under it.
+  final bool last;
+
   @override
   Widget build(BuildContext context) {
     final style = CrowdTokens.body.copyWith(
-      fontSize: 17,
-      height: 23 / 17,
+      fontSize: 15,
+      height: 20 / 15,
       fontWeight: FontWeight.w500,
       color: HomePalette.ink,
     );
@@ -334,12 +340,12 @@ class _Row extends StatelessWidget {
             onTap();
           },
           child: Container(
-            constraints: const BoxConstraints(minHeight: 54),
+            constraints: const BoxConstraints(minHeight: 48),
             padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s8),
             decoration: BoxDecoration(
               border: Border(
                 bottom: BorderSide(
-                  color: HomePalette.ink.withValues(alpha: 0.1),
+                  color: HomePalette.ink.withValues(alpha: last ? 0 : 0.1),
                 ),
               ),
             ),
@@ -356,6 +362,8 @@ class _Row extends StatelessWidget {
                         Text(
                           d,
                           style: style.copyWith(
+                            fontSize: 13,
+                            height: 20 / 13,
                             fontWeight: FontWeight.w400,
                             color: HomePalette.ink.withValues(alpha: 0.65),
                           ),

@@ -11,6 +11,9 @@ setting on its own, and "Help improve" thought through.
 - The text follows the code: rows are keyed by a persistent random `device_id`, so nothing says
   "anonymous" any more, and the approximate location (PostHog GeoIP) is named. The first-launch
   prompt uses the same paragraph.
+- Type scale (owner: everything was the same large size): page title 22, card title 17, rows 15,
+  card text 13.5, values 13, section names and the privacy note 12. The page title is a token, so
+  every subpage gets it.
 - "Delete my data" is a row instead of a link in a sentence. The flow behind it is the same.
 - Code: `settings_page.dart`, split out of `home_pages.dart`.
 

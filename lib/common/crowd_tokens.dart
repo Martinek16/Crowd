@@ -326,8 +326,8 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   /// past two lines.
   static const TextStyle pageTitle = TextStyle(
     fontFamily: _family,
-    fontSize: 28,
-    height: 32 / 28,
+    fontSize: 22,
+    height: 28 / 22,
     fontWeight: FontWeight.w600,
     letterSpacing: -0.5,
   );
