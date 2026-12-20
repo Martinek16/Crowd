@@ -33,6 +33,7 @@ class BeatThisLiveTracker {
   double _maxBpm = 192.0;
   double _jumpDwellMs = 700.0; // ~3 consecutive 240 ms windows
   double _smoothTauMs = 600.0; // time-based EMA for <=6% quantization wobble
+  bool _octaveStick = true; // hold locked octave when 2x/0.5x both fit in range
 
   bool _hasValid = false;
   double _lastValidMs = 0.0;
@@ -93,6 +94,8 @@ class BeatThisLiveTracker {
     if (jd != null) _jumpDwellMs = jd.clamp(0.0, 5000.0);
     final tau = d('btl_smooth_tau_ms');
     if (tau != null) _smoothTauMs = tau.clamp(0.0, 5000.0);
+    final os = d('btl_octave_stick');
+    if (os != null) _octaveStick = os >= 0.5;
   }
 
   double _foldToRange(double b) {
@@ -104,6 +107,23 @@ class BeatThisLiveTracker {
       v *= 0.5;
     }
     return v;
+  }
+
+  /// Keep an incoming reading on [locked]'s octave when it is a clean 2x or
+  /// 0.5x harmonic (within +-12%) and the folded value stays inside
+  /// `[_minBpm, _maxBpm]`. Prevents mid-song 86<->172 and 90<->180 flapping
+  /// (session 4a6acf12: 145/158 bpm_jump events = 91.8% were pure 2x/0.5x).
+  double _stickToOctave(double folded, double locked) {
+    if (!_octaveStick || locked <= 0.0) return folded;
+    final ratio = folded / locked;
+    if (ratio >= 0.44 && ratio <= 0.56) {
+      final doubled = folded * 2.0;
+      if (doubled >= _minBpm && doubled <= _maxBpm) return doubled;
+    } else if (ratio >= 1.76 && ratio <= 2.24) {
+      final halved = folded * 0.5;
+      if (halved >= _minBpm && halved <= _maxBpm) return halved;
+    }
+    return folded;
   }
 
   /// Feed one audio frame's native BTL fields. Pure & deterministic.
@@ -141,29 +161,30 @@ class BeatThisLiveTracker {
         _bpm = folded;
         _pendingBpm = 0.0;
       } else {
-        final relDiff = (folded - _bpm).abs() / _bpm;
+        final candidate = _stickToOctave(folded, _bpm);
+        final relDiff = (candidate - _bpm).abs() / _bpm;
         if (relDiff <= 0.06) {
           _pendingBpm = 0.0;
           if (_smoothTauMs > 0.0 && dtMs > 0.0) {
             final alpha = 1.0 - math.exp(-dtMs / _smoothTauMs);
-            _bpm += alpha * (folded - _bpm);
+            _bpm += alpha * (candidate - _bpm);
           } else {
-            _bpm = folded;
+            _bpm = candidate;
           }
         } else if (_jumpDwellMs <= 0.0) {
-          _bpm = folded;
+          _bpm = candidate;
           _pendingBpm = 0.0;
         } else {
           // Larger jump (>6%): require sustained agreement for _jumpDwellMs.
           if (_pendingBpm > 0.0 &&
-              (folded - _pendingBpm).abs() / _pendingBpm <= 0.06) {
+              (candidate - _pendingBpm).abs() / _pendingBpm <= 0.06) {
             if (nowMs >= _pendingSinceMs &&
                 (nowMs - _pendingSinceMs) >= _jumpDwellMs) {
-              _bpm = folded;
+              _bpm = candidate;
               _pendingBpm = 0.0;
             }
           } else {
-            _pendingBpm = folded;
+            _pendingBpm = candidate;
             _pendingSinceMs = nowMs;
           }
         }

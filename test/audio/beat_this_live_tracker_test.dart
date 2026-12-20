@@ -206,6 +206,57 @@ void main() {
       expect(t.bpm, lessThan(136.4));
     });
 
+    test('octave stickiness eliminates 172<->86 and 90<->180 mid-song flapping', () {
+      final t = BeatThisLiveTracker()
+        ..applyRemoteConfig({
+          'btl_tempo_src': 1,
+          'bpm_range_min': 80,
+          'bpm_range_max': 192,
+          'btl_jump_dwell_ms': 700,
+          'btl_smooth_tau_ms': 0,
+        });
+      // Lock onto 172 BPM, then replay 4a6acf12's 85.7/88.2 half-time flips for >3 s.
+      t.onFrame(nowMs: 1000, btlBpm: 172.0, btlConf: 0.98, btlBeatAgeMs: 10.0);
+      for (int i = 1; i <= 15; i++) {
+        final raw = i.isOdd ? 85.7 : 88.2;
+        t.onFrame(
+            nowMs: 1000.0 + i * 240.0,
+            btlBpm: raw,
+            btlConf: 0.98,
+            btlBeatAgeMs: 10.0);
+        expect(t.bpm, inInclusiveRange(170.0, 177.0));
+      }
+
+      // Same in reverse: locked at 90 BPM, incoming 179.3 BPM stays at ~90 BPM.
+      t.reset();
+      t.onFrame(nowMs: 1000, btlBpm: 90.0, btlConf: 0.98, btlBeatAgeMs: 10.0);
+      for (int i = 1; i <= 10; i++) {
+        t.onFrame(
+            nowMs: 1000.0 + i * 240.0,
+            btlBpm: 179.3,
+            btlConf: 0.98,
+            btlBeatAgeMs: 10.0);
+        expect(t.bpm, closeTo(89.65, 0.5));
+      }
+
+      // Genuine song change (90 -> 118 BPM, non-octave) still commits after dwell.
+      t.onFrame(nowMs: 5000, btlBpm: 118.0, btlConf: 0.95, btlBeatAgeMs: 10.0);
+      t.onFrame(nowMs: 5750, btlBpm: 118.0, btlConf: 0.95, btlBeatAgeMs: 10.0);
+      expect(t.bpm, closeTo(118.0, 0.01));
+
+      // After >3 s silence (stale expiry), new song can lock onto its natural octave.
+      t.onFrame(nowMs: 9500, btlBpm: null, btlConf: null, btlBeatAgeMs: null);
+      expect(t.hasFreshData, isFalse);
+      t.onFrame(nowMs: 9600, btlBpm: 86.0, btlConf: 0.95, btlBeatAgeMs: 10.0);
+      expect(t.bpm, closeTo(86.0, 0.01));
+
+      // Remote kill switch btl_octave_stick=0 allows octave jump after dwell.
+      t.applyRemoteConfig({'btl_octave_stick': 0});
+      t.onFrame(nowMs: 10000, btlBpm: 172.0, btlConf: 0.95, btlBeatAgeMs: 10.0);
+      t.onFrame(nowMs: 10750, btlBpm: 172.0, btlConf: 0.95, btlBeatAgeMs: 10.0);
+      expect(t.bpm, closeTo(172.0, 0.01));
+    });
+
     test('AudioAnalyzer uses BTL BPM/phase only when btl_tempo_src=1', () {
       final off = AudioAnalyzer();
       final on = AudioAnalyzer()
