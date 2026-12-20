@@ -1112,20 +1112,18 @@ class AppLocalizationsPt extends AppLocalizations {
       'Depois de cada show, o teu telemóvel envia-nos um relatório curto e anónimo sobre como as luzes funcionaram.';
 
   @override
-  String get settingsBetaGetBeat => 'Se as luzes seguiram o ritmo';
+  String get settingsBetaGet => 'Recebemos';
 
   @override
-  String get settingsBetaGetCrash => 'Se a app bloqueou ou fechou';
+  String get settingsBetaGetList =>
+      'Luzes e ritmo\nFalhas e utilização\nTelemóvel e sistema';
 
   @override
-  String get settingsBetaGetPhone =>
-      'O modelo do telemóvel e a versão do sistema';
+  String get settingsBetaNever => 'Nunca';
 
   @override
-  String get settingsBetaNever => 'Nunca o teu som, nome ou localização';
-
-  @override
-  String get settingsBetaDeleteAsk => 'Queres que os apaguemos? ';
+  String get settingsBetaNeverList =>
+      'O teu som\nO teu nome\nA tua localização exata';
 
   @override
   String get settingsDeleteBody =>

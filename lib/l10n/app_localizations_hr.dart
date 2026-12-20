@@ -1100,20 +1100,18 @@ class AppLocalizationsHr extends AppLocalizations {
       'Nakon svakog showa mobitel nam pošalje kratko, anonimno izvješće o tome kako su svjetla radila.';
 
   @override
-  String get settingsBetaGetBeat => 'Jesu li svjetla pratila ritam';
+  String get settingsBetaGet => 'Dobivamo';
 
   @override
-  String get settingsBetaGetCrash =>
-      'Je li se aplikacija zamrznula ili zatvorila';
+  String get settingsBetaGetList =>
+      'Svjetla i ritam\nGreške i korištenje\nMobitel i sustav';
 
   @override
-  String get settingsBetaGetPhone => 'Model mobitela i verzija sustava';
+  String get settingsBetaNever => 'Nikad';
 
   @override
-  String get settingsBetaNever => 'Nikad tvoj zvuk, ime ili lokacija';
-
-  @override
-  String get settingsBetaDeleteAsk => 'Želiš da ih obrišemo? ';
+  String get settingsBetaNeverList =>
+      'Tvoj zvuk\nTvoje ime\nTvoja točna lokacija';
 
   @override
   String get settingsDeleteBody =>

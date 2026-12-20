@@ -1102,20 +1102,18 @@ class AppLocalizationsSl extends AppLocalizations {
       'Po vsakem šovu nam telefon pošlje kratko, anonimno poročilo o tem, kako so delovale luči.';
 
   @override
-  String get settingsBetaGetBeat => 'Ali so luči sledile ritmu';
+  String get settingsBetaGet => 'Dobimo';
 
   @override
-  String get settingsBetaGetCrash =>
-      'Ali se je aplikacija zataknila ali zaprla';
+  String get settingsBetaGetList =>
+      'Luči in ritem\nNapake in uporaba\nTelefon in sistem';
 
   @override
-  String get settingsBetaGetPhone => 'Model telefona in različica sistema';
+  String get settingsBetaNever => 'Nikoli';
 
   @override
-  String get settingsBetaNever => 'Nikoli tvojega zvoka, imena ali lokacije';
-
-  @override
-  String get settingsBetaDeleteAsk => 'Želiš, da jih izbrišemo? ';
+  String get settingsBetaNeverList =>
+      'Tvoj zvok\nTvoje ime\nTvoja točna lokacija';
 
   @override
   String get settingsDeleteBody =>

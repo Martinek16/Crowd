@@ -1,18 +1,19 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
+import 'hero_background.dart';
 import 'home_loop.dart';
 import 'home_palette.dart';
 
-/// The Start card's texture: a crowd of phones, seen as small panes of light
-/// on the card's own colour. A slow ring of light leaves the play button and
-/// the phones it passes light up, which is what the button does.
+/// The Start card's picture: an audience with its hands up, printed in one
+/// light ink on the card's own colour. Every few seconds a beam of light passes
+/// over it.
+///
+/// Only the lit parts of the photo are drawn, so it takes the colour of any
+/// palette, and it thins out to nothing where the title starts.
 class HomeWave extends StatefulWidget {
-  const HomeWave({super.key, required this.origin});
+  const HomeWave({super.key, this.opacity = 1});
 
-  /// Centre of the play button, measured from the card's bottom right corner.
-  final Offset origin;
+  final double opacity;
 
   @override
   State<HomeWave> createState() => _HomeWaveState();
@@ -20,66 +21,77 @@ class HomeWave extends StatefulWidget {
 
 class _HomeWaveState extends State<HomeWave>
     with SingleTickerProviderStateMixin, HomeLoop {
+  /// Seconds between beams (a whole number per loop) and for one to cross.
+  static const double _every = 6, _cross = 2.6;
+
+  /// Half the beam's width, as a share of the card.
+  static const double _beam = 0.34;
+
+  /// How much of the print shows outside the beam.
+  static const double _rest = 0.5;
+
+  /// Brightness becomes opacity; the colour is always the ink. Red counts most
+  /// because the photo is lit red.
+  static final ColorFilter _print = ColorFilter.matrix([
+    0, 0, 0, 0, HomePalette.ink.r * 255, //
+    0, 0, 0, 0, HomePalette.ink.g * 255, //
+    0, 0, 0, 0, HomePalette.ink.b * 255, //
+    0.6, 0.6, 0, 0, -24, //
+  ]);
+
+  Shader _light(Rect rect) {
+    // From fully outside on the left to fully outside on the right.
+    final p = (((loop.isAnimating ? seconds : 0) % _every) / _cross).clamp(
+      0.0,
+      1.0,
+    );
+    final x = -_beam + p * (1 + 2 * _beam);
+    Color a(double v) => Colors.white.withValues(alpha: v);
+    return LinearGradient(
+      // Leaning, like a moving head over a floor.
+      begin: Alignment(2 * (x - _beam) - 1, -0.35),
+      end: Alignment(2 * (x + _beam) - 1, 0.35),
+      colors: [a(_rest), a(1), a(_rest)],
+    ).createShader(rect);
+  }
+
   @override
   Widget build(BuildContext context) {
     syncLoop();
     return RepaintBoundary(
-      child: CustomPaint(
-        painter: _CrowdPainter(loop, () => seconds, widget.origin),
-        child: const SizedBox.expand(),
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (rect) => LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const [0.4, 0.72],
+          colors: [
+            Colors.white.withValues(alpha: widget.opacity),
+            Colors.white.withValues(alpha: 0),
+          ],
+        ).createShader(rect),
+        child: AnimatedBuilder(
+          animation: loop,
+          builder: (context, child) => ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: _light,
+            child: child,
+          ),
+          // Its own layer: the print stands still under the beam.
+          child: RepaintBoundary(
+            child: ColorFiltered(
+              colorFilter: _print,
+              child: Image(
+                image: HeroBackground.photos[2],
+                fit: BoxFit.cover,
+                alignment: const Alignment(0, 0.2),
+                gaplessPlayback: true,
+                excludeFromSemantics: true,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
-}
-
-class _CrowdPainter extends CustomPainter {
-  _CrowdPainter(Animation<double> loop, this.seconds, this.origin)
-    : super(repaint: loop);
-
-  final double Function() seconds;
-  final Offset origin;
-
-  static const double _w = 10, _h = 18, _stepX = 20, _stepY = 27;
-
-  /// Dark phones stay just visible; the ring adds the rest.
-  static const double _rest = 0.09, _lit = 0.28;
-
-  /// Seconds between rings (a whole number per loop), the ring's speed in dp
-  /// per second, and how long a phone takes to go dark again.
-  static const double _every = 4, _speed = 150, _fade = 0.9;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = seconds() + 1.2;
-    final centre = Offset(size.width - origin.dx, size.height - origin.dy);
-    final paint = Paint();
-    // Laid out from the button, so the crowd stands still while the card
-    // changes height.
-    final rows = (centre.dy / _stepY).ceil();
-    for (var r = -2; r <= rows; r++) {
-      final y = centre.dy - r * _stepY;
-      final shift = r.isOdd ? _stepX / 2 : 0.0;
-      for (var x = centre.dx + shift + 3 * _stepX; x > -_w; x -= _stepX) {
-        final phone = Offset(x, y);
-        final age = (s - (phone - centre).distance / _speed) % _every;
-        // A short rise ahead of the ring, then a long fall.
-        final glow = age > _every - 0.25
-            ? 1 - (_every - age) / 0.25
-            : math.exp(-age / _fade);
-        paint.color = HomePalette.ink.withValues(
-          alpha: _rest + _lit * glow * glow,
-        );
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromCenter(center: phone, width: _w, height: _h),
-            const Radius.circular(3),
-          ),
-          paint,
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_CrowdPainter old) => old.origin != origin;
 }

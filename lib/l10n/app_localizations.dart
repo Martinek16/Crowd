@@ -2128,35 +2128,29 @@ abstract class AppLocalizations {
   /// **'After each show your phone sends us a short, anonymous report on how the lights worked.'**
   String get settingsBetaBody;
 
-  /// No description provided for @settingsBetaGetBeat.
+  /// No description provided for @settingsBetaGet.
   ///
   /// In en, this message translates to:
-  /// **'Whether the lights followed the beat'**
-  String get settingsBetaGetBeat;
+  /// **'We get'**
+  String get settingsBetaGet;
 
-  /// No description provided for @settingsBetaGetCrash.
+  /// No description provided for @settingsBetaGetList.
   ///
   /// In en, this message translates to:
-  /// **'Whether the app froze or closed'**
-  String get settingsBetaGetCrash;
-
-  /// No description provided for @settingsBetaGetPhone.
-  ///
-  /// In en, this message translates to:
-  /// **'Your phone model and system version'**
-  String get settingsBetaGetPhone;
+  /// **'Lights and beat\nCrashes and use\nPhone and system'**
+  String get settingsBetaGetList;
 
   /// No description provided for @settingsBetaNever.
   ///
   /// In en, this message translates to:
-  /// **'Never your sound, name or location'**
+  /// **'Never'**
   String get settingsBetaNever;
 
-  /// No description provided for @settingsBetaDeleteAsk.
+  /// No description provided for @settingsBetaNeverList.
   ///
   /// In en, this message translates to:
-  /// **'Want it deleted? '**
-  String get settingsBetaDeleteAsk;
+  /// **'Your sound\nYour name\nYour exact location'**
+  String get settingsBetaNeverList;
 
   /// No description provided for @settingsDeleteBody.
   ///

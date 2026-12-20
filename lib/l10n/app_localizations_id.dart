@@ -1104,19 +1104,17 @@ class AppLocalizationsId extends AppLocalizations {
       'Setelah setiap show, ponselmu mengirim laporan singkat dan anonim tentang cara kerja lampu.';
 
   @override
-  String get settingsBetaGetBeat => 'Apakah lampu mengikuti irama';
+  String get settingsBetaGet => 'Kami terima';
 
   @override
-  String get settingsBetaGetCrash => 'Apakah aplikasi macet atau tertutup';
+  String get settingsBetaGetList =>
+      'Lampu dan irama\nError dan pemakaian\nPonsel dan sistem';
 
   @override
-  String get settingsBetaGetPhone => 'Model ponsel dan versi sistemmu';
+  String get settingsBetaNever => 'Tidak pernah';
 
   @override
-  String get settingsBetaNever => 'Tidak pernah suara, nama, atau lokasimu';
-
-  @override
-  String get settingsBetaDeleteAsk => 'Ingin datanya dihapus? ';
+  String get settingsBetaNeverList => 'Suaramu\nNamamu\nLokasi persismu';
 
   @override
   String get settingsDeleteBody =>

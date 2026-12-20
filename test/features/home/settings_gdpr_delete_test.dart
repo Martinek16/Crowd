@@ -77,9 +77,8 @@ void main() {
     await tester.pumpWidget(_harness(prefs: prefs, locale: const Locale('en')));
     await tester.pumpAndSettle();
 
-    final link = find.textRange.ofSubstring('Delete my data');
-    await tester.ensureVisible(find.textContaining('Delete my data'));
-    await tester.tapOnText(link);
+    await tester.ensureVisible(find.text('Delete my data'));
+    await tester.tap(find.text('Delete my data'));
     await tester.pumpAndSettle();
 
     // Direct GDPR confirmation sheet (never feedback form redirect).
@@ -111,9 +110,8 @@ void main() {
     await tester.pumpWidget(_harness(prefs: prefs, locale: const Locale('sl')));
     await tester.pumpAndSettle();
 
-    final link = find.textRange.ofSubstring('Izbriši moje podatke');
-    await tester.ensureVisible(find.textContaining('Izbriši moje podatke'));
-    await tester.tapOnText(link);
+    await tester.ensureVisible(find.text('Izbriši moje podatke'));
+    await tester.tap(find.text('Izbriši moje podatke'));
     await tester.pumpAndSettle();
 
     expect(find.text('Trajno izbriši'), findsOneWidget);

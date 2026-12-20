@@ -1117,20 +1117,18 @@ class AppLocalizationsDe extends AppLocalizations {
       'Nach jeder Show schickt uns dein Handy einen kurzen, anonymen Bericht, wie die Lichter liefen.';
 
   @override
-  String get settingsBetaGetBeat => 'Ob die Lichter dem Beat gefolgt sind';
+  String get settingsBetaGet => 'Wir erhalten';
 
   @override
-  String get settingsBetaGetCrash =>
-      'Ob die App hängen blieb oder sich geschlossen hat';
+  String get settingsBetaGetList =>
+      'Licht und Beat\nFehler und Nutzung\nHandy und System';
 
   @override
-  String get settingsBetaGetPhone => 'Dein Handymodell und die Systemversion';
+  String get settingsBetaNever => 'Niemals';
 
   @override
-  String get settingsBetaNever => 'Nie dein Ton, Name oder Standort';
-
-  @override
-  String get settingsBetaDeleteAsk => 'Sollen wir sie löschen? ';
+  String get settingsBetaNeverList =>
+      'Dein Ton\nDein Name\nDein genauer Standort';
 
   @override
   String get settingsDeleteBody =>

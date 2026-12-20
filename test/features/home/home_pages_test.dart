@@ -453,6 +453,44 @@ void main() {
       );
     }
 
+    testWidgets('a switch card lights up and is kept; tapping again undoes it', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: const MaterialApp(
+            locale: Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: SettingsPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final torch = find.widgetWithText(SettingTile, 'Allow flashlight');
+      bool? value() => tester.widget<SettingTile>(torch).value;
+      // One node, one name, and it says it is a switch.
+      expect(
+        tester.getSemantics(torch),
+        isSemantics(
+          label: 'Allow flashlight',
+          isButton: true,
+          hasToggledState: true,
+          isToggled: value(),
+        ),
+      );
+      final before = value();
+      for (final expected in [!before!, before]) {
+        await tester.tap(torch);
+        await tester.pumpAndSettle();
+        expect(value(), expected);
+        expect(prefs.getBool(torchAllowedKey), expected);
+      }
+    });
+
     testWidgets(
       'BetaTile only opens Stop sharing confirmation when tapping the switch, not the card body',
       (tester) async {
