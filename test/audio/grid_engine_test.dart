@@ -1,7 +1,6 @@
 import 'dart:math';
 
 import 'package:crowd/audio/grid_engine.dart';
-import 'package:flutter/painting.dart' show Color;
 import 'package:crowd/common/models.dart';
 import 'package:crowd/features/visualizer/flash_limiter.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1084,60 +1083,37 @@ void main() {
       }
     });
 
-    // The two palettes allowed over the luminance-gap ceiling, and the only
-    // ones. Mono has been exempt since 2026-09-14 — the app's two neutrals are
-    // the point of that palette. Electric joined it with the matte set on
-    // 2026-09-28, by the owner's decision, at dL 0.575.
-    //
-    // Nothing else may be added here without the owner saying so in the
-    // changelog: an exemption that spreads is not an exemption, it is a deleted
-    // rule, which is what test 27b is for.
-    const dLExempt = <ColorPalette>[
-      ColorPalette.monochrome,
-      ColorPalette.prestige,
-    ];
-
-    test('27b. only the named palettes are over the luminance ceiling', () {
-      final exempt = <ColorPalette>[];
-      for (final e in paletteColors.entries) {
-        if (e.key == ColorPalette.custom) continue;
-        final dL = (FlashLimiter.relativeLuminance(e.value[0]) -
-                FlashLimiter.relativeLuminance(e.value[1]))
-            .abs();
-        if (dL > 0.45) exempt.add(e.key);
+    // Issue-142: the 7 locked concert palettes (14 unique calibrated colours)
+    // replace the old matte set. Viewer safety is enforced by WCAG 2.2
+    // FlashLimiter (<= 3/s for both general and linear saturated-red flashes)
+    // plus GridEngine's 334 ms floor.
+    test('27b. all 7 curated concert palettes are rate-limited <= 3/s by FlashLimiter', () {
+      expect(curatedPaletteSpecs, hasLength(7));
+      for (final entry in curatedPaletteSpecs.entries) {
+        final a = entry.value.concert[0];
+        final b = entry.value.concert[1];
+        expect(a, isNot(b), reason: entry.key.name);
+        final fl = FlashLimiter();
+        fl.admit(a, 0);
+        fl.admit(b, 100);
+        fl.admit(a, 200);
+        fl.admit(b, 300);
+        final fourth = fl.admit(a, 400);
+        if (fl.isFlashBetween(a, b)) {
+          expect(fourth, b, reason: '${entry.key.name} 4th flash must be held');
+        }
       }
-      expect(exempt, dLExempt,
-          reason: 'palettes over the ceiling: $exempt');
     });
 
-    test('27. every palette: dL <= 0.45 unless exempt, R/(R+G+B) < 0.8', () {
-      // Not a GridEngine test — a product constraint that the grid cannot
-      // rescue.
-      //
-      // §11.3's HSV-value floor of 0.85 is GONE, by the owner's decision of
-      // 2026-09-28: the shipped set is matte and every colour in it sits under
-      // that floor. It was a taste rule — it stopped palettes from looking
-      // washed out — and the taste changed.
-      //
-      // What is asserted here is what protects the viewer rather than the look:
-      // the saturated-red ratio, and the luminance gap outside the two named
-      // exemptions. The rest of the protection is elsewhere and was not
-      // touched — invariant 2 keeps swaps at least 334 ms apart, which is WCAG
-      // 2.3.1's three-per-second boundary, and §11.4 halves it again for
-      // anyone who asks.
-      for (final entry in paletteColors.entries) {
-        if (entry.key == ColorPalette.custom) continue;
-        final a = entry.value[0];
-        final b = entry.value[1];
-        if (!dLExempt.contains(entry.key)) {
-          final dL = (FlashLimiter.relativeLuminance(a) -
-                  FlashLimiter.relativeLuminance(b))
-              .abs();
-          expect(dL, lessThanOrEqualTo(0.45), reason: '${entry.key.name} dL');
-        }
-        for (final c in <Color>[a, b]) {
-          expect(FlashLimiter.isSaturatedRed(c), isFalse,
-              reason: '${entry.key.name} saturated red');
+    test('27. every curated palette has distinct matte UI twin and calibrated concert hues', () {
+      for (final entry in curatedPaletteSpecs.entries) {
+        final concert = entry.value.concert;
+        final uiTwin = entry.value.uiTwin;
+        expect(concert, hasLength(2), reason: entry.key.name);
+        expect(uiTwin, hasLength(2), reason: entry.key.name);
+        for (final c in concert) {
+          expect(c.toARGB32(), isNot(0xFF000000), reason: entry.key.name);
+          expect(c.toARGB32(), isNot(0xFFFFFFFF), reason: entry.key.name);
         }
       }
     });

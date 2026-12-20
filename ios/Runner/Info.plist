@@ -76,6 +76,8 @@
 		</array>
 		<key>UIUserInterfaceStyle</key>
 		<string>Dark</string>
+		<key>UIWhitePointAdaptivityStyle</key>
+		<string>UIWhitePointAdaptivityStylePhoto</string>
 		<key>UIStatusBarStyle</key>
 		<string>UIStatusBarStyleLightContent</string>
 		<key>UIStatusBarHidden</key>

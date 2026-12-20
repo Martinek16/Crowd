@@ -113,9 +113,9 @@ void main() {
       );
       final colors = resolveColors(settings);
       expect(colors.length, 2);
-      // Electric: violet + soft yellow.
-      expect(colors[0], const Color(0xFF6B4FA8));
-      expect(colors[1], const Color(0xFFF4D864));
+      // Festival Pulse (prestige slot, issue-142): Solar Yellow + Ultraviolet.
+      expect(colors[0], const Color(0xFFF8E41E));
+      expect(colors[1], const Color(0xFF7832FF));
     });
 
     test('resolveColors returns custom colors when palette is custom', () {

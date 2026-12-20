@@ -436,6 +436,18 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsColorsMustDiffer => 'Pilih dua warna yang jelas berbeda';
 
   @override
+  String get settingsLightness => 'Kecerahan';
+
+  @override
+  String get settingsAutoContrast => 'Kontras otomatis';
+
+  @override
+  String get settingsCvdWarning => 'Kontras rendah untuk buta warna';
+
+  @override
+  String get settingsCvdFix => 'Sesuaikan';
+
+  @override
   String get effectBasic => 'Dasar';
 
   @override

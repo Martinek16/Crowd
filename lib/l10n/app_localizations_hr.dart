@@ -435,6 +435,18 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsColorsMustDiffer => 'Odaberi dvije jasno različite boje';
 
   @override
+  String get settingsLightness => 'Svjetlina';
+
+  @override
+  String get settingsAutoContrast => 'Auto kontrast';
+
+  @override
+  String get settingsCvdWarning => 'Nizak kontrast za daltonizam';
+
+  @override
+  String get settingsCvdFix => 'Prilagodi';
+
+  @override
   String get effectBasic => 'Osnovno';
 
   @override

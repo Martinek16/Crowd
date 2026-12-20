@@ -437,6 +437,18 @@ class AppLocalizationsSl extends AppLocalizations {
   String get settingsColorsMustDiffer => 'Izberi dve dovolj različni barvi';
 
   @override
+  String get settingsLightness => 'Svetlost';
+
+  @override
+  String get settingsAutoContrast => 'Avto kontrast';
+
+  @override
+  String get settingsCvdWarning => 'Nizek kontrast za barvno slepoto';
+
+  @override
+  String get settingsCvdFix => 'Prilagodi';
+
+  @override
   String get effectBasic => 'Osnovno';
 
   @override

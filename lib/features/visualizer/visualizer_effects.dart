@@ -38,7 +38,6 @@ import '../../core/beta_telemetry_service.dart';
 import '../../audio/beat_drift_monitor.dart';
 import '../../audio/beat_twin_detector.dart';
 import 'acoustic_evidence.dart';
-import 'flash_limiter.dart';
 import 'main_beat_gate.dart';
 import 'swap_cadence.dart';
 import 'timing/beat_scheduler_gate.dart';
@@ -4412,7 +4411,7 @@ class PulseEffectV2 extends VisualizerEffect {
     _ringPaint
       ..shader = null
       ..maskFilter = null
-      ..color = FlashLimiter.clampSafeRed(b).withValues(alpha: 1.0);
+      ..color = b.withValues(alpha: 1.0);
     _cleanRings.removeWhere((ring) {
       ring.ageMs += stepMs;
       final p = ring.ageMs / ring.lifeMs;
@@ -4643,10 +4642,8 @@ class PulseEffectV2 extends VisualizerEffect {
 
   void _triggerImpactFlash(double wantedFlash, int nowMs) {
     final clamped = wantedFlash.clamp(0.0, 1.0);
-    final safeB = FlashLimiter.clampSafeRed(_lastColorB);
-    final bloomPeak = FlashLimiter.clampSafeRed(
-      _luminousShade(safeB, (clamped * 0.70).clamp(0.0, 0.90)),
-    );
+    final safeB = _lastColorB;
+    final bloomPeak = _luminousShade(safeB, (clamped * 0.70).clamp(0.0, 0.90));
     if (safetySeam.admitOverlaySurge(
       baseColor: _lastColorA,
       peakColor: bloomPeak,
@@ -4911,15 +4908,16 @@ class PulseEffectV2 extends VisualizerEffect {
     // presence and glowing body rather than looking like thin spray dots.
     final bandUnit = s.shortestSide * 0.11 * _thickness;
 
-    final safeB = FlashLimiter.clampSafeRed(b);
+    final safeB = b;
 
     // Center bloom on beat — luminous radial glow radiating into the expanding ring.
     // Blooms in a radiant shade of [b] rather than washing out with white.
     if (_impactFlash > 0.01) {
       final fr = s.shortestSide * (0.08 + 0.14 * _impactFlash);
       final flashAlpha = (_impactFlash * 0.95).clamp(0.0, 1.0);
-      final flashColor = FlashLimiter.clampSafeRed(
-        _luminousShade(safeB, (_impactFlash * 0.70).clamp(0.0, 0.90)),
+      final flashColor = _luminousShade(
+        safeB,
+        (_impactFlash * 0.70).clamp(0.0, 0.90),
       );
       _lastBloomColor = flashColor;
       _flashColors[0] = flashColor.withValues(alpha: flashAlpha);
@@ -4970,9 +4968,7 @@ class PulseEffectV2 extends VisualizerEffect {
       final coreOuterStop = ((r + coreHalf) / outer).clamp(0.0, 1.0);
 
       final tintFactor = wave.accent ? 0.85 : (0.35 + wave.strength * 0.45);
-      final peakColor = FlashLimiter.clampSafeRed(
-        _luminousShade(safeB, tintFactor),
-      );
+      final peakColor = _luminousShade(safeB, tintFactor);
       final shoulderAlpha = (alpha * 0.90).clamp(0.0, 1.0);
 
       _ringColors[0] = safeB.withValues(alpha: 0.0);
@@ -5014,7 +5010,7 @@ class PulseEffectV2 extends VisualizerEffect {
     final center = Offset(s.width * 0.5, s.height * 0.5);
     final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0;
     final unit = s.shortestSide * 0.125 * _thickness;
-    final safeB = FlashLimiter.clampSafeRed(b);
+    final safeB = b;
     final stepMs = deltaTimeMs.clamp(0.0, 100.0);
     _ringPaint
       ..shader = null
@@ -5057,7 +5053,7 @@ class PulseEffectV2 extends VisualizerEffect {
     final bArgb = b.toARGB32();
     if (bArgb != _v2CachedBArgb) {
       _v2CachedBArgb = bArgb;
-      _v2SafeB = FlashLimiter.clampSafeRed(b);
+      _v2SafeB = b;
       _v2IsSaturatedRedB = PulseV2Engine.isSaturatedRed(bArgb);
     }
 
@@ -5291,7 +5287,7 @@ class BarsEffect extends VisualizerEffect {
     }
 
     if (frame.dropEdge) {
-      final safeBase = FlashLimiter.clampSafeRed(_lastColorA);
+      final safeBase = _lastColorA;
       if (safetySeam.admitOverlaySurge(
         baseColor: safeBase,
         peakColor: _paletteGlow(safeBase, 0.45),
@@ -5420,8 +5416,8 @@ class BarsEffect extends VisualizerEffect {
     final seamNowMs =
         safetyClockMs?.call() ?? (_paintClockMs += deltaTimeMs.round());
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
-    final safeA = FlashLimiter.clampSafeRed(colorA);
-    final safeB = FlashLimiter.clampSafeRed(colorB);
+    final safeA = colorA;
+    final safeB = colorB;
 
     // Advance the colour tide. With the bar grid locked the phase free-runs
     // at the detected tempo and is gently pulled onto the shared grid target
@@ -5454,9 +5450,7 @@ class BarsEffect extends VisualizerEffect {
 
     // Tinted deep c1/c2 base matching MS-05 previews (avoids pure black OLED void).
     final mid = Color.lerp(safeA, safeB, 0.5)!;
-    final deepBase = FlashLimiter.clampSafeRed(
-      Color.lerp(const Color(0xFF0E0D0C), mid, 0.28)!,
-    );
+    final deepBase = Color.lerp(const Color(0xFF0E0D0C), mid, 0.28)!;
     _bgPaint.color = deepBase;
     _lastDeepBase = deepBase;
 
@@ -5501,11 +5495,9 @@ class BarsEffect extends VisualizerEffect {
       final isBandB = i.isOdd;
       final bandBaseColor = isBandB ? safeB : safeA;
       final swell = (_dropPunch * 0.65 + _beatPulse * 0.35).clamp(0.0, 1.0);
-      final bandHighlight = FlashLimiter.clampSafeRed(
-        swell > 0.01
-            ? _paletteGlow(bandBaseColor, swell * 0.45)
-            : bandBaseColor,
-      );
+      final bandHighlight = swell > 0.01
+          ? _paletteGlow(bandBaseColor, swell * 0.45)
+          : bandBaseColor;
       _lastBandHighlight = bandHighlight;
 
       final bandAlpha = (0.28 +

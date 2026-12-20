@@ -439,6 +439,18 @@ class AppLocalizationsPt extends AppLocalizations {
       'Escolhe duas cores claramente diferentes';
 
   @override
+  String get settingsLightness => 'Luminosidade';
+
+  @override
+  String get settingsAutoContrast => 'Contraste auto';
+
+  @override
+  String get settingsCvdWarning => 'Baixo contraste para daltonismo';
+
+  @override
+  String get settingsCvdFix => 'Ajustar';
+
+  @override
   String get effectBasic => 'Básico';
 
   @override

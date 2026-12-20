@@ -441,6 +441,18 @@ class AppLocalizationsFr extends AppLocalizations {
       'Choisis deux couleurs nettement différentes';
 
   @override
+  String get settingsLightness => 'Luminosité';
+
+  @override
+  String get settingsAutoContrast => 'Contraste auto';
+
+  @override
+  String get settingsCvdWarning => 'Contraste faible pour le daltonisme';
+
+  @override
+  String get settingsCvdFix => 'Ajuster';
+
+  @override
   String get effectBasic => 'Basique';
 
   @override

@@ -432,6 +432,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsColorsMustDiffer => 'Pick two clearly different colors';
 
   @override
+  String get settingsLightness => 'Lightness';
+
+  @override
+  String get settingsAutoContrast => 'Auto contrast';
+
+  @override
+  String get settingsCvdWarning => 'Low contrast for color blindness';
+
+  @override
+  String get settingsCvdFix => 'Adjust';
+
+  @override
   String get effectBasic => 'Basic';
 
   @override

@@ -17,7 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import '../../app/di.dart';
-import '../../common/color_safety.dart';
+import '../../common/custom_palette_guardrails.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/models.dart';
 import '../../audio/audio_features.dart';
@@ -287,13 +287,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // (see ColorSafety). Kept separate so brightness and palette-change detection
   // keep operating on the TRUE colors. Recomputed only when the palette changes,
   // not per frame. Cache key avoids re-running the clamp on every audio frame.
-  List<Color> _effectColors = ColorSafety.toSafeGamutList(const [
-    Color(0xFFFF00C0),
-    Color(0xFFFFD000),
-  ]);
+  List<Color> _effectColors = const [
+    Color(0xFFF5641E),
+    Color(0xFFFFECC4),
+  ];
   List<Color> _effectColorsSource = const [
-    Color(0xFFFF00C0),
-    Color(0xFFFFD000),
+    Color(0xFFF5641E),
+    Color(0xFFFFECC4),
   ];
 
   // Brightness
@@ -330,6 +330,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   ShowLogRecorder? _showRec;
   int _showLogNextTickMs = 0;
   double _lastWrittenBrightness = double.nan;
+  // Last hardware panel brightness written to OS (issue-142); used to skip
+  // redundant OS brightness IPC when brt_os_floor >= 0.85 locks the panel.
+  double _lastWrittenPanel = double.nan;
 
   /// Torch driver levels (issue-119); 1 until the platform answers.
   int _torchLevelSteps = 1;
@@ -1636,10 +1639,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _feTorchSync = cfgBool(cfg, 'fe_torch_sync') ?? _feTorchSync;
     final osFloor = (cfg['brt_os_floor'] as num?)?.toDouble();
     if (osFloor != null) {
-      final f = osFloor.clamp(0.0, 0.8);
-      // A changed floor resets the painted gain at once; the next admitted
-      // write sets it again (BrightnessSteps.admit may drop writes).
-      if (f != _brtOsFloor) _contentGain = 1.0;
+      final f = osFloor.clamp(0.0, 1.0);
+      // A changed floor resets the painted gain and forces a fresh OS panel
+      // write on the next admitted step.
+      if (f != _brtOsFloor) {
+        _contentGain = 1.0;
+        _lastWrittenPanel = double.nan;
+      }
       _brtOsFloor = f;
     }
     final nativeBars = cfgBool(cfg, 'ui_native_bars');
@@ -1785,6 +1791,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'trf': cfgNum('trf_enabled'),
         // issue-115: lone-detector tempo jumps held back.
         'tsg': cfgNum('tsg_enabled'),
+        // issue-142: panel-brightness floor for PWM-free camera capture.
+        'bof': cfgNum('brt_os_floor'),
         'bms': cfgNum('brt_max_step'),
         // Named in the 1.6.3 verification (V5) and not otherwise loggable:
         // neither is in this map, so a claim about either had to come from the
@@ -2027,6 +2035,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Skips if Flash mode is active (screen stays dark).
   Future<void> _setupBrightness() async {
     try {
+      // Force fresh OS write on entry/resume/exit-from-flash (issue-142).
+      _lastWrittenPanel = double.nan;
       // Don't override brightness in Flash mode — screen should stay dark
       if (_currentStyle == EffectStyle.flash) return;
       await _loadDeviceBrightnessFactor();
@@ -2330,6 +2340,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         ? (value, 1.0)
         : ContentDim.split(value, _brtOsFloor * _maxBrightness);
     _contentGain = gain;
+    // issue-142: when brt_os_floor >= 0.85 locks hardware brightness high,
+    // skip redundant OS IPC writes if panel brightness did not move (all
+    // dynamic dimming runs in ContentDim). Keeps brt_os_floor=0 bit-identical.
+    if (_brtOsFloor >= 0.85 &&
+        !_lastWrittenPanel.isNaN &&
+        (panel - _lastWrittenPanel).abs() <= 0.002) {
+      return;
+    }
+    _lastWrittenPanel = panel;
     try {
       ScreenBrightness.instance.setApplicationScreenBrightness(panel);
     } catch (_) {
@@ -5201,7 +5220,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final source = _activeColorsNotifier.value;
     if (!identical(source, _effectColorsSource)) {
       _effectColorsSource = source;
-      _effectColors = ColorSafety.toSafeGamutList(source);
+      _effectColors = [
+        for (final c in source) CustomPaletteGuardrails.offPrimaryCalibrate(c),
+      ];
     }
     return _effectColors;
   }
@@ -5292,6 +5313,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
     // Dim screen to minimum when entering Flash mode (screen looks off)
     if (style == EffectStyle.flash && _currentStyle != EffectStyle.flash) {
+      _lastWrittenPanel = double.nan;
       try {
         ScreenBrightness.instance.setApplicationScreenBrightness(0.0);
       } catch (_) {}

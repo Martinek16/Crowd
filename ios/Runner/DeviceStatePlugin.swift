@@ -90,6 +90,7 @@ public class DeviceStatePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         default: statusStr = "unknown"
         }
 
+        let activeScreen = Self.activeScreen()
         return [
             "batteryLevel": level,
             "isCharging": isCharging,
@@ -102,8 +103,8 @@ public class DeviceStatePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             "batteryCapacityMah": nil,
             "lowPowerMode": processInfo.isLowPowerModeEnabled,
             "thermalState": thermalStateString(processInfo.thermalState),
-            "brightness": Double(UIScreen.main.brightness),
-            "refreshRate": Double(UIScreen.main.maximumFramesPerSecond),
+            "brightness": Double(activeScreen.brightness),
+            "refreshRate": Double(activeScreen.maximumFramesPerSecond),
             "networkType": networkType,
             "isForeground": isForeground,
             "isScreenOn": true, // iOS doesn't expose screen on/off in same way
@@ -111,6 +112,20 @@ public class DeviceStatePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             "model": machineIdentifier(), // e.g. "iPhone16,1"
             "osVersion": UIDevice.current.systemVersion,
         ]
+    }
+
+    /// Resolves the active UIScreen via UIWindowScene (iOS 13+ / required for
+    /// iOS 27 / Flutter 3.41+ UIScene lifecycle), falling back to UIScreen.main
+    /// only if no window scene is connected yet.
+    private static func activeScreen() -> UIScreen {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        if let active = scenes.first(where: { $0.activationState == .foregroundActive }) {
+            return active.screen
+        }
+        if let first = scenes.first {
+            return first.screen
+        }
+        return UIScreen.main
     }
 
     /// Returns the hardware machine identifier (e.g. "iPhone16,1", "x86_64" on simulator).

@@ -567,7 +567,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
     final nearby = _nearbyCopy(l10n);
     final settings = ref.watch(appStateProvider.select((s) => s.settings));
-    final palette = HomePalette.of(resolveColors(settings));
+    final palette = HomePalette.of(
+      resolveUiColors(settings),
+      accentOverride: curatedPaletteSpecs[settings.palette]?.uiAccentStart,
+    );
 
     final grow = media.textScaler.scale(100) / 100;
     final m = homeMetrics(

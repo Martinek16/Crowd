@@ -898,6 +898,30 @@ abstract class AppLocalizations {
   /// **'Pick two clearly different colors'**
   String get settingsColorsMustDiffer;
 
+  /// No description provided for @settingsLightness.
+  ///
+  /// In en, this message translates to:
+  /// **'Lightness'**
+  String get settingsLightness;
+
+  /// No description provided for @settingsAutoContrast.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto contrast'**
+  String get settingsAutoContrast;
+
+  /// No description provided for @settingsCvdWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Low contrast for color blindness'**
+  String get settingsCvdWarning;
+
+  /// No description provided for @settingsCvdFix.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust'**
+  String get settingsCvdFix;
+
   /// No description provided for @effectBasic.
   ///
   /// In en, this message translates to:
