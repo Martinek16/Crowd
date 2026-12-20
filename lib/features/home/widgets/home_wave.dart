@@ -30,15 +30,6 @@ class _HomeWaveState extends State<HomeWave>
   /// How much of the print shows outside the beam.
   static const double _rest = 0.5;
 
-  /// Brightness becomes opacity; the colour is always the ink. Red counts most
-  /// because the photo is lit red.
-  static final ColorFilter _print = ColorFilter.matrix([
-    0, 0, 0, 0, HomePalette.ink.r * 255, //
-    0, 0, 0, 0, HomePalette.ink.g * 255, //
-    0, 0, 0, 0, HomePalette.ink.b * 255, //
-    0.6, 0.6, 0, 0, -24, //
-  ]);
-
   Shader _light(Rect rect) {
     // From fully outside on the left to fully outside on the right.
     final p = (((loop.isAnimating ? seconds : 0) % _every) / _cross).clamp(
@@ -59,39 +50,71 @@ class _HomeWaveState extends State<HomeWave>
   Widget build(BuildContext context) {
     syncLoop();
     return RepaintBoundary(
-      child: ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (rect) => LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          stops: const [0.4, 0.72],
-          colors: [
-            Colors.white.withValues(alpha: widget.opacity),
-            Colors.white.withValues(alpha: 0),
-          ],
-        ).createShader(rect),
-        child: AnimatedBuilder(
-          animation: loop,
-          builder: (context, child) => ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: _light,
-            child: child,
-          ),
-          // Its own layer: the print stands still under the beam.
-          child: RepaintBoundary(
-            child: ColorFiltered(
-              colorFilter: _print,
-              child: Image(
-                image: HeroBackground.photos[2],
-                fit: BoxFit.cover,
-                alignment: const Alignment(0, 0.2),
-                gaplessPlayback: true,
-                excludeFromSemantics: true,
-              ),
-            ),
-          ),
+      child: AnimatedBuilder(
+        animation: loop,
+        builder: (context, child) => ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: _light,
+          child: child,
+        ),
+        child: HomePrint(
+          photo: HeroBackground.photos[2],
+          alignment: const Alignment(0, 0.2),
+          opacity: widget.opacity,
         ),
       ),
     );
   }
+}
+
+/// A photo printed in one light ink on whatever is under it, thinning out to
+/// nothing towards the bottom.
+class HomePrint extends StatelessWidget {
+  const HomePrint({
+    super.key,
+    required this.photo,
+    this.alignment = Alignment.center,
+    this.opacity = 1,
+  });
+
+  final ImageProvider photo;
+  final Alignment alignment;
+  final double opacity;
+
+  /// Brightness becomes opacity; the colour is always the ink. Blue is left
+  /// out: it is what haze is made of in these photos.
+  static final ColorFilter _ink = ColorFilter.matrix([
+    0, 0, 0, 0, HomePalette.ink.r * 255, //
+    0, 0, 0, 0, HomePalette.ink.g * 255, //
+    0, 0, 0, 0, HomePalette.ink.b * 255, //
+    0.6, 0.6, 0, 0, -24, //
+  ]);
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) => LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        stops: const [0.4, 0.72],
+        colors: [
+          Colors.white.withValues(alpha: opacity),
+          Colors.white.withValues(alpha: 0),
+        ],
+      ).createShader(rect),
+      child: ColorFiltered(
+        colorFilter: _ink,
+        child: Image(
+          image: photo,
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: double.infinity,
+          alignment: alignment,
+          gaplessPlayback: true,
+          excludeFromSemantics: true,
+        ),
+      ),
+    ),
+  );
 }

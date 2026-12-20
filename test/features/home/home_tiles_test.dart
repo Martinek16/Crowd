@@ -102,6 +102,8 @@ Widget _harness({
                   getList: 'Lights\nCrashes',
                   neverTitle: 'Never',
                   neverList: 'Sound\nName',
+                  enableLabel: 'Yes, help',
+                  disableLabel: 'Turn off',
                   value: true,
                   onChanged: (_) {},
                 ),

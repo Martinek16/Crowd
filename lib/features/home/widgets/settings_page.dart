@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../../app/di.dart';
@@ -12,13 +13,13 @@ import '../../../core/app_info.dart';
 import '../../../core/beta_telemetry_service.dart';
 import '../../../core/crash_reporter.dart';
 import '../../../core/supabase_service.dart';
-import '../home_screen.dart' show homeGap;
 import 'home_pages.dart';
 import 'home_palette.dart';
 import 'home_tiles.dart';
 
-/// Settings, on Home's own grid: one card per setting, in the colours of the
-/// palette picked in "Your show". Switches light up while they are on.
+/// Settings: plain rows on the bare ground, in the colours of the palette picked
+/// in "Your show". One card only, for the one thing here that asks something of
+/// the user: helping to improve the app.
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
@@ -188,106 +189,64 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final palette = HomePalette.of(
       resolveColors(ref.watch(appStateProvider.select((s) => s.settings))),
     );
-    final scaler = MediaQuery.textScalerOf(context);
     final expanded =
         CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
-    const gap = SizedBox(width: homeGap, height: homeGap);
-    Widget pair(Widget a, Widget b) => Row(
-      children: [
-        Expanded(child: a),
-        gap,
-        Expanded(child: b),
-      ],
-    );
 
     final brightness = ref.watch(musicBrightnessProvider);
     final torch = ref.watch(torchAllowedProvider);
-    final cards = Column(
+    final rows = Column(
       children: [
-        pair(
-          SettingTile(
-            palette: palette,
-            icon: Icons.brightness_6_outlined,
-            label: l10n.settingsMusicBrightness,
-            value: brightness,
-            onTap: () {
-              _setPref(musicBrightnessKey, !brightness);
-              ref.read(musicBrightnessProvider.notifier).state = !brightness;
-            },
-          ),
-          SettingTile(
-            palette: palette,
-            icon: Icons.flashlight_on_outlined,
-            label: l10n.settingsTorch,
-            value: torch,
-            onTap: () {
-              _setPref(torchAllowedKey, !torch);
-              ref.read(torchAllowedProvider.notifier).state = !torch;
-            },
-          ),
+        _Row(
+          palette: palette,
+          label: l10n.settingsMusicBrightness,
+          value: brightness,
+          onTap: () {
+            _setPref(musicBrightnessKey, !brightness);
+            ref.read(musicBrightnessProvider.notifier).state = !brightness;
+          },
         ),
-        gap,
-        pair(
-          SettingTile(
-            palette: palette,
-            icon: Icons.language_rounded,
-            label: l10n.settingsLanguage,
-            detail: SettingsPage
-                ._languageNames[Localizations.localeOf(context).languageCode],
-            onTap: _pickLanguage,
-          ),
-          SettingTile(
-            palette: palette,
-            icon: Icons.info_outline_rounded,
-            label: l10n.settingsAbout,
-            detail: AppInfo.versionLabel,
-            onTap: () => openHomePage(context, HomePage.about),
-          ),
+        _Row(
+          palette: palette,
+          label: l10n.settingsTorch,
+          value: torch,
+          onTap: () {
+            _setPref(torchAllowedKey, !torch);
+            ref.read(torchAllowedProvider.notifier).state = !torch;
+          },
+        ),
+        _Row(
+          palette: palette,
+          label: l10n.settingsLanguage,
+          detail: SettingsPage
+              ._languageNames[Localizations.localeOf(context).languageCode],
+          onTap: _pickLanguage,
+        ),
+        _Row(
+          palette: palette,
+          label: l10n.settingsAbout,
+          detail: AppInfo.versionLabel,
+          onTap: () => openHomePage(context, HomePage.about),
+        ),
+        _Row(
+          palette: palette,
+          label: l10n.settingsDeleteData,
+          onTap: _requestDeletion,
         ),
       ],
     );
 
-    final data = Column(
-      children: [
-        BetaTile(
-          palette: palette,
-          title: l10n.settingsBetaTitle,
-          body: l10n.settingsBetaBody,
-          getTitle: l10n.settingsBetaGet,
-          getList: l10n.settingsBetaGetList,
-          neverTitle: l10n.settingsBetaNever,
-          neverList: l10n.settingsBetaNeverList,
-          value: ref.watch(analyticsOptInProvider),
-          onChanged: _setOptIn,
-        ),
-        gap,
-        CrowdTile(
-          color: palette.surface,
-          // Room for a second line once large text needs one.
-          height: 32 + scaler.scale(scaler.scale(1) >= 1.5 ? 46 : 24),
-          semanticLabel: l10n.settingsDeleteData,
-          onTap: _requestDeletion,
-          padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s16),
-          child: Row(
-            children: [
-              Expanded(
-                child: WordSafeText(
-                  l10n.settingsDeleteData,
-                  style: CrowdTokens.body.copyWith(
-                    fontSize: 16,
-                    color: HomePalette.ink,
-                  ),
-                ),
-              ),
-              const Icon(
-                Icons.delete_outline_rounded,
-                size: 24,
-                color: HomePalette.ink,
-              ),
-            ],
-          ),
-        ),
-      ],
+    final improve = BetaTile(
+      palette: palette,
+      title: l10n.settingsBetaTitle,
+      body: l10n.settingsBetaBody,
+      getTitle: l10n.settingsBetaGet,
+      getList: l10n.settingsBetaGetList,
+      neverTitle: l10n.settingsBetaNever,
+      neverList: l10n.settingsBetaNeverList,
+      enableLabel: l10n.betaConfirmEnableCta,
+      disableLabel: l10n.betaConfirmDisableCta,
+      value: ref.watch(analyticsOptInProvider),
+      onChanged: _setOptIn,
     );
 
     return CrowdSubpage(
@@ -302,17 +261,98 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: cards),
-              gap,
-              Expanded(child: data),
+              Expanded(child: rows),
+              const SizedBox(width: CrowdTokens.s24),
+              Expanded(child: improve),
             ],
           )
         else ...[
-          cards,
-          gap,
-          data,
+          rows,
+          const SizedBox(height: CrowdTokens.s16),
+          improve,
         ],
       ],
+    );
+  }
+}
+
+/// One setting on one line: its name, then a switch or what is picked now.
+class _Row extends StatelessWidget {
+  const _Row({
+    required this.palette,
+    required this.label,
+    required this.onTap,
+    this.value,
+    this.detail,
+  });
+
+  final HomePalette palette;
+  final String label;
+  final VoidCallback onTap;
+  final bool? value;
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = CrowdTokens.body.copyWith(
+      fontSize: 17,
+      height: 23 / 17,
+      fontWeight: FontWeight.w500,
+      color: HomePalette.ink,
+    );
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        toggled: value,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 54),
+            padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s8),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: HomePalette.ink.withValues(alpha: 0.1),
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  // The detail drops under the label when both do not fit.
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: CrowdTokens.s16,
+                    children: [
+                      Text(label, style: style),
+                      if (detail case final d?)
+                        Text(
+                          d,
+                          style: style.copyWith(
+                            fontWeight: FontWeight.w400,
+                            color: HomePalette.ink.withValues(alpha: 0.65),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (value case final on?) ...[
+                  const SizedBox(width: CrowdTokens.s16),
+                  CrowdToggle(
+                    value: on,
+                    foreground: on ? palette.start : HomePalette.ink,
+                    knob: palette.bg,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

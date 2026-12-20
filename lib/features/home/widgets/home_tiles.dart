@@ -8,6 +8,7 @@ import '../../../common/crowd_tokens.dart';
 import '../../../common/matte_glass.dart';
 import 'hero_background.dart';
 import 'home_icons.dart';
+import 'home_pages.dart' show WordSafeText;
 import 'home_palette.dart';
 import 'home_wave.dart';
 
@@ -33,7 +34,6 @@ class CrowdTile extends StatelessWidget {
     this.onTap,
     this.padding = EdgeInsets.zero,
     this.background,
-    this.toggled,
   });
 
   final Color color;
@@ -48,16 +48,12 @@ class CrowdTile extends StatelessWidget {
   /// Painted edge to edge under [child], clipped to the tile's corners.
   final Widget? background;
 
-  /// Set on a card that is a switch.
-  final bool? toggled;
-
   @override
   Widget build(BuildContext context) {
     final enabled = onTap != null;
     return Semantics(
       button: true,
       enabled: enabled,
-      toggled: toggled,
       label: semanticLabel,
       child: CrowdPressable(
         enabled: enabled,
@@ -97,15 +93,9 @@ class CrowdTile extends StatelessWidget {
 /// A title over one line of detail, at the bottom left of a card. Shrinks as a
 /// block when a large text scale outgrows the card.
 class _TileCopy extends StatelessWidget {
-  const _TileCopy({
-    required this.title,
-    this.titleLines = 2,
-    this.meta,
-    required this.style,
-  });
+  const _TileCopy({required this.title, this.meta, required this.style});
 
   final String title;
-  final int titleLines;
   final String? meta;
 
   /// Carries the ink for both lines.
@@ -141,7 +131,7 @@ class _TileCopy extends StatelessWidget {
           children: [
             Text(
               title,
-              maxLines: titleLines,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: style,
             ),
@@ -492,73 +482,9 @@ class QrTile extends StatelessWidget {
   );
 }
 
-/// One setting, one card. A switch ([value] set) lights up while it is on, the
-/// way a phone does in a show; any other card opens something and says what is
-/// picked now in [detail].
-class SettingTile extends StatelessWidget {
-  const SettingTile({
-    super.key,
-    required this.palette,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.value,
-    this.detail,
-  });
-
-  final HomePalette palette;
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool? value;
-  final String? detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final on = value ?? false;
-    final ink = on ? palette.onNear : HomePalette.ink;
-    final fill = on ? palette.near : palette.surface;
-    return CrowdTile(
-      color: fill,
-      height: 60 + MediaQuery.textScalerOf(context).scale(64),
-      semanticLabel: detail == null ? label : '$label. $detail',
-      toggled: value,
-      onTap: onTap,
-      padding: const EdgeInsets.all(CrowdTokens.s16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            height: 28,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Icon(icon, size: 24, color: ink),
-                if (value != null)
-                  CrowdToggle(value: on, foreground: ink, knob: fill),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Align(
-              alignment: Alignment.bottomLeft,
-              child: _TileCopy(
-                title: label,
-                titleLines: 3,
-                meta: detail,
-                style: _cardTitle(ink).copyWith(fontSize: 16, height: 21 / 16),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The "help improve" card: what it is in one sentence, then what we get next
-/// to what we never get, as two short lists. Lit while on, like every switch
-/// on the page. Only the switch is a target: consent is not given by brushing
+/// The "help improve" card, the only card in Settings: a concert printed on
+/// the card's colour, one sentence, what we get next to what we never get, and
+/// one button. Only the button is a target: consent is not given by brushing
 /// against a paragraph.
 class BetaTile extends StatelessWidget {
   const BetaTile({
@@ -570,6 +496,8 @@ class BetaTile extends StatelessWidget {
     required this.getList,
     required this.neverTitle,
     required this.neverList,
+    required this.enableLabel,
+    required this.disableLabel,
     required this.value,
     required this.onChanged,
   });
@@ -583,13 +511,14 @@ class BetaTile extends StatelessWidget {
   final String getList;
   final String neverTitle;
   final String neverList;
+  final String enableLabel;
+  final String disableLabel;
   final bool value;
   final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final ink = value ? palette.onNear : HomePalette.ink;
-    final fill = value ? palette.near : palette.surface;
+    final ink = palette.onNear;
     final small = CrowdTokens.tileMeta.copyWith(
       fontSize: 14,
       height: 22 / 14,
@@ -598,84 +527,109 @@ class BetaTile extends StatelessWidget {
     Widget list(String title, String items) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: small.copyWith(fontWeight: FontWeight.w600)),
+        Text(title, style: small.copyWith(fontWeight: FontWeight.w700)),
         Text(items, style: small),
       ],
     );
     final get = list(getTitle, getList);
     final never = list(neverTitle, neverList);
     return MatteGlassSurface(
-      topColor: fill,
-      bottomColor: fill,
+      topColor: palette.near,
+      bottomColor: palette.near,
       radius: homeRadius(double.infinity),
       specularAlpha: 0,
-      padding: const EdgeInsets.all(CrowdTokens.s16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Stack(
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: CrowdTokens.s12),
-                  child: Text(
-                    title,
-                    style: CrowdTokens.tileTitle.copyWith(
-                      fontSize: 22,
-                      height: 27 / 22,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: -0.5,
-                      color: ink,
-                    ),
-                  ),
-                ),
-              ),
-              Semantics(
-                toggled: value,
-                button: true,
-                label: title,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    onChanged(!value);
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.only(
-                      left: CrowdTokens.s16,
-                      bottom: 20,
-                    ),
-                    child: CrowdToggle(
-                      value: value,
-                      foreground: ink,
-                      knob: fill,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: 165,
+            child: HomePrint(
+              photo: HeroBackground.photos[0],
+              alignment: const Alignment(0, -0.1),
+            ),
           ),
-          Text(body, style: small.copyWith(height: 20 / 14)),
-          const SizedBox(height: CrowdTokens.s16),
-          // Side by side the words would break at large text.
-          if (MediaQuery.textScalerOf(context).scale(1) >= 1.3) ...[
-            get,
-            const SizedBox(height: CrowdTokens.s12),
-            never,
-          ] else
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 104, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(child: get),
-                const SizedBox(width: CrowdTokens.s16),
-                Expanded(child: never),
+                WordSafeText(
+                  title,
+                  style: CrowdTokens.tileTitle.copyWith(
+                    fontSize: 28,
+                    height: 32 / 28,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: -0.9,
+                    color: ink,
+                  ),
+                ),
+                const SizedBox(height: CrowdTokens.s8),
+                Text(
+                  body,
+                  style: small.copyWith(fontSize: 15, height: 21 / 15),
+                ),
+                const SizedBox(height: CrowdTokens.s16),
+                // Side by side the words would break at large text.
+                if (MediaQuery.textScalerOf(context).scale(1) >= 1.3) ...[
+                  get,
+                  const SizedBox(height: CrowdTokens.s12),
+                  never,
+                ] else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: get),
+                      const SizedBox(width: CrowdTokens.s16),
+                      Expanded(child: never),
+                    ],
+                  ),
+                const SizedBox(height: 20),
+                _button(value ? disableLabel : enableLabel),
               ],
             ),
+          ),
         ],
       ),
     );
   }
+
+  /// Filled while it invites, an outline once there is nothing left to ask.
+  Widget _button(String label) => Semantics(
+    button: true,
+    child: CrowdPressable(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onChanged(!value);
+        },
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 52),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(
+            horizontal: CrowdTokens.s16,
+            vertical: CrowdTokens.s8,
+          ),
+          decoration: BoxDecoration(
+            color: value ? null : palette.onNear,
+            border: Border.all(color: palette.onNear, width: 1.5),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: CrowdTokens.body.copyWith(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: value ? palette.onNear : palette.near,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// A toggle's state, drawn from the two colours of whatever holds it.
