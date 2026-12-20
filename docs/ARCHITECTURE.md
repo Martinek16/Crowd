@@ -249,7 +249,13 @@ fallback, and (3) Android 13+ (API 33) enables NAN Instant Communication Mode on
 Lock ownership: `NetworkLockService` is refcounted; Home/discovery `acquire()` = multicast lock,
 the non-solo visualizer `acquire(show: true)` adds the Wi-Fi locks (`net_wifi_locks_enabled`);
 `MainActivity` drops the Wi-Fi locks in onPause, retakes them in onResume, releases all in onDestroy.
-Details: work/issue-23.md, work/issue-29.md.
+With `ts2_skew_enabled` (issue-139, default 0), `TimeSync` (`lib/audio/time_sync.dart`) fits a
+linear clock-drift slope (`ts2_max_skew_ppm`, default 300 ppm) via OLS over low-RTT samples in
+the sliding window so `hostTime()` stays accurate across pong outages; with `native_ts_lpf_enabled`
+(issue-139, default 0), `AudioReactivePlugin.kt` filters `AudioTimestamp` capture-latency readings
+through a 16-sample lower-quartile ring (zero audio-thread allocations) to reject OS scheduling
+jitter.
+Details: work/issue-23.md, work/issue-29.md, work/issue-139.md.
 
 ### Tethering LAN & USB offline sync (issue-69)
 

@@ -359,6 +359,15 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var captureLatencyMs = 0f
     private var lastTsQueryMs = 0L
     private val audioTimestamp = AudioTimestamp()
+    // Dark launch (issue-139, native_ts_lpf_enabled): lower-quartile ring over
+    // the last 16 AudioTimestamp latency readings to reject one-sided OS
+    // scheduling spikes without adding allocations on the audio thread.
+    @Volatile private var tsLpfEnabled = false
+    private var prevTsLpfEnabled = false
+    private val captureLatRing = FloatArray(16)
+    private val captureLatScratch = FloatArray(16)
+    private var captureLatHead = 0
+    private var captureLatCount = 0
 
     // ─── Per-bin adaptive whitening (PPK-style peak tracking) ────────────────
     // Each bin is normalized by its own slowly-decaying peak so a loud
@@ -576,6 +585,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         (args["native_reblend_conf"]         as? Number)?.let { reblendConfThresh  = it.toFloat().coerceIn(0.05f, 0.60f) }
         (args["native_mic_src"]              as? Number)?.let { micSrcPref = it.toInt().coerceIn(0, 3) }
         (args["native_pcm_float"]            as? Number)?.let { pcmFloatPref = it.toFloat() >= 0.5f }
+        (args["native_ts_lpf_enabled"]       as? Number)?.let { tsLpfEnabled = it.toFloat() >= 0.5f }
         (args["native_mic_field_dim"]        as? Number)?.let {
             micFieldDim = it.toFloat().coerceIn(-1f, 1f)
             applyMicFieldDimension()
@@ -1006,6 +1016,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         framesReadTotal = 0L
         captureLatencyMs = 0f
         lastTsQueryMs = 0L
+        captureLatRing.fill(0f)
+        captureLatHead = 0
+        captureLatCount = 0
+        prevTsLpfEnabled = false
         whiteningPeaks.fill(0f)
         adaptiveOsfRing.fill(0f)
         adaptiveOsfHead = 0
@@ -1971,7 +1985,30 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                     framesSince * 1_000_000_000L / sampleRate
                 val latency = (System.nanoTime() - captureNano) / 1_000_000f +
                     (fftSize / 2f) / sampleRate * 1000f
-                captureLatencyMs = latency.coerceIn(0f, 250f)
+                val clamped = latency.coerceIn(0f, 250f)
+                val lpfOn = tsLpfEnabled
+                if (!lpfOn) {
+                    prevTsLpfEnabled = false
+                    captureLatencyMs = clamped
+                } else {
+                    if (!prevTsLpfEnabled) {
+                        captureLatHead = 0
+                        captureLatCount = 0
+                        prevTsLpfEnabled = true
+                    }
+                    captureLatRing[captureLatHead] = clamped
+                    captureLatHead = (captureLatHead + 1) % captureLatRing.size
+                    if (captureLatCount < captureLatRing.size) captureLatCount++
+                    for (i in 0 until captureLatCount) {
+                        captureLatScratch[i] = captureLatRing[i]
+                    }
+                    captureLatScratch.sort(0, captureLatCount)
+                    // Lower quartile (p25): rejects one-sided positive OS
+                    // scheduling spikes while also ignoring a single low HAL
+                    // glitch once >= 4 samples have been collected.
+                    val idx = captureLatCount / 4
+                    captureLatencyMs = captureLatScratch[idx]
+                }
             }
         } catch (_: Exception) {
             // Some HALs return garbage or throw — keep the last good value.

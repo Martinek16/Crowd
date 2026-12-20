@@ -1513,6 +1513,16 @@ abstract final class DspParams {
         'HAL path. Falls back to pcm16 if float refuses to init; active '
         'sessions carry a "_f32" source suffix. Next capture start.',
   );
+  static final nativeTsLpfEnabled = DspParam(
+    'native_ts_lpf_enabled',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Dark launch (issue-139): filter Android AudioTimestamp capture-latency '
+        'readings via lower-quartile ring (16 samples) to reject OS scheduling '
+        'jitter. 0 = raw single-sample write (status quo).',
+  );
   // Octave fix (deploy-polish 2026-07-03): the resonator bank has no octave
   // logic, so ~96 BPM music can lock at 192 (half-beat colour swaps + stride
   // parity flips). Demotion keys off beat-strength ALTERNATION (weak hi-hat
@@ -2148,6 +2158,7 @@ abstract final class DspParams {
     nativeStaleEnabled, nativeReblendConf, pllTempoInject, nbV2, nbV2KickMix,
     pllKickPhase,
     nativeMicSrc, nativeMicFieldDim, nativeInputGain, nativePcmFloat,
+    nativeTsLpfEnabled,
     natSalienceLock, natSalienceMin,
     // Learner
     learnScoreV2, learnScoreV3,
@@ -2231,6 +2242,7 @@ abstract final class DspParams {
     'native_mic_field_dim',
     'native_input_gain',
     'native_pcm_float',
+    'native_ts_lpf_enabled',
   };
 
   /// Build the native subset of the config map (strips Dart-only keys).
