@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/painting.dart' show HSVColor;
@@ -44,6 +45,30 @@ import 'package:flutter/painting.dart' show HSVColor;
 /// With both disabled the input color is returned unchanged.
 class ColorSafety {
   ColorSafety._();
+
+  /// Perceptual lightness floor (OKLab L, 0..1) for a colour the host may pick
+  /// for the custom palette. Below it the screen reads as switched off in a dark
+  /// hall (dark browns, navy). Pure #0000FF sits at L 0.452, so the floor stays
+  /// just under it and a saturated blue is still allowed.
+  static const double minPickLightness = 0.45;
+
+  /// OKLab lightness L of an sRGB colour (Ottosson 2020), 0 = black, 1 = white.
+  static double oklabLightness(Color c) {
+    double lin(double v) => v <= 0.04045
+        ? v / 12.92
+        : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+    final r = lin(c.r), g = lin(c.g), b = lin(c.b);
+    final l = math.pow(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b,
+        1 / 3);
+    final m = math.pow(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b,
+        1 / 3);
+    final s = math.pow(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b,
+        1 / 3);
+    return 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  }
+
+  /// True when [c] is too dark to be a visible show colour.
+  static bool isTooDark(Color c) => oklabLightness(c) < minPickLightness;
 
   /// Fraction of the 0–255 range trimmed from the TOP end before colors are
   /// handed to the effects. 0.04 → channels clamped to [0, 245]. The bottom

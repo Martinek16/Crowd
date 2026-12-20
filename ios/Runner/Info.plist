@@ -41,6 +41,8 @@
 		</array>
 		<key>CADisableMinimumFrameDurationOnPhone</key>
 		<true/>
+		<key>UIWhitePointAdaptivityStyle</key>
+		<string>UIWhitePointAdaptivityStyleVideo</string>
 		<key>UIApplicationSupportsIndirectInputEvents</key>
 		<true/>
 		<key>NSCameraUsageDescription</key>

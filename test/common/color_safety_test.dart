@@ -261,4 +261,34 @@ void main() {
       expect(identical(out, input), isTrue);
     });
   });
+
+  group('ColorSafety.isTooDark (custom picker floor)', () {
+    test('rejects dark browns, navy and black', () {
+      for (final c in const [
+        Color(0xFF3A2210),
+        Color(0xFF182442),
+        Color(0xFF000000),
+        Color(0xFF14201A),
+      ]) {
+        expect(ColorSafety.isTooDark(c), isTrue, reason: '$c');
+      }
+    });
+    test('accepts pure blue and every curated picker swatch', () {
+      for (final c in const [
+        Color(0xFF0000FF),
+        Color(0xFFD94C4C),
+        Color(0xFF4C55D9),
+        Color(0xFF7B4CD9),
+        Color(0xFF4C90D9),
+        Color(0xFFBF4CD9),
+        Color(0xFFFFFFFF),
+      ]) {
+        expect(ColorSafety.isTooDark(c), isFalse, reason: '$c');
+      }
+    });
+    test('OKLab L endpoints', () {
+      expect(ColorSafety.oklabLightness(const Color(0xFF000000)), closeTo(0, 1e-3));
+      expect(ColorSafety.oklabLightness(const Color(0xFFFFFFFF)), closeTo(1, 1e-3));
+    });
+  });
 }

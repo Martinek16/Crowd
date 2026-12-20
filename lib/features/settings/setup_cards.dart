@@ -945,7 +945,8 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
     // at 0.695); only Custom could reach #FF0000 = 1.000. Same silent-haptic
     // wall as the too-similar guard, so the hue-bar drag just stops there.
     if ((other != null && _tooSimilar(other, color)) ||
-        FlashLimiter.isSaturatedRed(color)) {
+        FlashLimiter.isSaturatedRed(color) ||
+        ColorSafety.isTooDark(color)) {
       if (!_wasBlocked) {
         _wasBlocked = true;
         HapticFeedback.lightImpact();
