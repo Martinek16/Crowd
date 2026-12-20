@@ -74,7 +74,7 @@ class AudioCaptureService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Crowd")
-            .setContentText("Listening to audio")
+            .setContentText(getString(R.string.audio_capture_notification_text))
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .setSilent(true)
@@ -87,10 +87,10 @@ class AudioCaptureService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Audio Capture",
+                getString(R.string.audio_capture_channel_name),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps audio analysis running while you use Crowd"
+                description = getString(R.string.audio_capture_channel_description)
                 setShowBadge(false)
             }
             val nm = getSystemService(NotificationManager::class.java)

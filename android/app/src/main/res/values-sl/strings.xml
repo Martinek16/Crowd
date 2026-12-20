@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_capture_notification_text">Poslušam zvok</string>
+    <string name="audio_capture_channel_name">Zajem zvoka</string>
+    <string name="audio_capture_channel_description">Ohranja analizo zvoka med uporabo aplikacije Crowd</string>
+</resources>

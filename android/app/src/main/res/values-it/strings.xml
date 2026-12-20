@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_capture_notification_text">In ascolto dell\'audio</string>
+    <string name="audio_capture_channel_name">Acquisizione audio</string>
+    <string name="audio_capture_channel_description">Mantiene attiva l\'analisi audio mentre usi Crowd</string>
+</resources>

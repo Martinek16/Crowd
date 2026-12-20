@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_capture_notification_text">Slušanje zvuka</string>
+    <string name="audio_capture_channel_name">Snimanje zvuka</string>
+    <string name="audio_capture_channel_description">Održava analizu zvuka aktivnom dok koristite Crowd</string>
+</resources>

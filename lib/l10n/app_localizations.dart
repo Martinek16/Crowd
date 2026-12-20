@@ -112,48 +112,6 @@ abstract class AppLocalizations {
     Locale('sl'),
   ];
 
-  /// Home tagline, plain part before the highlighted words
-  ///
-  /// In en, this message translates to:
-  /// **'Turn your phone into a '**
-  String get homeTaglinePrefix;
-
-  /// Home tagline, highlighted/colored part
-  ///
-  /// In en, this message translates to:
-  /// **'light show'**
-  String get homeTaglineHighlight;
-
-  /// No description provided for @homeWorksOffline.
-  ///
-  /// In en, this message translates to:
-  /// **'WORKS OFFLINE'**
-  String get homeWorksOffline;
-
-  /// No description provided for @homeNoLogin.
-  ///
-  /// In en, this message translates to:
-  /// **'NO LOGIN'**
-  String get homeNoLogin;
-
-  /// Home bottom link + settings sheet title
-  ///
-  /// In en, this message translates to:
-  /// **'Options'**
-  String get settingsAndPrivacy;
-
-  /// No description provided for @joinGroupTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Join Group'**
-  String get joinGroupTitle;
-
-  /// No description provided for @joinGroupSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Sync to a friend\'s show'**
-  String get joinGroupSubtitle;
-
   /// Home main CTA button title
   ///
   /// In en, this message translates to:
@@ -165,90 +123,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Turn music into color'**
   String get homeStartSubtitle;
-
-  /// No description provided for @usernameChooseTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose a username'**
-  String get usernameChooseTitle;
-
-  /// No description provided for @usernameChooseSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Use the same username on any device to access your events.'**
-  String get usernameChooseSubtitle;
-
-  /// No description provided for @usernameErrMin.
-  ///
-  /// In en, this message translates to:
-  /// **'Min 3 characters'**
-  String get usernameErrMin;
-
-  /// No description provided for @usernameErrMax.
-  ///
-  /// In en, this message translates to:
-  /// **'Max 20 characters'**
-  String get usernameErrMax;
-
-  /// No description provided for @usernameErrChars.
-  ///
-  /// In en, this message translates to:
-  /// **'Letters, numbers and _ only'**
-  String get usernameErrChars;
-
-  /// No description provided for @usernameErrNotFound.
-  ///
-  /// In en, this message translates to:
-  /// **'Username not found. Contact support to get access.'**
-  String get usernameErrNotFound;
-
-  /// No description provided for @actionContinue.
-  ///
-  /// In en, this message translates to:
-  /// **'Continue'**
-  String get actionContinue;
-
-  /// No description provided for @betaTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Join the Beta Programme'**
-  String get betaTitle;
-
-  /// No description provided for @betaBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Help us improve Crowd by sharing anonymous device and performance data. No personal info — just the stats we need to make the app better for everyone.'**
-  String get betaBody;
-
-  /// No description provided for @betaInfoDevice.
-  ///
-  /// In en, this message translates to:
-  /// **'Device model and OS version'**
-  String get betaInfoDevice;
-
-  /// No description provided for @betaInfoNetwork.
-  ///
-  /// In en, this message translates to:
-  /// **'Network type (Wi-Fi / NAN / BLE)'**
-  String get betaInfoNetwork;
-
-  /// No description provided for @betaInfoPerformance.
-  ///
-  /// In en, this message translates to:
-  /// **'App performance and sync quality'**
-  String get betaInfoPerformance;
-
-  /// No description provided for @betaInfoNoPersonal.
-  ///
-  /// In en, this message translates to:
-  /// **'No contacts, personal identifiers, or usage history'**
-  String get betaInfoNoPersonal;
-
-  /// No description provided for @betaJoin.
-  ///
-  /// In en, this message translates to:
-  /// **'Join Beta'**
-  String get betaJoin;
 
   /// No description provided for @betaSkip.
   ///
@@ -286,12 +160,6 @@ abstract class AppLocalizations {
   /// **'Got it'**
   String get actionGotIt;
 
-  /// No description provided for @actionTryAgain.
-  ///
-  /// In en, this message translates to:
-  /// **'Try Again'**
-  String get actionTryAgain;
-
   /// No description provided for @actionStartShow.
   ///
   /// In en, this message translates to:
@@ -310,35 +178,11 @@ abstract class AppLocalizations {
   /// **'Connect'**
   String get actionConnect;
 
-  /// No description provided for @actionSkip.
-  ///
-  /// In en, this message translates to:
-  /// **'Skip'**
-  String get actionSkip;
-
-  /// No description provided for @actionSend.
-  ///
-  /// In en, this message translates to:
-  /// **'Send'**
-  String get actionSend;
-
   /// No description provided for @actionGoBack.
   ///
   /// In en, this message translates to:
   /// **'Go back'**
   String get actionGoBack;
-
-  /// No description provided for @actionDismiss.
-  ///
-  /// In en, this message translates to:
-  /// **'Dismiss'**
-  String get actionDismiss;
-
-  /// No description provided for @actionCopy.
-  ///
-  /// In en, this message translates to:
-  /// **'Copy'**
-  String get actionCopy;
 
   /// No description provided for @micAccessNeeded.
   ///
@@ -352,168 +196,6 @@ abstract class AppLocalizations {
   /// **'Allow microphone'**
   String get micAllow;
 
-  /// No description provided for @orgMyEvents.
-  ///
-  /// In en, this message translates to:
-  /// **'My Events'**
-  String get orgMyEvents;
-
-  /// No description provided for @orgNew.
-  ///
-  /// In en, this message translates to:
-  /// **'New'**
-  String get orgNew;
-
-  /// No description provided for @orgNoEventsTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'No events yet'**
-  String get orgNoEventsTitle;
-
-  /// No description provided for @orgNoEventsBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Create your first event and take control of your light show.'**
-  String get orgNoEventsBody;
-
-  /// No description provided for @orgCreateEvent.
-  ///
-  /// In en, this message translates to:
-  /// **'Create event'**
-  String get orgCreateEvent;
-
-  /// No description provided for @orgNewEvent.
-  ///
-  /// In en, this message translates to:
-  /// **'New event'**
-  String get orgNewEvent;
-
-  /// No description provided for @orgRenameEvent.
-  ///
-  /// In en, this message translates to:
-  /// **'Rename event'**
-  String get orgRenameEvent;
-
-  /// No description provided for @orgEnterEventName.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter an event name'**
-  String get orgEnterEventName;
-
-  /// No description provided for @orgEditEvent.
-  ///
-  /// In en, this message translates to:
-  /// **'Edit event'**
-  String get orgEditEvent;
-
-  /// No description provided for @orgEditEventDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Change name or icon'**
-  String get orgEditEventDesc;
-
-  /// No description provided for @orgDeleteEvent.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete event'**
-  String get orgDeleteEvent;
-
-  /// No description provided for @orgDeleteEventDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Permanently removes the event and all its data'**
-  String get orgDeleteEventDesc;
-
-  /// No description provided for @orgDeleteConfirm.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete \"{name}\"?'**
-  String orgDeleteConfirm(String name);
-
-  /// No description provided for @orgDelete.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete'**
-  String get orgDelete;
-
-  /// No description provided for @orgSave.
-  ///
-  /// In en, this message translates to:
-  /// **'Save'**
-  String get orgSave;
-
-  /// No description provided for @orgLoadFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Failed to load events.'**
-  String get orgLoadFailed;
-
-  /// No description provided for @orgCreateFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Failed to create event. Check your internet connection.'**
-  String get orgCreateFailed;
-
-  /// No description provided for @orgSaveFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Failed to save changes. Check your connection.'**
-  String get orgSaveFailed;
-
-  /// No description provided for @orgDeleteFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Failed to delete event.'**
-  String get orgDeleteFailed;
-
-  /// No description provided for @orgNeverOpened.
-  ///
-  /// In en, this message translates to:
-  /// **'Never opened'**
-  String get orgNeverOpened;
-
-  /// No description provided for @orgToday.
-  ///
-  /// In en, this message translates to:
-  /// **'Today'**
-  String get orgToday;
-
-  /// No description provided for @orgYesterday.
-  ///
-  /// In en, this message translates to:
-  /// **'Yesterday'**
-  String get orgYesterday;
-
-  /// No description provided for @orgDaysAgo.
-  ///
-  /// In en, this message translates to:
-  /// **'{n}d ago'**
-  String orgDaysAgo(int n);
-
-  /// No description provided for @orgWeeksAgo.
-  ///
-  /// In en, this message translates to:
-  /// **'{n}w ago'**
-  String orgWeeksAgo(int n);
-
-  /// No description provided for @orgMonthsAgo.
-  ///
-  /// In en, this message translates to:
-  /// **'{n}mo ago'**
-  String orgMonthsAgo(int n);
-
-  /// No description provided for @commonLive.
-  ///
-  /// In en, this message translates to:
-  /// **'LIVE'**
-  String get commonLive;
-
-  /// No description provided for @commonDemo.
-  ///
-  /// In en, this message translates to:
-  /// **'DEMO'**
-  String get commonDemo;
-
   /// No description provided for @startupUpdateTitle.
   ///
   /// In en, this message translates to:
@@ -525,12 +207,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Please update Crowd to the latest version to continue.'**
   String get startupUpdateBody;
-
-  /// No description provided for @startupUpdateAction.
-  ///
-  /// In en, this message translates to:
-  /// **'I updated, continue'**
-  String get startupUpdateAction;
 
   /// No description provided for @introMicNote.
   ///
@@ -561,42 +237,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tuned to this phone'**
   String get audioLearningTitle;
-
-  /// No description provided for @audioLearningWhatTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'What it is'**
-  String get audioLearningWhatTitle;
-
-  /// No description provided for @audioLearningWhatBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Every phone\'s microphone hears music a little differently. Crowd learns how yours responds and adapts its beat detection to match — so the show feels tighter on your device specifically.'**
-  String get audioLearningWhatBody;
-
-  /// No description provided for @audioLearningHowTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'How it works'**
-  String get audioLearningHowTitle;
-
-  /// No description provided for @audioLearningHowBody.
-  ///
-  /// In en, this message translates to:
-  /// **'After each show, Crowd reviews how well the lights tracked the music and gently nudges its own audio settings. This happens entirely on your phone — no audio is recorded or kept, and nothing is ever uploaded.'**
-  String get audioLearningHowBody;
-
-  /// No description provided for @audioLearningWhenTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'When to reset'**
-  String get audioLearningWhenTitle;
-
-  /// No description provided for @audioLearningWhenBody.
-  ///
-  /// In en, this message translates to:
-  /// **'If the lights ever feel off-beat — for example after using the app in a very different room or with a new sound system — reset the tuning to clear what was learned and start fresh.'**
-  String get audioLearningWhenBody;
 
   /// No description provided for @audioLearningResetWarn.
   ///
@@ -652,12 +292,6 @@ abstract class AppLocalizations {
   /// **'Measurement failed — try again.'**
   String get latencyCalFailed;
 
-  /// No description provided for @settingsVersionDate.
-  ///
-  /// In en, this message translates to:
-  /// **'June 2026'**
-  String get settingsVersionDate;
-
   /// No description provided for @settingsSetup.
   ///
   /// In en, this message translates to:
@@ -682,18 +316,6 @@ abstract class AppLocalizations {
   /// **'Effect style'**
   String get settingsEffectStyle;
 
-  /// No description provided for @settingsStarting.
-  ///
-  /// In en, this message translates to:
-  /// **'Starting…'**
-  String get settingsStarting;
-
-  /// No description provided for @settingsOnline.
-  ///
-  /// In en, this message translates to:
-  /// **'Live'**
-  String get settingsOnline;
-
   /// No description provided for @settingsInviteGuests.
   ///
   /// In en, this message translates to:
@@ -706,53 +328,11 @@ abstract class AppLocalizations {
   /// **'Guests'**
   String get settingsGroupMode;
 
-  /// No description provided for @settingsHostGroup.
-  ///
-  /// In en, this message translates to:
-  /// **'Let others join'**
-  String get settingsHostGroup;
-
-  /// No description provided for @settingsJoinCode.
-  ///
-  /// In en, this message translates to:
-  /// **'Join code'**
-  String get settingsJoinCode;
-
-  /// No description provided for @groupVisibleNearby.
-  ///
-  /// In en, this message translates to:
-  /// **'Visible nearby'**
-  String get groupVisibleNearby;
-
-  /// No description provided for @groupQrOnly.
-  ///
-  /// In en, this message translates to:
-  /// **'QR only'**
-  String get groupQrOnly;
-
-  /// No description provided for @groupSharingOff.
-  ///
-  /// In en, this message translates to:
-  /// **'Off'**
-  String get groupSharingOff;
-
-  /// No description provided for @groupLetOthersJoinSub.
-  ///
-  /// In en, this message translates to:
-  /// **'Other phones can join this show'**
-  String get groupLetOthersJoinSub;
-
   /// No description provided for @groupPhonesJoined.
   ///
   /// In en, this message translates to:
   /// **'{count} joined'**
   String groupPhonesJoined(int count);
-
-  /// No description provided for @groupOnlyYourPhone.
-  ///
-  /// In en, this message translates to:
-  /// **'Only your phone'**
-  String get groupOnlyYourPhone;
 
   /// No description provided for @paletteCustom.
   ///
@@ -778,78 +358,6 @@ abstract class AppLocalizations {
   /// **'Tap the icon for a new one'**
   String get settingsShowIconHint;
 
-  /// No description provided for @groupVisibleNearbyLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Visible to people nearby'**
-  String get groupVisibleNearbyLabel;
-
-  /// No description provided for @groupVisibleNearbySub.
-  ///
-  /// In en, this message translates to:
-  /// **'Anyone nearby can join'**
-  String get groupVisibleNearbySub;
-
-  /// No description provided for @groupQrOnlySub.
-  ///
-  /// In en, this message translates to:
-  /// **'Only via QR code'**
-  String get groupQrOnlySub;
-
-  /// No description provided for @groupStatusStarting.
-  ///
-  /// In en, this message translates to:
-  /// **'Starting…'**
-  String get groupStatusStarting;
-
-  /// No description provided for @groupStatusLiveWifi.
-  ///
-  /// In en, this message translates to:
-  /// **'Live · On Wi-Fi'**
-  String get groupStatusLiveWifi;
-
-  /// No description provided for @groupStatusLiveWifiNamed.
-  ///
-  /// In en, this message translates to:
-  /// **'Live · On Wi-Fi: {ssid}'**
-  String groupStatusLiveWifiNamed(String ssid);
-
-  /// No description provided for @groupStatusLiveDirect.
-  ///
-  /// In en, this message translates to:
-  /// **'Live · Direct Wi-Fi'**
-  String get groupStatusLiveDirect;
-
-  /// No description provided for @groupStatusLiveNoNetwork.
-  ///
-  /// In en, this message translates to:
-  /// **'Live · No network'**
-  String get groupStatusLiveNoNetwork;
-
-  /// No description provided for @groupPrivateShort.
-  ///
-  /// In en, this message translates to:
-  /// **'Private'**
-  String get groupPrivateShort;
-
-  /// No description provided for @groupPrivateHiddenDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Hidden from nearby · join by QR only'**
-  String get groupPrivateHiddenDesc;
-
-  /// No description provided for @groupJoinedOf.
-  ///
-  /// In en, this message translates to:
-  /// **'{joined}/{max} joined'**
-  String groupJoinedOf(int joined, int max);
-
-  /// No description provided for @groupUpToOnWifi.
-  ///
-  /// In en, this message translates to:
-  /// **'Up to {count} on Wi-Fi'**
-  String groupUpToOnWifi(int count);
-
   /// No description provided for @groupCodeCopied.
   ///
   /// In en, this message translates to:
@@ -861,12 +369,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Share'**
   String get actionShare;
-
-  /// No description provided for @settingsConfigureNameGuest.
-  ///
-  /// In en, this message translates to:
-  /// **'Configure name and guest settings'**
-  String get settingsConfigureNameGuest;
 
   /// No description provided for @settingsCustomColors.
   ///
@@ -892,12 +394,6 @@ abstract class AppLocalizations {
   /// **'Swap colors'**
   String get settingsSwapColors;
 
-  /// No description provided for @settingsColorsMustDiffer.
-  ///
-  /// In en, this message translates to:
-  /// **'Pick two clearly different colors'**
-  String get settingsColorsMustDiffer;
-
   /// No description provided for @effectBasic.
   ///
   /// In en, this message translates to:
@@ -922,203 +418,17 @@ abstract class AppLocalizations {
   /// **'Flash'**
   String get effectFlash;
 
-  /// No description provided for @shareBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Join my Crowd light show!'**
-  String get shareBody;
-
-  /// No description provided for @shareSubject.
-  ///
-  /// In en, this message translates to:
-  /// **'Crowd light show'**
-  String get shareSubject;
-
-  /// No description provided for @netWifi.
-  ///
-  /// In en, this message translates to:
-  /// **'Wi-Fi'**
-  String get netWifi;
-
-  /// No description provided for @netWifiBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Every phone syncs over your Wi-Fi, so the whole light show stays perfectly in time. Guests can join from anywhere on the same network — no internet required.'**
-  String get netWifiBody;
-
-  /// No description provided for @netNanTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'No router — direct sync'**
-  String get netNanTitle;
-
-  /// No description provided for @netNanBody.
-  ///
-  /// In en, this message translates to:
-  /// **'No Wi-Fi router needed — phones link directly to one another. It works anywhere, though range and the number of guests are more limited.'**
-  String get netNanBody;
-
-  /// No description provided for @netOfflineTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'No network'**
-  String get netOfflineTitle;
-
-  /// No description provided for @netOfflineBody.
-  ///
-  /// In en, this message translates to:
-  /// **'No network was found, so nearby phones can\'t see this one yet. You can still run a solo light show on this device.'**
-  String get netOfflineBody;
-
-  /// No description provided for @netHowLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'How it works'**
-  String get netHowLabel;
-
-  /// No description provided for @netImproveLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Connect more'**
-  String get netImproveLabel;
-
-  /// No description provided for @netNanImprove.
-  ///
-  /// In en, this message translates to:
-  /// **'Put every phone on the same Wi-Fi — even one without internet — to reach the whole room and welcome more guests.'**
-  String get netNanImprove;
-
-  /// No description provided for @netOfflineImprove.
-  ///
-  /// In en, this message translates to:
-  /// **'Turn on Wi-Fi and join a network so phones can find each other. On Android, you can also host nearby phones with Wi-Fi off.'**
-  String get netOfflineImprove;
-
-  /// No description provided for @capUpTo20.
-  ///
-  /// In en, this message translates to:
-  /// **'Up to 20 guests'**
-  String get capUpTo20;
-
-  /// No description provided for @capUpTo8.
-  ///
-  /// In en, this message translates to:
-  /// **'Up to 8 guests'**
-  String get capUpTo8;
-
-  /// No description provided for @capUpToGuests.
-  ///
-  /// In en, this message translates to:
-  /// **'Up to {count} guests'**
-  String capUpToGuests(int count);
-
-  /// No description provided for @capSoloOnly.
-  ///
-  /// In en, this message translates to:
-  /// **'Solo only'**
-  String get capSoloOnly;
-
-  /// No description provided for @groupCapacity.
-  ///
-  /// In en, this message translates to:
-  /// **'Capacity'**
-  String get groupCapacity;
-
   /// No description provided for @netConnectingBest.
   ///
   /// In en, this message translates to:
   /// **'Connecting to best network…'**
   String get netConnectingBest;
 
-  /// No description provided for @netWifiConnected.
-  ///
-  /// In en, this message translates to:
-  /// **'Wi-Fi connected'**
-  String get netWifiConnected;
-
-  /// No description provided for @netNoRouterP2p.
-  ///
-  /// In en, this message translates to:
-  /// **'No router — direct sync'**
-  String get netNoRouterP2p;
-
-  /// No description provided for @netNoNetworkDetected.
-  ///
-  /// In en, this message translates to:
-  /// **'No network detected'**
-  String get netNoNetworkDetected;
-
-  /// No description provided for @groupMaxGuests.
-  ///
-  /// In en, this message translates to:
-  /// **'Max guests'**
-  String get groupMaxGuests;
-
-  /// No description provided for @groupConnected.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} connected'**
-  String groupConnected(int count);
-
-  /// No description provided for @groupLimitJoin.
-  ///
-  /// In en, this message translates to:
-  /// **'Limit how many can join'**
-  String get groupLimitJoin;
-
-  /// No description provided for @groupSecurity.
-  ///
-  /// In en, this message translates to:
-  /// **'Security'**
-  String get groupSecurity;
-
-  /// No description provided for @groupPrivateEvent.
-  ///
-  /// In en, this message translates to:
-  /// **'Private show'**
-  String get groupPrivateEvent;
-
   /// No description provided for @groupPrivateDescOn.
   ///
   /// In en, this message translates to:
   /// **'Join via QR or code only'**
   String get groupPrivateDescOn;
-
-  /// No description provided for @groupPrivateDescOff.
-  ///
-  /// In en, this message translates to:
-  /// **'Visible to everyone nearby'**
-  String get groupPrivateDescOff;
-
-  /// No description provided for @groupLockPin.
-  ///
-  /// In en, this message translates to:
-  /// **'Lock with PIN'**
-  String get groupLockPin;
-
-  /// No description provided for @groupLockPinDescOn.
-  ///
-  /// In en, this message translates to:
-  /// **'Guests need a 4-digit PIN'**
-  String get groupLockPinDescOn;
-
-  /// No description provided for @groupLockPinDescOff.
-  ///
-  /// In en, this message translates to:
-  /// **'Anyone with the code can join'**
-  String get groupLockPinDescOff;
-
-  /// No description provided for @groupEnterPinError.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a 4-digit PIN'**
-  String get groupEnterPinError;
-
-  /// No description provided for @groupSetup.
-  ///
-  /// In en, this message translates to:
-  /// **'Group Setup'**
-  String get groupSetup;
 
   /// No description provided for @groupEventName.
   ///
@@ -1132,95 +442,17 @@ abstract class AppLocalizations {
   /// **'Invite'**
   String get groupInvite;
 
-  /// No description provided for @groupShowQr.
-  ///
-  /// In en, this message translates to:
-  /// **'Show QR code'**
-  String get groupShowQr;
-
-  /// No description provided for @groupShowQrDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Tap to open — scan to join instantly'**
-  String get groupShowQrDesc;
-
   /// No description provided for @groupInviteFriends.
   ///
   /// In en, this message translates to:
   /// **'Invite friends'**
   String get groupInviteFriends;
 
-  /// No description provided for @groupInviteFriendsDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Scan to join · tap to share'**
-  String get groupInviteFriendsDesc;
-
   /// No description provided for @groupModeJoiningSsid.
   ///
   /// In en, this message translates to:
   /// **'Joining \"{ssid}\" — tap Join on the system prompt'**
   String groupModeJoiningSsid(String ssid);
-
-  /// No description provided for @groupModeJoinTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Join Group'**
-  String get groupModeJoinTitle;
-
-  /// No description provided for @groupModeSearchHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter group name or code'**
-  String get groupModeSearchHint;
-
-  /// No description provided for @groupModeNoWifiSearching.
-  ///
-  /// In en, this message translates to:
-  /// **'No Wi-Fi — searching nearby devices directly'**
-  String get groupModeNoWifiSearching;
-
-  /// No description provided for @groupModeLiveEvents.
-  ///
-  /// In en, this message translates to:
-  /// **'Live events'**
-  String get groupModeLiveEvents;
-
-  /// No description provided for @groupModeNoMatching.
-  ///
-  /// In en, this message translates to:
-  /// **'No matching groups'**
-  String get groupModeNoMatching;
-
-  /// No description provided for @groupModeNoGroups.
-  ///
-  /// In en, this message translates to:
-  /// **'No groups found'**
-  String get groupModeNoGroups;
-
-  /// No description provided for @groupModeTryDifferent.
-  ///
-  /// In en, this message translates to:
-  /// **'Try a different name or enter a code'**
-  String get groupModeTryDifferent;
-
-  /// No description provided for @groupModePullRefresh.
-  ///
-  /// In en, this message translates to:
-  /// **'Pull down to refresh or enter a code above'**
-  String get groupModePullRefresh;
-
-  /// No description provided for @groupModeHideSearch.
-  ///
-  /// In en, this message translates to:
-  /// **'Hide search'**
-  String get groupModeHideSearch;
-
-  /// No description provided for @groupModeSearchScan.
-  ///
-  /// In en, this message translates to:
-  /// **'Search or scan code'**
-  String get groupModeSearchScan;
 
   /// No description provided for @qrScanTitle.
   ///
@@ -1263,18 +495,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This code doesn\'t belong to a Crowd event.\nScan the QR code provided at the event.'**
   String get invalidQrBody;
-
-  /// No description provided for @groupCardRecent.
-  ///
-  /// In en, this message translates to:
-  /// **'RECENT'**
-  String get groupCardRecent;
-
-  /// No description provided for @groupCardPrivate.
-  ///
-  /// In en, this message translates to:
-  /// **'PRIVATE'**
-  String get groupCardPrivate;
 
   /// No description provided for @eventNoNetworkBody.
   ///
@@ -1336,12 +556,6 @@ abstract class AppLocalizations {
   /// **'This show may include flashing lights. Not suitable for photosensitive epilepsy.'**
   String get eventFlashWarning;
 
-  /// No description provided for @eventJoiningByCode.
-  ///
-  /// In en, this message translates to:
-  /// **'Joining by code'**
-  String get eventJoiningByCode;
-
   /// No description provided for @eventPinRequired.
   ///
   /// In en, this message translates to:
@@ -1353,168 +567,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Enter the 4-digit PIN'**
   String get eventEnterPin;
-
-  /// No description provided for @eventOrganizedBadge.
-  ///
-  /// In en, this message translates to:
-  /// **'ORGANIZED EVENT'**
-  String get eventOrganizedBadge;
-
-  /// No description provided for @eventMembersListening.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} listening'**
-  String eventMembersListening(String count);
-
-  /// No description provided for @eventDetailConnection.
-  ///
-  /// In en, this message translates to:
-  /// **'Connection'**
-  String get eventDetailConnection;
-
-  /// No description provided for @eventDetailGuests.
-  ///
-  /// In en, this message translates to:
-  /// **'Guests'**
-  String get eventDetailGuests;
-
-  /// No description provided for @eventDetailAccess.
-  ///
-  /// In en, this message translates to:
-  /// **'Access'**
-  String get eventDetailAccess;
-
-  /// No description provided for @eventConnManualCode.
-  ///
-  /// In en, this message translates to:
-  /// **'Manual code'**
-  String get eventConnManualCode;
-
-  /// No description provided for @eventConnUnknown.
-  ///
-  /// In en, this message translates to:
-  /// **'Unknown'**
-  String get eventConnUnknown;
-
-  /// No description provided for @eventConnNearbyShort.
-  ///
-  /// In en, this message translates to:
-  /// **'Nearby'**
-  String get eventConnNearbyShort;
-
-  /// No description provided for @eventConnLimitedShort.
-  ///
-  /// In en, this message translates to:
-  /// **'Limited'**
-  String get eventConnLimitedShort;
-
-  /// No description provided for @eventConnTypeOnJoin.
-  ///
-  /// In en, this message translates to:
-  /// **'Connection type determined on join'**
-  String get eventConnTypeOnJoin;
-
-  /// No description provided for @eventConnTriesWifi.
-  ///
-  /// In en, this message translates to:
-  /// **'App tries Wi-Fi first, then nearby'**
-  String get eventConnTriesWifi;
-
-  /// No description provided for @eventConnUseJoinScreen.
-  ///
-  /// In en, this message translates to:
-  /// **'Use the Join screen to auto-discover the room for a smoother connection'**
-  String get eventConnUseJoinScreen;
-
-  /// No description provided for @eventConnNearby.
-  ///
-  /// In en, this message translates to:
-  /// **'Nearby (Wi-Fi Aware)'**
-  String get eventConnNearby;
-
-  /// No description provided for @eventConnLimitedCapacity.
-  ///
-  /// In en, this message translates to:
-  /// **'Limited capacity'**
-  String get eventConnLimitedCapacity;
-
-  /// No description provided for @eventConnDirectDevice.
-  ///
-  /// In en, this message translates to:
-  /// **'Direct device-to-device · no router needed'**
-  String get eventConnDirectDevice;
-
-  /// No description provided for @eventConnRange30.
-  ///
-  /// In en, this message translates to:
-  /// **'Range up to ~30 m · same as Wi-Fi'**
-  String get eventConnRange30;
-
-  /// No description provided for @eventConnBestGroups30.
-  ///
-  /// In en, this message translates to:
-  /// **'Best for groups up to ~30 devices'**
-  String get eventConnBestGroups30;
-
-  /// No description provided for @eventConnJoinSameWifi.
-  ///
-  /// In en, this message translates to:
-  /// **'Join the same Wi-Fi network for up to ~100 guests'**
-  String get eventConnJoinSameWifi;
-
-  /// No description provided for @eventConnKeepForeground.
-  ///
-  /// In en, this message translates to:
-  /// **'Keep app in foreground during the show'**
-  String get eventConnKeepForeground;
-
-  /// No description provided for @eventConnWifiNetwork.
-  ///
-  /// In en, this message translates to:
-  /// **'Wi-Fi network'**
-  String get eventConnWifiNetwork;
-
-  /// No description provided for @eventConnOptimal.
-  ///
-  /// In en, this message translates to:
-  /// **'Optimal'**
-  String get eventConnOptimal;
-
-  /// No description provided for @eventConnSameLocalNet.
-  ///
-  /// In en, this message translates to:
-  /// **'Same local network as the host'**
-  String get eventConnSameLocalNet;
-
-  /// No description provided for @eventConnSupports100.
-  ///
-  /// In en, this message translates to:
-  /// **'Supports up to ~100 guests'**
-  String get eventConnSupports100;
-
-  /// No description provided for @eventConnBestSync.
-  ///
-  /// In en, this message translates to:
-  /// **'Best sync quality and range'**
-  String get eventConnBestSync;
-
-  /// No description provided for @eventConnCurrent.
-  ///
-  /// In en, this message translates to:
-  /// **'Current'**
-  String get eventConnCurrent;
-
-  /// No description provided for @eventConnBestType.
-  ///
-  /// In en, this message translates to:
-  /// **'You\'re on the best connection type. Keep the app in the foreground during the show.'**
-  String get eventConnBestType;
-
-  /// No description provided for @eventConnHowToImprove.
-  ///
-  /// In en, this message translates to:
-  /// **'How to improve'**
-  String get eventConnHowToImprove;
 
   /// No description provided for @visSessionAutoClose.
   ///
@@ -1534,12 +586,6 @@ abstract class AppLocalizations {
   /// **'Host disconnected'**
   String get visHostDisconnected;
 
-  /// No description provided for @visSwipeToChange.
-  ///
-  /// In en, this message translates to:
-  /// **'Swipe to change'**
-  String get visSwipeToChange;
-
   /// No description provided for @visTapToExit.
   ///
   /// In en, this message translates to:
@@ -1551,24 +597,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hold to exit'**
   String get visHoldToExit;
-
-  /// No description provided for @visBeatSyncQuestion.
-  ///
-  /// In en, this message translates to:
-  /// **'How well did the beat sync?'**
-  String get visBeatSyncQuestion;
-
-  /// No description provided for @visBeatSyncHelp.
-  ///
-  /// In en, this message translates to:
-  /// **'Helps us improve BPM detection'**
-  String get visBeatSyncHelp;
-
-  /// No description provided for @visFeedbackHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Anything else? (optional)'**
-  String get visFeedbackHint;
 
   /// No description provided for @visPaused.
   ///
@@ -1666,18 +694,6 @@ abstract class AppLocalizations {
   /// **'Tap to open Settings'**
   String get visNoAudioTapSettings;
 
-  /// No description provided for @visRaffleWinner.
-  ///
-  /// In en, this message translates to:
-  /// **'Winner'**
-  String get visRaffleWinner;
-
-  /// No description provided for @visIsWinner.
-  ///
-  /// In en, this message translates to:
-  /// **'is the winner!'**
-  String get visIsWinner;
-
   /// No description provided for @betaConfirmEnableTitle.
   ///
   /// In en, this message translates to:
@@ -1714,12 +730,6 @@ abstract class AppLocalizations {
   /// **'Turn off'**
   String get betaConfirmDisableCta;
 
-  /// Beta explainer bullet: what joining beta means (you help improve the app).
-  ///
-  /// In en, this message translates to:
-  /// **'You\'re testing an early version — and helping shape it'**
-  String get betaPointHelp;
-
   /// Beta explainer bullet: what beta stores (anonymous crash and usage data).
   ///
   /// In en, this message translates to:
@@ -1732,18 +742,6 @@ abstract class AppLocalizations {
   /// **'Never your audio, name or location'**
   String get betaPointPrivate;
 
-  /// Tip shown for the Wi-Fi tier in the connection info sheet
-  ///
-  /// In en, this message translates to:
-  /// **'Keep every phone on the same Wi-Fi and close to the router — that\'s how the most guests stay perfectly in sync.'**
-  String get netWifiImprove;
-
-  /// Heading for the connection tip box on the Wi-Fi tier (best conditions).
-  ///
-  /// In en, this message translates to:
-  /// **'Keep it strong'**
-  String get netKeepStrongLabel;
-
   /// Intro overlay title shown to host on first visualizer launch
   ///
   /// In en, this message translates to:
@@ -1755,12 +753,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You\'re in'**
   String get introGuestTitle;
-
-  /// Intro overlay: host gesture hint for changing effects
-  ///
-  /// In en, this message translates to:
-  /// **'Swipe left or right to change the effect'**
-  String get introSwipeEffect;
 
   /// Intro overlay: gesture hint for exiting the room
   ///
@@ -1930,12 +922,6 @@ abstract class AppLocalizations {
   /// **'Measure plays a few test tones to fix speaker delay.'**
   String get audioWhatMeasure;
 
-  /// No description provided for @audioWhatReset.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset clears what this phone learned about hearing music. Use it only if the lights got worse.'**
-  String get audioWhatReset;
-
   /// No description provided for @latencyCalOk.
   ///
   /// In en, this message translates to:
@@ -2026,12 +1012,6 @@ abstract class AppLocalizations {
   /// **'No shows nearby'**
   String get homeNearbyNone;
 
-  /// No description provided for @homeNearbyNoneMeta.
-  ///
-  /// In en, this message translates to:
-  /// **'Tap to search again'**
-  String get homeNearbyNoneMeta;
-
   /// No description provided for @homeNearbySearching.
   ///
   /// In en, this message translates to:
@@ -2085,12 +1065,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Audio'**
   String get homeTileAudio;
-
-  /// No description provided for @homeTilePrivacy.
-  ///
-  /// In en, this message translates to:
-  /// **'Privacy'**
-  String get homeTilePrivacy;
 
   /// No description provided for @homeTileSettings.
   ///
@@ -2194,12 +1168,6 @@ abstract class AppLocalizations {
   /// **'Language'**
   String get settingsLanguage;
 
-  /// No description provided for @settingsPermissions.
-  ///
-  /// In en, this message translates to:
-  /// **'Permissions'**
-  String get settingsPermissions;
-
   /// No description provided for @settingsTerms.
   ///
   /// In en, this message translates to:
@@ -2266,42 +1234,6 @@ abstract class AppLocalizations {
   /// **'Allow flashlight'**
   String get settingsTorch;
 
-  /// No description provided for @settingsLanguagePhone.
-  ///
-  /// In en, this message translates to:
-  /// **'Phone language'**
-  String get settingsLanguagePhone;
-
-  /// No description provided for @homeTileImprove.
-  ///
-  /// In en, this message translates to:
-  /// **'Improve'**
-  String get homeTileImprove;
-
-  /// No description provided for @audioLearningLastToday.
-  ///
-  /// In en, this message translates to:
-  /// **'today'**
-  String get audioLearningLastToday;
-
-  /// No description provided for @audioLearningLastYesterday.
-  ///
-  /// In en, this message translates to:
-  /// **'1d ago'**
-  String get audioLearningLastYesterday;
-
-  /// No description provided for @latencyCalGood.
-  ///
-  /// In en, this message translates to:
-  /// **'Measurement complete and saved automatically.'**
-  String get latencyCalGood;
-
-  /// No description provided for @feedbackSent.
-  ///
-  /// In en, this message translates to:
-  /// **'Sent'**
-  String get feedbackSent;
-
   /// No description provided for @feedbackErrorNetwork.
   ///
   /// In en, this message translates to:
@@ -2362,29 +1294,11 @@ abstract class AppLocalizations {
   /// **'Not measured'**
   String get audioTimingNone;
 
-  /// No description provided for @latencyCalChecking.
-  ///
-  /// In en, this message translates to:
-  /// **'Getting the phone ready…'**
-  String get latencyCalChecking;
-
-  /// No description provided for @latencyCalReady.
-  ///
-  /// In en, this message translates to:
-  /// **'Speaker, volume and room all checked.'**
-  String get latencyCalReady;
-
   /// No description provided for @homeNearbyPhones.
   ///
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 phone} other{{count} phones}}'**
   String homeNearbyPhones(int count);
-
-  /// No description provided for @audioLearningLastDaysAgo.
-  ///
-  /// In en, this message translates to:
-  /// **'{count}d ago'**
-  String audioLearningLastDaysAgo(Object count);
 
   /// No description provided for @audioStatusLearned.
   ///
@@ -2397,18 +1311,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{ms} ms'**
   String audioTimingMs(int ms);
-
-  /// No description provided for @audioDetailLine.
-  ///
-  /// In en, this message translates to:
-  /// **'Tones heard {kept} of {played} · room {db} dB, {verdict}'**
-  String audioDetailLine(Object db, Object kept, Object played, Object verdict);
-
-  /// No description provided for @audioDetailDelay.
-  ///
-  /// In en, this message translates to:
-  /// **'Phone reports {reported} ms, really {measured} ms'**
-  String audioDetailDelay(Object measured, Object reported);
 
   /// No description provided for @groupPublicLabel.
   ///
@@ -2439,24 +1341,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Half the phones shine the other colour'**
   String get groupInvertOnSub;
-
-  /// No description provided for @groupGuestEffectsOffSub.
-  ///
-  /// In en, this message translates to:
-  /// **'Guests show your effect'**
-  String get groupGuestEffectsOffSub;
-
-  /// No description provided for @showBrightnessMusicSub.
-  ///
-  /// In en, this message translates to:
-  /// **'Brighter when the music gets louder'**
-  String get showBrightnessMusicSub;
-
-  /// No description provided for @showBrightnessSteadySub.
-  ///
-  /// In en, this message translates to:
-  /// **'One steady brightness'**
-  String get showBrightnessSteadySub;
 
   /// No description provided for @groupPhonesJoinedOf.
   ///
@@ -2775,6 +1659,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap to see what to do'**
   String get homeNearbyHowTo;
+
+  /// Fallback event name when the host leaves the name empty
+  ///
+  /// In en, this message translates to:
+  /// **'Party {code}'**
+  String defaultEventName(String code);
 }
 
 class _AppLocalizationsDelegate

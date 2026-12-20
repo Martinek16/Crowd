@@ -9,78 +9,10 @@ class AppLocalizationsHr extends AppLocalizations {
   AppLocalizationsHr([String locale = 'hr']) : super(locale);
 
   @override
-  String get homeTaglinePrefix => 'Pretvori svoj telefon u ';
-
-  @override
-  String get homeTaglineHighlight => 'svjetlosnu predstavu';
-
-  @override
-  String get homeWorksOffline => 'RADI BEZ INTERNETA';
-
-  @override
-  String get homeNoLogin => 'BEZ PRIJAVE';
-
-  @override
-  String get settingsAndPrivacy => 'Opcije';
-
-  @override
-  String get joinGroupTitle => 'Pridruži se grupi';
-
-  @override
-  String get joinGroupSubtitle => 'Poveži se s prijateljevim showom';
-
-  @override
   String get homeStartTitle => 'Pokreni show';
 
   @override
   String get homeStartSubtitle => 'Pretvori glazbu u boju';
-
-  @override
-  String get usernameChooseTitle => 'Odaberi korisničko ime';
-
-  @override
-  String get usernameChooseSubtitle =>
-      'Koristi isto korisničko ime na bilo kojem uređaju za pristup svojim događajima.';
-
-  @override
-  String get usernameErrMin => 'Najmanje 3 znaka';
-
-  @override
-  String get usernameErrMax => 'Najviše 20 znakova';
-
-  @override
-  String get usernameErrChars => 'Samo slova, brojevi i _';
-
-  @override
-  String get usernameErrNotFound =>
-      'Korisničko ime nije pronađeno. Obrati se podršci za pristup.';
-
-  @override
-  String get actionContinue => 'Nastavi';
-
-  @override
-  String get betaTitle => 'Pridruži se beta programu';
-
-  @override
-  String get betaBody =>
-      'Pomozi nam poboljšati Crowd dijeljenjem anonimnih podataka o uređaju i performansama. Bez osobnih podataka — samo statistika koja nam je potrebna da aplikaciju učinimo boljom za sve.';
-
-  @override
-  String get betaInfoDevice => 'Model uređaja i verzija OS-a';
-
-  @override
-  String get betaInfoNetwork => 'Vrsta mreže (Wi-Fi / NAN / BLE)';
-
-  @override
-  String get betaInfoPerformance =>
-      'Performanse aplikacije i kvaliteta sinkronizacije';
-
-  @override
-  String get betaInfoNoPersonal =>
-      'Bez kontakata, osobnih identifikatora ili povijesti korištenja';
-
-  @override
-  String get betaJoin => 'Pridruži se beti';
 
   @override
   String get betaSkip => 'Kasnije';
@@ -101,9 +33,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get actionGotIt => 'Razumijem';
 
   @override
-  String get actionTryAgain => 'Pokušaj ponovno';
-
-  @override
   String get actionStartShow => 'Pokreni svjetlosnu predstavu';
 
   @override
@@ -113,19 +42,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get actionConnect => 'Poveži se';
 
   @override
-  String get actionSkip => 'Preskoči';
-
-  @override
-  String get actionSend => 'Pošalji';
-
-  @override
   String get actionGoBack => 'Natrag';
-
-  @override
-  String get actionDismiss => 'Zatvori';
-
-  @override
-  String get actionCopy => 'Kopiraj';
 
   @override
   String get micAccessNeeded => 'Potreban je pristup mikrofonu';
@@ -134,106 +51,11 @@ class AppLocalizationsHr extends AppLocalizations {
   String get micAllow => 'Dopusti mikrofon';
 
   @override
-  String get orgMyEvents => 'Moji događaji';
-
-  @override
-  String get orgNew => 'Novo';
-
-  @override
-  String get orgNoEventsTitle => 'Još nema događaja';
-
-  @override
-  String get orgNoEventsBody =>
-      'Stvori svoj prvi događaj i preuzmi kontrolu nad svjetlosnom predstavom.';
-
-  @override
-  String get orgCreateEvent => 'Stvori događaj';
-
-  @override
-  String get orgNewEvent => 'Novi događaj';
-
-  @override
-  String get orgRenameEvent => 'Preimenuj događaj';
-
-  @override
-  String get orgEnterEventName => 'Unesi naziv događaja';
-
-  @override
-  String get orgEditEvent => 'Uredi događaj';
-
-  @override
-  String get orgEditEventDesc => 'Promijeni naziv ili ikonu';
-
-  @override
-  String get orgDeleteEvent => 'Izbriši događaj';
-
-  @override
-  String get orgDeleteEventDesc =>
-      'Trajno uklanja događaj i sve njegove podatke';
-
-  @override
-  String orgDeleteConfirm(String name) {
-    return 'Izbrisati „$name“?';
-  }
-
-  @override
-  String get orgDelete => 'Izbriši';
-
-  @override
-  String get orgSave => 'Spremi';
-
-  @override
-  String get orgLoadFailed => 'Događaje nije moguće učitati.';
-
-  @override
-  String get orgCreateFailed =>
-      'Događaj nije moguće stvoriti. Provjeri internetsku vezu.';
-
-  @override
-  String get orgSaveFailed => 'Promjene nije moguće spremiti. Provjeri vezu.';
-
-  @override
-  String get orgDeleteFailed => 'Događaj nije moguće izbrisati.';
-
-  @override
-  String get orgNeverOpened => 'Nikad otvoreno';
-
-  @override
-  String get orgToday => 'Danas';
-
-  @override
-  String get orgYesterday => 'Jučer';
-
-  @override
-  String orgDaysAgo(int n) {
-    return 'prije $n d';
-  }
-
-  @override
-  String orgWeeksAgo(int n) {
-    return 'prije $n tj';
-  }
-
-  @override
-  String orgMonthsAgo(int n) {
-    return 'prije $n mj';
-  }
-
-  @override
-  String get commonLive => 'UŽIVO';
-
-  @override
-  String get commonDemo => 'DEMO';
-
-  @override
   String get startupUpdateTitle => 'Potrebno je ažuriranje';
 
   @override
   String get startupUpdateBody =>
       'Ažuriraj Crowd na najnoviju verziju za nastavak.';
-
-  @override
-  String get startupUpdateAction => 'Ažurirao sam, nastavi';
 
   @override
   String get introMicNote =>
@@ -251,27 +73,6 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get audioLearningTitle => 'Prilagođeno telefonu';
-
-  @override
-  String get audioLearningWhatTitle => 'Što je to';
-
-  @override
-  String get audioLearningWhatBody =>
-      'Mikrofon svakog telefona čuje glazbu malo drukčije. Crowd uči kako tvoj reagira i prilagođava svoje prepoznavanje ritma tome — tako da se predstava čini preciznijom upravo na tvom uređaju.';
-
-  @override
-  String get audioLearningHowTitle => 'Kako radi';
-
-  @override
-  String get audioLearningHowBody =>
-      'Nakon svake predstave Crowd pregledava koliko su dobro svjetla pratila glazbu i nježno prilagođava vlastite audio postavke. To se odvija u potpunosti na tvom telefonu — nikakav se zvuk ne snima ni pohranjuje, i ništa se nikada ne učitava.';
-
-  @override
-  String get audioLearningWhenTitle => 'Kada resetirati';
-
-  @override
-  String get audioLearningWhenBody =>
-      'Ako ti se svjetla ikad učine izvan ritma — primjerice nakon korištenja aplikacije u vrlo drukčijoj prostoriji ili s novim ozvučenjem — resetiraj ugađanje da očistiš naučeno i kreneš iznova.';
 
   @override
   String get audioLearningResetWarn =>
@@ -302,9 +103,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get latencyCalFailed => 'Mjerenje nije uspjelo — pokušaj ponovno.';
 
   @override
-  String get settingsVersionDate => 'Lipanj 2026.';
-
-  @override
   String get settingsSetup => 'Tvoj show';
 
   @override
@@ -317,43 +115,15 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsEffectStyle => 'Stil efekta';
 
   @override
-  String get settingsStarting => 'Pokretanje…';
-
-  @override
-  String get settingsOnline => 'Uživo';
-
-  @override
   String get settingsInviteGuests => 'Pozovi goste';
 
   @override
   String get settingsGroupMode => 'Gosti';
 
   @override
-  String get settingsHostGroup => 'Neka ti se drugi pridruže';
-
-  @override
-  String get settingsJoinCode => 'Kôd za pridruživanje';
-
-  @override
-  String get groupVisibleNearby => 'Vidljivo u blizini';
-
-  @override
-  String get groupQrOnly => 'Samo QR';
-
-  @override
-  String get groupSharingOff => 'Isključeno';
-
-  @override
-  String get groupLetOthersJoinSub =>
-      'Drugi se telefoni mogu pridružiti ovoj predstavi';
-
-  @override
   String groupPhonesJoined(int count) {
     return '$count pridruženih';
   }
-
-  @override
-  String get groupOnlyYourPhone => 'Samo tvoj telefon';
 
   @override
   String get paletteCustom => 'Prilagođeno';
@@ -368,56 +138,10 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsShowIconHint => 'Dodirni ikonu za novu';
 
   @override
-  String get groupVisibleNearbyLabel => 'Vidljivo ljudima u blizini';
-
-  @override
-  String get groupVisibleNearbySub => 'Svatko u blizini može se pridružiti';
-
-  @override
-  String get groupQrOnlySub => 'Samo putem QR koda';
-
-  @override
-  String get groupStatusStarting => 'Pokretanje …';
-
-  @override
-  String get groupStatusLiveWifi => 'Uživo · Na Wi-Fi mreži';
-
-  @override
-  String groupStatusLiveWifiNamed(String ssid) {
-    return 'Uživo · Na Wi-Fi mreži: $ssid';
-  }
-
-  @override
-  String get groupStatusLiveDirect => 'Uživo · Izravni Wi-Fi';
-
-  @override
-  String get groupStatusLiveNoNetwork => 'Uživo · Nema mreže';
-
-  @override
-  String get groupPrivateShort => 'Privatno';
-
-  @override
-  String get groupPrivateHiddenDesc =>
-      'Skriveno od okolice · pridruživanje samo QR-om';
-
-  @override
-  String groupJoinedOf(int joined, int max) {
-    return '$joined/$max pridruženih';
-  }
-
-  @override
-  String groupUpToOnWifi(int count) {
-    return 'Do $count preko Wi-Fi';
-  }
-
-  @override
   String get groupCodeCopied => 'Kod kopiran';
 
   @override
   String get actionShare => 'Podijeli';
-
-  @override
-  String get settingsConfigureNameGuest => 'Postavi naziv i postavke gostiju';
 
   @override
   String get settingsCustomColors => 'Prilagođena paleta';
@@ -432,9 +156,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsSwapColors => 'Zamijeni boje';
 
   @override
-  String get settingsColorsMustDiffer => 'Odaberi dvije jasno različite boje';
-
-  @override
   String get effectBasic => 'Osnovno';
 
   @override
@@ -447,113 +168,11 @@ class AppLocalizationsHr extends AppLocalizations {
   String get effectFlash => 'Bljesak';
 
   @override
-  String get shareBody => 'Pridruži se mojoj Crowd svjetlosnoj predstavi!';
-
-  @override
-  String get shareSubject => 'Crowd svjetlosna predstava';
-
-  @override
-  String get netWifi => 'Wi-Fi';
-
-  @override
-  String get netWifiBody =>
-      'Svaki se telefon usklađuje preko tvog Wi-Fi-ja, pa cijela svjetlosna predstava ostaje savršeno u ritmu. Gosti se mogu pridružiti s bilo kojeg mjesta na istoj mreži — bez interneta.';
-
-  @override
-  String get netNanTitle => 'Bez usmjerivača — izravna sinkronizacija';
-
-  @override
-  String get netNanBody =>
-      'Wi-Fi usmjerivač nije potreban — telefoni se povezuju izravno međusobno. Radi svugdje, no domet i broj gostiju su ograničeniji.';
-
-  @override
-  String get netOfflineTitle => 'Nema mreže';
-
-  @override
-  String get netOfflineBody =>
-      'Mreža nije pronađena pa drugi telefoni još ne vide ovaj. I dalje možeš pokrenuti samostalnu svjetlosnu predstavu na ovom uređaju.';
-
-  @override
-  String get netHowLabel => 'Kako radi';
-
-  @override
-  String get netImproveLabel => 'Poveži više';
-
-  @override
-  String get netNanImprove =>
-      'Poveži sve telefone na isti Wi-Fi — čak i bez interneta — kako bi obuhvatio cijeli prostor i primio više gostiju.';
-
-  @override
-  String get netOfflineImprove =>
-      'Uključi Wi-Fi i pridruži se mreži kako bi se telefoni pronašli. Na Androidu možeš ugostiti obližnje telefone i s isključenim Wi-Fi-jem.';
-
-  @override
-  String get capUpTo20 => 'Do 20 gostiju';
-
-  @override
-  String get capUpTo8 => 'Do 8 gostiju';
-
-  @override
-  String capUpToGuests(int count) {
-    return 'Do $count gostiju';
-  }
-
-  @override
-  String get capSoloOnly => 'Samo solo';
-
-  @override
-  String get groupCapacity => 'Kapacitet';
-
-  @override
   String get netConnectingBest => 'Povezivanje na najbolju mrežu…';
-
-  @override
-  String get netWifiConnected => 'Wi-Fi povezan';
-
-  @override
-  String get netNoRouterP2p => 'Bez usmjerivača — izravna sinkronizacija';
-
-  @override
-  String get netNoNetworkDetected => 'Mreža nije otkrivena';
-
-  @override
-  String get groupMaxGuests => 'Najviše gostiju';
-
-  @override
-  String groupConnected(int count) {
-    return '$count povezano';
-  }
-
-  @override
-  String get groupLimitJoin => 'Ograniči broj sudionika';
-
-  @override
-  String get groupSecurity => 'Sigurnost';
-
-  @override
-  String get groupPrivateEvent => 'Privatni nastup';
 
   @override
   String get groupPrivateDescOn =>
       'Pridruživanje samo putem QR koda ili ručnog unosa koda';
-
-  @override
-  String get groupPrivateDescOff => 'Vidljivo svima u blizini bez koda';
-
-  @override
-  String get groupLockPin => 'Zaključaj PIN-om';
-
-  @override
-  String get groupLockPinDescOn => 'Gosti trebaju 4-znamenkasti PIN';
-
-  @override
-  String get groupLockPinDescOff => 'Svatko s kodom može se pridružiti';
-
-  @override
-  String get groupEnterPinError => 'Unesi 4-znamenkasti PIN';
-
-  @override
-  String get groupSetup => 'Postavljanje grupe';
 
   @override
   String get groupEventName => 'Naziv nastupa';
@@ -562,55 +181,12 @@ class AppLocalizationsHr extends AppLocalizations {
   String get groupInvite => 'Pozovi';
 
   @override
-  String get groupShowQr => 'Prikaži QR kôd';
-
-  @override
-  String get groupShowQrDesc =>
-      'Dodirni za otvaranje — skeniraj za trenutno pridruživanje';
-
-  @override
   String get groupInviteFriends => 'Pozovi prijatelje';
-
-  @override
-  String get groupInviteFriendsDesc =>
-      'Skeniraj za pridruživanje · dodirni za dijeljenje';
 
   @override
   String groupModeJoiningSsid(String ssid) {
     return 'Pridruživanje mreži \"$ssid\" — dodirni Pridruži se na sistemskom upitu';
   }
-
-  @override
-  String get groupModeJoinTitle => 'Pridruži se grupi';
-
-  @override
-  String get groupModeSearchHint => 'Unesi naziv ili kôd grupe';
-
-  @override
-  String get groupModeNoWifiSearching =>
-      'Bez Wi-Fi-ja — izravno pretraživanje uređaja u blizini';
-
-  @override
-  String get groupModeLiveEvents => 'Događaji uživo';
-
-  @override
-  String get groupModeNoMatching => 'Nema podudarnih grupa';
-
-  @override
-  String get groupModeNoGroups => 'Nema pronađenih grupa';
-
-  @override
-  String get groupModeTryDifferent => 'Pokušaj s drugim nazivom ili unesi kôd';
-
-  @override
-  String get groupModePullRefresh =>
-      'Povuci prema dolje za osvježavanje ili unesi kôd iznad';
-
-  @override
-  String get groupModeHideSearch => 'Sakrij pretraživanje';
-
-  @override
-  String get groupModeSearchScan => 'Pretraži ili skeniraj kôd';
 
   @override
   String get qrScanTitle => 'Skeniraj QR kôd';
@@ -634,12 +210,6 @@ class AppLocalizationsHr extends AppLocalizations {
   @override
   String get invalidQrBody =>
       'Ovaj kôd ne pripada Crowd događaju.\nSkeniraj QR kôd dostupan na događaju.';
-
-  @override
-  String get groupCardRecent => 'NEDAVNO';
-
-  @override
-  String get groupCardPrivate => 'PRIVATNO';
 
   @override
   String get eventNoNetworkBody =>
@@ -678,102 +248,10 @@ class AppLocalizationsHr extends AppLocalizations {
       'Ova predstava može sadržavati treperava svjetla. Nije prikladna za osobe s fotoosjetljivom epilepsijom.';
 
   @override
-  String get eventJoiningByCode => 'Pridruživanje kodom';
-
-  @override
   String get eventPinRequired => 'Potreban PIN';
 
   @override
   String get eventEnterPin => 'Unesi 4-znamenkasti PIN';
-
-  @override
-  String get eventOrganizedBadge => 'ORGANIZIRANI DOGAĐAJ';
-
-  @override
-  String eventMembersListening(String count) {
-    return '$count sluša';
-  }
-
-  @override
-  String get eventDetailConnection => 'Veza';
-
-  @override
-  String get eventDetailGuests => 'Gosti';
-
-  @override
-  String get eventDetailAccess => 'Pristup';
-
-  @override
-  String get eventConnManualCode => 'Ručni kôd';
-
-  @override
-  String get eventConnUnknown => 'Nepoznato';
-
-  @override
-  String get eventConnNearbyShort => 'U blizini';
-
-  @override
-  String get eventConnLimitedShort => 'Ograničeno';
-
-  @override
-  String get eventConnTypeOnJoin => 'Vrsta veze određuje se pri pridruživanju';
-
-  @override
-  String get eventConnTriesWifi =>
-      'Aplikacija prvo pokušava Wi-Fi, zatim uređaje u blizini';
-
-  @override
-  String get eventConnUseJoinScreen =>
-      'Koristi zaslon Pridruži se za automatsko otkrivanje sobe radi glatkijeg povezivanja';
-
-  @override
-  String get eventConnNearby => 'U blizini (Wi-Fi Aware)';
-
-  @override
-  String get eventConnLimitedCapacity => 'Ograničen kapacitet';
-
-  @override
-  String get eventConnDirectDevice =>
-      'Izravno uređaj-na-uređaj · usmjerivač nije potreban';
-
-  @override
-  String get eventConnRange30 => 'Domet do ~30 m · isto kao Wi-Fi';
-
-  @override
-  String get eventConnBestGroups30 => 'Najbolje za grupe do ~30 uređaja';
-
-  @override
-  String get eventConnJoinSameWifi =>
-      'Pridruži se istoj Wi-Fi mreži za do ~100 gostiju';
-
-  @override
-  String get eventConnKeepForeground =>
-      'Drži aplikaciju u prvom planu tijekom predstave';
-
-  @override
-  String get eventConnWifiNetwork => 'Wi-Fi mreža';
-
-  @override
-  String get eventConnOptimal => 'Optimalno';
-
-  @override
-  String get eventConnSameLocalNet => 'Ista lokalna mreža kao domaćin';
-
-  @override
-  String get eventConnSupports100 => 'Podržava do ~100 gostiju';
-
-  @override
-  String get eventConnBestSync => 'Najbolja kvaliteta sinkronizacije i domet';
-
-  @override
-  String get eventConnCurrent => 'Trenutno';
-
-  @override
-  String get eventConnBestType =>
-      'Koristiš najbolju vrstu veze. Drži aplikaciju u prvom planu tijekom predstave.';
-
-  @override
-  String get eventConnHowToImprove => 'Kako poboljšati';
 
   @override
   String get visSessionAutoClose =>
@@ -786,22 +264,10 @@ class AppLocalizationsHr extends AppLocalizations {
   String get visHostDisconnected => 'Domaćin se odspojio';
 
   @override
-  String get visSwipeToChange => 'Prijeđi prstom za promjenu';
-
-  @override
   String get visTapToExit => 'Dodirni 3× za izlaz';
 
   @override
   String get visHoldToExit => 'Drži za izlaz';
-
-  @override
-  String get visBeatSyncQuestion => 'Koliko je dobro ritam bio sinkroniziran?';
-
-  @override
-  String get visBeatSyncHelp => 'Pomaže nam poboljšati detekciju BPM-a';
-
-  @override
-  String get visFeedbackHint => 'Još nešto? (neobavezno)';
 
   @override
   String get visPaused => 'Pauzirano';
@@ -854,12 +320,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get visNoAudioTapSettings => 'Dodirni da otvoriš Postavke';
 
   @override
-  String get visRaffleWinner => 'Pobjednik';
-
-  @override
-  String get visIsWinner => 'je pobjednik!';
-
-  @override
   String get betaConfirmEnableTitle => 'Pomoći poboljšati Crowd?';
 
   @override
@@ -880,29 +340,16 @@ class AppLocalizationsHr extends AppLocalizations {
   String get betaConfirmDisableCta => 'Isključi';
 
   @override
-  String get betaPointHelp => 'Testiraš ranu verziju — i pomažeš je oblikovati';
-
-  @override
   String get betaPointData => 'Statistika poboljšava prepoznavanje';
 
   @override
   String get betaPointPrivate => 'Nikad tvoj zvuk, ime ili lokacija';
 
   @override
-  String get netWifiImprove =>
-      'Neka svi telefoni budu na istom Wi-Fi-ju i blizu usmjerivača — tako najviše gostiju ostaje savršeno usklađeno.';
-
-  @override
-  String get netKeepStrongLabel => 'Održi snažno';
-
-  @override
   String get introHostTitle => 'Ti si domaćin';
 
   @override
   String get introGuestTitle => 'Unutra si';
-
-  @override
-  String get introSwipeEffect => 'Povuci lijevo ili desno za promjenu efekta';
 
   @override
   String get introTapExit => 'Dodirni zaslon 3 puta za izlaz';
@@ -997,10 +444,6 @@ class AppLocalizationsHr extends AppLocalizations {
       '„Izmjeri“ pušta nekoliko probnih tonova i mjeri kad ih mikrofon čuje. Taj se zaostatak odbija kako bi svjetla pala na ritam.';
 
   @override
-  String get audioWhatReset =>
-      '„Poništi“ briše sve što je telefon naučio slušajući glazbu. Koristi samo ako svjetla rade lošije.';
-
-  @override
   String get latencyCalOk => 'Mjerenje je uspjelo.';
 
   @override
@@ -1048,9 +491,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get homeNearbyNone => 'Nema nastupa u blizini';
 
   @override
-  String get homeNearbyNoneMeta => 'Dotakni za novo traženje';
-
-  @override
   String get homeNearbySearching => 'Tražim…';
 
   @override
@@ -1076,9 +516,6 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get homeTileAudio => 'Zvuk';
-
-  @override
-  String get homeTilePrivacy => 'Privatnost';
 
   @override
   String get homeTileSettings => 'Postavke';
@@ -1136,9 +573,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsLanguage => 'Jezik';
 
   @override
-  String get settingsPermissions => 'Dopuštenja';
-
-  @override
   String get settingsTerms => 'Uvjeti korištenja';
 
   @override
@@ -1170,24 +604,6 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get settingsTorch => 'Dopusti svjetiljku';
-
-  @override
-  String get settingsLanguagePhone => 'Jezik mobitela';
-
-  @override
-  String get homeTileImprove => 'Poboljšaj';
-
-  @override
-  String get audioLearningLastToday => 'danas';
-
-  @override
-  String get audioLearningLastYesterday => 'prije 1 d';
-
-  @override
-  String get latencyCalGood => 'Dobro mjerenje. Spremi ga za precizniji ritam.';
-
-  @override
-  String get feedbackSent => 'Poslano';
 
   @override
   String get feedbackErrorNetwork =>
@@ -1222,12 +638,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get audioTimingNone => 'Nije izmjereno';
 
   @override
-  String get latencyCalChecking => 'Pripremam telefon…';
-
-  @override
-  String get latencyCalReady => 'Zvučnik, glasnoća i prostorija su provjereni.';
-
-  @override
   String homeNearbyPhones(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -1239,11 +649,6 @@ class AppLocalizationsHr extends AppLocalizations {
   }
 
   @override
-  String audioLearningLastDaysAgo(Object count) {
-    return 'prije $count d';
-  }
-
-  @override
   String audioStatusLearned(int count) {
     return 'Nakon $count šova';
   }
@@ -1251,21 +656,6 @@ class AppLocalizationsHr extends AppLocalizations {
   @override
   String audioTimingMs(int ms) {
     return '$ms ms';
-  }
-
-  @override
-  String audioDetailLine(
-    Object db,
-    Object kept,
-    Object played,
-    Object verdict,
-  ) {
-    return 'Čuveni tonovi $kept od $played · prostorija $db dB, $verdict';
-  }
-
-  @override
-  String audioDetailDelay(Object measured, Object reported) {
-    return 'Telefon prijavljuje $reported ms, stvarno $measured ms';
   }
 
   @override
@@ -1283,15 +673,6 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get groupInvertOnSub => 'Pola mobitela svijetli u drugoj boji';
-
-  @override
-  String get groupGuestEffectsOffSub => 'Gosti prikazuju tvoj efekt';
-
-  @override
-  String get showBrightnessMusicSub => 'Svjetlije kad je glazba glasnija';
-
-  @override
-  String get showBrightnessSteadySub => 'Jedna stalna svjetlina';
 
   @override
   String groupPhonesJoinedOf(int count, int max) {
@@ -1471,4 +852,9 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get homeNearbyHowTo => 'Dodirni za upute';
+
+  @override
+  String defaultEventName(String code) {
+    return 'Žurka $code';
+  }
 }

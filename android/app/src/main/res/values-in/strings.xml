@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_capture_notification_text">Mendengarkan audio</string>
+    <string name="audio_capture_channel_name">Perekaman audio</string>
+    <string name="audio_capture_channel_description">Menjaga analisis audio tetap berjalan saat kamu memakai Crowd</string>
+</resources>

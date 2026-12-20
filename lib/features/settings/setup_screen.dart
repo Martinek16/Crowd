@@ -429,7 +429,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       role: VisualizerRole.host,
       eventCode: _eventCode,
       eventName: _showName.trim().isEmpty
-          ? 'Party $_eventCode'
+          ? AppLocalizations.of(context).defaultEventName(_eventCode)
           : _showName.trim(),
       isPublic: _isPublic,
       // Guests always follow the host (2026-10-02); the field stays on the wire
