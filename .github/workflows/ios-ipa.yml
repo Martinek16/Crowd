@@ -75,7 +75,7 @@ jobs:
           "$PY" --version
           "$PY" -m venv /tmp/btl-venv
           /tmp/btl-venv/bin/pip install --quiet --upgrade pip
-          /tmp/btl-venv/bin/pip install --quiet "torch<2.8" coremltools einops rotary-embedding-torch numpy
+          /tmp/btl-venv/bin/pip install --quiet "torch<2.8" coremltools einops rotary-embedding-torch "numpy<2"
           /tmp/btl-venv/bin/python scripts/export_btl_coreml.py --out /tmp/BeatThisLive.mlpackage --work-dir /tmp/btl-work
           mkdir -p /tmp/btl-compiled
           xcrun coremlcompiler compile /tmp/BeatThisLive.mlpackage /tmp/btl-compiled
