@@ -18,6 +18,9 @@ setting on its own, and "Help improve" thought through.
   `CrowdTokens`, built in `app.dart`, so subpages, sheets and dialogs use the same ground and accent
   as Home. Shared section headings, groups and rows are plain, like Settings: no fills, no icons on
   About, small sentence-case headings, Audio's facts as rows.
+- Join screen back to its 1.6 layout (owner): the show's name as the title, the host card unboxed and
+  only for a found show (a typed code has nothing to show yet), Connect in the palette's accent, and
+  a busy button keeps its colour instead of turning to mud.
 - "Delete my data" is a row instead of a link in a sentence. The flow behind it is the same.
 - Code: `settings_page.dart`, split out of `home_pages.dart`.
 

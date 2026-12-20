@@ -54,7 +54,13 @@ void main() {
       final t = HomePalette.of(pair).tokens();
       final why = pair.map(colorToHex).join(' / ');
       for (final fill in [t.bg, t.surface]) {
-        for (final ink in [t.text, t.textMuted, t.textSubtle, t.accentStart]) {
+        for (final ink in [
+          t.text,
+          t.textMuted,
+          t.textSubtle,
+          t.accentStart,
+          t.accentJoin,
+        ]) {
           expect(_contrast(fill, ink), greaterThanOrEqualTo(4.5), reason: why);
         }
       }

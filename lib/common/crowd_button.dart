@@ -48,8 +48,7 @@ class CrowdButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
-    final isFilled =
-        filled ?? (variant != CrowdButtonVariant.destructive);
+    final isFilled = filled ?? (variant != CrowdButtonVariant.destructive);
 
     final Color resolvedTone;
     final Color? defaultFill;
@@ -74,16 +73,18 @@ class CrowdButton extends StatelessWidget {
     }
 
     final fill = fillColor ?? defaultFill ?? resolvedTone;
-    final foreground = onFillColor ??
+    final foreground =
+        onFillColor ??
         defaultOnFill ??
-        (fillColor != null
-            ? t.text
-            : (tone == null ? t.bg : t.onAccentStart));
+        (fillColor != null ? t.text : (tone == null ? t.bg : t.onAccentStart));
     final disabled = busy || onTap == null;
     final baseLabelColor = isFilled ? foreground : resolvedTone;
-    final labelColor =
-        disabled ? baseLabelColor.withValues(alpha: 0.4) : baseLabelColor;
-    final borderColor = disabled
+    // Busy is working, not unavailable: it keeps its colour, only the tap goes.
+    final dimmed = onTap == null && !busy;
+    final labelColor = dimmed
+        ? baseLabelColor.withValues(alpha: 0.4)
+        : baseLabelColor;
+    final borderColor = dimmed
         ? fill.withValues(alpha: 0.35)
         : fill.withValues(alpha: 0.85);
 
@@ -91,10 +92,7 @@ class CrowdButton extends StatelessWidget {
         ? SizedBox(
             width: 18,
             height: 18,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: labelColor,
-            ),
+            child: CircularProgressIndicator(strokeWidth: 2, color: labelColor),
           )
         : Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -138,8 +136,12 @@ class CrowdButton extends StatelessWidget {
               style: FilledButton.styleFrom(
                 minimumSize: const Size(double.infinity, 52),
                 backgroundColor: fill,
-                disabledBackgroundColor: fill.withValues(alpha: 0.4),
-                disabledForegroundColor: foreground.withValues(alpha: 0.4),
+                disabledBackgroundColor: busy
+                    ? fill
+                    : fill.withValues(alpha: 0.4),
+                disabledForegroundColor: busy
+                    ? foreground
+                    : foreground.withValues(alpha: 0.4),
                 padding: buttonPadding,
                 shape: shape,
                 elevation: 0,
