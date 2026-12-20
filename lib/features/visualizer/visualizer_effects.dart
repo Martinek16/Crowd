@@ -1367,6 +1367,11 @@ class SwapEffect extends VisualizerEffect {
   /// A guard that judges a sum of two unrelated quantities judges neither.
   double get effectiveFireLeadMs => boundedLead(sharedFireLeadMs);
 
+  /// True when local [AdaptiveFireLead] has converged and is not overridden by
+  /// a group host's shared lead — safe to sample for per-device lead learning.
+  bool get isFireLeadConverged =>
+      _leadAutoEnabled && !sharedLeadActive && _adaptiveLead.isConverged;
+
   /// The two parts summed and bounded — the ONE place the ceiling is applied,
   /// because both the solo getter above and the group branch in [beatTrigger]
   /// route through it (§17.1).

@@ -46,6 +46,7 @@ abstract final class DspLearner {
     'native_bass_veto_min',
     'native_refractory_pct',
     'ps_system_latency_ms',
+    'se_fire_lead_ms',
   };
 
   /// Learned overrides may deviate at most this fraction of the parameter's
@@ -321,6 +322,7 @@ abstract final class DspLearner {
       'swap_rate_hz': stats.swapRateHz,
       'force_swap_ratio': stats.forceSwapRatio,
       'kick_refractory_ratio': stats.kickRefractoryRatio,
+      'avg_fire_lead_ms': stats.avgFireLeadMs,
       'session_count': (stored['session_count'] as int? ?? 0) + 1,
       // Regret-brake state
       'learn_score': score,
@@ -346,6 +348,9 @@ abstract final class DspLearner {
     // window with only one sample the same weight as a busy window with 30.
     var latWeightedSum = 0.0;
     var latTotalSamples = 0;
+    // Converged AdaptiveFireLead accumulator — sample-weighted across windows.
+    var fireLeadWeightedSum = 0.0;
+    var fireLeadTotalSamples = 0;
 
     for (final snap in snapshots) {
       freezeAcc += (snap['freeze_pct'] as num?)?.toDouble() ?? 0.0;
@@ -361,6 +366,13 @@ abstract final class DspLearner {
         latWeightedSum += latAvg * latN;
         latTotalSamples += latN;
       }
+
+      final leadAvg = (snap['fire_lead_ms'] as num?)?.toDouble() ?? 0.0;
+      final leadN = (snap['fire_lead_n'] as num?)?.toInt() ?? 0;
+      if (leadAvg.isFinite && leadAvg > 0 && leadN > 0) {
+        fireLeadWeightedSum += leadAvg * leadN;
+        fireLeadTotalSamples += leadN;
+      }
     }
 
     final n = snapshots.length;
@@ -368,6 +380,9 @@ abstract final class DspLearner {
     final approxFrames = (approxDurationS * 60).toInt();
     final avgLatencyMs = latTotalSamples > 0
         ? latWeightedSum / latTotalSamples
+        : 0.0;
+    final avgFireLeadMs = fireLeadTotalSamples > 0
+        ? fireLeadWeightedSum / fireLeadTotalSamples
         : 0.0;
 
     return _LearnerStats(
@@ -382,6 +397,8 @@ abstract final class DspLearner {
           totalSwaps > 0 ? totalKickRefr / totalSwaps : 0.0,
       avgLatencyMs: avgLatencyMs,
       latencySamples: latTotalSamples,
+      avgFireLeadMs: avgFireLeadMs,
+      fireLeadSamples: fireLeadTotalSamples,
     );
   }
 
@@ -429,38 +446,41 @@ abstract final class DspLearner {
       }
     }
 
-    // Rule 1 — freeze_pct too high: the screen sat still while music played
-    // (isBeat_pct also > 0.05). Most likely the native OSF threshold is too
-    // strict for this device/microphone; relax it.
-    if (!paused('r1') && s.freezePct > 0.15 && s.isBeatPct > 0.05) {
-      apply('r1', DspParams.nativeOsfBeatThresh, -_stepOsf);
-      apply('r1', DspParams.seStrongOsf, -_stepStrongOsf);
-    }
-    // Rule 2 — searching_pct too high: the PLL never locks. Loosen the
-    // bass veto so more onsets survive into the beat detector.
-    if (!paused('r2') && s.searchingPct > 0.35) {
-      apply('r2', DspParams.nativeBassVetoMin, -_stepBassVeto);
-    }
-    // Rule 3 — swap_rate way too high (flicker risk): tighten the strong-
-    // beat threshold so the force-swap path fires less often.
-    if (!paused('r3') && s.swapRateHz > 4.5) {
-      apply('r3', DspParams.seStrongOsf, _stepStrongOsf);
-      apply('r3', DspParams.nativeOsfBeatThresh, _stepOsf);
-    }
-    // Rule 4 — kick_refractories dominate real swaps (> 0.6): reverb-heavy
-    // room, lengthen the shared refractory a bit.
-    if (!paused('r4') && s.kickRefractoryRatio > 0.6) {
-      apply('r4', DspParams.nativeRefractoryPct, _stepRefractory);
-    }
-    // Rule 5 — almost zero force-swaps despite strong beats (isBeat_pct
-    // reasonable): tighten strong thresholds so we do not under-deliver
-    // the "guaranteed visual on strong kick" promise.
-    if (!paused('r5') &&
-        s.forceSwapRatio < 0.02 &&
-        s.isBeatPct > 0.08 &&
-        s.swapRateHz < 2.0) {
-      apply('r5', DspParams.seStrongConf, -0.02);
-      apply('r5', DspParams.seStrongSubBass, -0.02);
+    final legacyOff = DspParams.learnLegacyRulesOff.value >= 0.5;
+    if (!legacyOff) {
+      // Rule 1 — freeze_pct too high: the screen sat still while music played
+      // (isBeat_pct also > 0.05). Most likely the native OSF threshold is too
+      // strict for this device/microphone; relax it.
+      if (!paused('r1') && s.freezePct > 0.15 && s.isBeatPct > 0.05) {
+        apply('r1', DspParams.nativeOsfBeatThresh, -_stepOsf);
+        apply('r1', DspParams.seStrongOsf, -_stepStrongOsf);
+      }
+      // Rule 2 — searching_pct too high: the PLL never locks. Loosen the
+      // bass veto so more onsets survive into the beat detector.
+      if (!paused('r2') && s.searchingPct > 0.35) {
+        apply('r2', DspParams.nativeBassVetoMin, -_stepBassVeto);
+      }
+      // Rule 3 — swap_rate way too high (flicker risk): tighten the strong-
+      // beat threshold so the force-swap path fires less often.
+      if (!paused('r3') && s.swapRateHz > 4.5) {
+        apply('r3', DspParams.seStrongOsf, _stepStrongOsf);
+        apply('r3', DspParams.nativeOsfBeatThresh, _stepOsf);
+      }
+      // Rule 4 — kick_refractories dominate real swaps (> 0.6): reverb-heavy
+      // room, lengthen the shared refractory a bit.
+      if (!paused('r4') && s.kickRefractoryRatio > 0.6) {
+        apply('r4', DspParams.nativeRefractoryPct, _stepRefractory);
+      }
+      // Rule 5 — almost zero force-swaps despite strong beats (isBeat_pct
+      // reasonable): tighten strong thresholds so we do not under-deliver
+      // the "guaranteed visual on strong kick" promise.
+      if (!paused('r5') &&
+          s.forceSwapRatio < 0.02 &&
+          s.isBeatPct > 0.08 &&
+          s.swapRateHz < 2.0) {
+        apply('r5', DspParams.seStrongConf, -0.02);
+        apply('r5', DspParams.seStrongSubBass, -0.02);
+      }
     }
     // Rule 6 — converge systemLatencyMs to the measured average.
     // We require at least 60 samples (~ 1 minute of active music) so the
@@ -477,6 +497,21 @@ abstract final class DspLearner {
       // Guarded delta rather than absolute set, so repeated bounds-hits
       // still produce consistent behaviour (inner band caps the excursion).
       apply('r6', DspParams.systemLatencyMs, blended - current);
+    }
+    // Rule 7 — persist converged AdaptiveFireLead into se_fire_lead_ms so the
+    // device warm-starts on the beat on its next session (dark-launched via
+    // learn_lead_enabled). Requires >= 60 converged samples and a finite target
+    // in [10, 120] ms; blends 20% per session (scaled by stepScale on cold
+    // devices, clamped to inner band by nudgeGuarded, guarded by regret brake).
+    if (DspParams.learnLeadEnabled.value >= 0.5 &&
+        !paused('r7') &&
+        s.fireLeadSamples >= 60 &&
+        s.avgFireLeadMs.isFinite &&
+        s.avgFireLeadMs >= 10.0 &&
+        s.avgFireLeadMs <= 120.0) {
+      final current = DspParams.seFireLeadMs.value;
+      final delta = (s.avgFireLeadMs - current) * 0.20;
+      apply('r7', DspParams.seFireLeadMs, delta);
     }
     // Clamp side-effect: force all values through their bounds exactly once
     // here so the persisted map is already sanitised (easier to inspect).
@@ -504,6 +539,8 @@ class _LearnerStats {
   final double kickRefractoryRatio;
   final double avgLatencyMs;
   final int latencySamples;
+  final double avgFireLeadMs;
+  final int fireLeadSamples;
 
   const _LearnerStats({
     required this.totalFrames,
@@ -515,5 +552,7 @@ class _LearnerStats {
     required this.kickRefractoryRatio,
     required this.avgLatencyMs,
     required this.latencySamples,
+    required this.avgFireLeadMs,
+    required this.fireLeadSamples,
   });
 }

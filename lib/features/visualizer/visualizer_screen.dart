@@ -1575,6 +1575,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       AppLogger.w('Visualizer',
           'alt_b refused: every alt_b key must be a number the row also carries');
     }
+    // Warm-start se_fire_lead_ms from device-learned value when learn_lead_enabled
+    // is active (dark-launched). Applied before _remoteConfig / _showClock /
+    // SwapEffect read cfg['se_fire_lead_ms'] and before DspParams.applyMap(cfg)
+    // overwrites the learned override.
+    final learnedFireLead =
+        DspParams.seFireLeadMs.isLearned ? DspParams.seFireLeadMs.value : null;
+    final applyLearnedLead =
+        (cfgBool(cfg, 'learn_lead_enabled') ?? false) && learnedFireLead != null;
+    if (applyLearnedLead) {
+      cfg['se_fire_lead_ms'] = learnedFireLead;
+    }
     _remoteConfig = cfg;
     // SP2 — group shared-grid kill switch. Default ON in Dart; field config
     // ships 0.0 (dark launch) so the grid stays measured-only until cross-
@@ -1691,6 +1702,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // Register values in the central DspParams registry so learners /
     // diagnostics can see the current fleet default.
     final applied = DspParams.applyMap(cfg);
+    if (applyLearnedLead) {
+      DspParams.seFireLeadMs.setOverride(learnedFireLead, learned: true);
+    }
     // Keys a module parses under its own prefix, so `applied` never counts
     // them. Add every new module's `configKeys` here — a column that was never
     // created is exactly how BasicShow stayed off for months with nothing in
@@ -3563,6 +3577,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     BetaTelemetryService.osfGateEff = _audioController.lastAdaptiveOsfThresh;
     BetaTelemetryService.dspOnlyMs = _audioController.lastDspOnlyMs;
     BetaTelemetryService.onAudioFrame(analyzed);
+    final curEff = _currentEffect;
+    if (widget.role != VisualizerRole.client &&
+        curEff is SwapEffect &&
+        curEff.isFireLeadConverged) {
+      BetaTelemetryService.onFireLeadSample(curEff.sharedFireLeadMs);
+    }
     if (widget.role == VisualizerRole.client && _lastGroupLatencyMs > 0) {
       BetaTelemetryService.onNetworkLatency(_lastGroupLatencyMs);
     }

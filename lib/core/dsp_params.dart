@@ -90,6 +90,9 @@ class DspParam {
   /// column went back to null (session bfde5630, clipping at −6 dBFS).
   bool _learned = false;
 
+  /// Whether this parameter currently holds a device-learned override.
+  bool get isLearned => _learned;
+
   DspParam(
     this.key, {
     required this.defaultValue,
@@ -1727,6 +1730,26 @@ abstract final class DspParams {
         'threshold artifact. Scores are on different scales; the regret '
         'brake ignores history from another scorer.',
   );
+  static final learnLegacyRulesOff = DspParam(
+    'learn_legacy_rules_off',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Disable legacy DspLearner rules r1-r5 (obsolete under BarCadence + '
+        'BeatThisLive; r3 swapRateHz > 4.5 is unreachable under the 334 ms '
+        'WCAG floor). 0 = legacy ON (default), 1 = legacy OFF (only r6/r7 run).',
+  );
+  static final learnLeadEnabled = DspParam(
+    'learn_lead_enabled',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Persist converged AdaptiveFireLead into se_fire_lead_ms across '
+        'sessions (r7) so each device warm-starts on the beat instead of '
+        're-converging from the fleet default. 0 = off (default), 1 = on.',
+  );
   static final pllTempoInject = DspParam(
     'pll_tempo_inject',
     defaultValue: 0,
@@ -2179,7 +2202,7 @@ abstract final class DspParams {
     nativeTsLpfEnabled, nativeBtlEnabled, nativeBtlThresh,
     natSalienceLock, natSalienceMin,
     // Learner
-    learnScoreV2, learnScoreV3,
+    learnScoreV2, learnScoreV3, learnLegacyRulesOff, learnLeadEnabled,
   ];
 
   /// Cached by key for O(1) lookup; built once lazily.
