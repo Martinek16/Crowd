@@ -142,4 +142,45 @@ void main() {
       expect(s.reduce(min), greaterThan(0.2));
     });
   });
+
+  group('pe_cr_smooth', () {
+    test('default off; needs pe_clean_rings', () {
+      expect(PulseEffectV2().crSmoothActive, isFalse);
+      expect(
+        (PulseEffectV2()..applyRemoteConfig({'pe_cr_smooth': 1})).crSmoothActive,
+        isFalse,
+      );
+      final fx = PulseEffectV2()
+        ..applyRemoteConfig({'pe_clean_rings': 1, 'pe_cr_smooth': 1});
+      expect(fx.crSmoothActive, isTrue);
+    });
+
+    test('newer faster-tempo ring can never overtake older ring', () {
+      final fx = PulseEffectV2()
+        ..applyRemoteConfig({'pe_clean_rings': 1, 'pe_cr_smooth': 1});
+
+      // Spawn ring 1 at slow 95 BPM.
+      fx.onMusicalFrame(_f(1000, bpm: 95, beatIdx: 0, beat: true), _pulse);
+      var rec = ui.PictureRecorder();
+      fx.paint(Canvas(rec), _size, const Color(0xFF203040),
+          const Color(0xFFC06F1E), _pulse, 250.0);
+      rec.endRecording().dispose();
+
+      // Sudden tempo jump to 145 BPM -> spawn ring 2.
+      fx.onMusicalFrame(_f(1250, bpm: 145, beatIdx: 1, beat: true), _pulse);
+
+      // Step many frames and assert ring 0 is ALWAYS strictly ahead of ring 1!
+      for (int i = 0; i < 40; i++) {
+        rec = ui.PictureRecorder();
+        fx.paint(Canvas(rec), _size, const Color(0xFF203040),
+            const Color(0xFFC06F1E), _pulse, 16.67);
+        rec.endRecording().dispose();
+        final ps = fx.debugCleanRingProgress;
+        if (ps.length >= 2) {
+          expect(ps[0], greaterThan(ps[1]),
+              reason: 'older ring must stay strictly ahead of newer ring');
+        }
+      }
+    });
+  });
 }

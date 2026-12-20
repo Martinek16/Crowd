@@ -112,6 +112,16 @@ void main() {
       // Once pinned at the band edge, further nudges report 0.0.
       expect(DspLearner.nudgeGuarded(p, -0.01), 0.0);
     });
+
+    test('never pulls a fleet value above innerMax backwards on positive nudge',
+        () {
+      final p = DspParams.seFireLeadMs; // default 40, innerMax 64
+      DspParams.applyMap({'se_fire_lead_ms': 70.0});
+      expect(p.value, closeTo(70.0, 1e-9));
+      expect(DspLearner.nudgeGuarded(p, 5.0), 0.0);
+      expect(p.value, closeTo(70.0, 1e-9));
+      expect(p.isLearned, isFalse);
+    });
   });
 
   group('learnedOverrides()', () {

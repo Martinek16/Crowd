@@ -69,7 +69,13 @@ abstract final class DspLearner {
   /// changed) so the caller can record it for the regret brake.
   static double nudgeGuarded(DspParam p, double delta) {
     if (!class1Keys.contains(p.key)) return 0.0;
-    final target = (p.value + delta).clamp(innerMin(p), innerMax(p));
+    final lo = innerMin(p);
+    final hi = innerMax(p);
+    // Never pull a fleet-configured value backwards if it already sits beyond
+    // the inner band on the side we are trying to nudge toward.
+    if (delta > 0.0 && p.value >= hi) return 0.0;
+    if (delta < 0.0 && p.value <= lo) return 0.0;
+    final target = (p.value + delta).clamp(lo, hi);
     final applied = target - p.value;
     if (applied == 0.0) return 0.0;
     p.setOverride(target, learned: true);

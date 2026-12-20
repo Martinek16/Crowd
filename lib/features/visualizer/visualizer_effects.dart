@@ -3978,6 +3978,9 @@ class _CleanRing {
   final int lifeMs; // centre to past the corner, constant speed
   final int n; // rings on screen at spawn: width = 0.40 · spacing
   double ageMs = 0.0;
+  /// Normalized travel progress [0, 1] used by `pe_cr_smooth` so all active
+  /// rings advance at the same shared speed and can never overtake each other.
+  double p = 0.0;
   _CleanRing(this.lifeMs, this.n);
 }
 
@@ -4121,6 +4124,15 @@ class PulseEffectV2 extends VisualizerEffect {
   double _crShare = 0.40;
   double get crShare => _crShare;
   bool get crAreaActive => _clean && _crArea;
+  // `pe_cr_smooth` (dark, needs pe_clean_rings): clean hollow rings from the
+  // center (no solid dot / bubble-pop at r=0) advancing at one shared speed
+  // `_cleanCurrentLifeMs` so faster tempo rings can never overtake older rings.
+  bool _crSmooth = false;
+  double _cleanCurrentLifeMs = 1500.0;
+  bool get crSmoothActive => _clean && _crSmooth;
+  @visibleForTesting
+  List<double> get debugCleanRingProgress =>
+      [for (final r in _cleanRings) r.p];
   Size _crTableSize = Size.zero;
   final List<double> _crTable = []; // r at u = i / (len - 1)
   /// True while `pe_clean_rings` draws the rings (the screen then holds a
@@ -4233,6 +4245,12 @@ class PulseEffectV2 extends VisualizerEffect {
       final on = crArea >= 0.5;
       if (on != _crArea) _cleanRings.clear();
       _crArea = on;
+    }
+    final crSmooth = cfg['pe_cr_smooth'];
+    if (crSmooth is num && crSmooth.isFinite) {
+      final on = crSmooth >= 0.5;
+      if (on != _crSmooth) _cleanRings.clear();
+      _crSmooth = on;
     }
     final crShare = cfg['pe_cr_b_share'];
     if (crShare is num && crShare.isFinite) {
@@ -4394,8 +4412,9 @@ class PulseEffectV2 extends VisualizerEffect {
     if (_cleanRings.length >= cleanMaxRings) return;
     final intervalMs = 60000.0 / bpm * _cleanStride;
     // Area mode travels 1 + 2h in u at 1/n per interval: (1 + 2h) · n.
-    final travel = _crArea ? 1 + _crShare / _cleanN : 1.0;
+    final travel = (_crArea && !_crSmooth) ? 1 + _crShare / _cleanN : 1.0;
     final lifeMs = (intervalMs * _cleanN * travel).round().clamp(600, 6000);
+    _cleanCurrentLifeMs = (intervalMs * _cleanN).clamp(600.0, 6000.0);
     _cleanRings.add(_CleanRing(lifeMs, _cleanN));
     BetaTelemetryService.onColorSwap();
     emitVisualEvent('pu', frame.leadMs);
@@ -4414,6 +4433,25 @@ class PulseEffectV2 extends VisualizerEffect {
       ..color = b.withValues(alpha: 1.0);
     _cleanRings.removeWhere((ring) {
       ring.ageMs += stepMs;
+      if (_crSmooth) {
+        // Shared speed across all active rings: mathematically impossible for
+        // a newer ring to overtake or overlap an older ring on tempo changes.
+        ring.p += stepMs / _cleanCurrentLifeMs;
+        if (ring.p >= 1.0) return true;
+        final fullW = cleanRingWidth(exitR, ring.n);
+        final r = ring.p * (exitR + fullW * 0.5);
+        // Smooth width ramp from center, clamped <= 1.35 * r so inner radius
+        // stays strictly > 0 (clean hollow ring from birth, never a solid dot
+        // or popping bubble).
+        final ramp = (ring.p / 0.10).clamp(0.0, 1.0);
+        final strokeW = min(fullW * ramp, r * 1.35);
+        if (r < 1.0 || strokeW < 0.5) return false;
+        _ringPaint
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeW;
+        c.drawCircle(center, r, _ringPaint);
+        return false;
+      }
       final p = ring.ageMs / ring.lifeMs;
       if (p >= 1.0) return true;
       final (inner, outer) = _cleanRadii(ring, s, exitR);

@@ -336,6 +336,9 @@ class AnalyzedAudio {
   /// the material came to one.
   final double accentContrast;
 
+  /// True when on-device Beat This! Live is active and driving tempo/phase.
+  final bool btlActive;
+
   const AnalyzedAudio({
     required this.raw,
     required this.normalizedEnv,
@@ -394,6 +397,7 @@ class AnalyzedAudio {
     this.accentCycle = 0,
     this.accentPhase = -1,
     this.accentContrast = 0.0,
+    this.btlActive = false,
   });
 
   AnalyzedAudio copyWith({
@@ -454,6 +458,7 @@ class AnalyzedAudio {
     int? accentPhase,
     double? accentContrast,
     double? gatedOsf,
+    bool? btlActive,
   }) => AnalyzedAudio(
     raw: raw ?? this.raw,
     normalizedEnv: normalizedEnv ?? this.normalizedEnv,
@@ -512,6 +517,7 @@ class AnalyzedAudio {
     accentPhase: accentPhase ?? this.accentPhase,
     accentContrast: accentContrast ?? this.accentContrast,
     gatedOsf: gatedOsf ?? this.gatedOsf,
+    btlActive: btlActive ?? this.btlActive,
   );
 
   /// Silent/zero analyzed audio for initialization.
@@ -2333,6 +2339,7 @@ class AudioAnalyzer {
       accentCycle: _beatClock.accentProfile.cycle,
       accentPhase: _beatClock.accentProfile.phase,
       accentContrast: _beatClock.accentProfile.contrast,
+      btlActive: btlTracker.active,
     );
   }
 
