@@ -82,11 +82,11 @@ class CrowdButton extends StatelessWidget {
             ? autoOnFill
             : (defaultOnFill ?? (tone == null ? t.bg : autoOnFill)));
     final disabled = busy || onTap == null;
-    final baseLabelColor = isFilled ? foreground : resolvedTone;
-    final labelColor =
-        disabled ? baseLabelColor.withValues(alpha: 0.4) : baseLabelColor;
-    final borderColor = disabled
-        ? fill.withValues(alpha: 0.35)
+    final Color resolvedFill = disabled && isFilled ? t.optionCard : fill;
+    final Color baseLabelColor = isFilled ? foreground : resolvedTone;
+    final Color labelColor = disabled ? t.textMuted : baseLabelColor;
+    final Color borderColor = disabled
+        ? t.optionCard
         : fill.withValues(alpha: 0.85);
 
     final child = busy
@@ -139,9 +139,9 @@ class CrowdButton extends StatelessWidget {
               onPressed: disabled ? null : onTap,
               style: FilledButton.styleFrom(
                 minimumSize: const Size(double.infinity, 52),
-                backgroundColor: fill,
-                disabledBackgroundColor: fill.withValues(alpha: 0.4),
-                disabledForegroundColor: foreground.withValues(alpha: 0.4),
+                backgroundColor: resolvedFill,
+                disabledBackgroundColor: t.optionCard,
+                disabledForegroundColor: t.textMuted,
                 padding: buttonPadding,
                 shape: shape,
                 elevation: 0,

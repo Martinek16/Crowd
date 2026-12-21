@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/di.dart';
 import '../../common/app_router.dart';
 import '../../common/crowd_confirm.dart';
+import '../../common/crowd_sheet.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/platform_system_ui.dart';
 import '../../common/models.dart';
@@ -26,8 +27,6 @@ import '../../core/device/device_checker.dart';
 import '../../core/permissions_service.dart';
 import '../../core/supabase_service.dart';
 import '../../platform/network_lock_service.dart';
-import '../group_mode/connection_plan.dart';
-import '../group_mode/connection_prompts.dart';
 import '../group_mode/discovered_room.dart';
 import '../group_mode/event_info_screen.dart';
 import '../group_mode/group_controller.dart';
@@ -69,26 +68,9 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
-  static const _scrollCueKey = 'home_scroll_cue_done';
+    with WidgetsBindingObserver {
   final _nearby = HomeNearbyController();
   final _scrollController = ScrollController();
-  late final AnimationController _cueController = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 620),
-  );
-  late final Animation<double> _cueOffset = TweenSequence<double>([
-    TweenSequenceItem(
-      tween: Tween(begin: 0.0, end: -10.0)
-          .chain(CurveTween(curve: Curves.easeOutCubic)),
-      weight: 42,
-    ),
-    TweenSequenceItem(
-      tween: Tween(begin: -10.0, end: 0.0)
-          .chain(CurveTween(curve: Curves.easeOutBack)),
-      weight: 58,
-    ),
-  ]).animate(_cueController);
   late final GroupController _groupController;
   bool _discovering = false;
   bool _lastHasNetwork = true;
@@ -136,22 +118,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         await _maybeShowBetaPrompt();
       }
       if (!mounted) return;
-
-      // One-time subtle -10 px spring breath so the user subconsciously notices
-      // the 3x3 grid below without any instructional text.
-      if (!(prePrefs.getBool(_scrollCueKey) ?? false) &&
-          !MediaQuery.disableAnimationsOf(context)) {
-        await prePrefs.setBool(_scrollCueKey, true);
-        unawaited(
-          Future<void>.delayed(const Duration(milliseconds: 450), () {
-            if (mounted &&
-                _scrollController.hasClients &&
-                _scrollController.offset <= 1.0) {
-              unawaited(_cueController.forward(from: 0.0));
-            }
-          }),
-        );
-      }
 
       // Background profiling and remote config refresh (non-blocking)
       StartupCoordinator.runBackgroundTasks();
@@ -202,7 +168,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _stopDiscovery();
-    _cueController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -277,23 +242,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return ConnectivityChecker.hasLocalNetwork();
   }
 
-  /// issue-110: with guidance on, tapping "can't see other phones" says the
-  /// one thing to do — on Android one tap turns the radio on.
-  Future<void> _showNoNetworkHelp() async {
-    final radio = await ConnectivityChecker.wifiRadioOn();
-    if (!mounted) return;
-    final fix = planConnection(
-      ConnectionProbe(
-        isIos: Platform.isIOS,
-        onLan: false,
-        wifiRadioOn: radio,
-        // Discovery is already running every channel; if Wi-Fi Aware could
-        // see anyone the card would not be in this state.
-      ),
-    ).fix;
-    await showConnectionFixDialog(context, fix);
-  }
-
   Future<void> _refreshDiscovery({required bool fullNan}) async {
     if (!mounted) return;
     final granted = await PermissionsService.hasNanBle;
@@ -366,14 +314,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   Future<void> _onNearby() async {
     final now = DateTime.now().millisecondsSinceEpoch;
     switch (_nearby.state) {
-      case NearbyState.noNetwork
-          when AppHealthDiagnostics.instance.connGuidanceEnabled:
-        await _showNoNetworkHelp();
-        return;
       case NearbyState.searching:
       case NearbyState.noNetwork:
-        // Calm idle state: automatic discovery runs while Home is visible;
-        // no manual refresh tap needed.
+        // 0 shows: calm non-interactive state; never opens dialogs or help.
         return;
       case NearbyState.permissionNeeded:
       case NearbyState.rejoin:
@@ -554,18 +497,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (prefs.getBool('demo_prompt_done') ?? false) return;
 
     if (!mounted) return;
-    final t = CrowdTokens.of(context);
-    final accepted = await showModalBottomSheet<bool>(
+    final accepted = await showCrowdSheet<bool>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (_) => const _DemoPromptSheet(),
     );
     await prefs.setBool('demo_prompt_done', true);
@@ -601,18 +534,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   // ── Build ─────────────────────────────────────────────────────────────────
 
-  ({String label, String meta}) _nearbyCopy(AppLocalizations l10n) {
+  ({String label, String? meta}) _nearbyCopy(AppLocalizations l10n) {
     switch (_nearby.state) {
       case NearbyState.permissionNeeded:
         return (label: l10n.homeNearbyFind, meta: l10n.homeNearbyFindMeta);
       case NearbyState.noNetwork:
-        final guide = AppHealthDiagnostics.instance.connGuidanceEnabled;
-        return (
-          label: guide ? l10n.homeNearbyNoPhones : l10n.homeNearbyOffline,
-          meta: guide ? l10n.homeNearbyHowTo : l10n.homeNearbyOfflineMeta,
-        );
       case NearbyState.searching:
-        return (label: l10n.homeNearbyNone, meta: l10n.homeNearbyNoneCalm);
+        return (label: l10n.homeNearbyNone, meta: null);
       case NearbyState.rejoin:
         final room = _nearby.rejoinRoom!;
         return (
@@ -650,6 +578,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       resolveUiColors(settings),
       accentOverride: curatedPaletteSpecs[settings.palette]?.uiAccentStart,
     );
+
+    final activeHostJoined =
+        (groupState.hostingStartedAt != null &&
+            (groupState.session?.isHost ?? false))
+        ? (groupState.memberCount - 1).clamp(0, 999)
+        : 0;
+    final activeHost = activeHostJoined > 0;
 
     final grow = media.textScaler.scale(100) / 100;
     final m = homeMetrics(
@@ -746,7 +681,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   child: AnimatedBuilder(
                     animation: _scrollController,
                     builder: (context, _) => column(
-                      _cards(l10n, m, palette, nearby, band, progress()),
+                      _cards(
+                        l10n,
+                        m,
+                        palette,
+                        nearby,
+                        band,
+                        progress(),
+                        activeHost: activeHost,
+                        activeHostJoined: activeHostJoined,
+                      ),
                     ),
                   ),
                 ),
@@ -799,7 +743,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                             const TextSpan(text: 'Crowd'),
                             TextSpan(
                               text: '.',
-                              style: TextStyle(color: palette.start),
+                              style: CrowdTokens.wordmark.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -2.5,
+                                color: palette.start,
+                              ),
                             ),
                           ],
                         ),
@@ -821,10 +769,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     AppLocalizations l10n,
     HomeMetrics m,
     HomePalette palette,
-    ({String label, String meta}) nearby,
+    ({String label, String? meta}) nearby,
     double band,
-    double p,
-  ) {
+    double p, {
+    required bool activeHost,
+    required int activeHostJoined,
+  }) {
     final e = m.expanded;
     // One third of the column, so the 1-cell and 2-cell cards of every row
     // share their edges.
@@ -852,14 +802,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
     OptionTile pageCard(HomeToolIconKind icon, String label, HomePage page) =>
         option(icon, label, () => _openOption(page), page: page);
-
-    final groupState = ref.watch(groupControllerProvider);
-    final activeHost =
-        groupState.hostingStartedAt != null &&
-        (groupState.session?.isHost ?? false);
-    final activeHostJoined = activeHost
-        ? (groupState.memberCount - 1).clamp(0, 999)
-        : 0;
 
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: MediaQuery.sizeOf(context).height),
@@ -892,11 +834,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     label: nearby.label,
                     meta: nearby.meta,
                     height: row,
-                    onTap: nearbyIdle &&
-                            !(_nearby.state == NearbyState.noNetwork &&
-                                AppHealthDiagnostics.instance.connGuidanceEnabled)
-                        ? null
-                        : _onNearby,
+                    onTap: nearbyIdle ? null : _onNearby,
                   ),
                 ),
                 const SizedBox(width: homeGap),
@@ -913,35 +851,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ],
             ),
             // At rest this is the fold: whatever the screen has left, so no
-            // secondary card peeks out under the primary row. A subtle 28×3 px
-            // matte pill hints at the drawer below and vanishes on scroll.
-            AnimatedBuilder(
-              animation: _cueOffset,
-              builder: (context, child) => Transform.translate(
-                offset: Offset(0, _cueOffset.value),
-                child: child,
-              ),
-              child: SizedBox(
-                height: to(m.fold, e.sectionGap),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: CrowdTokens.s12),
-                    child: Opacity(
-                      opacity: (1.0 - reveal * 4.0).clamp(0.0, 1.0),
-                      child: Container(
-                        width: 28,
-                        height: 3,
-                        decoration: BoxDecoration(
-                          color: HomePalette.ink.withValues(alpha: 0.24),
-                          borderRadius: BorderRadius.circular(1.5),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            // secondary card peeks out under the primary row.
+            SizedBox(height: to(m.fold, e.sectionGap)),
             IgnorePointer(
               ignoring: reveal < 0.05,
               child: Opacity(
@@ -1190,6 +1101,18 @@ class HomeSnapPhysics extends ScrollPhysics {
   /// The offset at which the hero is fully collapsed.
   final double snap;
 
+  static const double _minFlickVelocity = 160.0;
+  static const double _maxSnapVelocity = 2400.0;
+
+  /// Critically damped spring for a smooth, zero-overshoot glide into rest or
+  /// expanded state.
+  @override
+  SpringDescription get spring => SpringDescription.withDampingRatio(
+    mass: 1.0,
+    stiffness: 150.0,
+    ratio: 1.05,
+  );
+
   @override
   HomeSnapPhysics applyTo(ScrollPhysics? ancestor) =>
       HomeSnapPhysics(snap: snap, parent: buildParent(ancestor));
@@ -1202,21 +1125,30 @@ class HomeSnapPhysics extends ScrollPhysics {
     final natural = super.createBallisticSimulation(position, velocity);
     if (snap <= 0) return natural;
 
-    final end = natural?.x(double.infinity) ?? position.pixels;
-    // Already leaving the collapse under its own steam, or not in it at all.
-    if (end <= 0 || end >= snap) return natural;
+    final pixels = position.pixels;
+    final end = natural?.x(double.infinity) ?? pixels;
+    final hasExtraScrollPastSnap = position.maxScrollExtent > snap + 1.0;
+
+    // Outside the collapse region, or a deliberate fling past snap when the
+    // expanded sheet itself scrolls (e.g. tiny/split-screen viewports).
+    if (pixels <= 0 && velocity <= 0) return natural;
+    if (pixels >= snap && velocity >= 0) return natural;
+    if (end > snap && hasExtraScrollPastSnap) return natural;
 
     final tolerance = toleranceFor(position);
-    final target = velocity.abs() > tolerance.velocity
-        ? (velocity > 0 ? snap : 0.0)
-        : (end < snap / 2 ? 0.0 : snap);
-    if ((target - position.pixels).abs() < tolerance.distance) return null;
+    final double target;
+    if (velocity.abs() > _minFlickVelocity) {
+      target = velocity > 0 ? snap : 0.0;
+    } else {
+      target = end < snap / 2 ? 0.0 : snap;
+    }
+    if ((target - pixels).abs() < tolerance.distance) return null;
 
     return ScrollSpringSimulation(
       spring,
-      position.pixels,
+      pixels,
       target,
-      velocity,
+      velocity.clamp(-_maxSnapVelocity, _maxSnapVelocity),
       tolerance: tolerance,
     );
   }

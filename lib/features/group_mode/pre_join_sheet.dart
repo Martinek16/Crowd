@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../common/crowd_avatar.dart';
 import '../../common/crowd_button.dart';
+import '../../common/crowd_sheet.dart';
 import '../../common/crowd_tokens.dart';
 import '../home/home_nearby_controller.dart';
 import 'discovered_room.dart';
@@ -29,24 +30,14 @@ class PreJoinSheet extends StatelessWidget {
     DiscoveredRoom? room,
     String? fallbackName,
   }) async {
-    final t = CrowdTokens.of(context);
     final displayName = (room?.name.trim().isNotEmpty ?? false)
         ? room!.name.trim()
         : (fallbackName?.trim().isNotEmpty ?? false)
         ? fallbackName!.trim()
         : (room?.roomId ?? '');
     final phones = room != null ? HomeNearbyController.phonesIn(room) : null;
-    final joined = await showModalBottomSheet<bool>(
+    final joined = await showCrowdSheet<bool>(
       context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (_) => PreJoinSheet(
         name: displayName,
         avatarSeed: room?.txtData['avatar'],
@@ -112,7 +103,6 @@ class PreJoinSheet extends StatelessWidget {
               decoration: BoxDecoration(
                 color: t.cardFill,
                 borderRadius: BorderRadius.circular(CrowdTokens.r12),
-                border: Border.all(color: t.text.withValues(alpha: 0.08)),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,

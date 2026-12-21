@@ -62,7 +62,7 @@ void main() {
       );
       expect(
         tester.widget<Text>(find.text('Send')).style!.color,
-        CrowdTokens.dark.onAccentStart.withValues(alpha: 0.4),
+        CrowdTokens.dark.textMuted,
       );
 
       await tester.enterText(find.byType(TextField).first, 'Hello');

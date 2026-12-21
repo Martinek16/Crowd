@@ -482,7 +482,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get homeNearbyFindMeta => 'Tapni za iskanje';
 
   @override
-  String get homeNearbyNone => 'V bližini ni šovov';
+  String get homeNearbyNone => 'Ni šovov v bližini';
 
   @override
   String get homeNearbyChoose => 'Tapni za izbiro';

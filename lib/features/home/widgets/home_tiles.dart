@@ -249,14 +249,14 @@ class NearbyTile extends StatelessWidget {
     super.key,
     required this.palette,
     required this.label,
-    required this.meta,
+    this.meta,
     required this.height,
     required this.onTap,
   });
 
   final HomePalette palette;
   final String label;
-  final String meta;
+  final String? meta;
   final double height;
   final VoidCallback? onTap;
 
@@ -266,7 +266,7 @@ class NearbyTile extends StatelessWidget {
     return CrowdTile(
       color: palette.near,
       height: height,
-      semanticLabel: '$label. $meta',
+      semanticLabel: meta == null ? label : '$label. $meta',
       onTap: onTap,
       padding: EdgeInsets.fromLTRB(pad + 2, pad, pad, pad - 2),
       child: Column(

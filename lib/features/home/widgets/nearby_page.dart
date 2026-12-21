@@ -40,6 +40,7 @@ class NearbyPage extends ConsumerWidget {
 
     return CrowdSubpage(
       title: l10n.nearbySheetTitle,
+      scrollable: true,
       bottomAction: CrowdButton(
         label: l10n.enterCodeTitle,
         variant: CrowdButtonVariant.connect,

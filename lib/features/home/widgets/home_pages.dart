@@ -11,6 +11,7 @@ import '../../../audio/latency_calibration.dart';
 import '../../../common/app_router.dart';
 import '../../../common/crowd_button.dart';
 import '../../../common/crowd_confirm.dart';
+import '../../../common/crowd_sheet.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../../core/analytics.dart';
 import '../../../core/app_info.dart';
@@ -92,12 +93,18 @@ class CrowdSubpage extends StatelessWidget {
     this.bottomActionGap = CrowdTokens.s16,
     this.alignFooterToGestureBar = false,
     this.background,
+    this.scrollable = false,
   });
 
   final String title;
 
   /// The page's ground; the app's own when null.
   final Color? background;
+
+  /// Whether this page explicitly needs vertical scrolling (e.g. long licence
+  /// lists or dynamic room lists). Other subpages stay static on one screen
+  /// unless a keyboard opens or accessibility text scaling requires scrolling.
+  final bool scrollable;
 
   /// Optional column width override (defaults to [CrowdTokens.maxPageWidth]).
   final double? maxWidth;
@@ -134,6 +141,41 @@ class CrowdSubpage extends StatelessWidget {
     final t = CrowdTokens.of(context);
     final media = MediaQuery.of(context);
     final footer = bottomAction ?? bottomActions;
+    final allowScroll =
+        scrollable ||
+        media.viewInsets.bottom > 0 ||
+        media.textScaler.scale(1.0) > 1.25 ||
+        media.size.height < 660;
+    final bodyPadding = EdgeInsets.fromLTRB(
+      CrowdTokens.gutter,
+      CrowdTokens.s8,
+      CrowdTokens.gutter,
+      footer == null
+          ? (alignFooterToGestureBar
+                ? CrowdTokens.gestureBottomReserve(media.viewPadding.bottom)
+                : CrowdTokens.s24) +
+              media.viewInsets.bottom
+          : CrowdTokens.s16,
+    );
+    final bodyColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CrowdPageHeader(title: title),
+        if (intro != null) ...[
+          const SizedBox(height: CrowdTokens.s4),
+          Text(
+            intro!,
+            style: CrowdTokens.body.copyWith(
+              color: t.textMuted,
+              fontSize: 13.5,
+              height: 19 / 13.5,
+            ),
+          ),
+        ],
+        SizedBox(height: contentGap),
+        ...children,
+      ],
+    );
 
     return Scaffold(
       backgroundColor: background ?? t.bg,
@@ -152,40 +194,13 @@ class CrowdSubpage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      CrowdTokens.gutter,
-                      CrowdTokens.s8,
-                      CrowdTokens.gutter,
-                      footer == null
-                          ? (alignFooterToGestureBar
-                                    ? CrowdTokens.gestureBottomReserve(
-                                        media.viewPadding.bottom,
-                                      )
-                                    : CrowdTokens.s24) +
-                                media.viewInsets.bottom
-                          : CrowdTokens.s16,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        CrowdPageHeader(title: title),
-                        if (intro != null) ...[
-                          const SizedBox(height: CrowdTokens.s4),
-                          Text(
-                            intro!,
-                            style: CrowdTokens.body.copyWith(
-                              color: t.textMuted,
-                              fontSize: 13.5,
-                              height: 19 / 13.5,
-                            ),
-                          ),
-                        ],
-                        SizedBox(height: contentGap),
-                        ...children,
-                      ],
-                    ),
-                  ),
+                  child: allowScroll
+                      ? SingleChildScrollView(
+                          physics: const ClampingScrollPhysics(),
+                          padding: bodyPadding,
+                          child: bodyColumn,
+                        )
+                      : Padding(padding: bodyPadding, child: bodyColumn),
                 ),
                 if (footer != null)
                   Padding(
@@ -451,9 +466,8 @@ class SubpageGroup extends StatelessWidget {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
-        color: t.cardFill,
+        color: t.bg,
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        border: Border.all(color: t.hairline),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -813,7 +827,7 @@ class AboutPage extends StatelessWidget {
                     const TextSpan(text: 'Crowd'),
                     TextSpan(
                       text: '.',
-                      style: TextStyle(color: t.accentStart),
+                      style: CrowdTokens.wordmark.copyWith(color: t.accentStart),
                     ),
                   ],
                 ),
@@ -900,6 +914,7 @@ class _LicencesPageState extends State<LicencesPage> {
       title: l10n.settingsLicenses,
       alignFooterToGestureBar: true,
       contentGap: CrowdTokens.s8,
+      scrollable: true,
       children: [
         FutureBuilder<List<(String, String)>>(
           future: _licences,
@@ -1080,9 +1095,8 @@ class _AudioFacts extends StatelessWidget {
     final t = CrowdTokens.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: t.cardFill,
+        color: t.bg,
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        border: Border.all(color: t.hairline),
       ),
       child: Column(
         children: [
@@ -1365,17 +1379,8 @@ class _AudioPageState extends State<AudioPage> {
   /// Opens a confirmation and live-progress sheet for the multi-minute §17.1
   /// audio diagnostic (debug builds only).
   Future<void> _openSweepSheet() async {
-    final report = await showModalBottomSheet<String>(
+    final report = await showCrowdSheet<String>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: CrowdTokens.of(context).surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (_) => const _AudioSweepSheet(),
     );
     if (!mounted || report == null) return;
