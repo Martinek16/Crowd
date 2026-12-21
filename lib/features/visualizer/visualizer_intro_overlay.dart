@@ -96,7 +96,7 @@ class VisualizerIntroOverlay extends StatelessWidget {
   }
 }
 
-/// A single overlay line (gesture hint or safety note): a circular icon chip
+/// A single overlay line (gesture hint or safety note): an icon
 /// with a short label.
 class _GestureRow extends StatelessWidget {
   final IconData icon;

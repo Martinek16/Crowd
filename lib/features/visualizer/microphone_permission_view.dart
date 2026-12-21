@@ -37,7 +37,7 @@ class MicrophonePermissionView extends StatelessWidget {
               constraints: const BoxConstraints(
                 maxWidth: CrowdTokens.maxPageWidth,
               ),
-              // On the dimmed show, no card around it.
+              // On the overlay's own ground, no card around it.
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
