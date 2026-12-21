@@ -294,10 +294,9 @@
   "settingsBetaPoint2": "Bolj gladke luči na vsakem telefonu",
   "settingsBetaPoint3": "Manj zrušitev",
   "settingsBetaNever": "* Nikoli se ne pošlje: zvok, osebni podatki ali lokacija.",
-  "safetyIntro": "Crowd nikoli ne utripa več kot 3-krat na sekundo.",
+  "safetyIntro": "Crowd je mobilna aplikacija, ki glasbo uprizarja s spreminjanjem barv in svetlobe. Hitre ali močne spremembe svetlobe lahko vplivajo na ljudi s fotosenzitivno epilepsijo. Crowd omejuje, kako hitro se lahko svetloba spreminja, po smernicah WCAG 2.2, vendar to ne odpravi vsega tveganja.",
   "carefulTitle": "Previdni način",
-  "carefulBody": "Brez učinka Flash in svetilke, barve se menjajo počasneje. Vsi telefoni v šovu preklopijo nanj, ne da bi bilo vidno, čigav telefon je to zahteval. Telefoni s starejšo različico aplikacije mu morda ne bodo sledili.",
+  "carefulBody": "Barve se menjajo nežneje, brez nenadnih skokov, učinek Flash in svetilka sta izklopljena. Velja samo za ta telefon.",
   "safetyNotSafe": "To zmanjša tveganje, vendar šova ne naredi varnega, če imaš fotosenzitivno epilepsijo.",
-  "safetyUnwell": "Če se počutiš slabo, prenehaj z uporabo aplikacije in obišči zdravnika.",
-  "carefulBanner": "Previdni način je vklopljen v tem šovu: brez Flasha, mirnejše barve."
+  "safetyUnwell": "Če se počutiš slabo, prenehaj z uporabo aplikacije in obišči zdravnika."
 }

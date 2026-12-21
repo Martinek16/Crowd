@@ -70,13 +70,11 @@ import 'visual_safety_seam.dart';
 import 'visualizer_painter.dart';
 import 'microphone_permission_view.dart';
 import 'audio_status_banner.dart';
-import 'careful_banner.dart';
 import 'visualizer_intro_overlay.dart';
 import 'debug_overlay.dart';
 import 'hold_to_exit_indicator.dart';
 import 'stage_gesture_controller.dart';
 import 'visualizer_overlay_theme.dart';
-import '../group_mode/careful_signal.dart';
 import '../group_mode/group_repository.dart';
 import '../group_mode/group_session.dart';
 import '../../l10n/app_localizations.dart';
@@ -367,15 +365,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // Heartbeat state (group mode)
   Timer? _heartbeatSendTimer;
 
-  // Careful mode (epilepsy switch): this phone's own switch, or the show's
-  // (host told us, or a guest told the host). Only ever calmer, never looser.
-  bool _carefulLocal = false;
-  bool _carefulSession = false;
-  bool _carefulApplied = false;
-  bool _carefulBannerVisible = false;
-  Timer? _carefulBannerTimer;
-  StreamSubscription<bool>? _carefulSub;
-  bool get _careful => _carefulLocal || _carefulSession;
+  // Careful mode (epilepsy switch): this phone's own switch only. Only ever
+  // calmer, never looser. Not passed on to other phones in the show.
+  bool _careful = false;
   Timer? _heartbeatTimeoutTimer;
 
   // Clock sync (group client): estimates this device's offset to the host clock
@@ -1031,13 +1023,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _setupHighRefreshAndBrand();
 
     // Careful mode first: the very first effect must already respect it.
-    _carefulLocal = ref.read(carefulModeProvider);
-    _carefulApplied = _careful;
+    _careful = ref.read(carefulModeProvider);
     _safetySeam.carefulMode = _careful;
-    _groupRepo.setLocalCareful(_carefulLocal);
-    if (widget.role == VisualizerRole.host) {
-      _carefulSub = _groupRepo.carefulSessionStream.listen(_onCarefulSession);
-    }
 
     // Initialize the active effect immediately so first paint isn't blank
     _updateActiveEffect(_appState.settings.style);
@@ -1505,18 +1492,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // Uses _groupRepo.sendSyncPacket so all transport paths (NAN, unicast,
       // broadcast) are tried automatically.
       _heartbeatSendTimer?.cancel();
-      // With careful mode on the heartbeat repeats every 5 s, so the host
-      // learns it quickly and keeps it; otherwise one in four is sent.
-      var heartbeatTick = 0;
-      _heartbeatSendTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _heartbeatSendTimer = Timer.periodic(const Duration(seconds: 20), (_) {
         if (_allowedHostAddress == null) return; // not connected yet
-        heartbeatTick++;
-        if (!_carefulLocal && heartbeatTick % 4 != 0) return;
         _groupRepo.sendSyncPacket(
-          BinaryPacket(
-            type: PacketType.heartbeat,
-            payload: CarefulSignal.encode(careful: _carefulLocal),
-          ),
+          BinaryPacket(type: PacketType.heartbeat, payload: Uint8List(0)),
         );
       });
       // Client: also monitor for host heartbeat timeout.
@@ -3512,8 +3491,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     SchedulerBinding.instance.removeTimingsCallback(_onFramePerfTimings);
     _renderTicker.dispose();
     _heartbeatSendTimer?.cancel();
-    _carefulBannerTimer?.cancel();
-    unawaited(_carefulSub?.cancel());
     _heartbeatTimeoutTimer?.cancel();
     _timeSyncPingTimer?.cancel();
     _gridDiagTimer?.cancel();
@@ -4446,11 +4423,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
     } else if (packet.type == PacketType.heartbeat) {
       _resetHeartbeatTimeout();
-      // The host's heartbeat carries one flag: careful mode is on in this
-      // show. An older host sends an empty payload, which reads as off.
-      if (widget.role == VisualizerRole.client) {
-        _onCarefulSession(CarefulSignal.decode(packet.payload));
-      }
     } else if (packet.type == PacketType.timeSyncPong &&
         widget.role == VisualizerRole.client) {
       // ts2: stamp t3 immediately — every ms of handler delay would inflate
@@ -5404,40 +5376,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _effectCacheSchemaApplied = _kEffectCacheSchemaVersion;
   }
 
-  /// The show's careful flag changed (host: from the guests or itself; guest:
-  /// from the host's heartbeat). Applies at once and, when it newly applies to
-  /// a phone that did not ask for it, says so for a few seconds.
-  void _onCarefulSession(bool on) {
-    if (_isDisposed || !mounted || on == _carefulSession) return;
-    _carefulSession = on;
-    _applyCarefulMode();
-    if (on && !_carefulLocal) {
-      _carefulBannerTimer?.cancel();
-      setState(() => _carefulBannerVisible = true);
-      _carefulBannerTimer = Timer(const Duration(seconds: 8), () {
-        if (mounted) setState(() => _carefulBannerVisible = false);
-      });
-    }
-  }
-
-  /// Puts the limiter, the torch and the effect in line with [_careful].
-  void _applyCarefulMode() {
-    final on = _careful;
-    if (on == _carefulApplied) return;
-    _carefulApplied = on;
-    _safetySeam.carefulMode = on;
-    if (on) {
-      TorchService.off();
-      // Flash is not allowed: re-pick the current effect, which maps it away.
-      if (_currentStyle == EffectStyle.flash) {
-        _updateActiveEffect(_appState.settings.style);
-      }
-    } else if (_currentStyle != _appState.settings.style) {
-      // The show is no longer careful: give the picked effect back.
-      _updateActiveEffect(_appState.settings.style);
-    }
-  }
-
   void _updateActiveEffect(EffectStyle style) {
     // Careful mode: no Flash (screen dark + flashlight). Basic is the calmest
     // neighbour and rides the same limiter, now tightened.
@@ -6373,7 +6311,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                     ),
                   ),
                 ),
-              if (_carefulBannerVisible) const CarefulBanner(),
               Positioned.fill(
                 child: AudioStatusBanner(
                   status: _diagnoseAudioStatus(audioController.isUsingFallback),

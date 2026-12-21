@@ -27,7 +27,6 @@ import 'package:crowd/features/home/home_screen.dart';
 import 'package:crowd/features/home/widgets/hero_background.dart';
 import 'package:crowd/features/home/widgets/home_pages.dart';
 import 'package:crowd/features/settings/setup_screen.dart';
-import 'package:crowd/features/visualizer/careful_banner.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -132,12 +131,6 @@ final _screens = <String, _Builder>{
   'settings': () => const SettingsPage(),
   'about': () => const AboutPage(),
   'safety': () => const SafetyPage(),
-  // What a guest sees when the show turns careful: a tint of a show colour
-  // with the banner on top.
-  'careful_banner': () => const Scaffold(
-    backgroundColor: Color(0xFF1B6FA8),
-    body: Stack(children: [CarefulBanner()]),
-  ),
   'audio': () => const AudioPage(),
   'setup': () => const SetupScreen(),
   'event': () => const EventInfoScreen(directCode: 'K7Q2XM'),

@@ -915,14 +915,15 @@ class AppLocalizationsHr extends AppLocalizations {
       '* Nikada se ne šalje: zvuk, osobni podaci ili lokacija.';
 
   @override
-  String get safetyIntro => 'Crowd nikada ne treperi više od 3 puta u sekundi.';
+  String get safetyIntro =>
+      'Crowd je mobilna aplikacija koja glazbu uprizoruje promjenom boja i svjetla. Brze ili jake promjene svjetla mogu utjecati na ljude s fotosenzitivnom epilepsijom. Crowd ograničava koliko brzo se svjetlo može mijenjati prema smjernicama WCAG 2.2, ali to ne uklanja sav rizik.';
 
   @override
   String get carefulTitle => 'Oprezni način';
 
   @override
   String get carefulBody =>
-      'Bez efekta Flash i svjetiljke, a boje se mijenjaju sporije. Svi telefoni u showu također prelaze na njega, bez prikaza čiji je telefon to zatražio. Telefoni sa starijom verzijom aplikacije možda ga neće pratiti.';
+      'Boje se mijenjaju nježnije, bez naglih skokova, a efekt Flash i svjetiljka su isključeni. Vrijedi samo za ovaj telefon.';
 
   @override
   String get safetyNotSafe =>
@@ -931,8 +932,4 @@ class AppLocalizationsHr extends AppLocalizations {
   @override
   String get safetyUnwell =>
       'Ako se osjećaš loše, prestani koristiti aplikaciju i posjeti liječnika.';
-
-  @override
-  String get carefulBanner =>
-      'Oprezni način je uključen u ovom showu: bez Flasha, mirnije boje.';
 }

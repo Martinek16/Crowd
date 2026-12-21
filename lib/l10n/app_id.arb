@@ -294,10 +294,9 @@
   "settingsBetaPoint2": "Lampu lebih mulus di setiap ponsel",
   "settingsBetaPoint3": "Lebih sedikit error",
   "settingsBetaNever": "* Tidak pernah dikirim: suara, data pribadi, atau lokasi.",
-  "safetyIntro": "Crowd tidak pernah berkedip lebih dari 3 kali per detik.",
+  "safetyIntro": "Crowd adalah aplikasi seluler yang memeriahkan musik dengan warna dan cahaya yang berubah. Perubahan cahaya yang cepat atau terang dapat memengaruhi penderita epilepsi fotosensitif. Crowd membatasi seberapa cepat cahaya berubah sesuai pedoman WCAG 2.2, tetapi ini tidak menghilangkan semua risiko.",
   "carefulTitle": "Mode hati-hati",
-  "carefulBody": "Tanpa efek Flash dan senter, dan warna berubah lebih lambat. Semua ponsel dalam pertunjukan ikut beralih, tanpa menunjukkan ponsel siapa yang memintanya. Ponsel dengan versi aplikasi lama mungkin tidak mengikuti.",
+  "carefulBody": "Warna berubah lebih lembut, tanpa lompatan mendadak, dan efek Flash serta senter dimatikan. Hanya berlaku untuk ponsel ini.",
   "safetyNotSafe": "Ini mengurangi risiko tetapi tidak membuat pertunjukan aman jika kamu memiliki epilepsi fotosensitif.",
-  "safetyUnwell": "Jika kamu merasa tidak enak badan, berhenti memakai aplikasi dan temui dokter.",
-  "carefulBanner": "Mode hati-hati aktif di pertunjukan ini: tanpa Flash, warna lebih tenang."
+  "safetyUnwell": "Jika kamu merasa tidak enak badan, berhenti memakai aplikasi dan temui dokter."
 }

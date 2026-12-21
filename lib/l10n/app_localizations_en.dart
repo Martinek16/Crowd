@@ -912,14 +912,15 @@ class AppLocalizationsEn extends AppLocalizations {
       '* Never sent: sound, personal data or location.';
 
   @override
-  String get safetyIntro => 'Crowd never flashes more than 3 times a second.';
+  String get safetyIntro =>
+      'Crowd is a mobile app that stages music with changing colours and light. Fast or bright changes in light can affect people with photosensitive epilepsy. Crowd limits how fast the light can change, following the WCAG 2.2 guidelines, but this does not remove all risk.';
 
   @override
   String get carefulTitle => 'Careful mode';
 
   @override
   String get carefulBody =>
-      'No Flash effect or flashlight, and colours change more slowly. Every phone in the show switches to it too, without showing whose phone it was. Phones with an older app version may not follow.';
+      'Colours change more gently, with no sudden jumps, and the Flash effect and flashlight are off. It applies to this phone only.';
 
   @override
   String get safetyNotSafe =>
@@ -928,8 +929,4 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get safetyUnwell =>
       'If you feel unwell, stop using the app and see a doctor.';
-
-  @override
-  String get carefulBanner =>
-      'Careful mode is on in this show: no Flash, calmer colours.';
 }

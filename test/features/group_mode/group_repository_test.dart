@@ -248,50 +248,6 @@ void main() {
     );
   });
 
-  group('careful mode over heartbeats', () {
-    BinaryPacket beat({required bool careful}) => BinaryPacket(
-      type: PacketType.heartbeat,
-      payload: careful ? Uint8List.fromList([1]) : Uint8List(0),
-    );
-
-    test('a guest flag makes the show careful; unflagging clears it', () async {
-      await host();
-      nan.deliverMessage('peerA', _join());
-      final seen = <bool>[];
-      final sub = repo.carefulSessionStream.listen(seen.add);
-
-      expect(repo.carefulSession, isFalse);
-      nan.deliverMessage('peerA', beat(careful: true));
-      expect(repo.carefulSession, isTrue);
-      nan.deliverMessage('peerA', beat(careful: false));
-      expect(repo.carefulSession, isFalse);
-      await Future<void>.delayed(Duration.zero);
-      expect(seen, [true, false]);
-      await sub.cancel();
-    });
-
-    test('a source that never joined cannot switch the show', () async {
-      await host();
-      nan.deliverMessage('stranger', beat(careful: true));
-      expect(repo.carefulSession, isFalse);
-    });
-
-    test('the host own switch counts and drops with it', () async {
-      await host();
-      repo.setLocalCareful(true);
-      expect(repo.carefulSession, isTrue);
-      repo.setLocalCareful(false);
-      expect(repo.carefulSession, isFalse);
-    });
-
-    test('an older app heartbeat (empty payload) never sets it', () async {
-      await host();
-      nan.deliverMessage('peerA', _join());
-      nan.deliverMessage('peerA', beat(careful: false));
-      expect(repo.carefulSession, isFalse);
-    });
-  });
-
   group('eventCode is required', () {
     test(
       'a join without eventCode is rejected, no ACK, count unchanged',

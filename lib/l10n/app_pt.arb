@@ -294,10 +294,9 @@
   "settingsBetaPoint2": "Luzes mais fluidas em cada telemóvel",
   "settingsBetaPoint3": "Menos falhas",
   "settingsBetaNever": "* Nunca é enviado: som, dados pessoais ou localização.",
-  "safetyIntro": "O Crowd nunca pisca mais de 3 vezes por segundo.",
+  "safetyIntro": "O Crowd é uma app móvel que encena a música com cores e luz em mudança. Mudanças de luz rápidas ou intensas podem afetar pessoas com epilepsia fotossensível. O Crowd limita a rapidez com que a luz pode mudar, segundo as diretrizes WCAG 2.2, mas isso não elimina todo o risco.",
   "carefulTitle": "Modo cuidadoso",
-  "carefulBody": "Sem efeito Flash nem lanterna, e as cores mudam mais devagar. Todos os telemóveis do show também mudam para este modo, sem mostrar de quem foi. Telemóveis com uma versão antiga da app podem não o seguir.",
+  "carefulBody": "As cores mudam com mais suavidade, sem saltos bruscos, e o efeito Flash e a lanterna ficam desligados. Aplica-se só a este telemóvel.",
   "safetyNotSafe": "Reduz o risco, mas não torna um show seguro se tiveres epilepsia fotossensível.",
-  "safetyUnwell": "Se te sentires mal, pára de usar a app e consulta um médico.",
-  "carefulBanner": "O modo cuidadoso está ativo neste show: sem Flash, cores mais calmas."
+  "safetyUnwell": "Se te sentires mal, pára de usar a app e consulta um médico."
 }

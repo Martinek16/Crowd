@@ -920,14 +920,15 @@ class AppLocalizationsPt extends AppLocalizations {
       '* Nunca é enviado: som, dados pessoais ou localização.';
 
   @override
-  String get safetyIntro => 'O Crowd nunca pisca mais de 3 vezes por segundo.';
+  String get safetyIntro =>
+      'O Crowd é uma app móvel que encena a música com cores e luz em mudança. Mudanças de luz rápidas ou intensas podem afetar pessoas com epilepsia fotossensível. O Crowd limita a rapidez com que a luz pode mudar, segundo as diretrizes WCAG 2.2, mas isso não elimina todo o risco.';
 
   @override
   String get carefulTitle => 'Modo cuidadoso';
 
   @override
   String get carefulBody =>
-      'Sem efeito Flash nem lanterna, e as cores mudam mais devagar. Todos os telemóveis do show também mudam para este modo, sem mostrar de quem foi. Telemóveis com uma versão antiga da app podem não o seguir.';
+      'As cores mudam com mais suavidade, sem saltos bruscos, e o efeito Flash e a lanterna ficam desligados. Aplica-se só a este telemóvel.';
 
   @override
   String get safetyNotSafe =>
@@ -936,8 +937,4 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get safetyUnwell =>
       'Se te sentires mal, pára de usar a app e consulta um médico.';
-
-  @override
-  String get carefulBanner =>
-      'O modo cuidadoso está ativo neste show: sem Flash, cores mais calmas.';
 }

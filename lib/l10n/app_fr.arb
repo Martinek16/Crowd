@@ -294,10 +294,9 @@
   "settingsBetaPoint2": "Lumières plus fluides sur chaque téléphone",
   "settingsBetaPoint3": "Moins de plantages",
   "settingsBetaNever": "* Jamais envoyé : son, données personnelles ni position.",
-  "safetyIntro": "Crowd ne clignote jamais plus de 3 fois par seconde.",
+  "safetyIntro": "Crowd est une application mobile qui met en scène la musique avec des couleurs et une lumière changeantes. Des changements de lumière rapides ou intenses peuvent affecter les personnes atteintes d’épilepsie photosensible. Crowd limite la vitesse des changements de lumière selon les règles WCAG 2.2, mais cela n’élimine pas tout risque.",
   "carefulTitle": "Mode prudent",
-  "carefulBody": "Pas d’effet Flash ni de lampe torche, et les couleurs changent plus lentement. Tous les téléphones du show passent aussi en mode prudent, sans montrer de quel téléphone cela vient. Les téléphones avec une ancienne version de l’app peuvent ne pas le suivre.",
+  "carefulBody": "Les couleurs changent plus doucement, sans sauts brusques, et l’effet Flash et la lampe torche sont désactivés. Ne s’applique qu’à ce téléphone.",
   "safetyNotSafe": "Cela réduit le risque mais ne rend pas un show sûr si vous avez une épilepsie photosensible.",
-  "safetyUnwell": "Si vous vous sentez mal, arrêtez l’app et consultez un médecin.",
-  "carefulBanner": "Le mode prudent est actif dans ce show : pas de Flash, couleurs plus calmes."
+  "safetyUnwell": "Si vous vous sentez mal, arrêtez l’app et consultez un médecin."
 }

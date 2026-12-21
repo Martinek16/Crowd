@@ -19,7 +19,6 @@ import '../../platform/channels/ble_channel.dart';
 import '../../domain/models/wifi_aware_state.dart';
 import 'discovered_room.dart';
 import 'group_session.dart';
-import 'careful_signal.dart';
 import 'guest_roster.dart';
 import 'join_ack_codec.dart';
 import 'room_status.dart';
@@ -134,41 +133,6 @@ class GroupRepository {
   // they are low-rate and must not be quartered.
   static const int _unicastRotateThreshold = 12;
   int _unicastRotation = 0;
-
-  // Careful mode (epilepsy switch). The host collects which guests have it on
-  // and tells everyone only that the show is careful, never who asked.
-  final CarefulAggregator _carefulGuests = CarefulAggregator();
-  final StreamController<bool> _carefulSessionController =
-      StreamController<bool>.broadcast();
-  bool _localCareful = false;
-  bool _lastCarefulSession = false;
-
-  /// This phone's own careful-mode switch (host or guest).
-  void setLocalCareful(bool on) {
-    _localCareful = on;
-    _refreshCarefulSession();
-  }
-
-  /// Host: careful mode is on here or on any guest that flagged it recently.
-  bool get carefulSession =>
-      _localCareful || _carefulGuests.anyActive(_nowMs());
-
-  /// Host: emits when [carefulSession] changes.
-  Stream<bool> get carefulSessionStream => _carefulSessionController.stream;
-
-  void _refreshCarefulSession() {
-    if (_hostSession == null) return;
-    final now = carefulSession;
-    if (now == _lastCarefulSession) return;
-    _lastCarefulSession = now;
-    _carefulSessionController.add(now);
-  }
-
-  /// Host heartbeat payload: the careful flag, nothing else.
-  Uint8List _hostHeartbeatPayload() {
-    _refreshCarefulSession();
-    return CarefulSignal.encode(careful: carefulSession);
-  }
 
   // Member count stream — emits whenever memberCount changes
   final StreamController<int> _memberCountController =
@@ -719,8 +683,6 @@ class GroupRepository {
     _showStarted = session.liveOnStart;
     _currentPhase = session.liveOnStart ? 1 : 0;
     _roster.reset();
-    _carefulGuests.clear();
-    _lastCarefulSession = false;
     _memberCountController.add(memberCount);
 
     if (_transport.isRunning) await _transport.stop();
@@ -771,10 +733,7 @@ class GroupRepository {
     _hostHeartbeatTimer?.cancel();
     _hostHeartbeatTimer = Timer.periodic(_hostHeartbeatInterval, (_) {
       sendSyncPacket(
-        BinaryPacket(
-          type: PacketType.heartbeat,
-          payload: _hostHeartbeatPayload(),
-        ),
+        BinaryPacket(type: PacketType.heartbeat, payload: Uint8List(0)),
       );
     });
 
@@ -1532,14 +1491,6 @@ class GroupRepository {
       // Client is alive — refresh last-seen. A guest pruned during a radio
       // gap is taken back here: it already joined this session.
       final source = _sourceOf(packet);
-      if (source != null && _roster.isAccepted(source)) {
-        _carefulGuests.report(
-          source,
-          CarefulSignal.decode(packet.payload),
-          _nowMs(),
-        );
-        _refreshCarefulSession();
-      }
       if (source != null &&
           _roster.heartbeat(
             source,
@@ -1886,7 +1837,6 @@ class GroupRepository {
     final stale = _roster.prune(_nowMs());
     if (stale.isEmpty) return;
     for (final source in stale) {
-      _carefulGuests.remove(source);
       // Source string matches both IP addresses and NAN peer IDs.
       _clientAddresses.removeWhere((a) => a.address == source);
       if (_nanJoinedPeerIds.remove(source) && _nanDataPath) {
@@ -2234,10 +2184,7 @@ class GroupRepository {
     });
     _hostHeartbeatTimer ??= Timer.periodic(_hostHeartbeatInterval, (_) {
       sendSyncPacket(
-        BinaryPacket(
-          type: PacketType.heartbeat,
-          payload: _hostHeartbeatPayload(),
-        ),
+        BinaryPacket(type: PacketType.heartbeat, payload: Uint8List(0)),
       );
     });
     AppLogger.d('GroupRepo', 'Host UDP transport restarted after resume');
@@ -2417,7 +2364,6 @@ class GroupRepository {
     _discoveryController.close();
     _mergedController.close();
     _memberCountController.close();
-    _carefulSessionController.close();
     _pendingApprovalController.close();
     _hotspotJoinPendingController.close();
     _hotspotCredentialsController.close();

@@ -927,14 +927,15 @@ class AppLocalizationsDe extends AppLocalizations {
       '* Nie gesendet: Ton, persönliche Daten oder Standort.';
 
   @override
-  String get safetyIntro => 'Crowd blinkt nie öfter als 3-mal pro Sekunde.';
+  String get safetyIntro =>
+      'Crowd ist eine mobile App, die Musik mit wechselnden Farben und Licht inszeniert. Schnelle oder helle Lichtwechsel können Menschen mit photosensibler Epilepsie beeinträchtigen. Crowd begrenzt, wie schnell sich das Licht ändern kann (nach den WCAG-2.2-Richtlinien), beseitigt aber nicht jedes Risiko.';
 
   @override
   String get carefulTitle => 'Vorsichtsmodus';
 
   @override
   String get carefulBody =>
-      'Kein Flash-Effekt und keine Taschenlampe, Farben wechseln langsamer. Alle Handys in der Show schalten ebenfalls um, ohne zu zeigen, wessen Handy es war. Handys mit älterer App-Version folgen eventuell nicht.';
+      'Farben wechseln sanfter, ohne plötzliche Sprünge, und der Flash-Effekt sowie die Taschenlampe sind aus. Gilt nur für dieses Handy.';
 
   @override
   String get safetyNotSafe =>
@@ -943,8 +944,4 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get safetyUnwell =>
       'Wenn dir unwohl ist, beende die App und suche ärztlichen Rat.';
-
-  @override
-  String get carefulBanner =>
-      'Vorsichtsmodus ist in dieser Show aktiv: kein Flash, ruhigere Farben.';
 }

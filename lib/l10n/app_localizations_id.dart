@@ -921,14 +921,14 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get safetyIntro =>
-      'Crowd tidak pernah berkedip lebih dari 3 kali per detik.';
+      'Crowd adalah aplikasi seluler yang memeriahkan musik dengan warna dan cahaya yang berubah. Perubahan cahaya yang cepat atau terang dapat memengaruhi penderita epilepsi fotosensitif. Crowd membatasi seberapa cepat cahaya berubah sesuai pedoman WCAG 2.2, tetapi ini tidak menghilangkan semua risiko.';
 
   @override
   String get carefulTitle => 'Mode hati-hati';
 
   @override
   String get carefulBody =>
-      'Tanpa efek Flash dan senter, dan warna berubah lebih lambat. Semua ponsel dalam pertunjukan ikut beralih, tanpa menunjukkan ponsel siapa yang memintanya. Ponsel dengan versi aplikasi lama mungkin tidak mengikuti.';
+      'Warna berubah lebih lembut, tanpa lompatan mendadak, dan efek Flash serta senter dimatikan. Hanya berlaku untuk ponsel ini.';
 
   @override
   String get safetyNotSafe =>
@@ -937,8 +937,4 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get safetyUnwell =>
       'Jika kamu merasa tidak enak badan, berhenti memakai aplikasi dan temui dokter.';
-
-  @override
-  String get carefulBanner =>
-      'Mode hati-hati aktif di pertunjukan ini: tanpa Flash, warna lebih tenang.';
 }

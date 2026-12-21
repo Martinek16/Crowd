@@ -1753,7 +1753,7 @@ abstract class AppLocalizations {
   /// No description provided for @safetyIntro.
   ///
   /// In en, this message translates to:
-  /// **'Crowd never flashes more than 3 times a second.'**
+  /// **'Crowd is a mobile app that stages music with changing colours and light. Fast or bright changes in light can affect people with photosensitive epilepsy. Crowd limits how fast the light can change, following the WCAG 2.2 guidelines, but this does not remove all risk.'**
   String get safetyIntro;
 
   /// No description provided for @carefulTitle.
@@ -1765,7 +1765,7 @@ abstract class AppLocalizations {
   /// No description provided for @carefulBody.
   ///
   /// In en, this message translates to:
-  /// **'No Flash effect or flashlight, and colours change more slowly. Every phone in the show switches to it too, without showing whose phone it was. Phones with an older app version may not follow.'**
+  /// **'Colours change more gently, with no sudden jumps, and the Flash effect and flashlight are off. It applies to this phone only.'**
   String get carefulBody;
 
   /// No description provided for @safetyNotSafe.
@@ -1779,12 +1779,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'If you feel unwell, stop using the app and see a doctor.'**
   String get safetyUnwell;
-
-  /// No description provided for @carefulBanner.
-  ///
-  /// In en, this message translates to:
-  /// **'Careful mode is on in this show: no Flash, calmer colours.'**
-  String get carefulBanner;
 }
 
 class _AppLocalizationsDelegate
