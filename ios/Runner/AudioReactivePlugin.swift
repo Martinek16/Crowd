@@ -322,6 +322,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             // built-in mic from a headset/BT route in the far-field A/B.
             let port = AVAudioSession.sharedInstance().currentRoute.inputs.first
             result(port?.portType.rawValue ?? "unknown")
+        case "calibrateLatency":
+            runLatencyCalibration(result: result)
         default:
             result(FlutterMethodNotImplemented)
         }
@@ -1364,6 +1366,204 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         DispatchQueue.main.async {
             self.eventSink?(event)
         }
+    }
+
+    /// iOS loopback latency self-calibration matching Android's `calibrateLatency`
+    /// contract (lib/audio/latency_calibration.dart): plays 12 jittered 2 kHz
+    /// bursts through the built-in speaker and timestamps mic onsets on a
+    /// background queue.
+    private func runLatencyCalibration(result: @escaping FlutterResult) {
+        if isRunning {
+            result(["ok": false, "error": "BUSY"])
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let reply: [String: Any] = self.performLatencyCalibrationSync()
+            DispatchQueue.main.async {
+                result(reply)
+            }
+        }
+    }
+
+    private func performLatencyCalibrationSync() -> [String: Any] {
+        let session = AVAudioSession.sharedInstance()
+        if session.isOtherAudioPlaying {
+            return ["ok": false, "error": "music_playing"]
+        }
+        do {
+            try session.setCategory(
+                .playAndRecord,
+                mode: .measurement,
+                options: [.defaultToSpeaker]
+            )
+            try session.setPreferredIOBufferDuration(0.005)
+            try session.setActive(true)
+        } catch {
+            return ["ok": false, "error": "mic_init"]
+        }
+        defer {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        }
+
+        if let outPort = session.currentRoute.outputs.first {
+            switch outPort.portType {
+            case .headphones, .bluetoothA2DP, .bluetoothHFP, .bluetoothLE, .usbAudio:
+                return ["ok": false, "error": "route_\(outPort.portType.rawValue)"]
+            default:
+                break
+            }
+        }
+        if session.outputVolume < 0.05 {
+            return ["ok": false, "error": "volume_locked"]
+        }
+
+        let engine = AVAudioEngine()
+        let player = AVAudioPlayerNode()
+        engine.attach(player)
+
+        let inputNode = engine.inputNode
+        let inputFormat = inputNode.outputFormat(forBus: 0)
+        let sampleRate = inputFormat.sampleRate
+        guard sampleRate >= 8000,
+              let playFormat = AVAudioFormat(
+                  standardFormatWithSampleRate: sampleRate,
+                  channels: 1
+              ) else {
+            return ["ok": false, "error": "mic_rate"]
+        }
+        engine.connect(player, to: engine.mainMixerNode, format: playFormat)
+
+        // Build one 8 ms raised-cosine 2 kHz tone burst.
+        let burstFrames = AVAudioFrameCount(max(64, Int(sampleRate * 0.008)))
+        guard let burstBuf = AVAudioPCMBuffer(
+            pcmFormat: playFormat,
+            frameCapacity: burstFrames
+        ) else {
+            return ["ok": false, "error": "mic_init"]
+        }
+        burstBuf.frameLength = burstFrames
+        if let ch = burstBuf.floatChannelData?[0] {
+            let n = Int(burstFrames)
+            for i in 0 ..< n {
+                let win = 0.5 * (1.0 - cos(2.0 * Double.pi * Double(i) / Double(max(1, n - 1))))
+                let tone = sin(2.0 * Double.pi * 2000.0 * Double(i) / sampleRate)
+                ch[i] = Float(0.75 * win * tone)
+            }
+        }
+
+        let lock = NSLock()
+        var warmupSumSq = 0.0
+        var warmupCount = 0
+        var warmupPeak: Float = 0.0
+        var warmupDone = false
+        var onsetMs = [Double]()
+        var lastOnsetMs = -1e9
+        var detectThresh: Float = 0.02
+
+        inputNode.installTap(onBus: 0, bufferSize: 512, format: inputFormat) { buffer, _ in
+            guard let ch = buffer.floatChannelData?[0] else { return }
+            let n = Int(buffer.frameLength)
+            if n <= 0 { return }
+            let nowMs = CFAbsoluteTimeGetCurrent() * 1000.0
+            let bufDurMs = Double(n) * 1000.0 / sampleRate
+            let bufStartMs = nowMs - bufDurMs
+
+            lock.lock()
+            let isWarmup = !warmupDone
+            let thresh = detectThresh
+            lock.unlock()
+
+            if isWarmup {
+                var sumSq = 0.0
+                var pk: Float = 0.0
+                for i in 0 ..< n {
+                    let s = ch[i]
+                    let a = abs(s)
+                    if a > pk { pk = a }
+                    sumSq += Double(s * s)
+                }
+                lock.lock()
+                warmupSumSq += sumSq
+                warmupCount += n
+                if pk > warmupPeak { warmupPeak = pk }
+                lock.unlock()
+                return
+            }
+
+            // Detect sharp rising edge of each speaker burst (220 ms refractory).
+            for i in 0 ..< n {
+                if abs(ch[i]) >= thresh {
+                    let hitMs = bufStartMs + Double(i) * 1000.0 / sampleRate
+                    lock.lock()
+                    if hitMs - lastOnsetMs >= 220.0 {
+                        lastOnsetMs = hitMs
+                        onsetMs.append(hitMs)
+                    }
+                    lock.unlock()
+                    break
+                }
+            }
+        }
+
+        do {
+            try engine.start()
+            player.play()
+        } catch {
+            inputNode.removeTap(onBus: 0)
+            return ["ok": false, "error": "mic_start"]
+        }
+
+        defer {
+            player.stop()
+            inputNode.removeTap(onBus: 0)
+            engine.stop()
+        }
+
+        // 400 ms ambient room-noise warmup.
+        Thread.sleep(forTimeInterval: 0.40)
+
+        lock.lock()
+        let rms = warmupCount > 0 ? sqrt(warmupSumSq / Double(warmupCount)) : 1e-6
+        let noiseDbfs = 20.0 * log10(max(rms, 1e-6))
+        detectThresh = max(warmupPeak * 4.5, 0.015)
+        warmupDone = true
+        lock.unlock()
+
+        if noiseDbfs > -24.0 {
+            return [
+                "ok": false,
+                "error": "room_loud",
+                "noiseDbfs": noiseDbfs,
+            ]
+        }
+
+        // Play 12 jittered bursts (400..520 ms spacing -> never aliases 370 ms window).
+        let spacingsMs: [Double] = [420, 470, 410, 500, 440, 490, 415, 465, 510, 430, 480, 450]
+        var clickDacMs = [Double]()
+        let outLatMs = session.outputLatency * 1000.0
+        for gap in spacingsMs {
+            let tPlayMs = CFAbsoluteTimeGetCurrent() * 1000.0 + outLatMs
+            player.scheduleBuffer(burstBuf, at: nil, options: [], completionHandler: nil)
+            clickDacMs.append(tPlayMs)
+            Thread.sleep(forTimeInterval: gap / 1000.0)
+        }
+        // Tail wait so the final click's arrival is captured.
+        Thread.sleep(forTimeInterval: 0.35)
+
+        lock.lock()
+        let capturedOnsets = onsetMs
+        lock.unlock()
+
+        return [
+            "ok": true,
+            "clickDacMs": clickDacMs,
+            "onsetMs": capturedOnsets,
+            "played": clickDacMs.count,
+            "detected": capturedOnsets.count,
+            "halLatencyMs": session.inputLatency * 1000.0,
+            "noiseDbfs": noiseDbfs,
+            "format": "float32",
+        ]
     }
 }
 

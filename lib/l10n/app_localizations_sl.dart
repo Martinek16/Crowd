@@ -845,7 +845,7 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'Za čist zaslon potegni z desnega vrha in tapni Ne moti.';
+      'Namig: vklopi Ne moti ali letalski način, da obvestila ne motijo šova.';
 
   @override
   String get preJoinCta => 'Pridruži se šovu';

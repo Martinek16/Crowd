@@ -308,8 +308,8 @@ void main() {
         expect(find.text('Solo'), findsNothing);
         expect(find.text('Share with Crowd'), findsNothing);
         expect(find.text('Group show'), findsOneWidget);
-        // Solo by default -> bottom QR button hidden until Group show is ON.
-        expect(find.byIcon(Icons.qr_code_rounded), findsNothing);
+        // Bottom 1/3 QR button is always visible (private rooms join via QR).
+        expect(find.byIcon(Icons.qr_code_rounded), findsOneWidget);
         expect(ensureNanBleCalls, greaterThanOrEqualTo(1));
         expect(ctrl.startHostingCalls, greaterThanOrEqualTo(1));
 

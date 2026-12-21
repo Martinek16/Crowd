@@ -852,7 +852,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'For a clean screen, swipe from top-right and tap Do Not Disturb.';
+      'Suggerimento: attiva Non disturbare o la modalità aereo per evitare notifiche durante lo show.';
 
   @override
   String get preJoinCta => 'Join show';

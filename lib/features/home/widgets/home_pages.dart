@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show LicenseRegistry, kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../../audio/latency_calibration.dart';
@@ -14,6 +15,7 @@ import '../../../common/crowd_pressable.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../../core/analytics.dart';
 import '../../../core/app_info.dart';
+import '../../../core/device/device_checker.dart';
 import '../../../core/device_param_store.dart';
 import '../../../core/dsp_params.dart';
 import '../../../core/logger.dart';
@@ -1101,6 +1103,11 @@ class _AudioPageState extends State<AudioPage> {
   /// into the generic "measurement failed" sentence.
   String? _sweepReport;
 
+  /// Device & audio profile loaded from local cache for the Advanced section.
+  String _deviceModel = '';
+  double _refreshHz = 60.0;
+  String _deviceGrade = '';
+
   @override
   void initState() {
     super.initState();
@@ -1110,6 +1117,9 @@ class _AudioPageState extends State<AudioPage> {
   Future<void> _load() async {
     final stats = await DeviceParamStore.loadStats();
     final saved = await LatencyCalibrationStore.loadSummary();
+    final profile = await DeviceChecker.loadCachedProfile();
+    final prefs = await SharedPreferences.getInstance();
+    final rawModel = (prefs.getString('device_model') ?? '').trim();
     if (!mounted) return;
     setState(() {
       _calSaved = saved;
@@ -1119,6 +1129,11 @@ class _AudioPageState extends State<AudioPage> {
       _learnedSessions = (stats['session_count'] as int?) ?? 0;
       final score = stats['learn_score'];
       _lockScore = score is num && score.isFinite ? score.toDouble() : -1;
+      _deviceModel = rawModel.isNotEmpty && rawModel != 'unknown'
+          ? rawModel
+          : '';
+      _refreshHz = profile.maxRefreshRate;
+      _deviceGrade = profile.grade.name;
     });
   }
 
@@ -1230,7 +1245,7 @@ class _AudioPageState extends State<AudioPage> {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
     final supportsCalibration =
-        widget.supportsCalibration ?? Platform.isAndroid;
+        widget.supportsCalibration ?? (Platform.isAndroid || Platform.isIOS);
     final expanded =
         CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
     final compact = CrowdTokens.sizeClassOf(context) == CrowdSizeClass.compact;
@@ -1313,7 +1328,7 @@ class _AudioPageState extends State<AudioPage> {
     final saved = _calSaved;
     final score = _lockScore;
     final supportsCalibration =
-        widget.supportsCalibration ?? Platform.isAndroid;
+        widget.supportsCalibration ?? (Platform.isAndroid || Platform.isIOS);
     return [
       (
         icon: Icons.flare_rounded,
@@ -1507,7 +1522,41 @@ class _AudioPageState extends State<AudioPage> {
   /// one-off diagnostic and whatever it last reported. No actions of its own —
   /// both buttons live at the bottom of the page, where a button is looked for.
   List<Widget> _advancedBody(AppLocalizations l10n) {
-    return [..._detailBody(l10n), ..._tweakBody(l10n), ..._sweepBody(l10n)];
+    return [
+      ..._detailBody(l10n),
+      ..._deviceBody(l10n),
+      ..._tweakBody(l10n),
+      ..._sweepBody(l10n),
+    ];
+  }
+
+  /// Compact one-line device & audio profile summary inside Advanced:
+  /// model/OS, capture rate (48 kHz) and display refresh rate (60/120 Hz).
+  List<Widget> _deviceBody(AppLocalizations l10n) {
+    final t = CrowdTokens.of(context);
+    final osName = Platform.isIOS
+        ? 'iOS'
+        : Platform.isAndroid
+        ? 'Android'
+        : Platform.operatingSystem;
+    final summary = <String>[
+      if (_deviceModel.isNotEmpty) _deviceModel,
+      osName,
+      '48 kHz',
+      '${_refreshHz.round()} Hz',
+      if (_deviceGrade.isNotEmpty) _deviceGrade,
+    ].join(' · ');
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: CrowdTokens.s4),
+        child: Text(
+          summary,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+        ),
+      ),
+    ];
   }
 
   /// Which settings the learning moved, with the value it settled on. The count
@@ -1547,7 +1596,7 @@ class _AudioPageState extends State<AudioPage> {
                     const SizedBox(width: CrowdTokens.s8),
                     Flexible(
                       child: Text(
-                        _fmt(_learnedTweaks[k]!),
+                        _fmtTweak(k, _learnedTweaks[k]!),
                         textAlign: TextAlign.end,
                         style: value,
                       ),
@@ -1565,6 +1614,14 @@ class _AudioPageState extends State<AudioPage> {
   /// Short enough to fit the row: no trailing zeros, at most three decimals.
   static String _fmt(double v) =>
       v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(3);
+
+  /// Shows the learned value next to its default (`48 ← 30`) so it is clear
+  /// what Crowd adjusted for this phone.
+  static String _fmtTweak(String key, double val) {
+    final p = DspParams.byKey(key);
+    if (p == null) return _fmt(val);
+    return '${_fmt(val)} (${_fmt(p.defaultValue)})';
+  }
 
   /// The §17.1 sweep. Debug builds only, hence the unlocalised label, and it
   /// stays behind "Advanced": it takes minutes and answers a question no user
