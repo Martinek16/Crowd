@@ -378,7 +378,7 @@ class OptionTile extends StatelessWidget {
 }
 
 /// The 2×2 events block: one photo per slide, turning on its own every seven
-/// seconds; a swipe or a tap turns it sooner. Photos only, so screen readers
+/// seconds; a swipe turns it sooner (a tap does nothing). Photos only, so screen readers
 /// skip it.
 class HomeEventCarousel extends StatefulWidget {
   const HomeEventCarousel({
@@ -440,7 +440,8 @@ class _HomeEventCarouselState extends State<HomeEventCarousel> {
       color: widget.palette.surface,
       height: widget.height,
       semanticLabel: '',
-      onTap: _next,
+      // Swipe only: a tap does nothing, with no haptic and no press shrink.
+      onTap: null,
       child: PageView.builder(
         controller: _pages,
         onPageChanged: (page) {
@@ -481,16 +482,23 @@ class QrTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CrowdTile(
-    color: palette.raised,
+    // Greyed a touch towards the ink, as the Start card is by its print.
+    color: Color.lerp(palette.secondary, HomePalette.ink, 0.12)!,
+    // The same light print as the Start card, so the two read as one family.
+    background: HomePrint(
+      photo: HeroBackground.photos[2],
+      alignment: const Alignment(0, 0.2),
+      opacity: 1,
+    ),
     height: height,
     padding: EdgeInsets.all(height * 0.165),
     semanticLabel: label,
     onTap: onTap,
-    child: const FittedBox(
+    child: FittedBox(
       child: Icon(
         Icons.qr_code_scanner_rounded,
         size: 40,
-        color: HomePalette.ink,
+        color: palette.onSecondary,
       ),
     ),
   );

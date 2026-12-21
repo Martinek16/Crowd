@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+import '../../../common/models.dart';
+
 /// The hero's backdrop: one still concert photo per app launch that melts into
 /// the ground colour.
 ///
@@ -40,6 +42,27 @@ class HeroBackground extends StatefulWidget {
     AssetImage('assets/images/carousel/slide_2.jpg'),
     AssetImage('assets/images/carousel/slide_1.jpg'),
   ];
+
+  /// Which photos suit which palette: indexes into [photos], tried in turn from
+  /// one launch to the next. To add a photo, append it to [photos] and list its
+  /// index under the palettes it matches; a palette missing here gets
+  /// [_neutralPhotos].
+  static const Map<ColorPalette, List<int>> _photosByPalette = {
+    ColorPalette.nature: [2], // Ember: red room.
+    ColorPalette.coral: [2], // Crimson: red room.
+    ColorPalette.opulence: [1], // Amber + royal blue: blue room.
+    ColorPalette.tenderness: [0], // Cyan + magenta: icy light columns.
+  };
+
+  /// The coolest, least coloured photo: the least clash with a palette that has
+  /// no photo of its own yet (yellow/violet, lime/lavender, mint/berry, custom).
+  static const List<int> _neutralPhotos = [0];
+
+  /// The photo for [palette] on this launch ([launch] counts launches).
+  static int photoIndexFor(ColorPalette palette, int launch) {
+    final list = _photosByPalette[palette] ?? _neutralPhotos;
+    return list[launch.abs() % list.length];
+  }
 
   @override
   State<HeroBackground> createState() => _HeroBackgroundState();
@@ -82,6 +105,15 @@ class _HeroBackgroundState extends State<HeroBackground> {
                     fit: BoxFit.cover,
                     gaplessPlayback: true,
                     excludeFromSemantics: true,
+                    // Fades in over the ground, which is the launch screen's
+                    // dark: the hand-over from the static OS splash.
+                    frameBuilder: (context, child, frame, sync) =>
+                        AnimatedOpacity(
+                          opacity: frame == null ? 0 : 1,
+                          duration: const Duration(milliseconds: 350),
+                          curve: Curves.easeOut,
+                          child: child,
+                        ),
                     // The photo's blacks become the ground colour, so it sits in
                     // the palette instead of on top of it.
                     color: widget.color,

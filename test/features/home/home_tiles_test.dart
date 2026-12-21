@@ -180,7 +180,7 @@ void main() {
     expect(node.flagsCollection.isEnabled.toBoolOrNull(), isFalse);
   });
 
-  testWidgets('events block shows only a photo per slide and turns on tap', (
+  testWidgets('events block shows only a photo per slide, turns on swipe and ignores taps', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -195,8 +195,11 @@ void main() {
     );
     expect(find.byType(Text), findsNothing);
     expect(_photo(0), findsOneWidget);
+    await tester.tap(find.byType(HomeEventCarousel));
+    await tester.pumpAndSettle();
+    expect(_photo(0), findsOneWidget);
     for (final next in [1, 2, 0]) {
-      await tester.tap(find.byType(HomeEventCarousel));
+      await tester.drag(find.byType(HomeEventCarousel), const Offset(-200, 0));
       await tester.pumpAndSettle();
       expect(_photo(next), findsOneWidget);
     }

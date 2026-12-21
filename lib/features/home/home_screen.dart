@@ -43,6 +43,7 @@ import 'widgets/home_hero.dart';
 import 'widgets/home_icons.dart';
 import 'widgets/home_pages.dart';
 import 'widgets/home_palette.dart';
+import 'widgets/launch_overlay.dart';
 import 'widgets/home_tiles.dart';
 import 'widgets/nearby_page.dart';
 
@@ -75,7 +76,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   final _nearby = HomeNearbyController();
   final _scrollController = ScrollController();
   late final GroupController _groupController;
-  late final int _heroPhotoIndex;
+
+  /// Launch counter; the photo is the palette's own (see
+  /// [HeroBackground.photoIndexFor]).
+  late final int _heroLaunch;
+
+  /// Decided once: the launch screen shows on the first Home of the process.
+  final bool _showLaunch = !LaunchOverlay.shown;
   bool _discovering = false;
   bool _lastHasNetwork = true;
 
@@ -96,13 +103,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (_launchPhotoIndex == null) {
       final prefs = ref.read(sharedPreferencesProvider);
       final saved = prefs.getInt(_heroPhotoPrefKey);
-      final next = saved == null
-          ? 0
-          : (saved + 1) % HeroBackground.photos.length;
+      final next = saved == null ? 0 : (saved + 1) % 1000;
       _launchPhotoIndex = next;
       unawaited(prefs.setInt(_heroPhotoPrefKey, next));
     }
-    _heroPhotoIndex = _launchPhotoIndex!;
+    _heroLaunch = _launchPhotoIndex!;
     _groupController = ref.read(groupControllerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -646,7 +651,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     progress: progress(),
                     // As far as the Start card has travelled.
                     offset: progress() * (m.hero - band - m.expanded.topGap),
-                    photoIndex: _heroPhotoIndex,
+                    photoIndex: HeroBackground.photoIndexFor(
+                      settings.palette,
+                      _heroLaunch,
+                    ),
                   ),
                 ),
               ),
@@ -765,6 +773,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
               ),
             ),
+            if (_showLaunch)
+              Positioned.fill(child: LaunchOverlay(palette: palette)),
           ],
         ),
       ),
