@@ -468,7 +468,14 @@ class QrTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CrowdTile(
-    color: palette.secondary,
+    // Greyed a touch towards the ink, as the Start card is by its print.
+    color: Color.lerp(palette.secondary, HomePalette.ink, 0.12)!,
+    // The same light print as the Start card, so the two read as one family.
+    background: HomePrint(
+      photo: HeroBackground.photos[2],
+      alignment: const Alignment(0, 0.2),
+      opacity: 1,
+    ),
     height: height,
     padding: EdgeInsets.all(height * 0.165),
     semanticLabel: label,
