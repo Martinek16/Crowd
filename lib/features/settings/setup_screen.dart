@@ -1046,7 +1046,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             child: SubpageDivider(),
           ),
           _SettingRow(
-            label: l10n.groupPublicLabel,
+            label: l10n.settingsGroupMode,
             sub: _isPublic
                 ? l10n.groupPublicOnSub
                 : _tier == LinkTier.offline
@@ -1066,15 +1066,24 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           ),
           if (_invertRowEnabled) const SubpageDivider(),
           if (_invertRowEnabled)
-            _SettingRow(
-              label: l10n.groupInvertLabel,
-              sub: _invertHalf ? l10n.groupInvertOnSub : l10n.groupInvertOffSub,
-              trailing: CrowdToggle(
-                value: _invertHalf,
-                foreground: t.text,
-                knob: t.surface,
+            IgnorePointer(
+              ignoring: !_isPublic,
+              child: AnimatedOpacity(
+                duration: CrowdTokens.fast,
+                opacity: _isPublic ? 1.0 : 0.35,
+                child: _SettingRow(
+                  label: l10n.groupInvertLabel,
+                  sub: _invertHalf
+                      ? l10n.groupInvertOnSub
+                      : l10n.groupInvertOffSub,
+                  trailing: CrowdToggle(
+                    value: _invertHalf,
+                    foreground: t.text,
+                    knob: t.surface,
+                  ),
+                  onTap: () => _setInvertHalf(!_invertHalf),
+                ),
               ),
-              onTap: () => _setInvertHalf(!_invertHalf),
             ),
           if (_roomErrorText(l10n) case final roomErr?)
             Padding(
@@ -1349,11 +1358,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   }
 
   /// The height the subpage reserves for its pinned action, and therefore the
-  /// height this bar must declare for itself.
-  static const double _barHeight = 52;
+  /// height this bar must declare for itself (matches Home's 56 dp bar).
+  static const double _barHeight = 56;
 
-  /// The pinned action, and — while sharing is on — the way into the invite
-  /// sheet beside it.
+  /// The pinned action: full width (3/3) when solo; when group show is ON,
+  /// smoothly splits into 1/3 QR on the left + 2/3 Start on the right.
   Widget _bottomBar({required int joined, bool startDisabled = false}) {
     final l10n = AppLocalizations.of(context);
     final start = CrowdButton(
@@ -1365,31 +1374,23 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       onTap: startDisabled ? null : _start,
     );
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: _barHeight),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final slot = ((constraints.maxWidth - CrowdTokens.gap) / 5).clamp(
-            56.0,
-            96.0,
-          );
-          return IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: slot,
-                  child: _InviteButton(
-                    label: l10n.groupInvite,
-                    onTap: () => unawaited(_showInviteSheet()),
-                  ),
-                ),
-                const SizedBox(width: CrowdTokens.gap),
-                Expanded(child: start),
-              ],
+    return SizedBox(
+      height: _barHeight,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_isPublic) ...[
+            Expanded(
+              flex: 1,
+              child: _InviteButton(
+                label: l10n.groupInvite,
+                onTap: () => unawaited(_showInviteSheet()),
+              ),
             ),
-          );
-        },
+            const SizedBox(width: CrowdTokens.s12),
+          ],
+          Expanded(flex: 2, child: start),
+        ],
       ),
     );
   }

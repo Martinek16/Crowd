@@ -1,5 +1,4 @@
 import 'dart:math';
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:crowd/l10n/app_localizations.dart';
@@ -76,8 +75,8 @@ Gradient buildPaletteGradient(List<Color> colors) {
         colors[1],
       ],
       stops: const [0.0, 0.5, 0.5, 1.0],
-      begin: Alignment.centerLeft,
-      end: Alignment.centerRight,
+      begin: const Alignment(-1.0, -0.35),
+      end: const Alignment(1.0, 0.35),
     );
   }
   final c = colors.isNotEmpty ? colors.first : Colors.transparent;
@@ -108,49 +107,47 @@ class _PaletteCardState extends State<PaletteCard> {
           scale: targetScale,
           duration: CrowdTokens.fast,
           curve: CrowdTokens.standard,
-          child: Center(
-            child: AspectRatio(
-              aspectRatio: 1.0,
-              child: AnimatedContainer(
-                duration: CrowdTokens.medium,
-                curve: CrowdTokens.standard,
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: widget.isSelected
-                      ? Border.all(color: t.text, width: 2.0)
-                      : Border.all(color: Colors.transparent, width: 2.0),
-                ),
-                child: ClipOval(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (!widget.isCustom || widget.customSet)
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: buildPaletteGradient(widget.colors),
-                          ),
-                        )
-                      else
-                        ColoredBox(color: t.surface),
-                      if (widget.isCustom)
-                        widget.customSet
-                            ? const Center(
-                                child: _Badge(icon: Icons.edit_rounded),
-                              )
-                            : Semantics(
-                                label: l10n.paletteCustom,
-                                child: Center(
-                                  child: Icon(
-                                    Icons.add_rounded,
-                                    size: 22,
-                                    color: t.text,
-                                  ),
-                                ),
+          child: AnimatedContainer(
+            duration: CrowdTokens.medium,
+            curve: CrowdTokens.standard,
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(CrowdTokens.r12),
+              border: widget.isSelected
+                  ? Border.all(color: t.text, width: 2.0)
+                  : Border.all(color: Colors.transparent, width: 2.0),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(CrowdTokens.r12 - 3),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (!widget.isCustom || widget.customSet)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: buildPaletteGradient(widget.colors),
+                      ),
+                    )
+                  else
+                    ColoredBox(color: t.surface),
+                  if (widget.isCustom)
+                    widget.customSet
+                        ? const Positioned(
+                            right: 4,
+                            bottom: 4,
+                            child: _Badge(icon: Icons.edit_rounded),
+                          )
+                        : Semantics(
+                            label: l10n.paletteCustom,
+                            child: Center(
+                              child: Icon(
+                                Icons.add_rounded,
+                                size: 22,
+                                color: t.text,
                               ),
-                    ],
-                  ),
-                ),
+                            ),
+                          ),
+                ],
               ),
             ),
           ),
@@ -224,7 +221,11 @@ CustomPainter buildEffectPreviewPainter({
     EffectStyle.basic => BasicCutPainter(c1, c2, t),
     EffectStyle.pulse => _PulseRingsPainter(c1, c2, t),
     EffectStyle.flow => _FlowWavesPainter(c1, c2, t),
-    EffectStyle.flash => _FlashCornerPainter(tokens.heroBg, tokens.onHero, t),
+    EffectStyle.flash => _FlashCornerPainter(
+      Color.lerp(tokens.surface, c1, 0.22)!,
+      c2,
+      t,
+    ),
   };
 }
 
@@ -506,108 +507,42 @@ class BasicCutPainter extends CustomPainter {
 ///
 /// The three static discs this replaces were a target, not a pulse: nothing in
 /// the real effect sits still.
-/// Luminous shade of [color] for pulse highlights and rings.
-/// Locks hue and boosts value/saturation so highlights stay rich and punchy
-/// in the true palette color rather than washing out into white or pastel.
-Color _luminousShade(Color color, double factor) {
-  final hsv = HSVColor.fromColor(color);
-  final clampedFactor = factor.clamp(0.0, 1.0);
-  final newV = (hsv.value + (1.0 - hsv.value) * clampedFactor).clamp(0.0, 1.0);
-  final newS = (hsv.saturation * (1.0 + clampedFactor * 0.15)).clamp(0.0, 1.0);
-  return hsv.withValue(newV).withSaturation(newS).toColor();
-}
-
 class _PulseRingsPainter extends CustomPainter {
   const _PulseRingsPainter(this.c1, this.c2, this.t);
 
   final Color c1;
   final Color c2;
 
-  /// Loop position, 0…1. Three rings a loop, a third apart, each crossing the
-  /// whole frame over the whole loop — three on screen at once.
+  /// Loop position, 0…1. Two crisp rings per loop.
   final double t;
-
-  static const int _rings = 3;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // The bloom at the source: brightest as each ring is born, radiating outward into the ring.
-    final sinceSpawn = (t % (1 / _rings)) * _rings;
-    final bloom = (1 - sinceSpawn / 0.35).clamp(0.0, 1.0);
-
-    // The background is the palette's first colour, gently breathing on beat like PulseEffectV2.
-    final breathe = 0.06 * bloom;
-    final bgColor = breathe > 0.005 ? _luminousShade(c1, breathe * 2.5) : c1;
-    canvas.drawRect(Offset.zero & size, Paint()..color = bgColor);
+    // Crisp flat 2D concentric rings expanding from the centre on solid c1.
+    canvas.drawRect(Offset.zero & size, Paint()..color = c1);
 
     final centre = Offset(size.width / 2, size.height / 2);
-    final exit =
-        sqrt(size.width * size.width + size.height * size.height) / 2 * 1.12;
-    // Substantially widened so rings have real physical presence and glowing body
-    // matching the updated PulseEffectV2.
-    final band = size.shortestSide * 0.11;
+    final maxR = sqrt(size.width * size.width + size.height * size.height) / 2;
+    final strokeW = (size.shortestSide * 0.085).clamp(2.5, 6.0);
 
-    for (var i = 0; i < _rings; i++) {
-      final age = (t - i / _rings) % 1.0;
-      final progress = age;
-      // Ease-out, like a wavefront losing energy rather than a linear sweep.
-      final eased = 1 - pow(1 - progress, 2).toDouble();
-      final r = exit * (0.06 + eased * 0.94);
-      final fadeIn = (age / 0.06).clamp(0.0, 1.0);
-      final fadeOut = ((1.0 - progress) / 0.35).clamp(0.0, 1.0);
-      final alpha = (fadeIn * fadeOut * 0.95).clamp(0.0, 1.0);
-      if (alpha < 0.01) continue;
-
-      final half = band * (0.85 + progress * 0.50);
-      final coreHalf = half * 0.38;
-      final outer = r + half;
-
-      final innerStop = ((r - half) / outer).clamp(0.0, 1.0);
-      final coreInnerStop = ((r - coreHalf) / outer).clamp(0.0, 1.0);
-      final peakStop = (r / outer).clamp(0.0, 1.0);
-      final coreOuterStop = ((r + coreHalf) / outer).clamp(0.0, 1.0);
-
-      final peakColor = _luminousShade(c2, 0.70);
-      final shoulderAlpha = (alpha * 0.90).clamp(0.0, 1.0);
-
+    for (var i = 0; i < 2; i++) {
+      final age = (t - i * 0.5) % 1.0;
+      final r = maxR * (0.18 + age * 0.88);
+      final alpha = (1.0 - age * 0.55).clamp(0.25, 1.0);
       canvas.drawCircle(
         centre,
-        outer,
+        r,
         Paint()
-          ..shader = ui.Gradient.radial(
-            centre,
-            outer,
-            [
-              c2.withValues(alpha: 0.0),
-              c2.withValues(alpha: shoulderAlpha),
-              peakColor.withValues(alpha: alpha),
-              c2.withValues(alpha: shoulderAlpha),
-              c2.withValues(alpha: 0.0),
-            ],
-            [
-              innerStop,
-              coreInnerStop,
-              peakStop,
-              coreOuterStop,
-              1.0,
-            ],
-          ),
+          ..color = c2.withValues(alpha: alpha)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeW,
       );
     }
 
-    if (bloom > 0.01) {
-      final br = size.shortestSide * (0.08 + 0.14 * bloom);
-      final flashColor = _luminousShade(c2, bloom * 0.70);
-      canvas.drawCircle(
-        centre,
-        br,
-        Paint()
-          ..shader = ui.Gradient.radial(centre, br, [
-            flashColor.withValues(alpha: 0.95 * bloom),
-            c2.withValues(alpha: 0.0),
-          ]),
-      );
-    }
+    // Crisp centre beat dot.
+    final pulse = 1.0 - ((t * 2) % 1.0);
+    final dotR = size.shortestSide * (0.09 + 0.05 * pulse);
+    canvas.drawCircle(centre, dotR, Paint()..color = c2);
   }
 
   @override
@@ -629,55 +564,31 @@ class _FlowWavesPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Tinted deep c1/c2 base rather than harsh black.
-    final mid = Color.lerp(c1, c2, 0.5)!;
-    final deepBase = Color.lerp(CrowdTokens.dark.bg, mid, 0.28)!;
-    canvas.drawRect(Offset.zero & size, Paint()..color = deepBase);
+    // Crisp flat 2D layered wave ribbons alternating c1 and c2 (zero blur).
+    canvas.drawRect(Offset.zero & size, Paint()..color = c1);
 
-    // Ambient background wash softly breathing between colour A and B.
-    final tideBlend = (0.5 - 0.5 * cos(2.0 * pi * t)).clamp(0.0, 1.0);
-    final baseColor = Color.lerp(c1, c2, tideBlend)!;
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = baseColor.withValues(alpha: 0.30),
-    );
+    final w = size.width;
+    final h = size.height;
+    final phase = t * 2.0 * pi;
+    final amp = h * 0.11;
 
-    // Balanced 1:1 wave ribbons (A, B, A, B) gliding evenly down the preview.
-    final bandSpan = size.height * 0.44;
-    final totalTravel = size.height + bandSpan;
-
-    for (var i = 0; i < 4; i++) {
-      final bandProgress = (t + i / 4.0) % 1.0;
-      final centerY = bandProgress * totalTravel - (bandSpan * 0.5);
-      final topY = centerY - bandSpan * 0.5;
-      final bottomY = centerY + bandSpan * 0.5;
-
-      if (bottomY <= 0 || topY >= size.height) continue;
-
-      final bandBaseColor = i.isOdd ? c2 : c1;
-      final beatInBand = (1.0 - (bandProgress % 0.25) / 0.25).clamp(0.0, 1.0);
-      final highlightMix = 0.22 * beatInBand;
-      final bandHighlight = highlightMix > 0.01
-          ? Color.lerp(bandBaseColor, Colors.white, highlightMix)!
-          : bandBaseColor;
-
-      final bandPaint = Paint()
-        ..shader = ui.Gradient.linear(
-          Offset(size.width * 0.5, topY),
-          Offset(size.width * 0.5, bottomY),
-          [
-            bandBaseColor.withValues(alpha: 0.0),
-            bandHighlight.withValues(alpha: 0.68),
-            bandBaseColor.withValues(alpha: 0.0),
-          ],
-          const [0.0, 0.5, 1.0],
-        );
-
-      canvas.drawRect(
-        Rect.fromLTRB(0, max(0.0, topY), size.width, min(size.height, bottomY)),
-        bandPaint,
-      );
+    void drawWave(double baseY, double phaseShift, Color color) {
+      final path = Path()..moveTo(0, h);
+      const steps = 20;
+      for (var i = 0; i <= steps; i++) {
+        final x = w * (i / steps);
+        final y = baseY + sin((i / steps) * 2.0 * pi + phase + phaseShift) * amp;
+        path.lineTo(x, y);
+      }
+      path
+        ..lineTo(w, h)
+        ..close();
+      canvas.drawPath(path, Paint()..color = color);
     }
+
+    drawWave(h * 0.34, 0.0, c2);
+    drawWave(h * 0.66, pi * 0.75, c1);
+    drawWave(h * 0.86, pi * 1.4, c2);
   }
 
   @override
@@ -701,24 +612,10 @@ class _FlashCornerPainter extends CustomPainter {
     final s = size.shortestSide;
     final center = Offset(size.width / 2, size.height / 2);
 
-    // Two crisp strobe hits per loop.
+    // Two crisp strobe hits per loop (flat 2D, no blur).
     final beat = (t * 2) % 1.0;
     final on = beat < 0.24;
     final env = on ? 1.0 - (beat / 0.24) * 0.35 : 0.0;
-
-    // Subtle radial bloom behind the bolt on beat hits.
-    if (env > 0.01) {
-      final glow = s * (0.28 + 0.36 * env);
-      canvas.drawCircle(
-        center,
-        glow,
-        Paint()
-          ..shader = ui.Gradient.radial(center, glow, [
-            light.withValues(alpha: 0.38 * env),
-            light.withValues(alpha: 0.0),
-          ]),
-      );
-    }
 
     // 8 flat 2D rays around the bolt.
     final rayPaint = Paint()

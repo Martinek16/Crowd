@@ -102,6 +102,9 @@ void main() {
 
       expect(find.text('Measure'), findsNothing);
       expect(find.text('Speaker timing'), findsNothing);
+      await tester.tap(find.text('Advanced'));
+      await tester.pumpAndSettle();
+      expect(find.text('Measure'), findsNothing);
       expect(find.text('Reset audio data'), findsOneWidget);
     });
 

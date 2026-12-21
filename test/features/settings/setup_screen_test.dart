@@ -300,8 +300,8 @@ void main() {
           1.0,
         ),
       );
-      // Selected circle draws a crisp 2 px outer ring with 3 px gap and scales
-      // to 1.06 while reporting Semantics.selected = true.
+      // Selected rounded rectangle draws a crisp 2 px outer border matching
+      // EffectCard's r12 radius while reporting Semantics.selected = true.
       final ring = tester.widget<AnimatedContainer>(
         find.descendant(
           of: find.byType(PaletteCard),
@@ -309,10 +309,11 @@ void main() {
         ),
       );
       final dec = ring.decoration! as BoxDecoration;
-      expect(dec.shape, BoxShape.circle);
+      expect(dec.shape, BoxShape.rectangle);
+      expect(dec.borderRadius, BorderRadius.circular(CrowdTokens.r12));
       expect((dec.border! as Border).top.width, 2.0);
       expect((dec.border! as Border).top.color, CrowdTokens.dark.text);
-      expect(ring.padding, const EdgeInsets.all(3));
+      expect(ring.padding, const EdgeInsets.all(2));
     });
   });
 
