@@ -624,6 +624,32 @@ class AppLocalizationsIt extends AppLocalizations {
   String get audioShowsHint => 'Crowd si adatta un po\' dopo ogni show.';
 
   @override
+  String get audioResetBody =>
+      'Cancella ciò che Crowd ha imparato su questo telefono: regolazioni e numero di show. I dati già inviati restano; cancellali in Impostazioni.';
+
+  @override
+  String get audioMeasureTitle => 'Misura il ritardo dell\'altoparlante';
+
+  @override
+  String get audioMeasureBody =>
+      'Il telefono riproduce alcuni clic brevi e li ascolta con il microfono per trovare il ritardo dell\'altoparlante, così le luci cadono sul ritmo. Serve una stanza silenziosa, senza cuffie né musica. Pochi secondi.';
+
+  @override
+  String get audioMeasureStart => 'Avvia';
+
+  @override
+  String get audioAdvPhone => 'Telefono';
+
+  @override
+  String get audioAdvMic => 'Microfono';
+
+  @override
+  String get audioAdvScreen => 'Schermo';
+
+  @override
+  String get audioAdvClass => 'Prestazioni';
+
+  @override
   String get audioStatusNone => 'Non ancora';
 
   @override

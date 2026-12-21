@@ -626,6 +626,32 @@ class AppLocalizationsFr extends AppLocalizations {
   String get audioShowsHint => 'Crowd s\'ajuste un peu après chaque show.';
 
   @override
+  String get audioResetBody =>
+      'Efface ce que Crowd a appris sur ce téléphone : réglages et nombre de shows. Les données déjà envoyées restent ; supprime-les dans Réglages.';
+
+  @override
+  String get audioMeasureTitle => 'Mesurer le décalage du haut-parleur';
+
+  @override
+  String get audioMeasureBody =>
+      'Le téléphone joue quelques clics courts et les écoute avec son micro pour trouver le retard de son haut-parleur, afin que les lumières tombent sur le rythme. Il faut une pièce calme, sans écouteurs ni musique. Quelques secondes.';
+
+  @override
+  String get audioMeasureStart => 'Démarrer';
+
+  @override
+  String get audioAdvPhone => 'Téléphone';
+
+  @override
+  String get audioAdvMic => 'Micro';
+
+  @override
+  String get audioAdvScreen => 'Écran';
+
+  @override
+  String get audioAdvClass => 'Performances';
+
+  @override
   String get audioStatusNone => 'Pas encore';
 
   @override

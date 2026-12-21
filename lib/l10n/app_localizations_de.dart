@@ -627,6 +627,32 @@ class AppLocalizationsDe extends AppLocalizations {
   String get audioShowsHint => 'Crowd passt sich nach jeder Show ein wenig an.';
 
   @override
+  String get audioResetBody =>
+      'Löscht, was Crowd auf diesem Handy gelernt hat: Abstimmung und Show-Anzahl. Bereits gesendete Daten bleiben; lösche sie in den Einstellungen.';
+
+  @override
+  String get audioMeasureTitle => 'Lautsprecher-Verzögerung messen';
+
+  @override
+  String get audioMeasureBody =>
+      'Das Handy spielt ein paar kurze Klicks und hört sie mit dem Mikrofon ab, um die Verzögerung des Lautsprechers zu finden. So treffen die Lichter den Beat. Nötig: ruhiger Raum, keine Kopfhörer, keine Musik. Dauert ein paar Sekunden.';
+
+  @override
+  String get audioMeasureStart => 'Starten';
+
+  @override
+  String get audioAdvPhone => 'Handy';
+
+  @override
+  String get audioAdvMic => 'Mikrofon';
+
+  @override
+  String get audioAdvScreen => 'Display';
+
+  @override
+  String get audioAdvClass => 'Leistung';
+
+  @override
   String get audioStatusNone => 'Noch nicht';
 
   @override

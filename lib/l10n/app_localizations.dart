@@ -1258,6 +1258,54 @@ abstract class AppLocalizations {
   /// **'Crowd adjusts itself a little after every show.'**
   String get audioShowsHint;
 
+  /// No description provided for @audioResetBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Clears what Crowd learned on this phone: tuning and show count. Data already sent to us stays; delete it in Settings.'**
+  String get audioResetBody;
+
+  /// No description provided for @audioMeasureTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure speaker delay'**
+  String get audioMeasureTitle;
+
+  /// No description provided for @audioMeasureBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The phone plays a few short clicks and listens with its mic to find how late its speaker sounds, so the lights land on the beat. Needs a quiet room, no headphones and no music playing. Takes a few seconds.'**
+  String get audioMeasureBody;
+
+  /// No description provided for @audioMeasureStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get audioMeasureStart;
+
+  /// No description provided for @audioAdvPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone'**
+  String get audioAdvPhone;
+
+  /// No description provided for @audioAdvMic.
+  ///
+  /// In en, this message translates to:
+  /// **'Microphone'**
+  String get audioAdvMic;
+
+  /// No description provided for @audioAdvScreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen'**
+  String get audioAdvScreen;
+
+  /// No description provided for @audioAdvClass.
+  ///
+  /// In en, this message translates to:
+  /// **'Performance'**
+  String get audioAdvClass;
+
   /// No description provided for @audioStatusNone.
   ///
   /// In en, this message translates to:

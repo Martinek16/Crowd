@@ -622,6 +622,32 @@ class AppLocalizationsId extends AppLocalizations {
       'Crowd menyesuaikan diri sedikit setelah setiap show.';
 
   @override
+  String get audioResetBody =>
+      'Menghapus yang dipelajari Crowd di ponsel ini: penyesuaian dan jumlah show. Data yang sudah terkirim tetap ada; hapus di Pengaturan.';
+
+  @override
+  String get audioMeasureTitle => 'Ukur jeda speaker';
+
+  @override
+  String get audioMeasureBody =>
+      'Ponsel memutar beberapa klik pendek dan mendengarnya lewat mikrofon untuk mengetahui keterlambatan speaker, agar lampu tepat di ketukan. Perlu ruangan tenang, tanpa headphone dan tanpa musik. Hanya beberapa detik.';
+
+  @override
+  String get audioMeasureStart => 'Mulai';
+
+  @override
+  String get audioAdvPhone => 'Ponsel';
+
+  @override
+  String get audioAdvMic => 'Mikrofon';
+
+  @override
+  String get audioAdvScreen => 'Layar';
+
+  @override
+  String get audioAdvClass => 'Performa';
+
+  @override
   String get audioStatusNone => 'Belum';
 
   @override

@@ -616,6 +616,32 @@ class AppLocalizationsSl extends AppLocalizations {
   String get audioShowsHint => 'Crowd se po vsakem šovu malo bolj prilagodi.';
 
   @override
+  String get audioResetBody =>
+      'Izbriše, kar se je Crowd naučil na tem telefonu: nastavitve in število šovov. Že poslani podatki ostanejo; izbrišeš jih v Nastavitvah.';
+
+  @override
+  String get audioMeasureTitle => 'Izmeri zamik zvočnika';
+
+  @override
+  String get audioMeasureBody =>
+      'Telefon predvaja nekaj kratkih klikov in jih posluša z mikrofonom, da izmeri, kako zamuja njegov zvočnik. Tako luči zadenejo ritem. Potrebuje tiho sobo, brez slušalk in brez glasbe. Traja nekaj sekund.';
+
+  @override
+  String get audioMeasureStart => 'Začni';
+
+  @override
+  String get audioAdvPhone => 'Telefon';
+
+  @override
+  String get audioAdvMic => 'Mikrofon';
+
+  @override
+  String get audioAdvScreen => 'Zaslon';
+
+  @override
+  String get audioAdvClass => 'Zmogljivost';
+
+  @override
   String get audioStatusNone => 'Še ne';
 
   @override

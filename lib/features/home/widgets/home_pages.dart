@@ -1120,7 +1120,7 @@ class _AudioPageState extends State<AudioPage> {
     final ok = await CrowdConfirm.show(
       context,
       title: l10n.privacyResetTitle,
-      body: l10n.audioLearningResetWarn,
+      body: l10n.audioResetBody,
       confirmLabel: l10n.audioLearningResetConfirm,
       cancelLabel: l10n.audioLearningCancel,
       destructive: true,
@@ -1148,6 +1148,18 @@ class _AudioPageState extends State<AudioPage> {
   /// phone hears its own speaker. The measured offset is the only correction the
   /// goff closed loop cannot find on its own (grid and onsets shift together),
   /// so it is worth exposing to everyone, not just testers.
+  Future<void> _confirmMeasure() async {
+    final l10n = AppLocalizations.of(context);
+    final ok = await CrowdConfirm.show(
+      context,
+      title: l10n.audioMeasureTitle,
+      body: l10n.audioMeasureBody,
+      confirmLabel: l10n.audioMeasureStart,
+      cancelLabel: l10n.audioLearningCancel,
+    );
+    if (ok) await _runCalibration();
+  }
+
   Future<void> _runCalibration() async {
     final micOk = await PermissionsService.ensureMic(
       context: mounted ? context : null,
@@ -1262,7 +1274,7 @@ class _AudioPageState extends State<AudioPage> {
                   fillColor: t.accentStart,
                   onFillColor: t.onAccentStart,
                   busy: _calRunning,
-                  onTap: _runCalibration,
+                  onTap: _confirmMeasure,
                 ),
               ),
             ],
@@ -1277,7 +1289,7 @@ class _AudioPageState extends State<AudioPage> {
       maxWidth: expanded
           ? CrowdTokens.maxExpandedWidth
           : CrowdTokens.maxPageWidth,
-      contentGap: CrowdTokens.s12,
+      contentGap: CrowdTokens.s24,
       children: [
         if (expanded)
           Row(
@@ -1290,6 +1302,7 @@ class _AudioPageState extends State<AudioPage> {
           )
         else ...[
           factsWidget,
+          const SizedBox(height: CrowdTokens.s16),
           advancedWidget,
         ],
       ],
@@ -1450,49 +1463,61 @@ class _AudioPageState extends State<AudioPage> {
         (l10n.audioDetailMeasured, l10n.audioTimingMs(median.round())),
     ];
     if (rows.isEmpty) return const [];
-    final label = CrowdTokens.footnote.copyWith(color: t.textMuted);
-    final value = CrowdTokens.footnote.copyWith(
+    return [
+      _pairBlock(l10n.audioFactsDetail, rows),
+      if (widget.showDevTools && s != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: CrowdTokens.s16),
+          child: Text(
+            s.debug,
+            style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+          ),
+        ),
+    ];
+  }
+
+  /// A heading and label / value pairs, no rules: the label says what the
+  /// value is, the value sits on the right in the page ink.
+  Widget _pairBlock(String heading, List<(String, String)> rows) {
+    final t = CrowdTokens.of(context);
+    final label = CrowdTokens.tileMeta.copyWith(
+      color: t.textMuted,
+      fontWeight: FontWeight.w400,
+    );
+    final value = CrowdTokens.tileMeta.copyWith(
       color: t.text,
       fontWeight: FontWeight.w600,
     );
-    return [
-      Padding(
-        padding: const EdgeInsets.only(top: CrowdTokens.s8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(l10n.audioFactsDetail, style: label),
-            const SizedBox(height: CrowdTokens.s4),
-            for (final (k, v) in rows)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        k,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: label,
-                      ),
-                    ),
-                    const SizedBox(width: CrowdTokens.s8),
-                    Flexible(
-                      child: Text(v, textAlign: TextAlign.end, style: value),
-                    ),
-                  ],
-                ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: CrowdTokens.s24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            heading,
+            style: CrowdTokens.footnote.copyWith(
+              color: t.textMuted,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: CrowdTokens.s8),
+          for (final (k, v) in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: Text(k, style: label)),
+                  const SizedBox(width: CrowdTokens.s12),
+                  Flexible(
+                    child: Text(v, textAlign: TextAlign.end, style: value),
+                  ),
+                ],
               ),
-            if (widget.showDevTools && s != null)
-              Padding(
-                padding: const EdgeInsets.only(top: CrowdTokens.s4),
-                child: Text(s.debug, style: label),
-              ),
-          ],
-        ),
+            ),
+        ],
       ),
-      const SizedBox(height: CrowdTokens.s8),
-    ];
+    );
   }
 
   /// What "Advanced" holds: the numbers behind the last measurement, then the
@@ -1507,32 +1532,23 @@ class _AudioPageState extends State<AudioPage> {
     ];
   }
 
-  /// Compact one-line device & audio profile summary inside Advanced:
-  /// model/OS, capture rate (48 kHz) and display refresh rate (60/120 Hz).
+  /// The phone and its audio profile as labelled pairs.
   List<Widget> _deviceBody(AppLocalizations l10n) {
-    final t = CrowdTokens.of(context);
     final osName = Platform.isIOS
         ? 'iOS'
         : Platform.isAndroid
         ? 'Android'
         : Platform.operatingSystem;
-    final summary = <String>[
-      if (_deviceModel.isNotEmpty) _deviceModel,
-      osName,
-      '48 kHz',
-      '${_refreshHz.round()} Hz',
-      if (_deviceGrade.isNotEmpty) _deviceGrade,
-    ].join(' · ');
     return [
-      Padding(
-        padding: const EdgeInsets.only(top: CrowdTokens.s4),
-        child: Text(
-          summary,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+      _pairBlock(l10n.audioAdvPhone, [
+        (
+          l10n.audioAdvPhone,
+          [if (_deviceModel.isNotEmpty) _deviceModel, osName].join(' · '),
         ),
-      ),
+        (l10n.audioAdvMic, '48 kHz'),
+        (l10n.audioAdvScreen, '${_refreshHz.round()} Hz'),
+        if (_deviceGrade.isNotEmpty) (l10n.audioAdvClass, _deviceGrade),
+      ]),
     ];
   }
 
@@ -1542,49 +1558,11 @@ class _AudioPageState extends State<AudioPage> {
   /// keys stay unlocalised — they are the names in the config, not prose.
   List<Widget> _tweakBody(AppLocalizations l10n) {
     if (_learnedTweaks.isEmpty) return const [];
-    final t = CrowdTokens.of(context);
-    final label = CrowdTokens.footnote.copyWith(color: t.textMuted);
-    final value = CrowdTokens.footnote.copyWith(
-      color: t.text,
-      fontWeight: FontWeight.w600,
-    );
     final keys = _learnedTweaks.keys.toList()..sort();
     return [
-      Padding(
-        padding: const EdgeInsets.only(top: CrowdTokens.s8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(l10n.audioFactTweaksN(_learnedTweaks.length), style: label),
-            const SizedBox(height: CrowdTokens.s4),
-            for (final k in keys)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        k,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: label,
-                      ),
-                    ),
-                    const SizedBox(width: CrowdTokens.s8),
-                    Flexible(
-                      child: Text(
-                        _fmtTweak(k, _learnedTweaks[k]!),
-                        textAlign: TextAlign.end,
-                        style: value,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
-      const SizedBox(height: CrowdTokens.s8),
+      _pairBlock(l10n.audioFactTweaksN(_learnedTweaks.length), [
+        for (final k in keys) (k, _fmtTweak(k, _learnedTweaks[k]!)),
+      ]),
     ];
   }
 
