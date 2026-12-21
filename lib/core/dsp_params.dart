@@ -90,6 +90,9 @@ class DspParam {
   /// column went back to null (session bfde5630, clipping at −6 dBFS).
   bool _learned = false;
 
+  /// Whether this parameter currently holds a device-learned override.
+  bool get isLearned => _learned;
+
   DspParam(
     this.key, {
     required this.defaultValue,
@@ -1513,6 +1516,34 @@ abstract final class DspParams {
         'HAL path. Falls back to pcm16 if float refuses to init; active '
         'sessions carry a "_f32" source suffix. Next capture start.',
   );
+  static final nativeTsLpfEnabled = DspParam(
+    'native_ts_lpf_enabled',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Dark launch (issue-139): filter Android AudioTimestamp capture-latency '
+        'readings via lower-quartile ring (16 samples) to reject OS scheduling '
+        'jitter. 0 = raw single-sample write (status quo).',
+  );
+  static final nativeBtlEnabled = DspParam(
+    'native_btl_enabled',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Dark launch (issue-140): run on-device Beat This! Live (INT8 ONNX / '
+        'iOS CoreML) every 240 ms on background thread. 0 = unloaded.',
+  );
+  static final nativeBtlThresh = DspParam(
+    'native_btl_thresh',
+    defaultValue: 0.0,
+    min: -1.0,
+    max: 2.0,
+    description:
+        'Beat This! Live SCLM beat logit threshold (issue-140). 0.0 = 50% '
+        'probability (recommended for live phone mic); 1.0 = 73% (studio).',
+  );
   // Octave fix (deploy-polish 2026-07-03): the resonator bank has no octave
   // logic, so ~96 BPM music can lock at 192 (half-beat colour swaps + stride
   // parity flips). Demotion keys off beat-strength ALTERNATION (weak hi-hat
@@ -1698,6 +1729,26 @@ abstract final class DspParams {
         'the SPREAD rather than the mean because the mean goff is a known '
         'threshold artifact. Scores are on different scales; the regret '
         'brake ignores history from another scorer.',
+  );
+  static final learnLegacyRulesOff = DspParam(
+    'learn_legacy_rules_off',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Disable legacy DspLearner rules r1-r5 (obsolete under BarCadence + '
+        'BeatThisLive; r3 swapRateHz > 4.5 is unreachable under the 334 ms '
+        'WCAG floor). 0 = legacy ON (default), 1 = legacy OFF (only r6/r7 run).',
+  );
+  static final learnLeadEnabled = DspParam(
+    'learn_lead_enabled',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Persist converged AdaptiveFireLead into se_fire_lead_ms across '
+        'sessions (r7) so each device warm-starts on the beat instead of '
+        're-converging from the fleet default. 0 = off (default), 1 = on.',
   );
   static final pllTempoInject = DspParam(
     'pll_tempo_inject',
@@ -2148,9 +2199,10 @@ abstract final class DspParams {
     nativeStaleEnabled, nativeReblendConf, pllTempoInject, nbV2, nbV2KickMix,
     pllKickPhase,
     nativeMicSrc, nativeMicFieldDim, nativeInputGain, nativePcmFloat,
+    nativeTsLpfEnabled, nativeBtlEnabled, nativeBtlThresh,
     natSalienceLock, natSalienceMin,
     // Learner
-    learnScoreV2, learnScoreV3,
+    learnScoreV2, learnScoreV3, learnLegacyRulesOff, learnLeadEnabled,
   ];
 
   /// Cached by key for O(1) lookup; built once lazily.
@@ -2231,6 +2283,9 @@ abstract final class DspParams {
     'native_mic_field_dim',
     'native_input_gain',
     'native_pcm_float',
+    'native_ts_lpf_enabled',
+    'native_btl_enabled',
+    'native_btl_thresh',
   };
 
   /// Build the native subset of the config map (strips Dart-only keys).

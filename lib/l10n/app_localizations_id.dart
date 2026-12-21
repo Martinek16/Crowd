@@ -15,6 +15,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get homeStartSubtitle => 'Ubah musik jadi warna';
 
   @override
+  String get actionContinue => 'Lanjut';
+
+  @override
   String get betaSkip => 'Nanti saja';
 
   @override
@@ -43,6 +46,9 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get actionGoBack => 'Kembali';
+
+  @override
+  String get actionDismiss => 'Tutup';
 
   @override
   String get micAccessNeeded => 'Perlu akses mikrofon';
@@ -116,6 +122,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsEffectStyle => 'Gaya efek';
 
   @override
+  String get settingsOnline => 'Live';
+
+  @override
   String get settingsInviteGuests => 'Undang tamu';
 
   @override
@@ -139,12 +148,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsShowIconHint => 'Ketuk ikon untuk mengganti';
 
   @override
-  String get groupCodeCopied => 'Kode disalin';
-
-  @override
-  String get actionShare => 'Bagikan';
-
-  @override
   String get settingsCustomColors => 'Palet kustom';
 
   @override
@@ -155,6 +158,18 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsSwapColors => 'Tukar warna';
+
+  @override
+  String get settingsLightness => 'Kecerahan';
+
+  @override
+  String get settingsAutoContrast => 'Kontras otomatis';
+
+  @override
+  String get settingsCvdWarning => 'Kontras rendah untuk buta warna';
+
+  @override
+  String get settingsCvdFix => 'Sesuaikan';
 
   @override
   String get effectBasic => 'Dasar';
@@ -182,9 +197,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get groupInvite => 'Undang';
 
   @override
-  String get groupInviteFriends => 'Undang teman';
-
-  @override
   String groupModeJoiningSsid(String ssid) {
     return 'Bergabung ke \"$ssid\" — ketuk Gabung pada permintaan sistem';
   }
@@ -194,16 +206,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get qrScanHint => 'Arahkan ke kode QR grup';
-
-  @override
-  String get qrScanChecking => 'Memeriksa…';
-
-  @override
-  String get qrScanNotFound =>
-      'Grup ini tidak aktif — periksa kode atau coba lagi';
-
-  @override
-  String get qrScanTryAnyway => 'Tetap coba';
 
   @override
   String get invalidQrTitle => 'Kode QR tidak valid';
@@ -323,10 +325,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Bantu tingkatkan Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Ponselmu akan mengirim info anonim saat ada masalah dan fitur mana yang kamu pakai — agar kami bisa memperbaiki masalah dan membuat lampu mengikuti musik lebih baik. Kami tidak pernah mendengar audiomu dan tidak tahu siapa kamu.';
-
-  @override
   String get betaConfirmDisableTitle => 'Berhenti berbagi?';
 
   @override
@@ -356,10 +354,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get introTapToStart => 'Ketuk di mana saja untuk mulai';
-
-  @override
-  String get homeMisbuildNoBackend =>
-      'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.';
 
   @override
   String get buildUnidentifiedBanner =>
@@ -494,15 +488,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get homeNearbyNone => 'Tidak ada show di sekitar';
 
   @override
-  String get homeNearbySearching => 'Mencari…';
-
-  @override
-  String get homeNearbyJoin => 'Ketuk untuk bergabung';
-
-  @override
-  String get homeNearbyMany => 'Show di sekitar';
-
-  @override
   String get homeNearbyChoose => 'Ketuk untuk memilih';
 
   @override
@@ -527,9 +512,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get homeTileFollow => 'Ikuti kami';
 
   @override
-  String get settingsDarkMode => 'Mode gelap';
-
-  @override
   String get settingsDeleteData => 'Hapus data saya';
 
   @override
@@ -540,19 +522,14 @@ class AppLocalizationsId extends AppLocalizations {
       'Setelah setiap show, ponselmu mengirim laporan singkat dan anonim tentang cara kerja lampu.';
 
   @override
-  String get settingsBetaGetBeat => 'Apakah lampu mengikuti irama';
+  String get settingsBetaNote =>
+      'Suara tidak pernah direkam. Data disimpan dengan ID acak, bukan namamu. Kamu bisa mematikannya kapan saja.';
 
   @override
-  String get settingsBetaGetCrash => 'Apakah aplikasi macet atau tertutup';
+  String get settingsSectionShow => 'Pertunjukan cahaya';
 
   @override
-  String get settingsBetaGetPhone => 'Model ponsel dan versi sistemmu';
-
-  @override
-  String get settingsBetaNever => 'Tidak pernah suara, nama, atau lokasimu';
-
-  @override
-  String get settingsBetaDeleteAsk => 'Ingin datanya dihapus? ';
+  String get settingsSectionGeneral => 'Umum';
 
   @override
   String get settingsDeleteBody =>
@@ -808,12 +785,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Kembali atau buka ulang Crowd untuk melanjutkan.';
 
   @override
-  String get settingsBrightnessLabel => 'Kecerahan';
-
-  @override
-  String get inviteCodePrefix => 'Kode';
-
-  @override
   String get connFixRadioTitle => 'Biarkan ponsel lain menemukanmu';
 
   @override
@@ -845,10 +816,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Crowd bisa membisukan panggilan dan notifikasi selama lampu menyala, lalu menyalakannya lagi. Ketuk Izinkan, lalu aktifkan Crowd di daftar.';
 
   @override
-  String get dndPromptBodyIos =>
-      'Agar tidak ada yang muncul di atas lampu, sebelum show geser ke bawah dari pojok kanan atas dan ketuk bulan (Jangan Ganggu).';
-
-  @override
   String get dndPromptAllow => 'Izinkan';
 
   @override
@@ -856,6 +823,86 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get homeNearbyHowTo => 'Ketuk untuk melihat caranya';
+
+  @override
+  String get betaConfirmEnableBody =>
+      'Ponselmu akan mengirim info anonim saat ada masalah dan fitur mana yang kamu pakai — agar kami bisa memperbaiki masalah dan membuat lampu mengikuti musik lebih baik. Kami tidak pernah mendengar audiomu dan tidak tahu siapa kamu.';
+
+  @override
+  String get notifReminderTitle => 'Crowd.';
+
+  @override
+  String get notifReminderBody1 => 'Tonight’s crowd needs a light.';
+
+  @override
+  String get notifReminderBody2 => 'One beat. Every light.';
+
+  @override
+  String get notifReminderBody3 => 'Going out tonight? Bring the lights.';
+
+  @override
+  String get notifChannelName => 'Daily reminder';
+
+  @override
+  String get notifChannelDesc =>
+      'Short evening reminder before tonight’s show.';
+
+  @override
+  String get iosShowDndTip =>
+      'For a clean screen, swipe from top-right and tap Do Not Disturb.';
+
+  @override
+  String get preJoinCta => 'Join show';
+
+  @override
+  String get hostLeaveTitle => 'Show is still live';
+
+  @override
+  String hostLeaveBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count guests are connected.',
+      one: '1 guest is connected.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hostLeaveKeepLive => 'Keep live in background';
+
+  @override
+  String get hostLeaveEndShow => 'End show';
+
+  @override
+  String get guestLimitTitle => 'Guest limit';
+
+  @override
+  String guestLimitSub(int max) {
+    return 'Safe limit for this connection: up to $max guests.';
+  }
+
+  @override
+  String get homeReturnToShow => 'Return to your show';
+
+  @override
+  String get homeNearbyNoneCalm => 'No shows yet';
+
+  @override
+  String homeNearbyRejoin(String name) {
+    return 'Back to $name';
+  }
+
+  @override
+  String get homeNearbyRejoinMeta => 'Tap to rejoin';
+
+  @override
+  String homeNearbyManyCount(int count) {
+    return '$count shows nearby';
+  }
+
+  @override
+  String get shareLink => 'Share link';
 
   @override
   String defaultEventName(String code) {

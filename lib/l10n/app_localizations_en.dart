@@ -15,6 +15,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeStartSubtitle => 'Turn music into color';
 
   @override
+  String get actionContinue => 'Continue';
+
+  @override
   String get betaSkip => 'Skip for now';
 
   @override
@@ -43,6 +46,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get actionGoBack => 'Go back';
+
+  @override
+  String get actionDismiss => 'Dismiss';
 
   @override
   String get micAccessNeeded => 'Microphone access needed';
@@ -115,6 +121,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsEffectStyle => 'Effect style';
 
   @override
+  String get settingsOnline => 'Live';
+
+  @override
   String get settingsInviteGuests => 'Invite guests';
 
   @override
@@ -138,12 +147,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsShowIconHint => 'Tap the icon for a new one';
 
   @override
-  String get groupCodeCopied => 'Code copied';
-
-  @override
-  String get actionShare => 'Share';
-
-  @override
   String get settingsCustomColors => 'Custom palette';
 
   @override
@@ -154,6 +157,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSwapColors => 'Swap colors';
+
+  @override
+  String get settingsLightness => 'Lightness';
+
+  @override
+  String get settingsAutoContrast => 'Auto contrast';
+
+  @override
+  String get settingsCvdWarning => 'Low contrast for color blindness';
+
+  @override
+  String get settingsCvdFix => 'Adjust';
 
   @override
   String get effectBasic => 'Basic';
@@ -180,9 +195,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get groupInvite => 'Invite';
 
   @override
-  String get groupInviteFriends => 'Invite friends';
-
-  @override
   String groupModeJoiningSsid(String ssid) {
     return 'Joining \"$ssid\" — tap Join on the system prompt';
   }
@@ -192,16 +204,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get qrScanHint => 'Point at a group QR code';
-
-  @override
-  String get qrScanChecking => 'Checking…';
-
-  @override
-  String get qrScanNotFound =>
-      'This group isn\'t live — check the code or try again';
-
-  @override
-  String get qrScanTryAnyway => 'Try anyway';
 
   @override
   String get invalidQrTitle => 'Invalid QR code';
@@ -320,10 +322,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Help improve Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Your phone will send us anonymous info when something goes wrong and which features you use — so we can fix problems and make the lights follow the music better. We never hear your audio and never know who you are.';
-
-  @override
   String get betaConfirmDisableTitle => 'Stop sharing?';
 
   @override
@@ -353,10 +351,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get introTapToStart => 'Tap anywhere to start';
-
-  @override
-  String get homeMisbuildNoBackend =>
-      'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.';
 
   @override
   String get buildUnidentifiedBanner =>
@@ -490,15 +484,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeNearbyNone => 'No shows nearby';
 
   @override
-  String get homeNearbySearching => 'Searching…';
-
-  @override
-  String get homeNearbyJoin => 'Tap to join';
-
-  @override
-  String get homeNearbyMany => 'Shows nearby';
-
-  @override
   String get homeNearbyChoose => 'Tap to choose';
 
   @override
@@ -523,9 +508,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeTileFollow => 'Follow us';
 
   @override
-  String get settingsDarkMode => 'Dark mode';
-
-  @override
   String get settingsDeleteData => 'Delete my data';
 
   @override
@@ -536,19 +518,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'After each show your phone sends us a short, anonymous report on how the lights worked.';
 
   @override
-  String get settingsBetaGetBeat => 'Whether the lights followed the beat';
+  String get settingsBetaNote =>
+      'Sound is never recorded. The data is stored under a random ID, not your name. You can turn this off at any time.';
 
   @override
-  String get settingsBetaGetCrash => 'Whether the app froze or closed';
+  String get settingsSectionShow => 'Light show';
 
   @override
-  String get settingsBetaGetPhone => 'Your phone model and system version';
-
-  @override
-  String get settingsBetaNever => 'Never your sound, name or location';
-
-  @override
-  String get settingsBetaDeleteAsk => 'Want it deleted? ';
+  String get settingsSectionGeneral => 'General';
 
   @override
   String get settingsDeleteBody =>
@@ -800,12 +777,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get errorSurfaceBody => 'Return or reopen Crowd to continue.';
 
   @override
-  String get settingsBrightnessLabel => 'Brightness';
-
-  @override
-  String get inviteCodePrefix => 'Code';
-
-  @override
   String get connFixRadioTitle => 'Let other phones find you';
 
   @override
@@ -837,10 +808,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Crowd can silence calls and notifications while the lights run, and turn them back on afterwards. Tap Allow, then switch Crowd on in the list.';
 
   @override
-  String get dndPromptBodyIos =>
-      'So nothing pops up over the lights, swipe down from the top-right corner and tap the moon (Do Not Disturb) before the show.';
-
-  @override
   String get dndPromptAllow => 'Allow';
 
   @override
@@ -848,6 +815,86 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeNearbyHowTo => 'Tap to see what to do';
+
+  @override
+  String get betaConfirmEnableBody =>
+      'Your phone will send us anonymous info when something goes wrong and which features you use — so we can fix problems and make the lights follow the music better. We never hear your audio and never know who you are.';
+
+  @override
+  String get notifReminderTitle => 'Crowd.';
+
+  @override
+  String get notifReminderBody1 => 'Tonight’s crowd needs a light.';
+
+  @override
+  String get notifReminderBody2 => 'One beat. Every light.';
+
+  @override
+  String get notifReminderBody3 => 'Going out tonight? Bring the lights.';
+
+  @override
+  String get notifChannelName => 'Daily reminder';
+
+  @override
+  String get notifChannelDesc =>
+      'Short evening reminder before tonight’s show.';
+
+  @override
+  String get iosShowDndTip =>
+      'For a clean screen, swipe from top-right and tap Do Not Disturb.';
+
+  @override
+  String get preJoinCta => 'Join show';
+
+  @override
+  String get hostLeaveTitle => 'Show is still live';
+
+  @override
+  String hostLeaveBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count guests are connected.',
+      one: '1 guest is connected.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hostLeaveKeepLive => 'Keep live in background';
+
+  @override
+  String get hostLeaveEndShow => 'End show';
+
+  @override
+  String get guestLimitTitle => 'Guest limit';
+
+  @override
+  String guestLimitSub(int max) {
+    return 'Safe limit for this connection: up to $max guests.';
+  }
+
+  @override
+  String get homeReturnToShow => 'Return to your show';
+
+  @override
+  String get homeNearbyNoneCalm => 'No shows yet';
+
+  @override
+  String homeNearbyRejoin(String name) {
+    return 'Back to $name';
+  }
+
+  @override
+  String get homeNearbyRejoinMeta => 'Tap to rejoin';
+
+  @override
+  String homeNearbyManyCount(int count) {
+    return '$count shows nearby';
+  }
+
+  @override
+  String get shareLink => 'Share link';
 
   @override
   String defaultEventName(String code) {

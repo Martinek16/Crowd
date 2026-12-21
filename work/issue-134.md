@@ -1,39 +1,29 @@
-# issue-134 — Flash on Basic's cadence, clean Pulse rings (dark)
+# Issue 134 — Home v2.0 Dark Matte-Glass Redesign & Dark-Only App
 
-## Owner ask (2026-12-17, thread "Analiziraj Basic, Flash in Pulse")
-Basic is the reference (9.3/10 on 165). Flash = the same logic as Basic, on the torch. Pulse =
-simple rings, steady colours. One build, each change behind its own flag, default OFF.
+## Goal
+Implement the Crowd Home Screen v2.0 Dark Matte-Glass design and remove light mode app-wide across Flutter, Android, and iOS so the app has a single, intentional, high-craft dark identity with zero light-flash on cold boot and rock-solid layout geometry across all 6 device classes (Android 360dp 3-button, Android gesture, iPhone SE 3 <740pt, iPhone 16 Pro, iPhone 16 Pro Max, unfolded Foldable).
 
-## Evidence before the change (165 telemetry, webapp)
-- Flash gaps: 2-beat 85 %, 4-beat 9.6 %, 3-beat 2.8 % (Basic 96 / 1 / 2). Cause: Flash's own
-  1/2/4 stride (75/150 BPM thresholds), kick anchor, EffectBeatGrid fallback.
-- Pulse: brightness from `brt_env` (0.65–1.0) + ring opacity from intensity = colour/brightness
-  pumping; sharp mode evicts rings mid-screen.
-- 165 A/B: `pe_adapt` + `fe_kick_anchor` worse → both stay OFF.
-
-## Change
-- `ShowClock.strideEdgeThisFrame`: true on the frame Basic's BarCadence would swap (tickBasic,
-  tickFastStart, tickStandalone); false on silence/reset.
-- `MusicalFrame.clockBeat` / `clockStrideEdge` / `clockLeading` (host frames: host beat / false).
-- Flash `fe_basic_cadence`: toggle on `clockStrideEdge` only, floor `fe_bc_min_gap_ms` (600,
-  334–1500) + safety seam; hold otherwise; OFF after 1.5 s real silence; pure ON/OFF. Host-driven
-  frames (group client) keep the legacy path.
-- Pulse `pe_clean_rings`: spawn on `clockBeat` only. Stride 1 → 2 above 150, back below 140.
-  `n` 2 → 3 above 105, back below 95. Life = n × stride interval (600–6000 ms), constant speed,
-  width = 0.40 · spacing (`cleanRingWidth`), opaque B over A, max 8 rings (skip spawn, never
-  evict). Screen brightness steps to the ceiling (no `brt_env`); silence dim kept.
-- Not done (on purpose): deleting legacy Pulse paths — with `pe_sharp=0` the legacy path is the
-  default, so removing it would change default behaviour. Separate cleanup after the A/B.
-- Tempo `tempo_bex_only` / `tempo_weak_guard`: NOT added. Offline (corpus, live config) BEX-only
-  total 65.35 → 65.64 but real_waltz_blue_danube −3.1, synth_song_24 −3.6 (> 2-point gate).
-
-## Tests
-`test/audio/show_clock_test.dart` (stride edge = Basic's swaps, every 2nd beat at 72–175 BPM,
-cleared by silence/reset); `test/features/visualizer/basic_cadence_clean_rings_test.dart` (22).
-
-## Offline eval
-`tools/eval/effects_eval.dart` (EFX_JOB) — A = config, B = A + flags. Results in the PR.
-
-## A/B
-Per session (`alt_per_session=1`), stop rule 4 sessions per arm ≥ 20 min, same effect.
-Revert: `fe_basic_cadence=0`, `pe_clean_rings=0`.
+## Scope
+1. **Dark-only across Flutter, Android, and iOS:**
+   - Remove `CrowdTokens.light`, `darkModeProvider`, and Settings Dark Mode toggle.
+   - Lock `CrowdApp` to `ThemeMode.dark` with `CrowdTokens.dark` (Warm Espresso / Charcoal `#161513` + matte Terracotta `#C4472F`).
+   - Switch Android `values/styles.xml`, `values-v31/styles.xml`, `values/colors.xml` and iOS `Info.plist` (`UIUserInterfaceStyle=Dark`, `UIStatusBarStyleLightContent`) + `LaunchScreen.storyboard` to `#161513`.
+   - Preserve high-contrast light paper (`CrowdTokens.qrPaper` / `CrowdTokens.darkInk`) only for scannable invite QR codes and bright color swatch ink.
+2. **Dark Matte-Glass Material (`lib/common/matte_glass.dart`):**
+   - Directional OKLCH-calibrated matte gradients (`L+0.017 → L-0.007`).
+   - Subtle 2–3% top-edge specular gradient (no 4-sided 1px white borders, no neon glows, no `#000000` / `#FFFFFF`).
+   - Pre-generated static 2.5% monochrome grain tile (`ui.Image` cached once in memory, zero per-frame allocation).
+   - Native `RoundedSuperellipseBorder` (26px primary CTA, 22px tiles) + `ClipRSuperellipse`.
+   - 90ms tactile press scale (`0.965`) with haptics in `CrowdPressable`.
+3. **Home Screen v2.0 Layout & Components:**
+   - Unified dark matte canvas (no separate sliding sheet).
+   - `Crowd.` wordmark: `48–50 px Bold` (`44 px` when `H < 700 pt`, `-0.035em`), smoothly scaling to `36 px` in expanded state, no close arrow, 18% top protective scrim (`Surface 0` 45% → 0%).
+   - Slogan `One beat. Every light.`: `17–18 px` (`500 Medium` `Text 1` + `400 Regular` `Text 2`, `-0.015em`), `16 px` directly above `Start the show`.
+   - `Start the show` CTA: `(1.38 * U).clamp(136.0, 164.0)` height, asymmetric editorial layout (22px Play triangle with `+1.5px` optical offset inside 42px 12% circle top-right; 22px SemiBold sentence-case title bottom-left), no concentric ripples, no subtitle. Automatic compact 56px bar on `< 740 pt` screens when expanded.
+   - `Nearby` (2×1): 2-zone layout with no dot and no arrows (top-left 12px sentence-case context, top-right 13px `tnum` counter, bottom-left 18px SemiBold active show title / 16px Medium empty state), 350ms tonal transition `Surface 1 → NearbyActive`, 3s scanning → listening phase in `HomeNearbyController`.
+   - `QR` (1×1): label-free, `Surface 2` matte gradient, custom viewfinder + QR geometry `CustomPainter` sized `(0.40 * U).clamp(42.0, 50.0)` with optically tuned `2.5–2.7 px` stroke.
+   - Expanded 3×3 grid (`G = 12`, `maxWidth = 430`, Option B thumb-zone priority): left column `Audio` (top) + `Settings` (bottom) beside 2×2 `Pulse` carousel; bottom row `Follow us` | `Website` | `Feedback` (speech bubble icon). All 1×1 icons uniform 22px on 24×24 grid with 1.75px stroke in `Text 2`.
+   - `Pulse` 2×2 carousel: `ClipRSuperellipse(22)`, 10% `Surface 0` veil, 32% top scrim (30px), 5-stop 78% bottom scrim (48px), 2.5px segmented top bars (no dots, no arrow).
+4. **Localization & Verification:**
+   - Update all 9 ARB files (`en`, `sl`, `de`, `es`, `fr`, `hr`, `id`, `it`, `pt`) and run `flutter gen-l10n`.
+   - Update tests and add 6-device-class layout + dark-only verification tests.

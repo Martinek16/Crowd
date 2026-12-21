@@ -124,6 +124,12 @@ abstract class AppLocalizations {
   /// **'Turn music into color'**
   String get homeStartSubtitle;
 
+  /// No description provided for @actionContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get actionContinue;
+
   /// No description provided for @betaSkip.
   ///
   /// In en, this message translates to:
@@ -183,6 +189,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Go back'**
   String get actionGoBack;
+
+  /// No description provided for @actionDismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get actionDismiss;
 
   /// No description provided for @micAccessNeeded.
   ///
@@ -316,6 +328,12 @@ abstract class AppLocalizations {
   /// **'Effect style'**
   String get settingsEffectStyle;
 
+  /// No description provided for @settingsOnline.
+  ///
+  /// In en, this message translates to:
+  /// **'Live'**
+  String get settingsOnline;
+
   /// No description provided for @settingsInviteGuests.
   ///
   /// In en, this message translates to:
@@ -358,18 +376,6 @@ abstract class AppLocalizations {
   /// **'Tap the icon for a new one'**
   String get settingsShowIconHint;
 
-  /// No description provided for @groupCodeCopied.
-  ///
-  /// In en, this message translates to:
-  /// **'Code copied'**
-  String get groupCodeCopied;
-
-  /// No description provided for @actionShare.
-  ///
-  /// In en, this message translates to:
-  /// **'Share'**
-  String get actionShare;
-
   /// No description provided for @settingsCustomColors.
   ///
   /// In en, this message translates to:
@@ -393,6 +399,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Swap colors'**
   String get settingsSwapColors;
+
+  /// No description provided for @settingsLightness.
+  ///
+  /// In en, this message translates to:
+  /// **'Lightness'**
+  String get settingsLightness;
+
+  /// No description provided for @settingsAutoContrast.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto contrast'**
+  String get settingsAutoContrast;
+
+  /// No description provided for @settingsCvdWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Low contrast for color blindness'**
+  String get settingsCvdWarning;
+
+  /// No description provided for @settingsCvdFix.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust'**
+  String get settingsCvdFix;
 
   /// No description provided for @effectBasic.
   ///
@@ -442,12 +472,6 @@ abstract class AppLocalizations {
   /// **'Invite'**
   String get groupInvite;
 
-  /// No description provided for @groupInviteFriends.
-  ///
-  /// In en, this message translates to:
-  /// **'Invite friends'**
-  String get groupInviteFriends;
-
   /// No description provided for @groupModeJoiningSsid.
   ///
   /// In en, this message translates to:
@@ -465,24 +489,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Point at a group QR code'**
   String get qrScanHint;
-
-  /// No description provided for @qrScanChecking.
-  ///
-  /// In en, this message translates to:
-  /// **'Checking…'**
-  String get qrScanChecking;
-
-  /// No description provided for @qrScanNotFound.
-  ///
-  /// In en, this message translates to:
-  /// **'This group isn\'t live — check the code or try again'**
-  String get qrScanNotFound;
-
-  /// No description provided for @qrScanTryAnyway.
-  ///
-  /// In en, this message translates to:
-  /// **'Try anyway'**
-  String get qrScanTryAnyway;
 
   /// No description provided for @invalidQrTitle.
   ///
@@ -700,12 +706,6 @@ abstract class AppLocalizations {
   /// **'Help improve Crowd?'**
   String get betaConfirmEnableTitle;
 
-  /// No description provided for @betaConfirmEnableBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Your phone will send us anonymous info when something goes wrong and which features you use — so we can fix problems and make the lights follow the music better. We never hear your audio and never know who you are.'**
-  String get betaConfirmEnableBody;
-
   /// No description provided for @betaConfirmDisableTitle.
   ///
   /// In en, this message translates to:
@@ -765,12 +765,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap anywhere to start'**
   String get introTapToStart;
-
-  /// Shown only when the APK was compiled without SUPABASE_URL/SUPABASE_KEY. Unreachable in a correctly built app; see spec osnovni-efekt.md §15.31.
-  ///
-  /// In en, this message translates to:
-  /// **'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.'**
-  String get homeMisbuildNoBackend;
 
   /// Shown when GIT_SHA is absent so no session is recorded.
   ///
@@ -1012,24 +1006,6 @@ abstract class AppLocalizations {
   /// **'No shows nearby'**
   String get homeNearbyNone;
 
-  /// No description provided for @homeNearbySearching.
-  ///
-  /// In en, this message translates to:
-  /// **'Searching…'**
-  String get homeNearbySearching;
-
-  /// No description provided for @homeNearbyJoin.
-  ///
-  /// In en, this message translates to:
-  /// **'Tap to join'**
-  String get homeNearbyJoin;
-
-  /// No description provided for @homeNearbyMany.
-  ///
-  /// In en, this message translates to:
-  /// **'Shows nearby'**
-  String get homeNearbyMany;
-
   /// No description provided for @homeNearbyChoose.
   ///
   /// In en, this message translates to:
@@ -1078,12 +1054,6 @@ abstract class AppLocalizations {
   /// **'Follow us'**
   String get homeTileFollow;
 
-  /// No description provided for @settingsDarkMode.
-  ///
-  /// In en, this message translates to:
-  /// **'Dark mode'**
-  String get settingsDarkMode;
-
   /// No description provided for @settingsDeleteData.
   ///
   /// In en, this message translates to:
@@ -1102,35 +1072,23 @@ abstract class AppLocalizations {
   /// **'After each show your phone sends us a short, anonymous report on how the lights worked.'**
   String get settingsBetaBody;
 
-  /// No description provided for @settingsBetaGetBeat.
+  /// No description provided for @settingsBetaNote.
   ///
   /// In en, this message translates to:
-  /// **'Whether the lights followed the beat'**
-  String get settingsBetaGetBeat;
+  /// **'Sound is never recorded. The data is stored under a random ID, not your name. You can turn this off at any time.'**
+  String get settingsBetaNote;
 
-  /// No description provided for @settingsBetaGetCrash.
+  /// No description provided for @settingsSectionShow.
   ///
   /// In en, this message translates to:
-  /// **'Whether the app froze or closed'**
-  String get settingsBetaGetCrash;
+  /// **'Light show'**
+  String get settingsSectionShow;
 
-  /// No description provided for @settingsBetaGetPhone.
+  /// No description provided for @settingsSectionGeneral.
   ///
   /// In en, this message translates to:
-  /// **'Your phone model and system version'**
-  String get settingsBetaGetPhone;
-
-  /// No description provided for @settingsBetaNever.
-  ///
-  /// In en, this message translates to:
-  /// **'Never your sound, name or location'**
-  String get settingsBetaNever;
-
-  /// No description provided for @settingsBetaDeleteAsk.
-  ///
-  /// In en, this message translates to:
-  /// **'Want it deleted? '**
-  String get settingsBetaDeleteAsk;
+  /// **'General'**
+  String get settingsSectionGeneral;
 
   /// No description provided for @settingsDeleteBody.
   ///
@@ -1570,18 +1528,6 @@ abstract class AppLocalizations {
   /// **'Return or reopen Crowd to continue.'**
   String get errorSurfaceBody;
 
-  /// Accessibility label for the vertical brightness slider in custom color picker
-  ///
-  /// In en, this message translates to:
-  /// **'Brightness'**
-  String get settingsBrightnessLabel;
-
-  /// Short label before the 6-character join code when sharing an invite
-  ///
-  /// In en, this message translates to:
-  /// **'Code'**
-  String get inviteCodePrefix;
-
   /// Dialog title (issue-110): Android Wi-Fi radio is off; avoid the words Wi-Fi/internet
   ///
   /// In en, this message translates to:
@@ -1636,12 +1582,6 @@ abstract class AppLocalizations {
   /// **'Crowd can silence calls and notifications while the lights run, and turn them back on afterwards. Tap Allow, then switch Crowd on in the list.'**
   String get dndPromptBody;
 
-  /// iOS: apps cannot set Focus; tells where Do Not Disturb is
-  ///
-  /// In en, this message translates to:
-  /// **'So nothing pops up over the lights, swipe down from the top-right corner and tap the moon (Do Not Disturb) before the show.'**
-  String get dndPromptBodyIos;
-
   /// Button that opens the Do Not Disturb access list
   ///
   /// In en, this message translates to:
@@ -1659,6 +1599,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap to see what to do'**
   String get homeNearbyHowTo;
+
+  /// No description provided for @betaConfirmEnableBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone will send us anonymous info when something goes wrong and which features you use — so we can fix problems and make the lights follow the music better. We never hear your audio and never know who you are.'**
+  String get betaConfirmEnableBody;
+
+  /// No description provided for @notifReminderTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Crowd.'**
+  String get notifReminderTitle;
+
+  /// No description provided for @notifReminderBody1.
+  ///
+  /// In en, this message translates to:
+  /// **'Tonight’s crowd needs a light.'**
+  String get notifReminderBody1;
+
+  /// No description provided for @notifReminderBody2.
+  ///
+  /// In en, this message translates to:
+  /// **'One beat. Every light.'**
+  String get notifReminderBody2;
+
+  /// No description provided for @notifReminderBody3.
+  ///
+  /// In en, this message translates to:
+  /// **'Going out tonight? Bring the lights.'**
+  String get notifReminderBody3;
+
+  /// No description provided for @notifChannelName.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily reminder'**
+  String get notifChannelName;
+
+  /// No description provided for @notifChannelDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Short evening reminder before tonight’s show.'**
+  String get notifChannelDesc;
+
+  /// No description provided for @iosShowDndTip.
+  ///
+  /// In en, this message translates to:
+  /// **'For a clean screen, swipe from top-right and tap Do Not Disturb.'**
+  String get iosShowDndTip;
+
+  /// No description provided for @preJoinCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Join show'**
+  String get preJoinCta;
+
+  /// No description provided for @hostLeaveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show is still live'**
+  String get hostLeaveTitle;
+
+  /// No description provided for @hostLeaveBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 guest is connected.} other{{count} guests are connected.}}'**
+  String hostLeaveBody(int count);
+
+  /// No description provided for @hostLeaveKeepLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep live in background'**
+  String get hostLeaveKeepLive;
+
+  /// No description provided for @hostLeaveEndShow.
+  ///
+  /// In en, this message translates to:
+  /// **'End show'**
+  String get hostLeaveEndShow;
+
+  /// No description provided for @guestLimitTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Guest limit'**
+  String get guestLimitTitle;
+
+  /// No description provided for @guestLimitSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Safe limit for this connection: up to {max} guests.'**
+  String guestLimitSub(int max);
+
+  /// No description provided for @homeReturnToShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Return to your show'**
+  String get homeReturnToShow;
+
+  /// No description provided for @homeNearbyNoneCalm.
+  ///
+  /// In en, this message translates to:
+  /// **'No shows yet'**
+  String get homeNearbyNoneCalm;
+
+  /// No description provided for @homeNearbyRejoin.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to {name}'**
+  String homeNearbyRejoin(String name);
+
+  /// No description provided for @homeNearbyRejoinMeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to rejoin'**
+  String get homeNearbyRejoinMeta;
+
+  /// No description provided for @homeNearbyManyCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} shows nearby'**
+  String homeNearbyManyCount(int count);
+
+  /// No description provided for @shareLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Share link'**
+  String get shareLink;
 
   /// Fallback event name when the host leaves the name empty
   ///

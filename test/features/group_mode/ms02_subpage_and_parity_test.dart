@@ -32,7 +32,7 @@ double _contrast(Color a, Color b) {
 
 Widget _appShell({
   required Widget home,
-  CrowdTokens tokens = CrowdTokens.light,
+  CrowdTokens tokens = CrowdTokens.dark,
   bool disableAnimations = false,
 }) {
   return ProviderScope(
@@ -104,12 +104,12 @@ void main() {
     });
 
     test('Dark-mode QR surface stays light-on-card with high contrast', () {
-      final qrSurface = CrowdTokens.light.surface;
-      final qrInk = CrowdTokens.light.text;
+      const qrSurface = CrowdTokens.qrPaper;
+      const qrInk = CrowdTokens.darkInk;
       expect(_luminance(qrSurface), greaterThanOrEqualTo(0.7));
       expect(_contrast(qrSurface, qrInk), greaterThanOrEqualTo(7.0));
 
-      final decoration = PrettyQrDecoration(
+      const decoration = PrettyQrDecoration(
         background: qrSurface,
         shape: PrettyQrSmoothSymbol(color: qrInk),
       );

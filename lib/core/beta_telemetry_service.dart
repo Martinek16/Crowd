@@ -217,6 +217,12 @@ abstract final class BetaTelemetryService {
   static int _winLatSampleCount = 0;
   static double _winLatSampleMax = 0;
 
+  // Converged AdaptiveFireLead accumulator (ms). Fed when local AdaptiveFireLead
+  // has converged; consumed by [DspLearner] r7 (dark-launched via learn_lead_enabled)
+  // to warm-start `se_fire_lead_ms` on the next session.
+  static double _winFireLeadSum = 0;
+  static int _winFireLeadN = 0;
+
   // Network latency accumulator (client role only — 0 for solo/host)
   // Tracks average RTT per 2-second window; 0 = not a client or no data yet.
   static double _winLatencySum = 0;
@@ -500,6 +506,15 @@ abstract final class BetaTelemetryService {
   @visibleForTesting
   static List<double> get winFrameTimes => List.unmodifiable(_winFrameTimes);
 
+  /// Record a converged local AdaptiveFireLead sample (ms) for [DspLearner] r7.
+  static void onFireLeadSample(double leadMs) {
+    if (_sessionId.isEmpty || !leadMs.isFinite || leadMs < 0.0 || leadMs > 120.0) {
+      return;
+    }
+    _winFireLeadSum += leadMs;
+    _winFireLeadN++;
+  }
+
   /// Call once per audio frame with the current network latency for client
   /// devices. Pass 0 or skip for solo/host. Accumulated into a per-window
   /// average that is stored in the [latency_ms] column of beta_dsp_log.
@@ -726,6 +741,7 @@ abstract final class BetaTelemetryService {
     _winPresenceSum = 0; _winPresenceFrames = 0;
     _winMainBeatSideRejects = 0;
     _winLatSampleSum = 0; _winLatSampleCount = 0; _winLatSampleMax = 0;
+    _winFireLeadSum = 0; _winFireLeadN = 0;
     _winLatencySum = 0; _winLatencyFrames = 0;
     _winFrameTimes.clear();
     _winBrtSum = 0; _winBrtMin = 1.0; _winBrtMax = 0.0; _winBrtN = 0;
@@ -994,6 +1010,10 @@ abstract final class BetaTelemetryService {
           ? _winLatSampleSum / _winLatSampleCount : 0.0),
       'a2v_lat_max_ms':    _r1(_winLatSampleMax),
       'a2v_lat_samples':   _winLatSampleCount,
+      // Converged local fire lead (ms) for DspLearner r7 (in-memory snapshot).
+      'fire_lead_ms': _winFireLeadN > 0
+          ? _r1(_winFireLeadSum / _winFireLeadN) : 0.0,
+      'fire_lead_n': _winFireLeadN,
       // Network latency (client role only; 0 for solo/host)
       'latency_ms': _r1(_winLatencyFrames > 0 ? _winLatencySum / _winLatencyFrames : 0.0),
       // Battery / thermal — latest sampled values (null before first sample).

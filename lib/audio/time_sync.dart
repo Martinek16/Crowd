@@ -43,12 +43,14 @@ import 'dart:typed_data';
 /// Pure Dart, deterministic: all timestamps are passed in, never read inside.
 class TimeSync {
   bool _enabled = false;
+  bool _skewEnabled = false;
 
   // Config (ts2_*), clamped in [applyRemoteConfig].
   double _windowMs = 10000.0;
   double _maxRttMs = 1500.0;
   double _slewMsPerS = 3.0;
   double _jumpThreshMs = 25.0;
+  double _maxSkewPpm = 300.0;
   int _burstCount = 8;
   int _burstSpacingMs = 60;
   int _intervalMs = 1000;
@@ -57,18 +59,26 @@ class TimeSync {
   final Queue<_PongSample> _window = Queue<_PongSample>();
 
   bool _hasEstimate = false;
-  double _offsetMs = 0.0; // exposed, slew-limited
+  double _offsetMs = 0.0; // exposed, slew-limited anchor at [_lastUpdateMs]
   double _targetOffsetMs = 0.0; // raw min-RTT estimate
   double _bestRttMs = double.infinity;
   double _lastUpdateMs = 0.0; // local time of last slew step
+  double _skewMsPerMs = 0.0; // estimated d(offset)/d(localMs); 0 when off
+  bool _hasSkew = false;
 
   bool get enabled => _enabled;
+  bool get skewEnabled => _skewEnabled;
 
   /// Usable: enabled AND at least one valid round trip completed.
   bool get ready => _enabled && _hasEstimate;
 
-  /// Client − host clock offset (ms). Same convention as ClockSync.
+  /// Client − host clock offset (ms) at [_lastUpdateMs]. Same convention as
+  /// ClockSync.
   double get offsetMs => _offsetMs;
+
+  /// Estimated client-vs-host clock drift in parts per million (ppm).
+  /// Positive means the client clock runs faster than the host clock.
+  double get skewPpm => _skewMsPerMs * 1e6;
 
   /// RTT of the current best (min-RTT) sample — honest network quality, unlike
   /// the one-way estimator's jitter proxy.
@@ -83,11 +93,27 @@ class TimeSync {
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     double? d(String key) {
       final v = cfg[key];
-      return v is num ? v.toDouble() : null;
+      if (v is! num) return null;
+      final x = v.toDouble();
+      return x.isFinite ? x : null;
     }
 
     final en = d('ts2_enabled');
     if (en != null) _enabled = en >= 0.5;
+    final skewEn = d('ts2_skew_enabled');
+    if (skewEn != null) {
+      _skewEnabled = skewEn >= 0.5;
+      if (!_skewEnabled) {
+        _skewMsPerMs = 0.0;
+        _hasSkew = false;
+      }
+    }
+    final maxSkew = d('ts2_max_skew_ppm');
+    if (maxSkew != null) {
+      _maxSkewPpm = maxSkew.clamp(10.0, 1000.0);
+      final cap = _maxSkewPpm * 1e-6;
+      _skewMsPerMs = _skewMsPerMs.clamp(-cap, cap);
+    }
     final win = d('ts2_window_ms');
     if (win != null) _windowMs = win.clamp(2000.0, 60000.0);
     final maxRtt = d('ts2_max_rtt_ms');
@@ -130,7 +156,9 @@ class TimeSync {
 
     var best = _window.first;
     for (final s in _window) {
-      if (s.rttMs < best.rttMs) best = s;
+      if (_skewEnabled ? s.rttMs <= best.rttMs : s.rttMs < best.rttMs) {
+        best = s;
+      }
     }
     _targetOffsetMs = best.offsetMs;
     _bestRttMs = best.rttMs;
@@ -144,20 +172,109 @@ class TimeSync {
     }
 
     // Slew-limited approach: per-step clamp so the grid never lurches.
-    final dtS = ((t3 - _lastUpdateMs) / 1000.0).clamp(0.0, 5.0);
+    final rawDtMs = t3 - _lastUpdateMs;
+    final dtS = (rawDtMs / 1000.0).clamp(0.0, 5.0);
+    if (_skewEnabled && rawDtMs > 0) {
+      // Advance anchor along the estimated drift before computing residual
+      // error, so the slew limiter tracks noise instead of fighting crystal
+      // skew. Horizon matches hostTime() (300 s) to avoid a step on recovery.
+      _offsetMs += _skewMsPerMs * rawDtMs.clamp(0.0, 300000.0);
+    }
     _lastUpdateMs = t3;
-    final err = _targetOffsetMs - _offsetMs;
-    if (err.abs() > _jumpThreshMs) {
-      _offsetMs = _targetOffsetMs; // clock step (OS NTP) — snap, don't chase
+
+    // When skew estimation is on, compare against the target projected to t3
+    // (best may be an older low-RTT sample in the window). Also detect an OS
+    // clock step immediately on the first clean post-step pong: network
+    // asymmetry cannot exceed rtt / 2, so a clean pong (rtt <= jumpThresh)
+    // whose offset jumps by > jumpThresh proves a real step even when older
+    // pre-step samples in the window share the same minimum RTT.
+    final cleanStep = _skewEnabled &&
+        rtt <= _jumpThreshMs &&
+        (offset - _offsetMs).abs() > _jumpThreshMs;
+    final targetAtNow = _skewEnabled
+        ? _targetOffsetMs + _skewMsPerMs * (t3 - best.recvMs)
+        : _targetOffsetMs;
+    final err = targetAtNow - _offsetMs;
+    if (cleanStep || err.abs() > _jumpThreshMs) {
+      // Clock step (OS NTP) — snap, drop pre-step history and reset skew so
+      // pre-step offsets cannot corrupt the slope. Only adopt the incoming
+      // sample when it itself proved a cleanStep; otherwise snap to `best` so
+      // a congested high-RTT straggler cannot hijack the anchor.
+      _offsetMs = _targetOffsetMs;
+      if (_skewEnabled) {
+        final anchor = cleanStep ? _PongSample(t3, offset, rtt) : best;
+        _window.clear();
+        _window.addLast(anchor);
+        _targetOffsetMs = anchor.offsetMs;
+        _bestRttMs = anchor.rttMs;
+        _offsetMs = anchor.offsetMs;
+        _skewMsPerMs = 0.0;
+        _hasSkew = false;
+      }
     } else {
       final maxStep = _slewMsPerS * dtS;
       _offsetMs += err.clamp(-maxStep, maxStep);
+      if (_skewEnabled) {
+        _updateSkew();
+      }
     }
     return true;
   }
 
+  /// Linear regression (OLS) skew estimator over low-RTT samples in [_window]
+  /// (Ableton Link style). Filtering to low-RTT samples rejects asymmetric
+  /// queue spikes, while OLS stays unbiased under 1 ms integer timestamp
+  /// quantization. Requires ≥ 4 clean samples spanning ≥ 2 s.
+  void _updateSkew() {
+    if (_window.length < 4 || !_bestRttMs.isFinite) return;
+    final rttCap = _bestRttMs + (_bestRttMs * 0.5 < 4.0 ? 4.0 : _bestRttMs * 0.5);
+    var n = 0;
+    var firstT = 0.0;
+    var lastT = 0.0;
+    var sumT = 0.0;
+    var sumY = 0.0;
+    for (final s in _window) {
+      if (s.rttMs <= rttCap) {
+        if (n == 0) firstT = s.recvMs;
+        lastT = s.recvMs;
+        sumT += s.recvMs;
+        sumY += s.offsetMs;
+        n++;
+      }
+    }
+    if (n < 4 || (lastT - firstT) < 2000.0) return;
+
+    final meanT = sumT / n;
+    final meanY = sumY / n;
+    var num = 0.0;
+    var den = 0.0;
+    for (final s in _window) {
+      if (s.rttMs <= rttCap) {
+        final dt = s.recvMs - meanT;
+        num += dt * (s.offsetMs - meanY);
+        den += dt * dt;
+      }
+    }
+    if (den <= 0.0) return;
+
+    final maxSkew = _maxSkewPpm * 1e-6;
+    final clamped = (num / den).clamp(-maxSkew, maxSkew);
+    if (!_hasSkew) {
+      _skewMsPerMs = clamped;
+      _hasSkew = true;
+    } else {
+      _skewMsPerMs = 0.75 * _skewMsPerMs + 0.25 * clamped;
+    }
+  }
+
   /// Convert a local timestamp to the host's timebase.
-  double hostTime(num localMs) => localMs - _offsetMs;
+  double hostTime(num localMs) {
+    if (!_skewEnabled || !_hasEstimate) {
+      return localMs - _offsetMs;
+    }
+    final dt = (localMs.toDouble() - _lastUpdateMs).clamp(-60000.0, 300000.0);
+    return localMs - (_offsetMs + _skewMsPerMs * dt);
+  }
 
   /// Clears all evidence. Called when the host identity changes (rejoin to a
   /// different host) — stale samples would poison the min-RTT window.
@@ -168,6 +285,8 @@ class TimeSync {
     _targetOffsetMs = 0.0;
     _bestRttMs = double.infinity;
     _lastUpdateMs = 0.0;
+    _skewMsPerMs = 0.0;
+    _hasSkew = false;
   }
 
   // ─── Wire format (u64 LE, mirrors GridDescriptor's hostTimeMs field) ──────

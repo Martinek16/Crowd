@@ -25,6 +25,7 @@ Future<void> showConnectionFixDialog(BuildContext context, ConnFix fix) async {
     case ConnFix.none:
       return;
     case ConnFix.turnOnWifi:
+      if (!Platform.isAndroid) return;
       final ok = await CrowdConfirm.show(
         context,
         title: l10n.connFixRadioTitle,
@@ -45,10 +46,13 @@ Future<void> showConnectionFixDialog(BuildContext context, ConnFix fix) async {
 }
 
 /// Before a show: ask once for Do Not Disturb, so calls and notifications do
-/// not cover the lights. Android: the app turns it on and off itself once
-/// allowed (`muteForVisualizer`), so the dialog only opens the system list
-/// where Crowd is switched on. iOS gives apps no switch, so the dialog says
-/// where it is. Asked once per install; a "not now" is remembered too.
+/// not cover the lights.
+///
+/// Strictly separated by platform:
+/// - **Android:** asks once for system DND access so [DeviceStateChannel.muteForVisualizer]
+///   can silence calls and notifications during the show and restore them on exit.
+/// - **iOS:** routed to [_maybeAskDoNotDisturbIos] (clean placeholder for a
+///   future iOS-specific Focus / interruption solution).
 ///
 /// [prefs] and [channel] are injected; [isIos] defaults to the platform.
 Future<void> maybeAskDoNotDisturb(
@@ -60,7 +64,19 @@ Future<void> maybeAskDoNotDisturb(
   if (!AppHealthDiagnostics.instance.connGuidanceEnabled) return;
   if (!shouldAskDnd(prefs)) return;
   final ios = isIos ?? Platform.isIOS;
-  if (!ios && await channel.hasDndPermission()) {
+  if (ios) {
+    await _maybeAskDoNotDisturbIos(context, prefs: prefs);
+    return;
+  }
+  await _maybeAskDoNotDisturbAndroid(context, prefs: prefs, channel: channel);
+}
+
+Future<void> _maybeAskDoNotDisturbAndroid(
+  BuildContext context, {
+  required SharedPreferences prefs,
+  required DeviceStateChannel channel,
+}) async {
+  if (await channel.hasDndPermission()) {
     // Already allowed: nothing to ask, ever.
     await prefs.setBool(dndAskedKey, true);
     return;
@@ -69,16 +85,6 @@ Future<void> maybeAskDoNotDisturb(
   final l10n = AppLocalizations.of(context);
   await prefs.setBool(dndAskedKey, true);
   if (!context.mounted) return;
-  if (ios) {
-    await CrowdConfirm.show(
-      context,
-      title: l10n.dndPromptTitle,
-      body: l10n.dndPromptBodyIos,
-      confirmLabel: l10n.actionGotIt,
-      cancelLabel: null,
-    );
-    return;
-  }
   final ok = await CrowdConfirm.show(
     context,
     title: l10n.dndPromptTitle,
@@ -87,6 +93,15 @@ Future<void> maybeAskDoNotDisturb(
     cancelLabel: l10n.actionNotNow,
   );
   if (ok) await channel.requestDndAccess();
+}
+
+/// Reserved hook for an iOS-specific interruption / Focus solution.
+/// Intentionally a clean no-op until the iOS flow is implemented.
+Future<void> _maybeAskDoNotDisturbIos(
+  BuildContext context, {
+  required SharedPreferences prefs,
+}) async {
+  return;
 }
 
 /// SharedPreferences key: the Do Not Disturb question was asked.

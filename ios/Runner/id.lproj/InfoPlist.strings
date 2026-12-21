@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "Crowd menggunakan kamera untuk memindai kode QR agar dapat bergabung ke pertunjukan grup.";
+"NSMicrophoneUsageDescription" = "Crowd memerlukan akses mikrofon untuk membuat pertunjukan cahaya yang mengikuti musik.";
+"NSLocalNetworkUsageDescription" = "Crowd menggunakan jaringan lokal untuk menemukan dan menyinkronkan perangkat di sekitar.";
+"NSBluetoothAlwaysUsageDescription" = "Crowd menggunakan Bluetooth untuk menemukan ponsel di sekitar saat Wi-Fi tidak tersedia.";
+"NSBluetoothPeripheralUsageDescription" = "Crowd menggunakan Bluetooth untuk menemukan ponsel di sekitar saat Wi-Fi tidak tersedia.";

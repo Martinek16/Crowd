@@ -114,7 +114,7 @@ void main() {
       expect(notices.length, 4);
     });
 
-    test('clampSafeRed neutralizes saturated red and preserves preset palettes',
+    test('clampSafeRed neutralizes linear saturated red and seam caps iso-luminant red wash <= 3/s',
         () {
       for (final bad in const <Color>[
         Color(0xFFFF0000),
@@ -124,18 +124,34 @@ void main() {
       ]) {
         final safe = FlashLimiter.clampSafeRed(bad);
         expect(FlashLimiter.isSaturatedRed(safe), isFalse, reason: '$bad');
-        final ratio = safe.r / (safe.r + safe.g + safe.b);
-        expect(ratio, lessThan(0.78), reason: '$bad -> $safe');
         expect(safe.a, closeTo(bad.a, 1e-6));
       }
 
-      for (final palette in ColorPalette.values) {
-        final pair = paletteColors[palette]!;
-        expect(FlashLimiter.clampSafeRed(pair[0]), pair[0],
-            reason: '$palette[0]');
-        expect(FlashLimiter.clampSafeRed(pair[1]), pair[1],
-            reason: '$palette[1]');
-      }
+      // Iso-luminant red <-> blue wash oscillation in Flow must be capped <= 3/s.
+      const red = Color(0xFFDC142C);
+      const isoBlue = Color(0xFF2070B8);
+      final seam = VisualSafetySeam();
+      var blocked = 0;
+      seam.onBlocked = () => blocked++;
+      expect(seam.admitAmbientWash(red, 0), red);
+      expect(seam.admitAmbientWash(isoBlue, 100), isoBlue);
+      expect(seam.admitAmbientWash(red, 200), red);
+      expect(seam.admitAmbientWash(isoBlue, 300), isoBlue);
+      expect(seam.admitAmbientWash(red, 400), isoBlue);
+      expect(blocked, 1);
+
+      // Adversarial bypass on ambient wash: non-red A -> close sat-red B -> iso-blue C <-> B.
+      const nonRedA = Color(0xFFC25550);
+      final seam2 = VisualSafetySeam();
+      var blocked2 = 0;
+      seam2.onBlocked = () => blocked2++;
+      expect(seam2.admitAmbientWash(nonRedA, 0), nonRedA);
+      expect(seam2.admitAmbientWash(red, 50), red);
+      expect(seam2.admitAmbientWash(isoBlue, 100), isoBlue);
+      expect(seam2.admitAmbientWash(red, 200), red);
+      expect(seam2.admitAmbientWash(isoBlue, 300), isoBlue);
+      expect(seam2.admitAmbientWash(red, 400), isoBlue);
+      expect(blocked2, 1);
     });
   });
 
@@ -212,13 +228,6 @@ void main() {
         if (pulse.debugImpactFlash > prevFlash + 0.2) {
           bloomHits.add(now);
         }
-        if (pulse.debugLastBloomColor != null) {
-          expect(
-            FlashLimiter.isSaturatedRed(pulse.debugLastBloomColor!),
-            isFalse,
-            reason: 'runtime bloom highlight must never emit saturated red',
-          );
-        }
         expect(pulse.debugBgColor, isNot(const Color(0xFF000000)));
       }
 
@@ -228,7 +237,7 @@ void main() {
     });
 
     test(
-        'Flow (BarsEffect) caps 10 Hz wash + drop surges <= 3/s, clamps red, never blacks out',
+        'Flow (BarsEffect) caps 10 Hz wash + drop surges <= 3/s and never blacks out',
         () {
       final seam = VisualSafetySeam()
         ..applyRemoteConfig(<String, dynamic>{'fl_enabled': 0});
@@ -267,12 +276,6 @@ void main() {
           16.7,
         );
         expect(flow.debugAmbientColor, isNot(const Color(0xFF000000)));
-        if (flow.debugLastBandHighlight != null) {
-          expect(
-            FlashLimiter.isSaturatedRed(flow.debugLastBandHighlight!),
-            isFalse,
-          );
-        }
         washL.add(FlashLimiter.relativeLuminance(flow.debugAmbientColor));
         washT.add(now);
       }

@@ -15,6 +15,9 @@ class AppLocalizationsHr extends AppLocalizations {
   String get homeStartSubtitle => 'Pretvori glazbu u boju';
 
   @override
+  String get actionContinue => 'Nastavi';
+
+  @override
   String get betaSkip => 'Kasnije';
 
   @override
@@ -43,6 +46,9 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get actionGoBack => 'Natrag';
+
+  @override
+  String get actionDismiss => 'Zatvori';
 
   @override
   String get micAccessNeeded => 'Potreban je pristup mikrofonu';
@@ -115,6 +121,9 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsEffectStyle => 'Stil efekta';
 
   @override
+  String get settingsOnline => 'Uživo';
+
+  @override
   String get settingsInviteGuests => 'Pozovi goste';
 
   @override
@@ -138,12 +147,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsShowIconHint => 'Dodirni ikonu za novu';
 
   @override
-  String get groupCodeCopied => 'Kod kopiran';
-
-  @override
-  String get actionShare => 'Podijeli';
-
-  @override
   String get settingsCustomColors => 'Prilagođena paleta';
 
   @override
@@ -154,6 +157,18 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get settingsSwapColors => 'Zamijeni boje';
+
+  @override
+  String get settingsLightness => 'Svjetlina';
+
+  @override
+  String get settingsAutoContrast => 'Auto kontrast';
+
+  @override
+  String get settingsCvdWarning => 'Nizak kontrast za daltonizam';
+
+  @override
+  String get settingsCvdFix => 'Prilagodi';
 
   @override
   String get effectBasic => 'Osnovno';
@@ -181,9 +196,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get groupInvite => 'Pozovi';
 
   @override
-  String get groupInviteFriends => 'Pozovi prijatelje';
-
-  @override
   String groupModeJoiningSsid(String ssid) {
     return 'Pridruživanje mreži \"$ssid\" — dodirni Pridruži se na sistemskom upitu';
   }
@@ -193,16 +205,6 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get qrScanHint => 'Usmjeri na QR kôd grupe';
-
-  @override
-  String get qrScanChecking => 'Provjera…';
-
-  @override
-  String get qrScanNotFound =>
-      'Ova grupa nije aktivna — provjeri kôd ili pokušaj ponovno';
-
-  @override
-  String get qrScanTryAnyway => 'Ipak pokušaj';
 
   @override
   String get invalidQrTitle => 'Nevažeći QR kôd';
@@ -323,10 +325,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Pomoći poboljšati Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Tvoj telefon slat će nam anonimne podatke kad nešto pođe po zlu i koje značajke koristiš — kako bismo popravili probleme i poboljšali praćenje glazbe svjetlima. Nikad ne čujemo tvoj zvuk i ne znamo tko si.';
-
-  @override
   String get betaConfirmDisableTitle => 'Prestati dijeliti?';
 
   @override
@@ -356,10 +354,6 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get introTapToStart => 'Dodirni bilo gdje za početak';
-
-  @override
-  String get homeMisbuildNoBackend =>
-      'MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.';
 
   @override
   String get buildUnidentifiedBanner =>
@@ -491,15 +485,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get homeNearbyNone => 'Nema nastupa u blizini';
 
   @override
-  String get homeNearbySearching => 'Tražim…';
-
-  @override
-  String get homeNearbyJoin => 'Dotakni za pridruživanje';
-
-  @override
-  String get homeNearbyMany => 'Nastupi u blizini';
-
-  @override
   String get homeNearbyChoose => 'Dotakni za odabir';
 
   @override
@@ -524,9 +509,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get homeTileFollow => 'Prati nas';
 
   @override
-  String get settingsDarkMode => 'Tamni način';
-
-  @override
   String get settingsDeleteData => 'Izbriši moje podatke';
 
   @override
@@ -537,20 +519,14 @@ class AppLocalizationsHr extends AppLocalizations {
       'Nakon svakog showa mobitel nam pošalje kratko, anonimno izvješće o tome kako su svjetla radila.';
 
   @override
-  String get settingsBetaGetBeat => 'Jesu li svjetla pratila ritam';
+  String get settingsBetaNote =>
+      'Zvuk se nikad ne snima. Podaci se spremaju pod nasumičnom oznakom, a ne pod tvojim imenom. Možeš isključiti u bilo kojem trenutku.';
 
   @override
-  String get settingsBetaGetCrash =>
-      'Je li se aplikacija zamrznula ili zatvorila';
+  String get settingsSectionShow => 'Svjetlosni show';
 
   @override
-  String get settingsBetaGetPhone => 'Model mobitela i verzija sustava';
-
-  @override
-  String get settingsBetaNever => 'Nikad tvoj zvuk, ime ili lokacija';
-
-  @override
-  String get settingsBetaDeleteAsk => 'Želiš da ih obrišemo? ';
+  String get settingsSectionGeneral => 'Općenito';
 
   @override
   String get settingsDeleteBody =>
@@ -804,12 +780,6 @@ class AppLocalizationsHr extends AppLocalizations {
       'Vrati se natrag ili ponovno otvori Crowd za nastavak.';
 
   @override
-  String get settingsBrightnessLabel => 'Svjetlina';
-
-  @override
-  String get inviteCodePrefix => 'Kôd';
-
-  @override
   String get connFixRadioTitle => 'Neka te drugi telefoni pronađu';
 
   @override
@@ -841,10 +811,6 @@ class AppLocalizationsHr extends AppLocalizations {
       'Crowd može utišati pozive i obavijesti dok svjetla rade i poslije ih opet uključiti. Dodirni Dopusti i u popisu uključi Crowd.';
 
   @override
-  String get dndPromptBodyIos =>
-      'Da ništa ne iskoči preko svjetala, prije showa povuci prema dolje iz gornjeg desnog kuta i dodirni mjesec (Ne uznemiravaj).';
-
-  @override
   String get dndPromptAllow => 'Dopusti';
 
   @override
@@ -852,6 +818,86 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get homeNearbyHowTo => 'Dodirni za upute';
+
+  @override
+  String get betaConfirmEnableBody =>
+      'Tvoj telefon slat će nam anonimne podatke kad nešto pođe po zlu i koje značajke koristiš — kako bismo popravili probleme i poboljšali praćenje glazbe svjetlima. Nikad ne čujemo tvoj zvuk i ne znamo tko si.';
+
+  @override
+  String get notifReminderTitle => 'Crowd.';
+
+  @override
+  String get notifReminderBody1 => 'Tonight’s crowd needs a light.';
+
+  @override
+  String get notifReminderBody2 => 'One beat. Every light.';
+
+  @override
+  String get notifReminderBody3 => 'Going out tonight? Bring the lights.';
+
+  @override
+  String get notifChannelName => 'Daily reminder';
+
+  @override
+  String get notifChannelDesc =>
+      'Short evening reminder before tonight’s show.';
+
+  @override
+  String get iosShowDndTip =>
+      'For a clean screen, swipe from top-right and tap Do Not Disturb.';
+
+  @override
+  String get preJoinCta => 'Join show';
+
+  @override
+  String get hostLeaveTitle => 'Show is still live';
+
+  @override
+  String hostLeaveBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count guests are connected.',
+      one: '1 guest is connected.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hostLeaveKeepLive => 'Keep live in background';
+
+  @override
+  String get hostLeaveEndShow => 'End show';
+
+  @override
+  String get guestLimitTitle => 'Guest limit';
+
+  @override
+  String guestLimitSub(int max) {
+    return 'Safe limit for this connection: up to $max guests.';
+  }
+
+  @override
+  String get homeReturnToShow => 'Return to your show';
+
+  @override
+  String get homeNearbyNoneCalm => 'No shows yet';
+
+  @override
+  String homeNearbyRejoin(String name) {
+    return 'Back to $name';
+  }
+
+  @override
+  String get homeNearbyRejoinMeta => 'Tap to rejoin';
+
+  @override
+  String homeNearbyManyCount(int count) {
+    return '$count shows nearby';
+  }
+
+  @override
+  String get shareLink => 'Share link';
 
   @override
   String defaultEventName(String code) {

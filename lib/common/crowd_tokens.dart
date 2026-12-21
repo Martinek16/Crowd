@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
 
-/// Warm Signal design tokens across the app (Light & Dark).
+/// Dark Matte-Glass design tokens across the app (Dark-only).
 ///
-/// Unified palette ("Warm Signal": Warm Sand / Warm Charcoal canvases, Deep
-/// Teal brand anchor, Terracotta Start accent, Warm Amber QR accent, and a
-/// single set of semantic status tokens shared across Home, Setup, and
-/// Visualizer overlays).
+/// Unified Warm Espresso / Charcoal palette (`Surface 0` #161513, `Surface 1`
+/// matte gradient, `Surface 2` lifted matte gradient, tonal `NearbyActive`
+/// infusion, matte Terracotta `UI Accent` #C4472F, and warm off-white `Text 1`
+/// #EFE9D3 — never pure #000000 or #FFFFFF).
 ///
-/// Two palettes: [light] and [dark], swapped app-wide by `CrowdApp` from the
-/// Settings switch. Spacing, radii, motion and the touch-target floor are
-/// `static const` because they are identical in light and dark.
+/// Spacing, radii, motion and the touch-target floor are `static const`.
 
 /// Unified responsive viewport size classes for Crowd.
 enum CrowdSizeClass { compact, standard, expanded }
@@ -21,6 +19,15 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     required this.surface,
     required this.text,
     required this.textMuted,
+    this.textSubtle = const Color(0xFF777067),
+    this.surface1Top = const Color(0xFF262320),
+    this.surface1Bottom = const Color(0xFF1D1B18),
+    this.surface2Top = const Color(0xFF372D2B),
+    this.surface2Bottom = const Color(0xFF302725),
+    this.nearbyActiveTop = const Color(0xFF3A201A),
+    this.nearbyActiveBottom = const Color(0xFF2F1B17),
+    this.accentStartTop = const Color(0xFFCE4F36),
+    this.accentStartBottom = const Color(0xFFB94029),
     required this.heroBg,
     required this.onHero,
     required this.brandTeal,
@@ -46,6 +53,33 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   final Color surface;
   final Color text;
   final Color textMuted;
+
+  /// Tertiary quiet ink (`Text 3`) for idle context captions (e.g. `Nearby`).
+  final Color textSubtle;
+
+  /// OKLCH-calibrated directional matte gradient (`L+0.017 → L-0.007`) for
+  /// `Surface 1` tiles (`Nearby` idle, `1×1` tool tiles).
+  final Color surface1Top;
+  final Color surface1Bottom;
+
+  /// Lifted matte gradient (`Surface 2`) for the `QR` scanner tile.
+  final Color surface2Top;
+  final Color surface2Bottom;
+
+  /// Tonal Espresso/Terracotta infusion gradient for active `Nearby` shows.
+  final Color nearbyActiveTop;
+  final Color nearbyActiveBottom;
+
+  /// Directional matte gradient for the primary `Start the show` CTA.
+  final Color accentStartTop;
+  final Color accentStartBottom;
+
+  /// High-contrast dark ink for bright colour swatches and scannable QR codes.
+  static const Color darkInk = Color(0xFF161B1A);
+
+  /// Warm off-white paper surface reserved strictly for scannable invite QR
+  /// codes so optical camera scanners read cleanly in dark venues.
+  static const Color qrPaper = Color(0xFFFBF7EC);
 
   /// Hero backdrop. Deep Teal-Ink in light, distinct raised charcoal in dark.
   final Color heroBg;
@@ -99,48 +133,34 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   Color get hairline =>
       isDark ? text.withValues(alpha: 0.08) : text.withValues(alpha: 0.10);
 
-  /// Light palette: Warm Sand canvas, Warm Paper sheets, Deep Teal-Ink,
-  /// Terracotta Start, Deep Teal Nearby/Join, Warm Amber QR.
-  static const CrowdTokens light = CrowdTokens(
-    bg: Color(0xFFEFE9D3),
-    surface: Color(0xFFFBF7EC),
-    text: Color(0xFF161B1A),
-    textMuted: Color(0xFF5F635E),
-    heroBg: Color(0xFF161B1A),
-    onHero: Color(0xFFEFE9D3),
-    brandTeal: Color(0xFF0F7C85),
-    accentStart: Color(0xFFC4472F),
-    onAccentStart: Color(0xFFEFE9D3),
-    accentJoin: Color(0xFF0F7C85),
-    onAccentJoin: Color(0xFFEFE9D3),
-    accentQr: Color(0xFFC06F1E),
-    onAccentQr: Color(0xFFEFE9D3),
-    nearbyIdle: Color(0xFF3B5F62),
-    optionCard: Color(0xFFE0D8BE),
-    statusOk: Color(0xFF2E8555),
-    statusWarn: Color(0xFF9E680A),
-    statusError: Color(0xFFB84239),
-    error: Color(0xFFB84239),
-  );
-
-  /// Dark palette: Warm Charcoal canvas (#161513), Raised Charcoal sheets,
-  /// lifted Deep Teal-Charcoal hero, high-contrast teal anchor (#2399A3).
+  /// Dark Matte-Glass palette: Warm Charcoal canvas (`#161513`), Espresso
+  /// matte directional gradients (`Surface 1`, `Surface 2`, `NearbyActive`),
+  /// matte Terracotta `UI Accent` (`#C4472F`), and Warm Sand ink (`#EFE9D3`).
   static const CrowdTokens dark = CrowdTokens(
     bg: Color(0xFF161513),
     surface: Color(0xFF211F1C),
     text: Color(0xFFEFE9D3),
-    textMuted: Color(0xFFA39D91),
-    heroBg: Color(0xFF1E2120),
+    textMuted: Color(0xFFA8A095),
+    textSubtle: Color(0xFF777067),
+    surface1Top: Color(0xFF262320),
+    surface1Bottom: Color(0xFF1D1B18),
+    surface2Top: Color(0xFF372D2B),
+    surface2Bottom: Color(0xFF302725),
+    nearbyActiveTop: Color(0xFF3A201A),
+    nearbyActiveBottom: Color(0xFF2F1B17),
+    accentStartTop: Color(0xFFCE4F36),
+    accentStartBottom: Color(0xFFB94029),
+    heroBg: Color(0xFF161513),
     onHero: Color(0xFFEFE9D3),
     brandTeal: Color(0xFF2399A3),
     accentStart: Color(0xFFC4472F),
     onAccentStart: Color(0xFFEFE9D3),
-    accentJoin: Color(0xFF0F7C85),
+    accentJoin: Color(0xFF3A201A),
     onAccentJoin: Color(0xFFEFE9D3),
-    accentQr: Color(0xFFC06F1E),
+    accentQr: Color(0xFF372D2B),
     onAccentQr: Color(0xFFEFE9D3),
-    nearbyIdle: Color(0xFF3B5F62),
-    optionCard: Color(0xFF2B2824),
+    nearbyIdle: Color(0xFF211F1C),
+    optionCard: Color(0xFF24211E),
     statusOk: Color(0xFF49B075),
     statusWarn: Color(0xFFE3B341),
     statusError: Color(0xFFE07A64),
@@ -173,7 +193,7 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   /// Maximum column width for Home's 3-column square grid so unfolded
   /// foldables and tablets keep phone proportions instead of inflating tiles
   /// past the hero fold.
-  static const double maxContentWidth = 440;
+  static const double maxContentWidth = 430;
 
   /// Maximum column width for subpages, Setup, Join and overlays on wide
   /// screens (foldables, tablets, landscape).
@@ -194,11 +214,21 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   /// therefore cannot be a constant.
   static const double gap = s8;
 
-  /// Optical clearance above Android's gesture pill or navigation icons.
-  ///
-  /// The pill starts one 4 pt step inside the reported system inset, so this
-  /// leaves the same visible gap used between cards. The floor also gives a
-  /// device without a reported inset one normal spacing step at the edge.
+  /// Smart bottom clearance derived strictly from `MediaQuery.viewPaddingOf(context).bottom`
+  /// so Home never collides with Android's 3-button nav bar, gesture pill, or
+  /// iPhone's Home indicator:
+  /// - `0` (iPhone SE / Android hidden nav): `16`
+  /// - `1..36` (Android gesture 24–28 dp, iPhone Face ID 34 pt): `24` (or `navBarInset` when 25..29)
+  /// - `> 36` (Android 3-button nav, typically 48 dp): `navBarInset + 12` (`60 dp`)
+  static double smartBottomPadding(double navBarInset) {
+    if (navBarInset <= 0) return s16;
+    if (navBarInset <= 36) {
+      return navBarInset >= 30 ? s24 : (navBarInset < s24 ? s24 : navBarInset);
+    }
+    return navBarInset + s12;
+  }
+
+  /// Legacy optical clearance helper used on subpages.
   static double gestureBottomReserve(double navBarInset) {
     final insetReserve = navBarInset - s4;
     return insetReserve > gap ? insetReserve : gap;
@@ -220,15 +250,18 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   static double wordmarkBandFor(TextScaler scaler) => s8 + scaler.scale(52);
 
   // ── Radii ─────────────────────────────────────────────────────────────────
-  // Tight on purpose (owner, 2026-09-29): crisp edges read sharper than soft
-  // pills. Cards are r12, sheets r16, small fields and banners r8.
   static const double r8 = 8;
   static const double r12 = 12;
   static const double r16 = 16;
+  static const double r20 = 20;
+  static const double r22 = 22;
+  static const double r26 = 26;
 
   // ── Motion ────────────────────────────────────────────────────────────────
+  static const Duration press = Duration(milliseconds: 90);
   static const Duration fast = Duration(milliseconds: 150);
   static const Duration medium = Duration(milliseconds: 300);
+  static const Duration nearbyTransition = Duration(milliseconds: 350);
 
   /// A page leaving. Shorter than [medium], which is the page arriving: going
   /// back should feel like letting go, not like a second wait.
@@ -293,8 +326,8 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   /// past two lines.
   static const TextStyle pageTitle = TextStyle(
     fontFamily: _family,
-    fontSize: 28,
-    height: 32 / 28,
+    fontSize: 22,
+    height: 28 / 22,
     fontWeight: FontWeight.w600,
     letterSpacing: -0.5,
   );
@@ -373,10 +406,10 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
 
   /// The tokens for the enclosing theme.
   ///
-  /// Falls back to [light] so a widget test can pump a bare `MaterialApp`
+  /// Falls back to [dark] so a widget test can pump a bare `MaterialApp`
   /// without registering the extension.
   static CrowdTokens of(BuildContext context) =>
-      Theme.of(context).extension<CrowdTokens>() ?? light;
+      Theme.of(context).extension<CrowdTokens>() ?? dark;
 
   @override
   CrowdTokens copyWith({
@@ -384,6 +417,15 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     Color? surface,
     Color? text,
     Color? textMuted,
+    Color? textSubtle,
+    Color? surface1Top,
+    Color? surface1Bottom,
+    Color? surface2Top,
+    Color? surface2Bottom,
+    Color? nearbyActiveTop,
+    Color? nearbyActiveBottom,
+    Color? accentStartTop,
+    Color? accentStartBottom,
     Color? heroBg,
     Color? onHero,
     Color? brandTeal,
@@ -406,6 +448,15 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
       surface: surface ?? this.surface,
       text: text ?? this.text,
       textMuted: textMuted ?? this.textMuted,
+      textSubtle: textSubtle ?? this.textSubtle,
+      surface1Top: surface1Top ?? this.surface1Top,
+      surface1Bottom: surface1Bottom ?? this.surface1Bottom,
+      surface2Top: surface2Top ?? this.surface2Top,
+      surface2Bottom: surface2Bottom ?? this.surface2Bottom,
+      nearbyActiveTop: nearbyActiveTop ?? this.nearbyActiveTop,
+      nearbyActiveBottom: nearbyActiveBottom ?? this.nearbyActiveBottom,
+      accentStartTop: accentStartTop ?? this.accentStartTop,
+      accentStartBottom: accentStartBottom ?? this.accentStartBottom,
       heroBg: heroBg ?? this.heroBg,
       onHero: onHero ?? this.onHero,
       brandTeal: brandTeal ?? this.brandTeal,
@@ -432,6 +483,17 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
       surface: Color.lerp(surface, other.surface, t)!,
       text: Color.lerp(text, other.text, t)!,
       textMuted: Color.lerp(textMuted, other.textMuted, t)!,
+      textSubtle: Color.lerp(textSubtle, other.textSubtle, t)!,
+      surface1Top: Color.lerp(surface1Top, other.surface1Top, t)!,
+      surface1Bottom: Color.lerp(surface1Bottom, other.surface1Bottom, t)!,
+      surface2Top: Color.lerp(surface2Top, other.surface2Top, t)!,
+      surface2Bottom: Color.lerp(surface2Bottom, other.surface2Bottom, t)!,
+      nearbyActiveTop: Color.lerp(nearbyActiveTop, other.nearbyActiveTop, t)!,
+      nearbyActiveBottom:
+          Color.lerp(nearbyActiveBottom, other.nearbyActiveBottom, t)!,
+      accentStartTop: Color.lerp(accentStartTop, other.accentStartTop, t)!,
+      accentStartBottom:
+          Color.lerp(accentStartBottom, other.accentStartBottom, t)!,
       heroBg: Color.lerp(heroBg, other.heroBg, t)!,
       onHero: Color.lerp(onHero, other.onHero, t)!,
       brandTeal: Color.lerp(brandTeal, other.brandTeal, t)!,

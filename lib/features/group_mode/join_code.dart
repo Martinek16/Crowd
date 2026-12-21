@@ -22,6 +22,7 @@ bool _hasAllowedCrowdHost(Uri uri) {
   if (uri.hasScheme) {
     final scheme = uri.scheme.toLowerCase();
     final host = uri.host.toLowerCase();
+    if (scheme == 'crowd' && host == 'join') return true;
     return scheme == 'https' &&
         (host == 'crowdapp.live' || host == 'www.crowdapp.live');
   }
@@ -32,19 +33,29 @@ List<String> _nonEmptySegments(Uri uri) =>
     uri.pathSegments.where((s) => s.isNotEmpty).toList(growable: false);
 
 /// Parses `https://crowdapp.live/join/{CODE}`, `https://www.crowdapp.live/join/{CODE}`,
-/// or a scheme-less relative `/join/{CODE}` route into a normalized 6-char code.
+/// `crowd://join/{CODE}`, or a scheme-less relative `/join/{CODE}` route into a
+/// normalized 6-char code.
 /// Returns `null` for invalid schemes, hosts, paths, traversal, or malformed codes.
 String? parseCrowdJoinUri(Uri uri) {
   if (!_hasAllowedCrowdHost(uri)) return null;
   if (uri.path.contains('..')) return null;
   final segments = _nonEmptySegments(uri);
   if (segments.any((s) => s == '.' || s == '..')) return null;
+  if (uri.scheme.toLowerCase() == 'crowd' &&
+      uri.host.toLowerCase() == 'join') {
+    if (segments.length != 1) return null;
+    final code = normalizeJoinCode(segments[0]);
+    return isValidJoinCode(code) ? code : null;
+  }
   if (segments.length != 2 || segments[0].toLowerCase() != 'join') {
     return null;
   }
   final code = normalizeJoinCode(segments[1]);
   return isValidJoinCode(code) ? code : null;
 }
+
+/// Direct app deep link shared via OS Share Sheet (`crowd://join/{CODE}`).
+String buildCrowdDeepLink(String code) => 'crowd://join/$code';
 
 /// Decoded Crowd QR join payload: always carries a validated 6-char [code] and,
 /// when present in an offline-hotspot QR fragment, validated hotspot fields.
@@ -130,6 +141,10 @@ String buildCrowdJoinQrUrl({
 /// links can be routed explicitly to an error screen instead of Home.
 bool isCrowdJoinPath(Uri uri) {
   if (!_hasAllowedCrowdHost(uri)) return false;
+  if (uri.scheme.toLowerCase() == 'crowd' &&
+      uri.host.toLowerCase() == 'join') {
+    return true;
+  }
   final segments = _nonEmptySegments(uri);
   return segments.isNotEmpty && segments[0].toLowerCase() == 'join';
 }

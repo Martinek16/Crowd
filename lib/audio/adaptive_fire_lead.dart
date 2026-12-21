@@ -155,6 +155,10 @@ class AdaptiveFireLead {
 
   int get sampleCount => _sampleCount;
 
+  /// True once enough goff samples have arrived for the adaptive lead estimate
+  /// to replace the static base lead.
+  bool get isConverged => _emaGoff != null && _sampleCount >= minSamples;
+
   /// Ingest one goff sample (ms). Samples beyond ±400 ms are discarded —
   /// at any plausible tempo that is more than half a beat and means an
   /// octave/phase glitch, not a stable alignment signal. When

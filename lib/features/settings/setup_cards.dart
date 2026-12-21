@@ -3,11 +3,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:crowd/l10n/app_localizations.dart';
-import '../../common/color_safety.dart';
+import '../../common/crowd_color_math.dart';
 import '../../common/crowd_tokens.dart';
+import '../../common/custom_palette_guardrails.dart';
 import '../../common/models.dart';
 import '../home/widgets/home_pages.dart' show SubpageButton, fitWidest;
-import '../visualizer/flash_limiter.dart';
 
 /// The pickers on the Setup page, in Home's design language.
 ///
@@ -108,84 +108,86 @@ class _PaletteCardState extends State<PaletteCard> {
           scale: _scale,
           duration: CrowdTokens.fast,
           curve: CrowdTokens.standard,
-          child: AnimatedContainer(
-            duration: CrowdTokens.medium,
-            curve: CrowdTokens.standard,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(CrowdTokens.r8),
-              border: Border.all(
-                // Unselected keeps a faint ink hairline, as the effect cards do: the
-                // optionCard fill vanished on the dark page and took the black
-                // half of the black/white palette with it.
-                color: widget.isSelected
-                    ? t.text
-                    : t.text.withValues(alpha: 0.12),
-                width: width,
-              ),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(CrowdTokens.r8 - width),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ColoredBox(color: t.optionCard),
-                  if (!widget.isCustom || widget.customSet)
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: buildPaletteGradient(widget.colors),
-                      ),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.white.withValues(alpha: 0.08),
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: 0.12),
-                            ],
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: 1.0,
+              child: AnimatedContainer(
+                duration: CrowdTokens.medium,
+                curve: CrowdTokens.standard,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: widget.isSelected
+                        ? t.text
+                        : t.text.withValues(alpha: 0.16),
+                    width: width,
+                  ),
+                ),
+                child: ClipOval(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ColoredBox(color: t.optionCard),
+                      if (!widget.isCustom || widget.customSet)
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: buildPaletteGradient(widget.colors),
                           ),
-                        ),
-                      ),
-                    )
-                  else
-                    ColoredBox(
-                      color: t.isDark
-                          ? t.optionCard
-                          : t.text.withValues(alpha: 0.04),
-                    ),
-                  if (widget.isCustom)
-                    widget.customSet
-                        ? const Positioned(
-                            top: CrowdTokens.s4,
-                            left: CrowdTokens.s4,
-                            child: _Badge(icon: Icons.edit_rounded),
-                          )
-                        : Semantics(
-                            label: l10n.paletteCustom,
-                            child: Center(
-                              child: Icon(
-                                Icons.add_rounded,
-                                size: 24,
-                                color: t.text,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Colors.white.withValues(alpha: 0.08),
+                                  Colors.transparent,
+                                  Colors.black.withValues(alpha: 0.12),
+                                ],
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
                               ),
                             ),
                           ),
-                  if (widget.isSelected)
-                    Positioned(
-                      bottom: CrowdTokens.s4,
-                      right: CrowdTokens.s4,
-                      child: Container(
-                        width: 18,
-                        height: 18,
-                        decoration: BoxDecoration(
-                          color: t.text,
-                          shape: BoxShape.circle,
+                        )
+                      else
+                        ColoredBox(
+                          color: t.isDark
+                              ? t.optionCard
+                              : t.text.withValues(alpha: 0.04),
                         ),
-                        child: Icon(Icons.check_rounded, size: 12, color: t.bg),
-                      ),
-                    ),
-                ],
+                      if (widget.isCustom)
+                        widget.customSet
+                            ? const Center(
+                                child: _Badge(icon: Icons.edit_rounded),
+                              )
+                            : Semantics(
+                                label: l10n.paletteCustom,
+                                child: Center(
+                                  child: Icon(
+                                    Icons.add_rounded,
+                                    size: 24,
+                                    color: t.text,
+                                  ),
+                                ),
+                              ),
+                      if (widget.isSelected &&
+                          (!widget.isCustom || !widget.customSet))
+                        Center(
+                          child: Container(
+                            width: 20,
+                            height: 20,
+                            decoration: BoxDecoration(
+                              color: t.text,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.check_rounded,
+                              size: 13,
+                              color: t.bg,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -717,113 +719,74 @@ class _FlowWavesPainter extends CustomPainter {
       old.c1 != c1 || old.c2 != c2 || old.t != t;
 }
 
-/// Flash: the corner of a phone, lying face down in the dark, with its lamp
-/// going on and off.
-///
-/// Only the top-left quarter of the device, blown up to fill the frame — the
-/// whole phone drawn small made the lamp a dot nobody could read. At this size
-/// the camera bump — a Pro-style triangle of three lenses, the lamp top right
-/// — is the picture, and the lamp is the only thing that moves.
+/// Flash: flat 2D strobe icon — a crisp geometric lightning bolt with
+/// radiating 2D flash rays that pulse on the beat, matching the flat 2D visual
+/// language of Basic, Pulse, and Flow.
 class _FlashCornerPainter extends CustomPainter {
   const _FlashCornerPainter(this.background, this.light, this.t);
 
-  /// The hero's near-black: a flash only reads as a flash against something
-  /// dark, so this is the one preview not on the card fill.
   final Color background;
-
-  /// The cream every foreground on a dark surface uses.
   final Color light;
-
   final double t;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = background);
-    final w = size.width;
-    final h = size.height;
     final s = size.shortestSide;
+    final center = Offset(size.width / 2, size.height / 2);
 
-    // On, then off, twice a loop — a torch strobe, not a fade. The rise is
-    // instant and the fall is short: that is what the lamp does.
+    // Two crisp strobe hits per loop.
     final beat = (t * 2) % 1.0;
-    final on = beat < 0.22;
-    final env = on ? 1.0 - (beat / 0.22) * 0.35 : 0.0;
+    final on = beat < 0.24;
+    final env = on ? 1.0 - (beat / 0.24) * 0.35 : 0.0;
 
-    // The device: one rounded corner at the top left, running off the bottom
-    // and the right of the frame. Only its corner radius says "phone", so the
-    // radius is generous.
-    final body = RRect.fromRectAndCorners(
-      Rect.fromLTWH(w * 0.10, h * 0.12, w * 1.2, h * 1.2),
-      topLeft: Radius.circular(s * 0.30),
-    );
-    canvas.drawRRect(
-      body,
-      Paint()..color = light.withValues(alpha: 0.10 + 0.12 * env),
-    );
-    canvas.drawRRect(
-      body,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = s * 0.018
-        ..color = light.withValues(alpha: 0.45),
-    );
-
-    // The camera bump, laid out as a current Pro phone's: three big lenses in
-    // a triangle, the lamp top right, LiDAR and a mic hole bottom right. That
-    // layout is what people recognise as "the back of a phone" at a glance.
-    // Everything is placed off this square so the group stays put when the
-    // frame changes shape.
-    final b = s * 0.62;
-    final bump = RRect.fromRectAndRadius(
-      Rect.fromLTWH(w * 0.18, h * 0.20, b, b),
-      Radius.circular(b * 0.27),
-    );
-    canvas.drawRRect(bump, Paint()..color = light.withValues(alpha: 0.08));
-    Offset at(double x, double y) =>
-        Offset(bump.left + b * x, bump.top + b * y);
-    final glass = Color.lerp(background, Colors.black, 0.6)!;
-    // Each lens: a metal ring, dark glass, one glint.
-    final lens = b * 0.20;
-    for (final c in [at(0.27, 0.27), at(0.27, 0.73), at(0.70, 0.50)]) {
-      canvas.drawCircle(
-        c,
-        lens,
-        Paint()..color = light.withValues(alpha: 0.40),
-      );
-      canvas.drawCircle(c, lens * 0.76, Paint()..color = glass);
-      canvas.drawCircle(
-        c - Offset(lens * 0.28, lens * 0.28),
-        lens * 0.13,
-        Paint()..color = light.withValues(alpha: 0.55),
-      );
-    }
-    final lidar = at(0.76, 0.83);
-    canvas.drawCircle(
-      lidar,
-      b * 0.07,
-      Paint()..color = light.withValues(alpha: 0.22),
-    );
-    canvas.drawCircle(lidar, b * 0.05, Paint()..color = glass);
-    canvas.drawCircle(at(0.55, 0.88), b * 0.025, Paint()..color = glass);
-
-    // The lamp. Dark when it is off — an unlit torch is not a dim torch.
-    final lamp = at(0.76, 0.17);
+    // Subtle radial bloom behind the bolt on beat hits.
     if (env > 0.01) {
-      final glow = s * (0.20 + 0.55 * env);
+      final glow = s * (0.28 + 0.36 * env);
       canvas.drawCircle(
-        lamp,
+        center,
         glow,
         Paint()
-          ..shader = ui.Gradient.radial(lamp, glow, [
-            light.withValues(alpha: 0.85 * env),
+          ..shader = ui.Gradient.radial(center, glow, [
+            light.withValues(alpha: 0.38 * env),
             light.withValues(alpha: 0.0),
           ]),
       );
     }
-    canvas.drawCircle(
-      lamp,
-      b * 0.08,
-      Paint()..color = env > 0.01 ? light : light.withValues(alpha: 0.22),
+
+    // 8 flat 2D rays around the bolt.
+    final rayPaint = Paint()
+      ..color = light.withValues(alpha: 0.22 + 0.55 * env)
+      ..strokeWidth = (s * 0.036).clamp(1.5, 3.0)
+      ..strokeCap = StrokeCap.round;
+    final innerR = s * 0.27;
+    final outerR = s * (0.36 + 0.06 * env);
+    for (var i = 0; i < 8; i++) {
+      final angle = i * pi / 4;
+      final p1 = Offset(
+        center.dx + cos(angle) * innerR,
+        center.dy + sin(angle) * innerR,
+      );
+      final p2 = Offset(
+        center.dx + cos(angle) * outerR,
+        center.dy + sin(angle) * outerR,
+      );
+      canvas.drawLine(p1, p2, rayPaint);
+    }
+
+    // Crisp flat 2D lightning bolt centred in the tile.
+    final r = s * 0.26;
+    final bolt = Path()
+      ..moveTo(center.dx + r * 0.14, center.dy - r * 0.92)
+      ..lineTo(center.dx - r * 0.58, center.dy + r * 0.08)
+      ..lineTo(center.dx - r * 0.02, center.dy + r * 0.08)
+      ..lineTo(center.dx - r * 0.18, center.dy + r * 0.92)
+      ..lineTo(center.dx + r * 0.58, center.dy - r * 0.10)
+      ..lineTo(center.dx + r * 0.04, center.dy - r * 0.10)
+      ..close();
+    canvas.drawPath(
+      bolt,
+      Paint()..color = light.withValues(alpha: 0.78 + 0.22 * env),
     );
   }
 
@@ -832,19 +795,19 @@ class _FlashCornerPainter extends CustomPainter {
       old.background != background || old.light != light || old.t != t;
 }
 
-/// The custom palette's two colours: a slot pair, a curated swatch grid and a
-/// hue bar for anything the grid does not hold.
-///
-/// The guards are the point of this sheet, not the picker: two colours too close
-/// together make a gradient with nothing to animate, and a saturated red cannot
-/// be flashed safely at any rate (WCAG 2.3.1). Both are refused at pick time
-/// with a haptic wall rather than corrected afterwards.
+/// Guided OKLCH custom palette sheet (issue-142): live ~115 BPM effect preview,
+/// 24 curated stage swatches (22 hues + warm/cool white zone), a single OKLCH
+/// lightness slider bounded to the safe concert envelope, Auto-contrast partner
+/// assistant, and a soft Machado CVD warning. Stage-4 off-primary calibration
+/// protects cameras, while WCAG 2.2 red-flash safety (`<= 3/s`) is enforced at
+/// runtime by `FlashLimiter`.
 class CustomColorPickerSheet extends StatefulWidget {
   const CustomColorPickerSheet({
     super.key,
     required this.initialColor1,
     required this.initialColor2,
     required this.onConfirm,
+    this.effectStyle = EffectStyle.basic,
   });
 
   /// Null for a slot the host has not picked yet: it shows the theme's card
@@ -852,12 +815,14 @@ class CustomColorPickerSheet extends StatefulWidget {
   final Color? initialColor1;
   final Color? initialColor2;
   final void Function(Color, Color) onConfirm;
+  final EffectStyle effectStyle;
 
   static Future<void> show(
     BuildContext context, {
     required Color? color1,
     required Color? color2,
     required void Function(Color, Color) onConfirm,
+    EffectStyle effectStyle = EffectStyle.basic,
   }) {
     final t = CrowdTokens.of(context);
     return showModalBottomSheet<void>(
@@ -875,6 +840,7 @@ class CustomColorPickerSheet extends StatefulWidget {
         initialColor1: color1,
         initialColor2: color2,
         onConfirm: onConfirm,
+        effectStyle: effectStyle,
       ),
     );
   }
@@ -883,104 +849,144 @@ class CustomColorPickerSheet extends StatefulWidget {
   State<CustomColorPickerSheet> createState() => _CustomColorPickerSheetState();
 }
 
-class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
+class _CustomColorPickerSheetState extends State<CustomColorPickerSheet>
+    with SingleTickerProviderStateMixin {
   Color? _color1;
   Color? _color2;
   int _editingIndex = 0;
+  int _autoContrastVariant = 0;
 
-  // Curated, slightly softened swatches matching the app's palette scheme.
-  // One tidy 6-across grid (2 rows) instead of a dense 8-across block.
-  // Evenly spread around the hue wheel with only two reds, and every swatch at
-  // the SAME tone (HSV saturation 0.65, value 0.85) so none looks brighter or
-  // washed-out than the rest — only the hue changes.
-  static const List<Color> _presets = [
-    Color(0xFFD94C4C),
-    Color(0xFFD9974C),
-    Color(0xFFD9B64C),
-    Color(0xFFBAD94C),
-    Color(0xFF53D94C),
-    Color(0xFF4CD9B6),
-    Color(0xFF4CBAD9),
-    Color(0xFF4C90D9),
-    Color(0xFF4C55D9),
-    Color(0xFF7B4CD9),
-    Color(0xFFBF4CD9),
-    Color(0xFFD94C7B),
-  ];
-
-  // Two colours that are too close make a flat, muddy gradient with nothing to
-  // animate, so we lock those out — not just exact matches. Distance is plain
-  // RGB Euclidean (0–441); below this threshold counts as "too similar".
-  static const double _minColorDistance = 110.0;
-
-  static double _colorDistance(Color a, Color b) {
-    final dr = (a.r - b.r);
-    final dg = (a.g - b.g);
-    final db = (a.b - b.b);
-    return sqrt(dr * dr + dg * dg + db * db) * 255;
-  }
-
-  static bool _tooSimilar(Color a, Color b) =>
-      _colorDistance(a, b) < _minColorDistance;
+  // ~115 BPM rhythmic beat preview (2 beats = 1043 ms). Plays one full beat
+  // pulse on open/pick/swap and rests on the iconic frame so it stays calm
+  // and widget tests settle cleanly.
+  late final AnimationController _beatPreview;
 
   @override
   void initState() {
     super.initState();
+    _beatPreview = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1043),
+    );
     _color1 = widget.initialColor1;
     _color2 = widget.initialColor2;
   }
 
-  // True while a hue-bar drag is sitting in the blocked zone, so the reject
-  // haptic fires once when you hit the wall — not on every pan frame.
-  bool _wasBlocked = false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_color1 != null && _color2 != null) {
+      _pulsePreview();
+    }
+  }
 
-  void _setActiveColor(Color color) {
-    // Reject picks too close to the other slot's colour — this guard covers the
-    // hue bar too (the swatches already disable such picks via `taken`), so a
-    // drag along the bar stops at the boundary instead of muddying the gradient.
+  @override
+  void dispose() {
+    _beatPreview.dispose();
+    super.dispose();
+  }
+
+  void _pulsePreview() {
+    if (!mounted || MediaQuery.disableAnimationsOf(context)) return;
+    if (_color1 == null || _color2 == null) return;
+    _beatPreview.forward(from: 0.0);
+  }
+
+  Color? get _activeColor => _editingIndex == 0 ? _color1 : _color2;
+
+  void _setActiveColor(Color rawColor) {
+    final color = CustomPaletteGuardrails.offPrimaryCalibrate(rawColor);
     final other = _editingIndex == 0 ? _color2 : _color1;
-    // WCAG 2.3.1 forbids flashing saturated red (R/(R+G+B) >= 0.8) outright —
-    // no rate limit makes it safe, so it has to be rejected at pick time. The
-    // shipped palettes all sit under the threshold (Rush #FF1060 is the highest
-    // at 0.695); only Custom could reach #FF0000 = 1.000. Same silent-haptic
-    // wall as the too-similar guard, so the hue-bar drag just stops there.
-    if ((other != null && _tooSimilar(other, color)) ||
-        FlashLimiter.isSaturatedRed(color)) {
-      if (!_wasBlocked) {
-        _wasBlocked = true;
-        HapticFeedback.lightImpact();
-      }
+    if (!CustomPaletteGuardrails.isVisibleAndPure(color) ||
+        (other != null && CustomPaletteGuardrails.areTooSimilar(other, color))) {
+      HapticFeedback.lightImpact();
       return;
     }
-    _wasBlocked = false;
     setState(() {
       if (_editingIndex == 0) {
         _color1 = color;
-        // First pick on an empty pair: the second slot is the next question.
-        if (_color2 == null) _editingIndex = 1;
+        if (_color2 == null) {
+          // Auto-suggest a strong complementary Color B on first pick so the
+          // user immediately sees a live rhythmic pair, while focusing slot 2.
+          _color2 = CustomPaletteGuardrails.suggestContrastB(color);
+          _editingIndex = 1;
+        }
       } else {
         _color2 = color;
       }
     });
+    _pulsePreview();
   }
 
-  Color? get _activeColor => _editingIndex == 0 ? _color1 : _color2;
+  void _applyAutoContrast() {
+    final base = _editingIndex == 0 ? _color2 : _color1;
+    if (base == null) return;
+    HapticFeedback.selectionClick();
+    final suggested = CustomPaletteGuardrails.suggestContrastB(
+      base,
+      variant: _autoContrastVariant++,
+    );
+    setState(() {
+      if (_editingIndex == 0) {
+        _color1 = suggested;
+      } else {
+        _color2 = suggested;
+      }
+    });
+    _pulsePreview();
+  }
+
+  void _adjustLightness(double targetL) {
+    final cur = _activeColor;
+    if (cur == null) return;
+    final ok = CrowdColorMath.toOklch(cur);
+    final clampedL = targetL.clamp(
+      CustomPaletteGuardrails.minLightness,
+      CustomPaletteGuardrails.maxLightness,
+    );
+    final next = CustomPaletteGuardrails.offPrimaryCalibrate(
+      CrowdColorMath.fromOklch(clampedL, ok.c, ok.hRad),
+    );
+    if (!CustomPaletteGuardrails.isVisibleAndPure(next)) return;
+    final other = _editingIndex == 0 ? _color2 : _color1;
+    if (other != null && CustomPaletteGuardrails.areTooSimilar(other, next)) {
+      return;
+    }
+    setState(() {
+      if (_editingIndex == 0) {
+        _color1 = next;
+      } else {
+        _color2 = next;
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
+    final pairCheck = (_color1 != null && _color2 != null)
+        ? CustomPaletteGuardrails.evaluate(_color1!, _color2!)
+        : null;
+    final canApply =
+        _color1 != null && _color2 != null && (pairCheck?.isValid ?? false);
+    final activeOklch =
+        _activeColor != null ? CrowdColorMath.toOklch(_activeColor!) : null;
+    final currentL = (activeOklch?.l ?? 0.72).clamp(
+      CustomPaletteGuardrails.minLightness,
+      CustomPaletteGuardrails.maxLightness,
+    );
+    final swatches = CustomPaletteGuardrails.curatedStageSwatches;
+    final other = _editingIndex == 0 ? _color2 : _color1;
 
-    // The app's sheet frame: cohesive, tactile hardware look matching the
-    // rest of SetupScreen and AudioPage.
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(
           CrowdTokens.gutter,
-          CrowdTokens.s16,
+          CrowdTokens.s12,
           CrowdTokens.gutter,
-          CrowdTokens.s24,
+          CrowdTokens.s16,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1021,14 +1027,14 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
             ),
             const SizedBox(height: CrowdTokens.s12),
             _pairPreview(),
-            const SizedBox(height: CrowdTokens.s16),
-            // Preset swatches — 4-across on compact phones (keeps >= 48 dp cells),
-            // 6-across on standard/tablet widths.
+            if (pairCheck != null && pairCheck.cvdWarning) ...[
+              const SizedBox(height: CrowdTokens.s8),
+              _cvdWarningBanner(t, l10n),
+            ],
+            const SizedBox(height: CrowdTokens.s12),
+            // 24 curated OKLCH stage swatches (22 hues + warm/cool white zone).
             GridView.builder(
               shrinkWrap: true,
-              // Without this, a vertical GridView auto-injects the MediaQuery
-              // top/bottom padding (status + nav bar insets) — in a bottom
-              // sheet that adds a ~40px phantom gap below the swatches.
               padding: EdgeInsets.zero,
               physics: const NeverScrollableScrollPhysics(),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -1038,17 +1044,15 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
                         : 6,
                 crossAxisSpacing: CrowdTokens.s8,
                 mainAxisSpacing: CrowdTokens.s8,
+                childAspectRatio: 1.55,
               ),
-              itemCount: _presets.length,
+              itemCount: swatches.length,
               itemBuilder: (context, index) {
-                final rawColor = _presets[index];
-                final color = ColorSafety.toSafeGamut(rawColor);
+                final color = swatches[index];
                 final isActive = _activeColor != null &&
-                    ColorSafety.toSafeGamut(_activeColor!) == color;
-                // Lock any swatch too close to the other slot's colour —
-                // picking it would leave the pair with no visible contrast.
-                final other = _editingIndex == 0 ? _color2 : _color1;
-                final taken = other != null && _tooSimilar(other, rawColor);
+                    CrowdColorMath.oklabDeltaE(_activeColor!, color) < 0.03;
+                final taken = other != null &&
+                    CustomPaletteGuardrails.areTooSimilar(other, color);
                 return Semantics(
                   button: true,
                   selected: isActive,
@@ -1059,10 +1063,10 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
                         ? null
                         : () {
                             HapticFeedback.selectionClick();
-                            _setActiveColor(rawColor);
+                            _setActiveColor(color);
                           },
                     child: Opacity(
-                      opacity: taken ? 0.25 : 1.0,
+                      opacity: taken ? 0.22 : 1.0,
                       child: AnimatedContainer(
                         duration: CrowdTokens.fast,
                         decoration: BoxDecoration(
@@ -1071,7 +1075,7 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
                           border: Border.all(
                             color: isActive
                                 ? t.text
-                                : t.text.withValues(alpha: 0.12),
+                                : t.text.withValues(alpha: 0.14),
                             width: isActive ? 2.5 : 1.0,
                           ),
                         ),
@@ -1088,22 +1092,120 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
                 );
               },
             ),
-            const SizedBox(height: CrowdTokens.s16),
-            _HueBar(
-              // An empty slot has no hue yet; the handle rests at the start.
-              selectedColor: _activeColor ?? _presets.first,
-              onColorSelected: _setActiveColor,
+            const SizedBox(height: CrowdTokens.s12),
+            // Single OKLCH lightness slider inside the safe stage envelope
+            // [0.48, 0.96] + 1-tap Auto-contrast partner button.
+            // Stacks vertically at large text scales / narrow widths so 2.0x
+            // accessibility text never overflows on 320 px phones.
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final stack =
+                    constraints.maxWidth < 340 ||
+                    MediaQuery.textScalerOf(context).scale(13) > 18;
+                final sliderRow = Row(
+                  children: [
+                    Icon(
+                      Icons.wb_sunny_outlined,
+                      size: 18,
+                      color: t.textMuted,
+                    ),
+                    const SizedBox(width: CrowdTokens.s8),
+                    Expanded(
+                      child: Semantics(
+                        label: l10n.settingsLightness,
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            activeTrackColor: _activeColor ?? t.accentStart,
+                            inactiveTrackColor: t.text.withValues(alpha: 0.14),
+                            thumbColor: t.text,
+                            overlayColor: t.text.withValues(alpha: 0.12),
+                            trackHeight: 6,
+                          ),
+                          child: Slider(
+                            value: currentL,
+                            min: CustomPaletteGuardrails.minLightness,
+                            max: CustomPaletteGuardrails.maxLightness,
+                            onChanged: _activeColor == null
+                                ? null
+                                : _adjustLightness,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+                final autoBtn = Semantics(
+                  button: true,
+                  label: l10n.settingsAutoContrast,
+                  child: TextButton.icon(
+                    onPressed:
+                        (_editingIndex == 0 ? _color2 : _color1) == null
+                            ? null
+                            : _applyAutoContrast,
+                    style: TextButton.styleFrom(
+                      foregroundColor: t.text,
+                      backgroundColor: t.optionCard,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: CrowdTokens.s12,
+                        vertical: CrowdTokens.s8,
+                      ),
+                      minimumSize: const Size(0, CrowdTokens.minTarget),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                        side: BorderSide(color: t.text.withValues(alpha: 0.10)),
+                      ),
+                    ),
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                    label: Text(
+                      l10n.settingsAutoContrast,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: CrowdTokens.tileMeta.copyWith(
+                        color: t.text,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                );
+                if (stack) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      sliderRow,
+                      const SizedBox(height: CrowdTokens.s8),
+                      autoBtn,
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: sliderRow),
+                    const SizedBox(width: CrowdTokens.s8),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth * 0.45,
+                      ),
+                      child: autoBtn,
+                    ),
+                  ],
+                );
+              },
             ),
-            const SizedBox(height: CrowdTokens.s24),
+            const SizedBox(height: CrowdTokens.s16),
             SubpageButton(
               label: l10n.actionApply,
               fillColor: t.accentStart,
               onFillColor: t.onAccentStart,
-              // Both colours first: half a pair is not a palette.
-              onTap: _color1 == null || _color2 == null
+              onTap: !canApply
                   ? null
                   : () {
-                      widget.onConfirm(_color1!, _color2!);
+                      final outA = CustomPaletteGuardrails.offPrimaryCalibrate(
+                        _color1!,
+                      );
+                      final outB = CustomPaletteGuardrails.offPrimaryCalibrate(
+                        _color2!,
+                      );
+                      widget.onConfirm(outA, outB);
                       Navigator.pop(context);
                     },
             ),
@@ -1113,11 +1215,64 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
     );
   }
 
-  /// Dark or light ink, whichever reads on [color].
-  static Color _inkOn(Color color) =>
-      color.computeLuminance() > 0.35
-          ? CrowdTokens.light.text
-          : CrowdTokens.dark.onHero;
+  Widget _cvdWarningBanner(CrowdTokens t, AppLocalizations l10n) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: CrowdTokens.s12,
+        vertical: CrowdTokens.s8,
+      ),
+      decoration: BoxDecoration(
+        color: t.statusWarn.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(CrowdTokens.r8),
+        border: Border.all(color: t.statusWarn.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.visibility_outlined, size: 18, color: t.statusWarn),
+          const SizedBox(width: CrowdTokens.s8),
+          Expanded(
+            child: Text(
+              l10n.settingsCvdWarning,
+              style: CrowdTokens.tileMeta.copyWith(color: t.text),
+            ),
+          ),
+          TextButton(
+            onPressed: () {
+              if (_color1 == null || _color2 == null) return;
+              HapticFeedback.selectionClick();
+              setState(() {
+                _color2 = CustomPaletteGuardrails.improveCvdContrast(
+                  _color1!,
+                  _color2!,
+                );
+              });
+              _pulsePreview();
+            },
+            style: TextButton.styleFrom(
+              foregroundColor: t.statusWarn,
+              minimumSize: const Size(0, 36),
+              padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s8),
+            ),
+            child: Text(
+              l10n.settingsCvdFix,
+              style: CrowdTokens.tileMeta.copyWith(
+                color: t.statusWarn,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// APCA-selected dark or light ink, whichever reads better on [color].
+  static Color _inkOn(Color color) {
+    final lcDark = CrowdColorMath.apcaContrast(CrowdTokens.darkInk, color).abs();
+    final lcLight =
+        CrowdColorMath.apcaContrast(CrowdTokens.dark.onHero, color).abs();
+    return lcDark >= lcLight ? CrowdTokens.darkInk : CrowdTokens.dark.onHero;
+  }
 
   void _swap() {
     HapticFeedback.selectionClick();
@@ -1126,18 +1281,17 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
       _color1 = _color2;
       _color2 = c;
     });
+    _pulsePreview();
   }
 
-  /// The two colours as two equal tiles (owner, 2026-10-02: simpler, and
-  /// both alike), with the swap disc on the gap between them.
-  /// An integrated bar underneath shows the actual live gradient in the app.
+  /// Two equal colour tiles with swap disc + live ~115 BPM effect preview strip.
   Widget _pairPreview() {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
-    final colors = ColorSafety.toSafeGamutList([
-      ?_color1,
-      ?_color2,
-    ]);
+    final hasPair = _color1 != null && _color2 != null;
+    final still = effectPreviewStillT[widget.effectStyle] ?? 0.0;
+    final reduce = MediaQuery.disableAnimationsOf(context);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1162,7 +1316,6 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: _swap,
-                    // A 48 dp target around the 36 dp disc.
                     child: SizedBox.square(
                       dimension: CrowdTokens.minTarget,
                       child: Center(
@@ -1190,14 +1343,30 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
             ),
           ),
         ),
-        if (colors.length == 2) ...[
+        if (hasPair) ...[
           const SizedBox(height: CrowdTokens.s8),
-          Container(
-            height: 12,
-            decoration: BoxDecoration(
-              gradient: buildPaletteGradient(colors),
-              borderRadius: BorderRadius.circular(CrowdTokens.r8),
-              border: Border.all(color: t.text.withValues(alpha: 0.08)),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(CrowdTokens.r8),
+            child: SizedBox(
+              height: 36,
+              child: AnimatedBuilder(
+                animation: _beatPreview,
+                builder: (context, _) {
+                  final animT = !reduce && _beatPreview.isAnimating
+                      ? (still + _beatPreview.value) % 1.0
+                      : still;
+                  return CustomPaint(
+                    painter: buildEffectPreviewPainter(
+                      style: widget.effectStyle,
+                      c1: _color1!,
+                      c2: _color2!,
+                      t: animT,
+                      tokens: t,
+                    ),
+                    child: const SizedBox.expand(),
+                  );
+                },
+              ),
             ),
           ),
         ],
@@ -1208,9 +1377,8 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
   Widget _slot(int index, Color? color, String label) {
     final t = CrowdTokens.of(context);
     final isActive = _editingIndex == index;
-    final fill = color == null
-        ? (t.isDark ? t.optionCard : t.text.withValues(alpha: 0.04))
-        : ColorSafety.toSafeGamut(color);
+    final fill = color ??
+        (t.isDark ? t.optionCard : t.text.withValues(alpha: 0.04));
     final ink = color == null ? t.text : _inkOn(fill);
     final radius = BorderRadius.circular(CrowdTokens.r8);
     return Expanded(
@@ -1260,217 +1428,6 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet> {
         ),
       ),
     );
-  }
-}
-
-class _HueBar extends StatefulWidget {
-  final Color selectedColor;
-  final ValueChanged<Color> onColorSelected;
-
-  const _HueBar({required this.selectedColor, required this.onColorSelected});
-
-  @override
-  State<_HueBar> createState() => _HueBarState();
-}
-
-class _HueBarState extends State<_HueBar> {
-  // Reference point captured when a drag begins, so vertical movement adjusts
-  // brightness relative to the colour the user started from (rather than
-  // jumping). ~140 px of travel spans the full brightness range.
-  static const double _valueRangePx = 140.0;
-  double _dragStartDy = 0;
-  double _dragStartValue = 0.95;
-  // The handle grows while the bar is being touched.
-  bool _active = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = CrowdTokens.of(context);
-    final currentHsv = HSVColor.fromColor(widget.selectedColor);
-    final currentValue = currentHsv.value.clamp(0.2, 1.0);
-    final handleColor = ColorSafety.toSafeGamut(widget.selectedColor);
-    final highValueColor = ColorSafety.toSafeGamut(
-      HSVColor.fromAHSV(1.0, currentHsv.hue, 0.65, 1.0).toColor(),
-    );
-    final lowValueColor = ColorSafety.toSafeGamut(
-      HSVColor.fromAHSV(1.0, currentHsv.hue, 0.65, 0.2).toColor(),
-    );
-
-    return SizedBox(
-      height: CrowdTokens.minTarget,
-      child: Row(
-        children: [
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return GestureDetector(
-                  onTapDown: (d) {
-                    HapticFeedback.selectionClick();
-                    setState(() => _active = true);
-                    _emit(
-                      d.localPosition.dx,
-                      constraints.maxWidth,
-                      currentValue,
-                    );
-                  },
-                  onTapUp: (_) => setState(() => _active = false),
-                  onTapCancel: () => setState(() => _active = false),
-                  onPanStart: (d) {
-                    HapticFeedback.selectionClick();
-                    _dragStartDy = d.localPosition.dy;
-                    _dragStartValue = currentValue;
-                    setState(() => _active = true);
-                    _emit(
-                      d.localPosition.dx,
-                      constraints.maxWidth,
-                      _dragStartValue,
-                    );
-                  },
-                  onPanUpdate: (d) {
-                    // Horizontal picks the hue; dragging vertically also adjusts brightness.
-                    final dv =
-                        (_dragStartDy - d.localPosition.dy) / _valueRangePx;
-                    final value = (_dragStartValue + dv).clamp(0.2, 1.0);
-                    _emit(d.localPosition.dx, constraints.maxWidth, value);
-                  },
-                  onPanEnd: (_) => setState(() => _active = false),
-                  onPanCancel: () => setState(() => _active = false),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(CrowdTokens.r8),
-                          border: Border.all(
-                            color: t.text.withValues(alpha: 0.14),
-                          ),
-                          gradient: const LinearGradient(colors: matteHues),
-                        ),
-                      ),
-                      Positioned(
-                        top: 0,
-                        bottom: 0,
-                        width: 30,
-                        left: (_huePosition(constraints.maxWidth) - 15).clamp(
-                          0.0,
-                          constraints.maxWidth - 30,
-                        ),
-                        child: Center(
-                          child: AnimatedContainer(
-                            duration: CrowdTokens.fast,
-                            width: _active ? 30 : 24,
-                            height: _active ? 30 : 24,
-                            decoration: BoxDecoration(
-                              color: handleColor,
-                              borderRadius: BorderRadius.circular(
-                                CrowdTokens.r8,
-                              ),
-                              border: Border.all(
-                                color: CrowdTokens.dark.onHero,
-                                width: 2.5,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: CrowdTokens.light.text
-                                      .withValues(alpha: 0.25),
-                                  blurRadius: 4,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-          const SizedBox(width: CrowdTokens.s12),
-          // Dedicated vertical brightness track + sun glyph (`48x48` target)
-          // so vertical brightness adjustment is easy to hit and discover.
-          Semantics(
-            label: AppLocalizations.of(context).settingsBrightnessLabel,
-            child: GestureDetector(
-              onTapDown: (d) {
-                HapticFeedback.selectionClick();
-                _emitValue(
-                  currentHsv.hue,
-                  d.localPosition.dy,
-                  CrowdTokens.minTarget,
-                );
-              },
-              onVerticalDragUpdate: (d) => _emitValue(
-                currentHsv.hue,
-                d.localPosition.dy,
-                CrowdTokens.minTarget,
-              ),
-              child: Container(
-                width: CrowdTokens.minTarget,
-                height: CrowdTokens.minTarget,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(CrowdTokens.r8),
-                  border: Border.all(color: t.text.withValues(alpha: 0.14)),
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [highValueColor, lowValueColor],
-                  ),
-                ),
-                child: Stack(
-                  children: [
-                    Center(
-                      child: Icon(
-                        Icons.wb_sunny_rounded,
-                        size: 16,
-                        color: CrowdTokens.dark.onHero.withValues(alpha: 0.90),
-                      ),
-                    ),
-                    Positioned(
-                      left: 4,
-                      right: 4,
-                      top: (1.0 - (currentValue - 0.2) / 0.8) * 38.0 + 3.0,
-                      child: Container(
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: CrowdTokens.dark.onHero,
-                          borderRadius: BorderRadius.circular(2),
-                          border: Border.all(
-                            color: CrowdTokens.light.text
-                                .withValues(alpha: 0.35),
-                            width: 0.5,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _emitValue(double hue, double dy, double trackHeight) {
-    final norm = (1.0 - (dy / trackHeight)).clamp(0.0, 1.0);
-    final value = (0.2 + norm * 0.8).clamp(0.2, 1.0);
-    final hsv = HSVColor.fromAHSV(1.0, hue, 0.65, value);
-    widget.onColorSelected(hsv.toColor());
-  }
-
-  // Horizontal centre (in px) for the current colour's hue on the bar.
-  double _huePosition(double maxWidth) =>
-      (HSVColor.fromColor(widget.selectedColor).hue.clamp(0.0, 300.0) / 300.0) *
-      maxWidth;
-
-  void _emit(double dx, double maxWidth, double value) {
-    // Bar spans red→magenta (0–300°) so red appears once, on the left. Same
-    // tone as the swatches (saturation 0.65); value stays draggable.
-    final hue = (dx / maxWidth).clamp(0.0, 1.0) * 300.0;
-    final hsv = HSVColor.fromAHSV(1.0, hue, 0.65, value.clamp(0.2, 1.0));
-    widget.onColorSelected(hsv.toColor());
   }
 }
 
