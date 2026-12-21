@@ -34,6 +34,7 @@ class QRScannerScreen extends ConsumerStatefulWidget {
 class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
   late final MobileScannerController? _controller =
       widget.scannerBuilder == null ? MobileScannerController() : null;
+  bool _cameraReady = false;
   bool _hasScanned = false;
 
   // Existence check state. While verifying, the camera stays open and a
@@ -53,8 +54,22 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
   static const Duration _pollInterval = Duration(milliseconds: 150);
 
   @override
+  void initState() {
+    super.initState();
+    _controller?.addListener(_onControllerChanged);
+  }
+
+  void _onControllerChanged() {
+    if (_cameraReady) return;
+    if (_controller?.value.isRunning == true && mounted) {
+      setState(() => _cameraReady = true);
+    }
+  }
+
+  @override
   void dispose() {
     _checkTimer?.cancel();
+    _controller?.removeListener(_onControllerChanged);
     _controller?.dispose();
     super.dispose();
   }
@@ -187,7 +202,15 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
         body: Stack(
           children: [
             widget.scannerBuilder?.call(context) ??
-                MobileScanner(controller: _controller, onDetect: _onDetect),
+                AnimatedOpacity(
+                  opacity: _cameraReady ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  child: MobileScanner(
+                    controller: _controller,
+                    onDetect: _onDetect,
+                  ),
+                ),
             // Top & bottom matte scrims keep header and controls readable over
             // bright lights or screens in the live camera feed.
             Positioned(

@@ -6420,6 +6420,7 @@ class _HostCountBadge extends StatelessWidget {
                 color: textColor,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.4,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),

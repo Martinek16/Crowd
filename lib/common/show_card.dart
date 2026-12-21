@@ -175,6 +175,7 @@ class ShowCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: CrowdTokens.tileMeta.copyWith(
                             color: t.textMuted,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),

@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "Crowd koristi kameru za skeniranje QR kodova za pridruživanje grupnim šovima.";
+"NSMicrophoneUsageDescription" = "Crowd treba pristup mikrofonu za svjetlosni show koji prati glazbu.";
+"NSLocalNetworkUsageDescription" = "Crowd koristi lokalnu mrežu za pronalaženje i sinkronizaciju s obližnjim telefonima.";
+"NSBluetoothAlwaysUsageDescription" = "Crowd koristi Bluetooth za pronalaženje obližnjih telefona bez Wi-Fi mreže.";
+"NSBluetoothPeripheralUsageDescription" = "Crowd koristi Bluetooth za pronalaženje obližnjih telefona bez Wi-Fi mreže.";

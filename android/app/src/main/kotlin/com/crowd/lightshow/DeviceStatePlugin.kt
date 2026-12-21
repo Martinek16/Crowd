@@ -421,15 +421,37 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     private fun getThermalState(): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-            return when (pm.currentThermalStatus) {
-                PowerManager.THERMAL_STATUS_NONE -> "nominal"
-                PowerManager.THERMAL_STATUS_LIGHT -> "fair"
-                PowerManager.THERMAL_STATUS_MODERATE -> "fair"
-                PowerManager.THERMAL_STATUS_SEVERE -> "serious"
-                PowerManager.THERMAL_STATUS_CRITICAL -> "critical"
-                PowerManager.THERMAL_STATUS_EMERGENCY -> "critical"
-                PowerManager.THERMAL_STATUS_SHUTDOWN -> "critical"
-                else -> "unknown"
+            // Predictive thermal headroom (Android 11+ / API 30+): lets Crowd calm
+            // flash / FPS slightly BEFORE the OS forcibly dims the display.
+            var headroomTier = 0 // 0=nominal, 1=fair, 2=serious, 3=critical
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try {
+                    val headroom = pm.getThermalHeadroom(10)
+                    if (!headroom.isNaN()) {
+                        headroomTier = when {
+                            headroom >= 0.95f -> 3
+                            headroom >= 0.85f -> 2
+                            headroom >= 0.70f -> 1
+                            else -> 0
+                        }
+                    }
+                } catch (_: Throwable) {}
+            }
+            val statusTier = when (pm.currentThermalStatus) {
+                PowerManager.THERMAL_STATUS_NONE -> 0
+                PowerManager.THERMAL_STATUS_LIGHT,
+                PowerManager.THERMAL_STATUS_MODERATE -> 1
+                PowerManager.THERMAL_STATUS_SEVERE -> 2
+                PowerManager.THERMAL_STATUS_CRITICAL,
+                PowerManager.THERMAL_STATUS_EMERGENCY,
+                PowerManager.THERMAL_STATUS_SHUTDOWN -> 3
+                else -> 0
+            }
+            return when (maxOf(statusTier, headroomTier)) {
+                3 -> "critical"
+                2 -> "serious"
+                1 -> "fair"
+                else -> "nominal"
             }
         }
         return "nominal" // Pre-API 29 fallback

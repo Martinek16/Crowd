@@ -66,9 +66,26 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  static const _scrollCueKey = 'home_scroll_cue_done';
   final _nearby = HomeNearbyController();
   final _scrollController = ScrollController();
+  late final AnimationController _cueController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 620),
+  );
+  late final Animation<double> _cueOffset = TweenSequence<double>([
+    TweenSequenceItem(
+      tween: Tween(begin: 0.0, end: -10.0)
+          .chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 42,
+    ),
+    TweenSequenceItem(
+      tween: Tween(begin: -10.0, end: 0.0)
+          .chain(CurveTween(curve: Curves.easeOutBack)),
+      weight: 58,
+    ),
+  ]).animate(_cueController);
   late final GroupController _groupController;
   bool _discovering = false;
   bool _lastHasNetwork = true;
@@ -117,6 +134,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         await _maybeShowBetaPrompt();
       }
       if (!mounted) return;
+
+      // One-time subtle -10 px spring breath so the user subconsciously notices
+      // the 3x3 grid below without any instructional text.
+      if (!(prePrefs.getBool(_scrollCueKey) ?? false) &&
+          !MediaQuery.disableAnimationsOf(context)) {
+        await prePrefs.setBool(_scrollCueKey, true);
+        unawaited(
+          Future<void>.delayed(const Duration(milliseconds: 450), () {
+            if (mounted &&
+                _scrollController.hasClients &&
+                _scrollController.offset <= 1.0) {
+              unawaited(_cueController.forward(from: 0.0));
+            }
+          }),
+        );
+      }
 
       // Background profiling and remote config refresh (non-blocking)
       StartupCoordinator.runBackgroundTasks();
@@ -167,6 +200,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _stopDiscovery();
+    _cueController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -846,8 +880,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ],
             ),
             // At rest this is the fold: whatever the screen has left, so no
-            // secondary card peeks out under the primary row.
-            SizedBox(height: to(m.fold, e.sectionGap)),
+            // secondary card peeks out under the primary row. A subtle 28×3 px
+            // matte pill hints at the drawer below and vanishes on scroll.
+            AnimatedBuilder(
+              animation: _cueOffset,
+              builder: (context, child) => Transform.translate(
+                offset: Offset(0, _cueOffset.value),
+                child: child,
+              ),
+              child: SizedBox(
+                height: to(m.fold, e.sectionGap),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: CrowdTokens.s12),
+                    child: Opacity(
+                      opacity: (1.0 - reveal * 4.0).clamp(0.0, 1.0),
+                      child: Container(
+                        width: 28,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          color: HomePalette.ink.withValues(alpha: 0.24),
+                          borderRadius: BorderRadius.circular(1.5),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
             IgnorePointer(
               ignoring: reveal < 0.05,
               child: Opacity(

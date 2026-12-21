@@ -554,6 +554,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       paletteColors: colors.map(colorToHex).join(','),
       role: role.name,
     );
+    unawaited(HapticFeedback.heavyImpact());
     unawaited(
       Navigator.push(
         context,
@@ -1407,11 +1408,16 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   Widget _bottomBar({required int joined, bool startDisabled = false}) {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
+    final settings = ref.read(appStateProvider).settings;
+    final Color? customPrimaryFill =
+        !_goldUnlocked && settings.palette == ColorPalette.custom
+        ? resolveColors(settings).first
+        : null;
     final start = CrowdButton(
       label: l10n.actionStartShow,
       variant: CrowdButtonVariant.primary,
       busy: _isStarting,
-      fillColor: _goldUnlocked ? _gold : null,
+      fillColor: _goldUnlocked ? _gold : customPrimaryFill,
       onFillColor: _goldUnlocked ? CrowdTokens.darkInk : null,
       onTap: startDisabled ? null : _start,
     );
