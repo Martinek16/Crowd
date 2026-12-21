@@ -5,10 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:pretty_qr_code/pretty_qr_code.dart';
+import 'invite_qr_view.dart';
 import 'package:screen_brightness/screen_brightness.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../../app/di.dart';
@@ -979,6 +977,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       avatarSeed: _avatarSeed,
       avatarSize: 48,
       filled: true,
+      avatarInk: _goldUnlocked ? _gold : t.accentStart,
       chevron: false,
       showEditIcon: false,
       onRename: _goldUnlocked ? null : () => unawaited(_showEditSheet()),
@@ -1008,7 +1007,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               opacity: !_isPublic && _tier == LinkTier.offline ? 0.35 : 1,
               child: CrowdToggle(
                 value: _isPublic,
-                foreground: _goldUnlocked && _isPublic ? _gold : t.text,
+                foreground: _goldUnlocked && _isPublic ? _gold : t.accentQr,
                 knob: t.surface,
               ),
             ),
@@ -1020,12 +1019,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           if (_invertRowEnabled)
             _SettingRow(
               label: l10n.groupInvertLabel,
-              sub: _invertHalf
-                  ? l10n.groupInvertOnSub
-                  : l10n.groupInvertOffSub,
+              sub: _invertHalf ? l10n.groupInvertOnSub : l10n.groupInvertOffSub,
               trailing: CrowdToggle(
                 value: _invertHalf,
-                foreground: t.text,
+                foreground: t.accentQr,
                 knob: t.surface,
               ),
               onTap: () => _setInvertHalf(!_invertHalf),
@@ -1189,7 +1186,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       isScrollControlled: true,
       useSafeArea: true,
       constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
+      // The page ground, so the sheet reads as part of the app and not as a
+      // card laid over it.
+      backgroundColor: t.bg,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
           top: Radius.circular(CrowdTokens.r16),
@@ -1345,24 +1344,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       children: [
         Padding(
           padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.do_not_disturb_on_outlined,
-                size: 14,
-                color: t.textMuted,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  l10n.iosShowDndTip,
-                  maxLines: 2,
-                  textAlign: TextAlign.center,
-                  style: CrowdTokens.footnote.copyWith(color: t.textMuted),
-                ),
-              ),
-            ],
+          child: Text(
+            l10n.iosShowDndTip,
+            maxLines: 3,
+            textAlign: TextAlign.start,
+            style: CrowdTokens.footnote.copyWith(color: t.textMuted),
           ),
         ),
         actionRow,
@@ -1405,90 +1391,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     });
   }
 
-  /// Copy the join code, and say so — the tap has no other visible result.
-  void _copyCode() {
-    unawaited(HapticFeedback.selectionClick());
-    Clipboard.setData(ClipboardData(text: _eventCode));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(_eventCode),
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
-  /// Share QR code image along with invite text/link so guests can forward it.
-  Future<void> _shareQrCode(BuildContext ctx) async {
-    final l10n = AppLocalizations.of(ctx);
-    unawaited(HapticFeedback.selectionClick());
-
-    try {
-      final creds = ref.read(groupRepositoryProvider).activeHotspotCredentials;
-      final qrData = _buildQrUrl(creds);
-      final qrCode = QrCode.fromData(
-        data: qrData,
-        errorCorrectLevel: QrErrorCorrectLevel.H,
-      );
-      final qrImage = QrImage(qrCode);
-
-      const decoration = PrettyQrDecoration(
-        background: CrowdTokens.qrPaper,
-        shape: PrettyQrSmoothSymbol(
-          color: CrowdTokens.darkInk,
-          roundFactor: 0.6,
-        ),
-        image: PrettyQrDecorationImage(
-          image: AssetImage('assets/icons/crowd_mark_1024.png'),
-          position: PrettyQrDecorationImagePosition.embedded,
-          scale: 0.22,
-          padding: EdgeInsets.all(4),
-          clipper: PrettyQrCircleClipper(),
-        ),
-      );
-
-      final configuration = createLocalImageConfiguration(ctx);
-      final bytes = await qrImage.toImageAsBytes(
-        size: 512,
-        decoration: decoration,
-        configuration: configuration,
-      );
-
-      final shareText =
-          '${l10n.settingsInviteGuests}: $_joinUrl\n'
-          '$_eventCode';
-
-      if (bytes != null) {
-        final tempDir = await getTemporaryDirectory();
-        final file = File('${tempDir.path}/crowd_qr_$_eventCode.png');
-        await file.writeAsBytes(bytes.buffer.asUint8List());
-
-        await SharePlus.instance.share(
-          ShareParams(
-            files: [XFile(file.path)],
-            text: shareText,
-            subject: l10n.settingsInviteGuests,
-          ),
-        );
-      } else {
-        await SharePlus.instance.share(
-          ShareParams(text: shareText, subject: l10n.settingsInviteGuests),
-        );
-      }
-    } catch (_) {
-      // Fallback to text sharing if rendering or filesystem fails
-      final shareText =
-          '${l10n.settingsInviteGuests}: $_joinUrl\n'
-          '$_eventCode';
-      await SharePlus.instance.share(
-        ShareParams(text: shareText, subject: l10n.settingsInviteGuests),
-      );
-    }
-  }
-
   // ── Panels ───────────────────────────────────────────────────────────────
-
-  String get _joinUrl => 'https://crowdapp.live/join/$_eventCode';
 
   String _buildQrUrl(({String ssid, String passphrase})? hotspotCreds) {
     final includeHotspot =
@@ -1500,11 +1403,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     );
   }
 
-  /// The QR a guest scans, in the app's own sheet — the same surface every
-  /// confirmation uses. It was a panel on the page for one revision; a code
-  /// meant to be held up to someone else's camera wants the screen, not a
-  /// third of it. Full brightness while the sheet is up, the user's own
-  /// brightness back when it closes.
+  /// The invite code's module colour: near-white, never pure, so it stays
+  /// readable on every palette's ground without glaring.
+  static const Color _inviteQrInk = Color(0xFFF4F1EA);
+
   Future<void> _showInviteSheet() async {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
@@ -1573,109 +1475,45 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                   ],
                 ),
               ),
+              // A little lower than the title, so the code is the one thing in
+              // the middle of the sheet.
+              const SizedBox(height: CrowdTokens.s8),
               LayoutBuilder(
                 builder: (context, constraints) {
                   final maxByWidth =
                       constraints.maxWidth - 2 * CrowdTokens.gutter;
                   final maxByHeight = MediaQuery.sizeOf(context).height * 0.48;
                   final side = min(maxByWidth, maxByHeight).clamp(140.0, 320.0);
-                  // Always dark-on-light (#161B1A on #FBF7EC) inside a padded r12
-                  // light card so optical scanners read cleanly in the dark.
-                  const qrSurface = CrowdTokens.qrPaper;
-                  final qrInk = _goldUnlocked ? _gold : CrowdTokens.darkInk;
+                  // Light modules on the page ground, no card (owner,
+                  // 2026-12-21). The padding is the quiet zone a scanner needs
+                  // around the code; it is the ground colour, so it is not
+                  // seen as a frame.
+                  final qrInk = _goldUnlocked ? _gold : _inviteQrInk;
                   return Semantics(
-                    button: true,
-                    label: l10n.shareLink,
-                    child: GestureDetector(
-                      onTap: () => unawaited(_shareQrCode(ctx)),
-                      child: Container(
-                        padding: const EdgeInsets.all(CrowdTokens.s16),
-                        decoration: BoxDecoration(
-                          color: qrSurface,
-                          borderRadius: BorderRadius.circular(CrowdTokens.r12),
-                          border: Border.all(color: t.hairline),
-                        ),
-                        child: SizedBox(
-                          width: side,
-                          height: side,
-                          child:
-                              StreamBuilder<
-                                ({String ssid, String passphrase})?
-                              >(
-                                stream: groupRepo.hotspotCredentialsStream,
-                                initialData: groupRepo.activeHotspotCredentials,
-                                builder: (_, snapshot) => PrettyQrView.data(
-                                  data: _buildQrUrl(snapshot.data),
-                                  errorCorrectLevel: QrErrorCorrectLevel.H,
-                                  decoration: PrettyQrDecoration(
-                                    background: qrSurface,
-                                    shape: PrettyQrSmoothSymbol(
-                                      color: qrInk,
-                                      roundFactor: 0.6,
-                                    ),
-                                    image: const PrettyQrDecorationImage(
-                                      image: AssetImage(
-                                        'assets/icons/crowd_mark_1024.png',
-                                      ),
-                                      position: PrettyQrDecorationImagePosition
-                                          .embedded,
-                                      scale: 0.22,
-                                      padding: EdgeInsets.all(4),
-                                      clipper: PrettyQrCircleClipper(),
-                                    ),
-                                  ),
-                                ),
+                    image: true,
+                    label: l10n.groupInvite,
+                    child: Padding(
+                      padding: const EdgeInsets.all(CrowdTokens.s16),
+                      child: SizedBox(
+                        width: side,
+                        height: side,
+                        child:
+                            StreamBuilder<({String ssid, String passphrase})?>(
+                              stream: groupRepo.hotspotCredentialsStream,
+                              initialData: groupRepo.activeHotspotCredentials,
+                              builder: (_, snapshot) => InviteQrView(
+                                data: _buildQrUrl(snapshot.data),
+                                ink: qrInk,
+                                background: t.bg,
+                                dot: _goldUnlocked ? _gold : t.accentStart,
                               ),
-                        ),
+                            ),
                       ),
                     ),
                   );
                 },
               ),
-              const SizedBox(height: CrowdTokens.s8),
-              Semantics(
-                button: true,
-                label: _eventCode,
-                child: InkWell(
-                  onTap: _copyCode,
-                  borderRadius: BorderRadius.circular(CrowdTokens.r8),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: CrowdTokens.s16,
-                      vertical: CrowdTokens.s12,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _eventCode,
-                          style: CrowdTokens.monoCode.copyWith(
-                            color: _goldUnlocked ? _gold : t.text,
-                          ),
-                        ),
-                        const SizedBox(width: CrowdTokens.s8),
-                        Icon(Icons.copy_rounded, size: 18, color: t.textMuted),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  CrowdTokens.gutter,
-                  CrowdTokens.s4,
-                  CrowdTokens.gutter,
-                  CrowdTokens.s16,
-                ),
-                child: CrowdButton(
-                  label: l10n.shareLink,
-                  icon: Icons.share_rounded,
-                  variant: CrowdButtonVariant.quiet,
-                  fillColor: t.optionCard,
-                  onFillColor: t.text,
-                  onTap: () => unawaited(_shareQrCode(ctx)),
-                ),
-              ),
+              const SizedBox(height: CrowdTokens.s16),
             ],
           ),
         ),

@@ -57,9 +57,7 @@ Widget _harness({required Size size, required double scale}) {
                     final height = side / 1.35;
                     Widget cell({bool wide = false, bool custom = false}) =>
                         SizedBox(
-                          width: wide
-                              ? 2 * side + CrowdTokens.gap
-                              : side,
+                          width: wide ? 2 * side + CrowdTokens.gap : side,
                           child: PaletteCard(
                             colors: const [
                               Color(0xFF0F95B0),
@@ -77,7 +75,8 @@ Widget _harness({required Size size, required double scale}) {
                           child: Row(
                             children: [
                               for (var i = 0; i < 4; i++) ...[
-                                if (i > 0) const SizedBox(width: CrowdTokens.gap),
+                                if (i > 0)
+                                  const SizedBox(width: CrowdTokens.gap),
                                 cell(),
                               ],
                             ],
@@ -105,8 +104,7 @@ Widget _harness({required Size size, required double scale}) {
                 LayoutBuilder(
                   builder: (context, c) {
                     final side =
-                        (c.maxWidth - 3 * 6.0) /
-                        EffectStyle.values.length;
+                        (c.maxWidth - 3 * 6.0) / EffectStyle.values.length;
                     return SizedBox(
                       height: side + 18 + CrowdTokens.s4,
                       child: Row(
@@ -154,30 +152,31 @@ void main() {
   const sizes = [Size(360, 780), Size(412, 915), Size(430, 932)];
 
   for (final size in sizes) {
-    testWidgets('the page fits ${size.width}x${size.height} without scrolling', (
-      tester,
-    ) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
+    testWidgets(
+      'the page fits ${size.width}x${size.height} without scrolling',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
-      await tester.pumpWidget(_harness(size: size, scale: 1.0));
-      await tester.pump();
+        await tester.pumpWidget(_harness(size: size, scale: 1.0));
+        await tester.pump();
 
-      final content = tester.getSize(find.byKey(const ValueKey('content')));
-      // Everything under the content: the pinned 52 dp action, its gap, and a
-      // system inset generous enough for a three-button bar.
-      const bottomBar = 52 + CrowdTokens.s16 + CrowdTokens.s16;
-      const inset = 48.0;
-      expect(
-        content.height + bottomBar + inset,
-        lessThanOrEqualTo(size.height),
-        reason:
-            'the sharing switch must be reachable without a scroll — '
-            'content is ${content.height.toStringAsFixed(1)} dp',
-      );
-      expect(tester.takeException(), isNull);
-    });
+        final content = tester.getSize(find.byKey(const ValueKey('content')));
+        // Everything under the content: the pinned 52 dp action, its gap, and a
+        // system inset generous enough for a three-button bar.
+        const bottomBar = 52 + CrowdTokens.s16 + CrowdTokens.s16;
+        const inset = 48.0;
+        expect(
+          content.height + bottomBar + inset,
+          lessThanOrEqualTo(size.height),
+          reason:
+              'the sharing switch must be reachable without a scroll — '
+              'content is ${content.height.toStringAsFixed(1)} dp',
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   // The pinned bar hangs in a `Positioned(left, right, bottom)` inside a
