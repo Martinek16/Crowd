@@ -911,28 +911,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get settingsSafety => 'Blinklichter und Sicherheit';
 
   @override
-  String get safetyLimitTitle => 'Wie Crowd das Blinken begrenzt';
-
-  @override
-  String get safetyLimitBody =>
-      'Crowd lässt Display und Taschenlampe nie öfter als 3-mal pro Sekunde blinken – die Grenze der WCAG-2.2-Richtlinien. Gesättigte rote Blitze bleiben innerhalb derselben Grenze. Das lässt sich nicht abschalten.';
-
-  @override
-  String get safetyCareTitle => 'Wenn du empfindlich bist';
-
-  @override
-  String get safetyCareBody =>
-      'Blinkende Lichter können bei Menschen mit photosensibler Epilepsie Anfälle auslösen, und diese Grenzen machen eine Show nicht für alle sicher. Wenn du oder jemand in deiner Nähe empfindlich sein könnte, verzichte auf den Flash-Effekt, halte den Bildschirm von den Augen fern oder lass diese Show aus.';
-
-  @override
   String get settingsTorch => 'Taschenlampe erlauben';
-
-  @override
-  String get safetySymptomsTitle => 'Wenn dir unwohl wird';
-
-  @override
-  String get safetySymptomsBody =>
-      'Beende die Nutzung sofort und suche ärztlichen Rat bei Schwindel, Sehstörungen, Zucken von Augen oder Muskeln, Orientierungslosigkeit, Bewusstseinsverlust oder unwillkürlichen Bewegungen. Bei Epilepsie sprich zuerst mit deinem Arzt. Richte ein blinkendes Handy nicht auf die Gesichter anderer.';
 
   @override
   String get settingsBetaPoint1 => 'Bessere Beat-Erkennung';
@@ -946,4 +925,26 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get settingsBetaNever =>
       '* Nie gesendet: Ton, persönliche Daten oder Standort.';
+
+  @override
+  String get safetyIntro => 'Crowd blinkt nie öfter als 3-mal pro Sekunde.';
+
+  @override
+  String get carefulTitle => 'Vorsichtsmodus';
+
+  @override
+  String get carefulBody =>
+      'Kein Flash-Effekt und keine Taschenlampe, Farben wechseln langsamer. Alle Handys in der Show schalten ebenfalls um, ohne zu zeigen, wessen Handy es war. Handys mit älterer App-Version folgen eventuell nicht.';
+
+  @override
+  String get safetyNotSafe =>
+      'Das senkt das Risiko, macht eine Show aber nicht sicher, wenn du photosensible Epilepsie hast.';
+
+  @override
+  String get safetyUnwell =>
+      'Wenn dir unwohl ist, beende die App und suche ärztlichen Rat.';
+
+  @override
+  String get carefulBanner =>
+      'Vorsichtsmodus ist in dieser Show aktiv: kein Flash, ruhigere Farben.';
 }

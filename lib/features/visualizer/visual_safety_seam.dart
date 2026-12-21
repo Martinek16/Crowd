@@ -74,6 +74,11 @@ class VisualSafetySeam {
   int get minTorchGapMs => _minTorchGapMs;
   FlashLimiter get limiter => _screenLimiter;
 
+  /// Careful mode: the screen budget tightens (see [FlashLimiter]) and the
+  /// rear torch never fires (the caller also switches Flash off).
+  bool get carefulMode => _screenLimiter.carefulMode;
+  set carefulMode(bool on) => _screenLimiter.carefulMode = on;
+
   Color? get currentScreenColor => _screenLimiter.current;
   Color? get currentWashColor => _washCurrent;
 

@@ -289,15 +289,15 @@
   "shareLink": "Share link",
   "defaultEventName": "Žurka {code}",
   "settingsSafety": "Treperava svjetla i sigurnost",
-  "safetyLimitTitle": "Kako Crowd ograničava treperenje",
-  "safetyLimitBody": "Crowd nikada ne treperi zaslonom ili svjetiljkom više od 3 puta u sekundi, što je granica iz smjernica pristupačnosti WCAG 2.2. Zasićeni crveni bljeskovi ostaju unutar iste granice. Ovo se ne može isključiti.",
-  "safetyCareTitle": "Ako si osjetljiv",
-  "safetyCareBody": "Treperava svjetla mogu kod ljudi s fotosenzitivnom epilepsijom izazvati napadaj, a ova ograničenja ne čine show sigurnim za sve. Ako ti ili netko blizu tebe može biti osjetljiv, izbjegni efekt Flash, drži zaslon dalje od očiju ili preskoči ovaj show.",
   "settingsTorch": "Dopusti svjetiljku",
-  "safetySymptomsTitle": "Ako se osjećaš loše",
-  "safetySymptomsBody": "Odmah prestani koristiti aplikaciju i posavjetuj se s liječnikom ako osjetiš vrtoglavicu, smetnje vida, trzanje očiju ili mišića, dezorijentaciju, gubitak svijesti ili nehotične pokrete. Ako imaš epilepsiju, prvo se posavjetuj s liječnikom. Ne usmjeravaj treperavi telefon u lica drugih.",
   "settingsBetaPoint1": "Bolje prepoznavanje ritma",
   "settingsBetaPoint2": "Glađa svjetla na svakom telefonu",
   "settingsBetaPoint3": "Manje rušenja",
-  "settingsBetaNever": "* Nikada se ne šalje: zvuk, osobni podaci ili lokacija."
+  "settingsBetaNever": "* Nikada se ne šalje: zvuk, osobni podaci ili lokacija.",
+  "safetyIntro": "Crowd nikada ne treperi više od 3 puta u sekundi.",
+  "carefulTitle": "Oprezni način",
+  "carefulBody": "Bez efekta Flash i svjetiljke, a boje se mijenjaju sporije. Svi telefoni u showu također prelaze na njega, bez prikaza čiji je telefon to zatražio. Telefoni sa starijom verzijom aplikacije možda ga neće pratiti.",
+  "safetyNotSafe": "To smanjuje rizik, ali ne čini show sigurnim ako imaš fotosenzitivnu epilepsiju.",
+  "safetyUnwell": "Ako se osjećaš loše, prestani koristiti aplikaciju i posjeti liječnika.",
+  "carefulBanner": "Oprezni način je uključen u ovom showu: bez Flasha, mirnije boje."
 }

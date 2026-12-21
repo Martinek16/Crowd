@@ -896,28 +896,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSafety => 'Flashing lights and safety';
 
   @override
-  String get safetyLimitTitle => 'How Crowd limits flashing';
-
-  @override
-  String get safetyLimitBody =>
-      'Crowd never flashes the screen or the flashlight more than 3 times a second, the limit in the WCAG 2.2 accessibility guidelines. Saturated red flashes stay inside the same limit. This cannot be turned off.';
-
-  @override
-  String get safetyCareTitle => 'If you are sensitive';
-
-  @override
-  String get safetyCareBody =>
-      'Flashing lights can trigger seizures in people with photosensitive epilepsy, and these limits do not make a show safe for everyone. If you or someone near you may be sensitive, skip the Flash effect, keep the screen away from your eyes, or sit this show out.';
-
-  @override
   String get settingsTorch => 'Allow flashlight';
-
-  @override
-  String get safetySymptomsTitle => 'If you feel unwell';
-
-  @override
-  String get safetySymptomsBody =>
-      'Stop using the app immediately and consult a doctor if you feel dizziness, altered vision, eye or muscle twitching, disorientation, loss of awareness or involuntary movements. If you have a history of epilepsy, talk to your doctor first. Do not point a flashing phone at other people\'s faces.';
 
   @override
   String get settingsBetaPoint1 => 'Better beat detection';
@@ -931,4 +910,26 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsBetaNever =>
       '* Never sent: sound, personal data or location.';
+
+  @override
+  String get safetyIntro => 'Crowd never flashes more than 3 times a second.';
+
+  @override
+  String get carefulTitle => 'Careful mode';
+
+  @override
+  String get carefulBody =>
+      'No Flash effect or flashlight, and colours change more slowly. Every phone in the show switches to it too, without showing whose phone it was. Phones with an older app version may not follow.';
+
+  @override
+  String get safetyNotSafe =>
+      'This lowers the risk but does not make a show safe if you have photosensitive epilepsy.';
+
+  @override
+  String get safetyUnwell =>
+      'If you feel unwell, stop using the app and see a doctor.';
+
+  @override
+  String get carefulBanner =>
+      'Careful mode is on in this show: no Flash, calmer colours.';
 }

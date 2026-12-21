@@ -904,28 +904,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get settingsSafety => 'Luzes intermitentes e segurança';
 
   @override
-  String get safetyLimitTitle => 'Como o Crowd limita os flashes';
-
-  @override
-  String get safetyLimitBody =>
-      'O Crowd nunca pisca o ecrã ou a lanterna mais de 3 vezes por segundo, o limite das diretrizes de acessibilidade WCAG 2.2. Os flashes vermelhos saturados ficam dentro do mesmo limite. Não pode ser desativado.';
-
-  @override
-  String get safetyCareTitle => 'Se és sensível';
-
-  @override
-  String get safetyCareBody =>
-      'As luzes intermitentes podem provocar crises em pessoas com epilepsia fotossensível, e estes limites não tornam um show seguro para todos. Se tu ou alguém perto de ti puder ser sensível, evita o efeito Flash, mantém o ecrã longe dos olhos ou não participes neste show.';
-
-  @override
   String get settingsTorch => 'Permitir lanterna';
-
-  @override
-  String get safetySymptomsTitle => 'Se te sentires mal';
-
-  @override
-  String get safetySymptomsBody =>
-      'Pára de usar a app imediatamente e consulta um médico se sentires tonturas, alterações de visão, tremores nos olhos ou músculos, desorientação, perda de consciência ou movimentos involuntários. Se tens historial de epilepsia, fala primeiro com o teu médico. Não apontes um telemóvel a piscar à cara de outras pessoas.';
 
   @override
   String get settingsBetaPoint1 => 'Melhor deteção do ritmo';
@@ -939,4 +918,26 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get settingsBetaNever =>
       '* Nunca é enviado: som, dados pessoais ou localização.';
+
+  @override
+  String get safetyIntro => 'O Crowd nunca pisca mais de 3 vezes por segundo.';
+
+  @override
+  String get carefulTitle => 'Modo cuidadoso';
+
+  @override
+  String get carefulBody =>
+      'Sem efeito Flash nem lanterna, e as cores mudam mais devagar. Todos os telemóveis do show também mudam para este modo, sem mostrar de quem foi. Telemóveis com uma versão antiga da app podem não o seguir.';
+
+  @override
+  String get safetyNotSafe =>
+      'Reduz o risco, mas não torna um show seguro se tiveres epilepsia fotossensível.';
+
+  @override
+  String get safetyUnwell =>
+      'Se te sentires mal, pára de usar a app e consulta um médico.';
+
+  @override
+  String get carefulBanner =>
+      'O modo cuidadoso está ativo neste show: sem Flash, cores mais calmas.';
 }

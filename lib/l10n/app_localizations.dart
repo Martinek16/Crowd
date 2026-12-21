@@ -1720,47 +1720,11 @@ abstract class AppLocalizations {
   /// **'Flashing lights and safety'**
   String get settingsSafety;
 
-  /// No description provided for @safetyLimitTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'How Crowd limits flashing'**
-  String get safetyLimitTitle;
-
-  /// No description provided for @safetyLimitBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Crowd never flashes the screen or the flashlight more than 3 times a second, the limit in the WCAG 2.2 accessibility guidelines. Saturated red flashes stay inside the same limit. This cannot be turned off.'**
-  String get safetyLimitBody;
-
-  /// No description provided for @safetyCareTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'If you are sensitive'**
-  String get safetyCareTitle;
-
-  /// No description provided for @safetyCareBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Flashing lights can trigger seizures in people with photosensitive epilepsy, and these limits do not make a show safe for everyone. If you or someone near you may be sensitive, skip the Flash effect, keep the screen away from your eyes, or sit this show out.'**
-  String get safetyCareBody;
-
   /// No description provided for @settingsTorch.
   ///
   /// In en, this message translates to:
   /// **'Allow flashlight'**
   String get settingsTorch;
-
-  /// No description provided for @safetySymptomsTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'If you feel unwell'**
-  String get safetySymptomsTitle;
-
-  /// No description provided for @safetySymptomsBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Stop using the app immediately and consult a doctor if you feel dizziness, altered vision, eye or muscle twitching, disorientation, loss of awareness or involuntary movements. If you have a history of epilepsy, talk to your doctor first. Do not point a flashing phone at other people\'s faces.'**
-  String get safetySymptomsBody;
 
   /// No description provided for @settingsBetaPoint1.
   ///
@@ -1785,6 +1749,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'* Never sent: sound, personal data or location.'**
   String get settingsBetaNever;
+
+  /// No description provided for @safetyIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Crowd never flashes more than 3 times a second.'**
+  String get safetyIntro;
+
+  /// No description provided for @carefulTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Careful mode'**
+  String get carefulTitle;
+
+  /// No description provided for @carefulBody.
+  ///
+  /// In en, this message translates to:
+  /// **'No Flash effect or flashlight, and colours change more slowly. Every phone in the show switches to it too, without showing whose phone it was. Phones with an older app version may not follow.'**
+  String get carefulBody;
+
+  /// No description provided for @safetyNotSafe.
+  ///
+  /// In en, this message translates to:
+  /// **'This lowers the risk but does not make a show safe if you have photosensitive epilepsy.'**
+  String get safetyNotSafe;
+
+  /// No description provided for @safetyUnwell.
+  ///
+  /// In en, this message translates to:
+  /// **'If you feel unwell, stop using the app and see a doctor.'**
+  String get safetyUnwell;
+
+  /// No description provided for @carefulBanner.
+  ///
+  /// In en, this message translates to:
+  /// **'Careful mode is on in this show: no Flash, calmer colours.'**
+  String get carefulBanner;
 }
 
 class _AppLocalizationsDelegate

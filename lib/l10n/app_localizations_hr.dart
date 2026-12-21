@@ -899,28 +899,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsSafety => 'Treperava svjetla i sigurnost';
 
   @override
-  String get safetyLimitTitle => 'Kako Crowd ograničava treperenje';
-
-  @override
-  String get safetyLimitBody =>
-      'Crowd nikada ne treperi zaslonom ili svjetiljkom više od 3 puta u sekundi, što je granica iz smjernica pristupačnosti WCAG 2.2. Zasićeni crveni bljeskovi ostaju unutar iste granice. Ovo se ne može isključiti.';
-
-  @override
-  String get safetyCareTitle => 'Ako si osjetljiv';
-
-  @override
-  String get safetyCareBody =>
-      'Treperava svjetla mogu kod ljudi s fotosenzitivnom epilepsijom izazvati napadaj, a ova ograničenja ne čine show sigurnim za sve. Ako ti ili netko blizu tebe može biti osjetljiv, izbjegni efekt Flash, drži zaslon dalje od očiju ili preskoči ovaj show.';
-
-  @override
   String get settingsTorch => 'Dopusti svjetiljku';
-
-  @override
-  String get safetySymptomsTitle => 'Ako se osjećaš loše';
-
-  @override
-  String get safetySymptomsBody =>
-      'Odmah prestani koristiti aplikaciju i posavjetuj se s liječnikom ako osjetiš vrtoglavicu, smetnje vida, trzanje očiju ili mišića, dezorijentaciju, gubitak svijesti ili nehotične pokrete. Ako imaš epilepsiju, prvo se posavjetuj s liječnikom. Ne usmjeravaj treperavi telefon u lica drugih.';
 
   @override
   String get settingsBetaPoint1 => 'Bolje prepoznavanje ritma';
@@ -934,4 +913,26 @@ class AppLocalizationsHr extends AppLocalizations {
   @override
   String get settingsBetaNever =>
       '* Nikada se ne šalje: zvuk, osobni podaci ili lokacija.';
+
+  @override
+  String get safetyIntro => 'Crowd nikada ne treperi više od 3 puta u sekundi.';
+
+  @override
+  String get carefulTitle => 'Oprezni način';
+
+  @override
+  String get carefulBody =>
+      'Bez efekta Flash i svjetiljke, a boje se mijenjaju sporije. Svi telefoni u showu također prelaze na njega, bez prikaza čiji je telefon to zatražio. Telefoni sa starijom verzijom aplikacije možda ga neće pratiti.';
+
+  @override
+  String get safetyNotSafe =>
+      'To smanjuje rizik, ali ne čini show sigurnim ako imaš fotosenzitivnu epilepsiju.';
+
+  @override
+  String get safetyUnwell =>
+      'Ako se osjećaš loše, prestani koristiti aplikaciju i posjeti liječnika.';
+
+  @override
+  String get carefulBanner =>
+      'Oprezni način je uključen u ovom showu: bez Flasha, mirnije boje.';
 }

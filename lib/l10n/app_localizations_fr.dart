@@ -911,28 +911,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get settingsSafety => 'Lumières clignotantes et sécurité';
 
   @override
-  String get safetyLimitTitle => 'Comment Crowd limite les flashs';
-
-  @override
-  String get safetyLimitBody =>
-      'Crowd ne fait jamais clignoter l’écran ni la lampe torche plus de 3 fois par seconde, la limite des règles d’accessibilité WCAG 2.2. Les flashs rouges saturés restent dans la même limite. Cela ne peut pas être désactivé.';
-
-  @override
-  String get safetyCareTitle => 'Si vous êtes sensible';
-
-  @override
-  String get safetyCareBody =>
-      'Les lumières clignotantes peuvent provoquer des crises chez les personnes atteintes d’épilepsie photosensible, et ces limites ne rendent pas un show sûr pour tout le monde. Si vous ou quelqu’un près de vous peut être sensible, évitez l’effet Flash, gardez l’écran loin des yeux ou passez ce show.';
-
-  @override
   String get settingsTorch => 'Autoriser la lampe torche';
-
-  @override
-  String get safetySymptomsTitle => 'Si vous vous sentez mal';
-
-  @override
-  String get safetySymptomsBody =>
-      'Arrêtez immédiatement l’app et consultez un médecin en cas de vertiges, troubles de la vue, tics des yeux ou des muscles, désorientation, perte de conscience ou mouvements involontaires. Si vous avez des antécédents d’épilepsie, parlez-en d’abord à votre médecin. Ne dirigez pas un téléphone clignotant vers le visage des autres.';
 
   @override
   String get settingsBetaPoint1 => 'Meilleure détection du rythme';
@@ -946,4 +925,27 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get settingsBetaNever =>
       '* Jamais envoyé : son, données personnelles ni position.';
+
+  @override
+  String get safetyIntro =>
+      'Crowd ne clignote jamais plus de 3 fois par seconde.';
+
+  @override
+  String get carefulTitle => 'Mode prudent';
+
+  @override
+  String get carefulBody =>
+      'Pas d’effet Flash ni de lampe torche, et les couleurs changent plus lentement. Tous les téléphones du show passent aussi en mode prudent, sans montrer de quel téléphone cela vient. Les téléphones avec une ancienne version de l’app peuvent ne pas le suivre.';
+
+  @override
+  String get safetyNotSafe =>
+      'Cela réduit le risque mais ne rend pas un show sûr si vous avez une épilepsie photosensible.';
+
+  @override
+  String get safetyUnwell =>
+      'Si vous vous sentez mal, arrêtez l’app et consultez un médecin.';
+
+  @override
+  String get carefulBanner =>
+      'Le mode prudent est actif dans ce show : pas de Flash, couleurs plus calmes.';
 }

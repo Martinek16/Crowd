@@ -289,15 +289,15 @@
   "shareLink": "Share link",
   "defaultEventName": "Festa {code}",
   "settingsSafety": "Luzes intermitentes e segurança",
-  "safetyLimitTitle": "Como o Crowd limita os flashes",
-  "safetyLimitBody": "O Crowd nunca pisca o ecrã ou a lanterna mais de 3 vezes por segundo, o limite das diretrizes de acessibilidade WCAG 2.2. Os flashes vermelhos saturados ficam dentro do mesmo limite. Não pode ser desativado.",
-  "safetyCareTitle": "Se és sensível",
-  "safetyCareBody": "As luzes intermitentes podem provocar crises em pessoas com epilepsia fotossensível, e estes limites não tornam um show seguro para todos. Se tu ou alguém perto de ti puder ser sensível, evita o efeito Flash, mantém o ecrã longe dos olhos ou não participes neste show.",
   "settingsTorch": "Permitir lanterna",
-  "safetySymptomsTitle": "Se te sentires mal",
-  "safetySymptomsBody": "Pára de usar a app imediatamente e consulta um médico se sentires tonturas, alterações de visão, tremores nos olhos ou músculos, desorientação, perda de consciência ou movimentos involuntários. Se tens historial de epilepsia, fala primeiro com o teu médico. Não apontes um telemóvel a piscar à cara de outras pessoas.",
   "settingsBetaPoint1": "Melhor deteção do ritmo",
   "settingsBetaPoint2": "Luzes mais fluidas em cada telemóvel",
   "settingsBetaPoint3": "Menos falhas",
-  "settingsBetaNever": "* Nunca é enviado: som, dados pessoais ou localização."
+  "settingsBetaNever": "* Nunca é enviado: som, dados pessoais ou localização.",
+  "safetyIntro": "O Crowd nunca pisca mais de 3 vezes por segundo.",
+  "carefulTitle": "Modo cuidadoso",
+  "carefulBody": "Sem efeito Flash nem lanterna, e as cores mudam mais devagar. Todos os telemóveis do show também mudam para este modo, sem mostrar de quem foi. Telemóveis com uma versão antiga da app podem não o seguir.",
+  "safetyNotSafe": "Reduz o risco, mas não torna um show seguro se tiveres epilepsia fotossensível.",
+  "safetyUnwell": "Se te sentires mal, pára de usar a app e consulta um médico.",
+  "carefulBanner": "O modo cuidadoso está ativo neste show: sem Flash, cores mais calmas."
 }

@@ -902,28 +902,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get settingsSafety => 'Utripajoče luči in varnost';
 
   @override
-  String get safetyLimitTitle => 'Kako Crowd omejuje utripanje';
-
-  @override
-  String get safetyLimitBody =>
-      'Crowd nikoli ne utripa z zaslonom ali svetilko več kot 3-krat na sekundo, kar je meja iz smernic dostopnosti WCAG 2.2. Nasičeni rdeči utripi so znotraj iste meje. Tega ni mogoče izklopiti.';
-
-  @override
-  String get safetyCareTitle => 'Če si občutljiv';
-
-  @override
-  String get safetyCareBody =>
-      'Utripajoče luči lahko pri ljudeh s fotosenzitivno epilepsijo sprožijo napad, te omejitve pa ne naredijo šova varnega za vse. Če si ti ali kdo blizu tebe morda občutljiv, ne uporabi učinka Flash, drži zaslon stran od oči ali šova ne spremljaj.';
-
-  @override
   String get settingsTorch => 'Dovoli svetilko';
-
-  @override
-  String get safetySymptomsTitle => 'Če se počutiš slabo';
-
-  @override
-  String get safetySymptomsBody =>
-      'Uporabo takoj prekini in se posvetuj z zdravnikom, če zaznaš omotico, motnje vida, trzanje oči ali mišic, dezorientacijo, izgubo zavesti ali nehotene gibe. Če imaš epilepsijo, se najprej posvetuj z zdravnikom. Utripajočega telefona ne usmerjaj v obraze drugih.';
 
   @override
   String get settingsBetaPoint1 => 'Boljša zaznava ritma';
@@ -937,4 +916,26 @@ class AppLocalizationsSl extends AppLocalizations {
   @override
   String get settingsBetaNever =>
       '* Nikoli se ne pošlje: zvok, osebni podatki ali lokacija.';
+
+  @override
+  String get safetyIntro => 'Crowd nikoli ne utripa več kot 3-krat na sekundo.';
+
+  @override
+  String get carefulTitle => 'Previdni način';
+
+  @override
+  String get carefulBody =>
+      'Brez učinka Flash in svetilke, barve se menjajo počasneje. Vsi telefoni v šovu preklopijo nanj, ne da bi bilo vidno, čigav telefon je to zahteval. Telefoni s starejšo različico aplikacije mu morda ne bodo sledili.';
+
+  @override
+  String get safetyNotSafe =>
+      'To zmanjša tveganje, vendar šova ne naredi varnega, če imaš fotosenzitivno epilepsijo.';
+
+  @override
+  String get safetyUnwell =>
+      'Če se počutiš slabo, prenehaj z uporabo aplikacije in obišči zdravnika.';
+
+  @override
+  String get carefulBanner =>
+      'Previdni način je vklopljen v tem šovu: brez Flasha, mirnejše barve.';
 }

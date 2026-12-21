@@ -4,9 +4,11 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show LicenseRegistry, kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:crowd/l10n/app_localizations.dart';
+import '../../../app/di.dart';
 import '../../../audio/latency_calibration.dart';
 import '../../../common/app_router.dart';
 import '../../../common/crowd_button.dart';
@@ -21,6 +23,7 @@ import '../../../core/dsp_params.dart';
 import '../../../core/logger.dart';
 import '../../../core/permissions_service.dart';
 import 'feedback_sheet.dart';
+import 'home_tiles.dart' show CrowdToggle;
 import 'settings_page.dart';
 
 export 'settings_page.dart';
@@ -770,32 +773,83 @@ class AboutPage extends StatelessWidget {
   }
 }
 
-/// Flashing lights and safety: how Crowd limits flashing, and what a sensitive
-/// person should do. Plain text for now; the official wording and any further
-/// pages come in a later pass.
-class SafetyPage extends StatelessWidget {
+/// Flashing lights and safety: what Crowd always does, and the one switch.
+///
+/// Careful mode is for people sensitive to flashing. It turns Flash off,
+/// slows colour changes and tells the other phones in the show to do the same
+/// (without saying whose phone it was). It lowers the risk and says so; it
+/// never claims to make a show safe.
+class SafetyPage extends ConsumerWidget {
   const SafetyPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
+    final on = ref.watch(carefulModeProvider);
     final body = CrowdTokens.body.copyWith(
       fontSize: 14,
       height: 20 / 14,
       color: t.text,
     );
+    final muted = body.copyWith(fontSize: 13, color: t.textMuted);
     return CrowdSubpage(
       title: l10n.settingsSafety,
       children: [
-        SubpageSection(l10n.safetyLimitTitle),
-        Text(l10n.safetyLimitBody, style: body),
+        Text(l10n.safetyIntro, style: body),
         const SizedBox(height: CrowdTokens.s24),
-        SubpageSection(l10n.safetyCareTitle),
-        Text(l10n.safetyCareBody, style: body),
+        MergeSemantics(
+          child: Semantics(
+            toggled: on,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                unawaited(
+                  ref.read(sharedPreferencesProvider).setBool(
+                    carefulModeKey,
+                    !on,
+                  ),
+                );
+                ref.read(carefulModeProvider.notifier).state = !on;
+              },
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.carefulTitle,
+                          style: body.copyWith(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: CrowdTokens.s4),
+                        Text(l10n.carefulBody, style: muted),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: CrowdTokens.s16),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: CrowdToggle(
+                      value: on,
+                      foreground: on ? t.accentStart : t.text,
+                      knob: t.bg,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
         const SizedBox(height: CrowdTokens.s24),
-        SubpageSection(l10n.safetySymptomsTitle),
-        Text(l10n.safetySymptomsBody, style: body),
+        Text(l10n.safetyNotSafe, style: muted),
+        const SizedBox(height: CrowdTokens.s8),
+        Text(l10n.safetyUnwell, style: muted),
       ],
     );
   }

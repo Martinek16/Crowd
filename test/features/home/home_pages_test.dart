@@ -410,6 +410,35 @@ void main() {
     }
   });
 
+  group('SafetyPage', () {
+    testWidgets('one switch: off by default, saved when tapped', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: const MaterialApp(
+            locale: Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: SafetyPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Careful mode'), findsOneWidget);
+      // Never claims to make a show safe.
+      expect(find.textContaining('does not make a show safe'), findsOneWidget);
+      expect(prefs.getBool(carefulModeKey), isNull);
+      await tester.tap(find.text('Careful mode'));
+      await tester.pumpAndSettle();
+      expect(prefs.getBool(carefulModeKey), isTrue);
+      await tester.tap(find.text('Careful mode'));
+      await tester.pumpAndSettle();
+      expect(prefs.getBool(carefulModeKey), isFalse);
+    });
+  });
+
   group('SettingsPage', () {
     for (final scale in [1.0, 1.6]) {
       testWidgets(

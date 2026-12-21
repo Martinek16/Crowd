@@ -904,28 +904,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsSafety => 'Lampu berkedip dan keamanan';
 
   @override
-  String get safetyLimitTitle => 'Cara Crowd membatasi kedipan';
-
-  @override
-  String get safetyLimitBody =>
-      'Crowd tidak pernah mengedipkan layar atau senter lebih dari 3 kali per detik, batas dalam pedoman aksesibilitas WCAG 2.2. Kilatan merah jenuh tetap dalam batas yang sama. Ini tidak bisa dimatikan.';
-
-  @override
-  String get safetyCareTitle => 'Jika kamu sensitif';
-
-  @override
-  String get safetyCareBody =>
-      'Lampu berkedip dapat memicu kejang pada penderita epilepsi fotosensitif, dan batas ini tidak membuat pertunjukan aman untuk semua orang. Jika kamu atau orang di dekatmu mungkin sensitif, hindari efek Flash, jauhkan layar dari mata, atau lewati pertunjukan ini.';
-
-  @override
   String get settingsTorch => 'Izinkan senter';
-
-  @override
-  String get safetySymptomsTitle => 'Jika kamu merasa tidak enak badan';
-
-  @override
-  String get safetySymptomsBody =>
-      'Segera berhenti memakai aplikasi dan temui dokter jika kamu merasa pusing, penglihatan berubah, mata atau otot berkedut, disorientasi, kehilangan kesadaran, atau gerakan tak terkendali. Jika punya riwayat epilepsi, bicaralah dulu dengan dokter. Jangan arahkan ponsel yang berkedip ke wajah orang lain.';
 
   @override
   String get settingsBetaPoint1 => 'Deteksi ketukan lebih baik';
@@ -939,4 +918,27 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get settingsBetaNever =>
       '* Tidak pernah dikirim: suara, data pribadi, atau lokasi.';
+
+  @override
+  String get safetyIntro =>
+      'Crowd tidak pernah berkedip lebih dari 3 kali per detik.';
+
+  @override
+  String get carefulTitle => 'Mode hati-hati';
+
+  @override
+  String get carefulBody =>
+      'Tanpa efek Flash dan senter, dan warna berubah lebih lambat. Semua ponsel dalam pertunjukan ikut beralih, tanpa menunjukkan ponsel siapa yang memintanya. Ponsel dengan versi aplikasi lama mungkin tidak mengikuti.';
+
+  @override
+  String get safetyNotSafe =>
+      'Ini mengurangi risiko tetapi tidak membuat pertunjukan aman jika kamu memiliki epilepsi fotosensitif.';
+
+  @override
+  String get safetyUnwell =>
+      'Jika kamu merasa tidak enak badan, berhenti memakai aplikasi dan temui dokter.';
+
+  @override
+  String get carefulBanner =>
+      'Mode hati-hati aktif di pertunjukan ini: tanpa Flash, warna lebih tenang.';
 }

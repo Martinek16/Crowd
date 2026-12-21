@@ -457,15 +457,15 @@
     }
   },
   "settingsSafety": "Flashing lights and safety",
-  "safetyLimitTitle": "How Crowd limits flashing",
-  "safetyLimitBody": "Crowd never flashes the screen or the flashlight more than 3 times a second, the limit in the WCAG 2.2 accessibility guidelines. Saturated red flashes stay inside the same limit. This cannot be turned off.",
-  "safetyCareTitle": "If you are sensitive",
-  "safetyCareBody": "Flashing lights can trigger seizures in people with photosensitive epilepsy, and these limits do not make a show safe for everyone. If you or someone near you may be sensitive, skip the Flash effect, keep the screen away from your eyes, or sit this show out.",
   "settingsTorch": "Allow flashlight",
-  "safetySymptomsTitle": "If you feel unwell",
-  "safetySymptomsBody": "Stop using the app immediately and consult a doctor if you feel dizziness, altered vision, eye or muscle twitching, disorientation, loss of awareness or involuntary movements. If you have a history of epilepsy, talk to your doctor first. Do not point a flashing phone at other people's faces.",
   "settingsBetaPoint1": "Better beat detection",
   "settingsBetaPoint2": "Smoother lights on every phone",
   "settingsBetaPoint3": "Fewer crashes",
-  "settingsBetaNever": "* Never sent: sound, personal data or location."
+  "settingsBetaNever": "* Never sent: sound, personal data or location.",
+  "safetyIntro": "Crowd never flashes more than 3 times a second.",
+  "carefulTitle": "Careful mode",
+  "carefulBody": "No Flash effect or flashlight, and colours change more slowly. Every phone in the show switches to it too, without showing whose phone it was. Phones with an older app version may not follow.",
+  "safetyNotSafe": "This lowers the risk but does not make a show safe if you have photosensitive epilepsy.",
+  "safetyUnwell": "If you feel unwell, stop using the app and see a doctor.",
+  "carefulBanner": "Careful mode is on in this show: no Flash, calmer colours."
 }
