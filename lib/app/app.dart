@@ -355,9 +355,11 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
     );
     if (colors != _themeColors) {
       _themeColors = colors;
+      final settings = ref.read(appStateProvider).settings;
       _theme = buildCrowdTheme(
         HomePalette.of(
-          resolveColors(ref.read(appStateProvider).settings),
+          resolveUiColors(settings),
+          accentOverride: curatedPaletteSpecs[settings.palette]?.uiAccentStart,
         ).tokens(),
       );
     }

@@ -88,7 +88,7 @@ class SetupScreen extends ConsumerStatefulWidget {
 /// a number the host could lower only made their own show smaller. A guest who
 /// arrives at the ceiling is rejected with `eventErrFull`; `GroupRepository`
 /// enforces it, this only declares it.
-const int hostMaxGuests = 20;
+const int hostMaxGuests = 25;
 
 /// The ceiling the Celebration easter egg unlocks. The egg has no UI of its
 /// own any more — this is the one thing it still changes.
@@ -138,9 +138,8 @@ int tierMaxGuests(LinkTier tier, {bool capsOn = true}) => !capsOn
     : switch (tier) {
         LinkTier.checking || LinkTier.excellent => hostMaxGuests,
         LinkTier.good => 12,
-        // Offline still starts the LocalOnlyHotspot an iOS guest can join, so it
-        // keeps the weakest real ceiling rather than zero.
-        LinkTier.poor || LinkTier.offline => 8,
+        LinkTier.poor => 8,
+        LinkTier.offline => 0,
       };
 
 /// `link_tier_caps` as cached: absent means ON (the owner asked for the caps),
@@ -1432,12 +1431,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   /// Copy the join code, and say so — the tap has no other visible result.
   void _copyCode() {
-    final l10n = AppLocalizations.of(context);
     unawaited(HapticFeedback.selectionClick());
     Clipboard.setData(ClipboardData(text: _eventCode));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(l10n.groupCodeCopied),
+        content: Text(_eventCode),
         duration: const Duration(seconds: 2),
         behavior: SnackBarBehavior.floating,
       ),
@@ -1481,8 +1479,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       );
 
       final shareText =
-          '${l10n.groupInviteFriends}: $_joinUrl\n'
-          '${l10n.inviteCodePrefix}: $_eventCode';
+          '${l10n.settingsInviteGuests}: $_joinUrl\n'
+          '$_eventCode';
 
       if (bytes != null) {
         final tempDir = await getTemporaryDirectory();
@@ -1493,21 +1491,21 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           ShareParams(
             files: [XFile(file.path)],
             text: shareText,
-            subject: l10n.groupInviteFriends,
+            subject: l10n.settingsInviteGuests,
           ),
         );
       } else {
         await SharePlus.instance.share(
-          ShareParams(text: shareText, subject: l10n.groupInviteFriends),
+          ShareParams(text: shareText, subject: l10n.settingsInviteGuests),
         );
       }
     } catch (_) {
       // Fallback to text sharing if rendering or filesystem fails
       final shareText =
-          '${l10n.groupInviteFriends}: $_joinUrl\n'
-          '${l10n.inviteCodePrefix}: $_eventCode';
+          '${l10n.settingsInviteGuests}: $_joinUrl\n'
+          '$_eventCode';
       await SharePlus.instance.share(
-        ShareParams(text: shareText, subject: l10n.groupInviteFriends),
+        ShareParams(text: shareText, subject: l10n.settingsInviteGuests),
       );
     }
   }
@@ -1611,7 +1609,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                   final qrInk = _goldUnlocked ? _gold : CrowdTokens.darkInk;
                   return Semantics(
                     button: true,
-                    label: l10n.actionShare,
+                    label: l10n.shareLink,
                     child: GestureDetector(
                       onTap: () => unawaited(_shareQrCode(ctx)),
                       child: Container(
@@ -1661,7 +1659,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               const SizedBox(height: CrowdTokens.s8),
               Semantics(
                 button: true,
-                label: '${l10n.inviteCodePrefix}: $_eventCode',
+                label: _eventCode,
                 child: InkWell(
                   onTap: _copyCode,
                   borderRadius: BorderRadius.circular(CrowdTokens.r8),
@@ -1694,7 +1692,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                   CrowdTokens.s16,
                 ),
                 child: CrowdButton(
-                  label: l10n.actionShare,
+                  label: l10n.shareLink,
                   icon: Icons.share_rounded,
                   variant: CrowdButtonVariant.quiet,
                   fillColor: t.optionCard,

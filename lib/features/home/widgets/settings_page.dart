@@ -90,14 +90,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   /// one ticked (owner, 2026-09-30: no separate "phone language" entry). The
   /// pick applies at once, app-wide, and is kept across launches.
   Future<void> _pickLanguage() async {
-    final palette = HomePalette.of(
-      resolveColors(ref.read(appStateProvider).settings),
-    );
+    final t = CrowdTokens.of(context);
     final current = Localizations.localeOf(context).languageCode;
     // Null is a dismissed sheet.
     final picked = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: palette.surface,
+      backgroundColor: t.surface,
       isScrollControlled: true,
       useSafeArea: true,
       constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
@@ -262,7 +260,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
     return CrowdSubpage(
       title: l10n.homeTileSettings,
-      background: palette.bg,
       maxWidth: expanded
           ? CrowdTokens.maxExpandedWidth
           : CrowdTokens.maxPageWidth,
@@ -362,7 +359,7 @@ class _Row extends StatelessWidget {
                   CrowdToggle(
                     value: on,
                     foreground: on ? palette.start : HomePalette.ink,
-                    knob: palette.bg,
+                    knob: CrowdTokens.of(context).bg,
                   ),
                 ],
               ],

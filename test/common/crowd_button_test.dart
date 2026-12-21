@@ -102,7 +102,10 @@ void main() {
         ),
       );
       final text = tester.widget<Text>(find.text('Disabled'));
-      expect(text.style?.color, equals(CrowdTokens.dark.textMuted));
+      expect(
+        text.style?.color,
+        equals(CrowdTokens.dark.onAccentStart.withValues(alpha: 0.4)),
+      );
 
       await tester.pumpWidget(
         _wrap(

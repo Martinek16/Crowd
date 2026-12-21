@@ -6,7 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('a photo cross-fades into the next, not through bare ground', (
+  testWidgets('stays static on the selected launch photo with no cycling or zoom', (
     tester,
   ) async {
     const ground = Color(0xFF000000);
@@ -15,7 +15,11 @@ void main() {
       MaterialApp(
         home: RepaintBoundary(
           key: key,
-          child: const HeroBackground(color: ground, heroHeight: 300),
+          child: const HeroBackground(
+            color: ground,
+            heroHeight: 300,
+            photoIndex: 1,
+          ),
         ),
       ),
     );
@@ -42,16 +46,13 @@ void main() {
       return sum;
     }
 
-    await tester.pump(const Duration(milliseconds: 6600));
-    final before = await brightness();
-    // The turn is at 6667 ms, the fade runs to 8267 ms.
-    await tester.pump(const Duration(milliseconds: 1600));
-    final nearlyDone = await brightness();
-    await tester.pump(const Duration(milliseconds: 200));
-    final after = await brightness();
-    expect(before, greaterThan(1));
-    // The last hundredths of the fade must already look like the new photo.
-    expect(nearlyDone, closeTo(after, after * 0.1));
+    await tester.pump(const Duration(milliseconds: 100));
+    final initial = await brightness();
+    await tester.pump(const Duration(seconds: 10));
+    final later = await brightness();
+    expect(initial, greaterThan(1));
+    expect(later, equals(initial));
+    expect(find.byType(Transform), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

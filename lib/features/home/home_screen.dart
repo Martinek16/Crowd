@@ -69,9 +69,13 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
+  static const _heroPhotoPrefKey = 'home_hero_photo_index';
+  static int? _launchPhotoIndex;
+
   final _nearby = HomeNearbyController();
   final _scrollController = ScrollController();
   late final GroupController _groupController;
+  late final int _heroPhotoIndex;
   bool _discovering = false;
   bool _lastHasNetwork = true;
 
@@ -89,6 +93,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   void initState() {
     super.initState();
+    if (_launchPhotoIndex == null) {
+      final prefs = ref.read(sharedPreferencesProvider);
+      final saved = prefs.getInt(_heroPhotoPrefKey);
+      final next = saved == null ? 0 : (saved + 1) % HeroBackground.photos.length;
+      _launchPhotoIndex = next;
+      unawaited(prefs.setInt(_heroPhotoPrefKey, next));
+    }
+    _heroPhotoIndex = _launchPhotoIndex!;
     _groupController = ref.read(groupControllerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -640,6 +652,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     progress: progress(),
                     // As far as the Start card has travelled.
                     offset: progress() * (m.hero - band - m.expanded.topGap),
+                    photoIndex: _heroPhotoIndex,
                   ),
                 ),
               ),
@@ -1101,15 +1114,15 @@ class HomeSnapPhysics extends ScrollPhysics {
   /// The offset at which the hero is fully collapsed.
   final double snap;
 
-  static const double _minFlickVelocity = 160.0;
-  static const double _maxSnapVelocity = 2400.0;
+  static const double _minFlickVelocity = 110.0;
+  static const double _maxSnapVelocity = 3200.0;
 
-  /// Critically damped spring for a smooth, zero-overshoot glide into rest or
+  /// Critically damped spring for a snappy, zero-overshoot glide into rest or
   /// expanded state.
   @override
   SpringDescription get spring => SpringDescription.withDampingRatio(
     mass: 1.0,
-    stiffness: 150.0,
+    stiffness: 280.0,
     ratio: 1.05,
   );
 

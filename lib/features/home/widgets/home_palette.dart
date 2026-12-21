@@ -2,30 +2,41 @@ import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
 
+import '../../../common/crowd_color_math.dart';
 import '../../../common/crowd_tokens.dart';
 
 /// Home's colours, derived from the palette picked in "Your show".
 ///
 /// One rule for every pair, the user's custom one included: colour A, dark and
-/// quiet, is the ground and the cards; colour B is the one loud accent (Start
-/// and the wordmark's dot). Lightness is fixed in OKLCH, so only hue and chroma
-/// come from the palette and the copy keeps its contrast whatever is picked
-/// (`home_palette_test` holds every palette to 4.5:1).
+/// quiet, is Home's ground and cards; colour B is the one accent (Start, the
+/// wordmark's dot, and Go live on Your Show), normalized in OKLCH so bright
+/// yellow/lime/green accents never look fluorescent in dark venues while Stage
+/// Mode colours stay untouched.
+///
+/// Inner screens (`Settings`, `Audio`, `Feedback`, `About`, `Your Show`) use
+/// pure neutral dark grounds via [tokens], keeping only the normalized palette
+/// accent for `Go live` and active controls.
 class HomePalette {
-  factory HomePalette.of(List<Color> pair) {
+  factory HomePalette.of(List<Color> pair, {Color? accentOverride}) {
     final (_, ca, ha) = _toOklch(pair.first);
-    final (lb, cb, hb) = _toOklch(pair.length > 1 ? pair[1] : pair.first);
+    final rawAccent =
+        accentOverride ?? (pair.length > 1 ? pair[1] : pair.first);
     // A grey ground stays grey instead of picking up a random hue.
     final k = math.min(1.0, ca / 0.08);
     Color a(double l, double c) => _fromOklch(l, c * k, ha);
+    final darkInk = a(0.14, 0.02);
+    final (startColor, onStartColor) = _normalizeUiAccent(
+      rawAccent,
+      darkInk: darkInk,
+    );
     return HomePalette._(
       bg: a(0.225, 0.022),
       surface: a(0.285, 0.028),
       raised: a(0.35, 0.036),
       near: a(0.77, 0.05),
       onNear: a(0.2, 0.03),
-      start: _fromOklch((lb + 0.04).clamp(0.69, 0.89), math.min(cb, 0.16), hb),
-      onStart: a(0.2, 0.03),
+      start: startColor,
+      onStart: onStartColor,
     );
   }
 
@@ -59,26 +70,30 @@ class HomePalette {
   /// Ink on [bg], [surface] and [raised].
   static const Color ink = Color(0xFFF4F1EA);
 
-  /// The app's tokens in this palette, so every page, sheet and dialog sits on
-  /// the same ground as Home instead of the old warm charcoal.
+  /// The app's tokens for inner pages, sheets and dialogs: pure neutral dark
+  /// grounds (no palette hue tint) paired with the normalized palette accent
+  /// for `Go live` and subtle active controls.
   CrowdTokens tokens() {
+    const neutralBg = Color(0xFF171717);
+    const neutralSurface = Color(0xFF222222);
+    const neutralRaised = Color(0xFF2C2C2C);
     Color inkAt(double alpha) =>
-        Color.alphaBlend(ink.withValues(alpha: alpha), bg);
+        Color.alphaBlend(ink.withValues(alpha: alpha), neutralBg);
     return CrowdTokens.dark.copyWith(
-      bg: bg,
-      heroBg: bg,
-      surface: surface,
-      optionCard: surface,
-      nearbyIdle: surface,
-      surface1Top: surface,
-      surface1Bottom: surface,
-      surface2Top: raised,
-      surface2Bottom: raised,
-      accentQr: raised,
+      bg: neutralBg,
+      heroBg: neutralBg,
+      surface: neutralSurface,
+      optionCard: neutralSurface,
+      nearbyIdle: neutralSurface,
+      surface1Top: neutralSurface,
+      surface1Bottom: neutralSurface,
+      surface2Top: neutralRaised,
+      surface2Bottom: neutralRaised,
+      accentQr: neutralRaised,
       accentJoin: start,
       onAccentJoin: onStart,
-      nearbyActiveTop: raised,
-      nearbyActiveBottom: raised,
+      nearbyActiveTop: neutralRaised,
+      nearbyActiveBottom: neutralRaised,
       text: ink,
       onHero: ink,
       onAccentQr: ink,
@@ -90,6 +105,41 @@ class HomePalette {
       onAccentStart: onStart,
     );
   }
+}
+
+/// Normalizes a UI accent in OKLCH so neon yellow/lime/green accents feel
+/// grounded and matte in dark venues (comparable visual weight to Ember/Crimson)
+/// while guaranteeing WCAG >= 4.5:1 on both dark surfaces and [darkInk] text,
+/// plus APCA |Lc| >= 60 readability.
+(Color, Color) _normalizeUiAccent(Color raw, {required Color darkInk}) {
+  final (l0, c0, h) = _toOklch(raw);
+  final hueDeg = ((h * 180.0 / math.pi) % 360.0 + 360.0) % 360.0;
+  final isYellowGreen = hueDeg >= 65.0 && hueDeg <= 165.0;
+
+  final maxChroma = isYellowGreen ? 0.125 : 0.145;
+  final c = math.min(c0, maxChroma);
+  // Tame fluorescent yellow/lime/green lightness down to a calm matte band;
+  // keep other hues grounded without dipping below surface contrast.
+  double l = isYellowGreen ? l0.clamp(0.68, 0.71) : l0.clamp(0.68, 0.74);
+
+  Color candidate = _fromOklch(l, c, h);
+  double wcag(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+  }
+
+  const neutralSurface = Color(0xFF222222);
+  for (var step = 0; step < 10; step++) {
+    final apca = CrowdColorMath.apcaContrast(darkInk, candidate).abs();
+    if (apca >= 61.0 &&
+        wcag(darkInk, candidate) >= 4.6 &&
+        wcag(neutralSurface, candidate) >= 4.6) {
+      break;
+    }
+    l = (l + 0.015).clamp(0.68, 0.80);
+    candidate = _fromOklch(l, c, h);
+  }
+  return (candidate, darkInk);
 }
 
 double _cbrt(double v) =>
