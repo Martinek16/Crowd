@@ -474,11 +474,11 @@ class QrTile extends StatelessWidget {
     padding: EdgeInsets.all(height * 0.165),
     semanticLabel: label,
     onTap: onTap,
-    child: FittedBox(
+    child: const FittedBox(
       child: Icon(
         Icons.qr_code_scanner_rounded,
         size: 40,
-        color: palette.onSecondary,
+        color: HomePalette.ink,
       ),
     ),
   );

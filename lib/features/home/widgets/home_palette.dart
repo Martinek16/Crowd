@@ -40,10 +40,10 @@ class HomePalette {
     return HomePalette._(
       // Only a whisper of the palette hue, and the same on Home as on the
       // inner pages (see [tokens]), so the app reads as one.
-      bg: a(0.215, 0.010),
-      surface: a(0.27, 0.012),
-      raised: a(0.32, 0.014),
-      near: a(0.32, 0.016),
+      bg: a(0.215, 0.016),
+      surface: a(0.27, 0.019),
+      raised: a(0.32, 0.022),
+      near: a(0.32, 0.024),
       secondary: secondaryColor,
       onSecondary: onSecondaryColor,
       onNear: ink,
@@ -93,9 +93,9 @@ class HomePalette {
   /// for `Go live` and subtle active controls.
   CrowdTokens tokens() {
     // Same whisper of hue as Home's ground, so the app reads as one.
-    final neutralBg = Color.lerp(const Color(0xFF171717), bg, 0.5)!;
-    final neutralSurface = Color.lerp(const Color(0xFF222222), surface, 0.5)!;
-    final neutralRaised = Color.lerp(const Color(0xFF2C2C2C), raised, 0.5)!;
+    final neutralBg = Color.lerp(const Color(0xFF171717), bg, 0.8)!;
+    final neutralSurface = Color.lerp(const Color(0xFF222222), surface, 0.8)!;
+    final neutralRaised = Color.lerp(const Color(0xFF2C2C2C), raised, 0.8)!;
     Color inkAt(double alpha) =>
         Color.alphaBlend(ink.withValues(alpha: alpha), neutralBg);
     return CrowdTokens.dark.copyWith(
