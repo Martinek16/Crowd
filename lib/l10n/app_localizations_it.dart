@@ -720,34 +720,46 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get netExcellentBody =>
-      'I telefoni sulla stessa rete di questo trovano lo show da soli. Alcune reti ospiti lo bloccano.';
+  String netExplainExcellent(int max) {
+    return 'La connessione è ottima: i telefoni sulla stessa rete si trovano da soli, quindi possono unirsi fino a $max ospiti.';
+  }
 
   @override
-  String get netGoodBody =>
-      'Nessuna rete necessaria: i telefoni parlano direttamente con questo. I primi sono i più veloci. Solo telefoni Android vicini.';
+  String get netDoExcellent =>
+      'Tutti sulla stessa rete e il più vicino possibile al router. Più i telefoni sono vicini, più è stabile.';
 
   @override
-  String get netPoorBody =>
-      'Nessuna rete necessaria: i telefoni parlano direttamente con questo, ma lentamente. Solo pochi telefoni Android vicini.';
+  String netExplainGood(int max) {
+    return 'La connessione è buona: i telefoni Android vicini si collegano direttamente, senza rete. Un telefono regge solo un numero limitato di collegamenti diretti, quindi possono unirsi fino a $max ospiti.';
+  }
 
   @override
-  String get netOfflineBody2 =>
-      'Gli altri telefoni non trovano ancora questo. Lo show funziona comunque su questo telefono.';
+  String netExplainPoor(int max) {
+    return 'La connessione è debole: i telefoni Android vicini si collegano direttamente, ma lentamente, e ogni telefono in più rallenta ancora. Quindi possono unirsi fino a $max ospiti.';
+  }
+
+  @override
+  String get netDoLink =>
+      'Per più ospiti, metti tutti i telefoni sulla stessa rete. Tieni i telefoni il più vicino possibile.';
+
+  @override
+  String get netExplainOfflineIos =>
+      'Questo iPhone ora non trova altri telefoni, quindi nessuno può unirsi. Lo show su questo telefono funziona comunque.';
+
+  @override
+  String get netDoOfflineIos =>
+      'Metti tutti i telefoni sulla stessa rete: a casa, nel locale o sull\'hotspot di un telefono.';
+
+  @override
+  String get netExplainOfflineAndroid =>
+      'Questo telefono ora non trova altri telefoni, quindi nessuno può unirsi. Lo show su questo telefono funziona comunque.';
+
+  @override
+  String get netDoOfflineAndroid =>
+      'Se vedi il pulsante Attiva, toccalo e sposta l\'interruttore; non devi collegarti a nulla. Altrimenti metti tutti i telefoni sulla stessa rete.';
 
   @override
   String get netImproveTitle => 'Come migliorarla';
-
-  @override
-  String get netTipsExcellent => 'Gli ospiti usano la tua stessa rete.';
-
-  @override
-  String get netTipsLink =>
-      'Per più ospiti, metti tutti i telefoni su una rete: a casa, nel locale o l\'hotspot di un telefono.\nTieni i telefoni vicini al tuo.\nConsenti “Dispositivi nelle vicinanze” a Crowd.';
-
-  @override
-  String get netTipsOffline =>
-      'Metti tutti i telefoni su una rete: a casa, nel locale o l\'hotspot di un telefono.';
 
   @override
   String get netHeadChecking => 'Verifica connessione…';

@@ -186,11 +186,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// The one step the connection plan asks of the person (issue-110).
   ConnFix _fix = ConnFix.none;
 
-  /// The Wi-Fi the phone is on, when the system will say. Null is the normal
-  /// answer on iOS and on any Android without location on — the status line
-  /// then says "On Wi-Fi" and nothing else changes.
-  String? _ssid;
-
   // ── Show config ───────────────────────────────────────────────────────────
   // A name and a few switches. The guest-count stepper and the join PIN were
   // removed on 2026-09-28: the cap is technical (see [hostMaxGuests]) and a PIN
@@ -309,7 +304,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     try {
       final isIos = Platform.isIOS;
       final hasWifi = await ConnectivityChecker.hasWifiNetwork();
-      final ssid = hasWifi ? await ConnectivityChecker.currentSsid() : null;
       final radio = isIos ? null : await ConnectivityChecker.wifiRadioOn();
       // Wi-Fi Aware only matters without Wi-Fi; iOS has none to offer.
       final nan =
@@ -334,7 +328,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       setState(() {
         _tier = plan.tier;
         _fix = plan.fix;
-        _ssid = ssid;
         if (_tier != LinkTier.offline && _tier != LinkTier.checking) {
           _networkWarningKey = null;
         }
@@ -1157,16 +1150,25 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     unawaited(HapticFeedback.selectionClick());
 
     final (lit, color, _) = _tierFace(_tier);
+    // Situation + why + the next guest, then one plain paragraph on what to
+    // do (owner, 2026-12-21: no bullet lists, separate text per OS). The
+    // number is the enforced ceiling, so text and limit cannot drift apart.
+    final isIos = Platform.isIOS;
     final (body, tips) = switch (_tier) {
       LinkTier.checking => (l10n.netConnectingBest, null),
-      LinkTier.excellent => (l10n.netExcellentBody, l10n.netTipsExcellent),
-      LinkTier.good => (l10n.netGoodBody, l10n.netTipsLink),
-      LinkTier.poor => (l10n.netPoorBody, l10n.netTipsLink),
+      LinkTier.excellent => (
+        l10n.netExplainExcellent(_shownCap),
+        l10n.netDoExcellent,
+      ),
+      LinkTier.good => (l10n.netExplainGood(_shownCap), l10n.netDoLink),
+      LinkTier.poor => (l10n.netExplainPoor(_shownCap), l10n.netDoLink),
+      LinkTier.offline when isIos => (
+        l10n.netExplainOfflineIos,
+        l10n.netDoOfflineIos,
+      ),
       LinkTier.offline => (
-        l10n.netOfflineBody2,
-        // issue-110: an iPhone has no way without a shared network, so the
-        // Android tip ("turn on Wi-Fi, no network needed") was wrong there.
-        Platform.isIOS ? l10n.connFixSameBodyIos : l10n.netTipsOffline,
+        l10n.netExplainOfflineAndroid,
+        l10n.netDoOfflineAndroid,
       ),
     };
     final showRadioButton =
@@ -1176,7 +1178,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     // it. The ceiling is the enforced one; offline says nobody can find this
     // phone, so a number there would contradict it.
     final detail = [
-      if (_tier == LinkTier.excellent && _ssid != null) _ssid!,
       if (_tier != LinkTier.checking && _tier != LinkTier.offline)
         l10n.netTierCapacity(_shownCap),
     ].join(' · ');
@@ -1253,35 +1254,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               if (tips != null) ...[
                 const SizedBox(height: CrowdTokens.s24),
                 SubpageSection(l10n.netImproveTitle),
-                for (final tip in tips.split('\n'))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // A plain bullet (owner, 2026-10-02), on the
-                        // first line's middle.
-                        Padding(
-                          padding: const EdgeInsets.only(top: 7),
-                          child: Container(
-                            width: 4,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: t.text,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: CrowdTokens.s8),
-                        Expanded(
-                          child: Text(
-                            tip,
-                            style: CrowdTokens.intro.copyWith(color: t.text),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                Text(tips, style: CrowdTokens.intro.copyWith(color: t.text)),
               ],
               if (showRadioButton) ...[
                 const SizedBox(height: CrowdTokens.s8),

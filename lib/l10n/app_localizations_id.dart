@@ -716,34 +716,46 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get netExcellentBody =>
-      'Ponsel di jaringan yang sama dengan ponsel ini menemukan show sendiri. Beberapa jaringan tamu memblokirnya.';
+  String netExplainExcellent(int max) {
+    return 'Koneksi sangat baik: ponsel di jaringan yang sama saling menemukan, jadi hingga $max tamu bisa bergabung.';
+  }
 
   @override
-  String get netGoodBody =>
-      'Tidak perlu jaringan: ponsel bicara langsung dengan ponsel ini. Beberapa yang pertama paling cepat. Hanya ponsel Android di sekitar.';
+  String get netDoExcellent =>
+      'Semua di jaringan yang sama dan sedekat mungkin dengan router. Makin dekat ponselnya, makin stabil.';
 
   @override
-  String get netPoorBody =>
-      'Tidak perlu jaringan: ponsel bicara langsung dengan ponsel ini, tapi lambat. Hanya beberapa ponsel Android di sekitar.';
+  String netExplainGood(int max) {
+    return 'Koneksi bagus: ponsel Android di dekat terhubung langsung, tanpa jaringan. Satu ponsel hanya menahan sejumlah koneksi langsung, jadi hingga $max tamu bisa bergabung.';
+  }
 
   @override
-  String get netOfflineBody2 =>
-      'Ponsel lain belum bisa menemukan ponsel ini. Pertunjukan tetap jalan di ponsel ini.';
+  String netExplainPoor(int max) {
+    return 'Koneksi lemah: ponsel Android di dekat terhubung langsung, tetapi lambat, dan setiap ponsel tambahan memperlambatnya. Jadi hingga $max tamu bisa bergabung.';
+  }
+
+  @override
+  String get netDoLink =>
+      'Untuk lebih banyak tamu, taruh semua ponsel di jaringan yang sama. Jaga ponsel sedekat mungkin.';
+
+  @override
+  String get netExplainOfflineIos =>
+      'iPhone ini sedang tidak menemukan ponsel lain, jadi belum ada yang bisa bergabung. Pertunjukan di ponsel ini tetap berjalan.';
+
+  @override
+  String get netDoOfflineIos =>
+      'Taruh semua ponsel di jaringan yang sama: di rumah, di tempat acara, atau hotspot satu ponsel.';
+
+  @override
+  String get netExplainOfflineAndroid =>
+      'Ponsel ini sedang tidak menemukan ponsel lain, jadi belum ada yang bisa bergabung. Pertunjukan di ponsel ini tetap berjalan.';
+
+  @override
+  String get netDoOfflineAndroid =>
+      'Jika kamu melihat tombol Aktifkan, ketuk dan geser sakelarnya; kamu tidak perlu terhubung ke apa pun. Jika tidak, taruh semua ponsel di jaringan yang sama.';
 
   @override
   String get netImproveTitle => 'Cara memperbaiki';
-
-  @override
-  String get netTipsExcellent => 'Tamu memakai jaringan yang sama denganmu.';
-
-  @override
-  String get netTipsLink =>
-      'Untuk lebih banyak tamu, taruh semua ponsel di satu jaringan: di rumah, di lokasi, atau hotspot salah satu ponsel.\nJaga ponsel tetap dekat dengan ponselmu.\nIzinkan “Perangkat sekitar” untuk Crowd.';
-
-  @override
-  String get netTipsOffline =>
-      'Taruh semua ponsel di satu jaringan: di rumah, di lokasi, atau hotspot salah satu ponsel.';
 
   @override
   String get netHeadChecking => 'Memeriksa koneksi…';

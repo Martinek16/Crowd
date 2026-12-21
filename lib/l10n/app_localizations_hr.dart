@@ -714,34 +714,46 @@ class AppLocalizationsHr extends AppLocalizations {
   }
 
   @override
-  String get netExcellentBody =>
-      'Telefoni na istoj mreži kao ovaj sami pronađu show. Neke mreže za goste to blokiraju.';
+  String netExplainExcellent(int max) {
+    return 'Veza je odlična: telefoni na istoj mreži pronalaze se sami, pa se može pridružiti do $max gostiju.';
+  }
 
   @override
-  String get netGoodBody =>
-      'Mreža nije potrebna: telefoni s ovim razgovaraju izravno. Prvih nekoliko je najbrže. Samo Android telefoni u blizini.';
+  String get netDoExcellent =>
+      'Svi na istoj mreži i što bliže usmjerivaču. Što su telefoni bliže, to je stabilnije.';
 
   @override
-  String get netPoorBody =>
-      'Mreža nije potrebna: telefoni s ovim razgovaraju izravno, ali sporo. Samo nekoliko Android telefona u blizini.';
+  String netExplainGood(int max) {
+    return 'Veza je dobra: obližnji Android telefoni povezuju se izravno, bez mreže. Telefon drži samo ograničen broj izravnih veza, pa se može pridružiti do $max gostiju.';
+  }
 
   @override
-  String get netOfflineBody2 =>
-      'Drugi telefoni ovaj još ne pronalaze. Show i dalje radi na ovom telefonu.';
+  String netExplainPoor(int max) {
+    return 'Veza je slaba: obližnji Android telefoni povezuju se izravno, ali sporo, a svaki dodatni telefon usporava još više. Zato se može pridružiti do $max gostiju.';
+  }
+
+  @override
+  String get netDoLink =>
+      'Za više gostiju neka svi telefoni budu na istoj mreži. Telefone držite što bliže.';
+
+  @override
+  String get netExplainOfflineIos =>
+      'Ovaj iPhone trenutno ne pronalazi druge telefone, pa se nitko ne može pridružiti. Show na ovom telefonu ipak radi.';
+
+  @override
+  String get netDoOfflineIos =>
+      'Sve telefone spoji na istu mrežu: kod kuće, u lokalu ili na pristupnoj točki jednog telefona.';
+
+  @override
+  String get netExplainOfflineAndroid =>
+      'Ovaj telefon trenutno ne pronalazi druge telefone, pa se nitko ne može pridružiti. Show na ovom telefonu ipak radi.';
+
+  @override
+  String get netDoOfflineAndroid =>
+      'Ako vidiš gumb Uključi, dodirni ga i prebaci prekidač; ne trebaš se ni na što spajati. Inače neka svi telefoni budu na istoj mreži.';
 
   @override
   String get netImproveTitle => 'Kako poboljšati';
-
-  @override
-  String get netTipsExcellent => 'Gosti neka budu na istoj mreži kao ti.';
-
-  @override
-  String get netTipsLink =>
-      'Za više gostiju neka svi telefoni budu na jednoj mreži: doma, u lokalu ili na pristupnoj točki jednog telefona.\nTelefoni neka budu blizu tvojeg.\nDopusti Crowdu »Uređaji u blizini«.';
-
-  @override
-  String get netTipsOffline =>
-      'Svi telefoni neka budu na jednoj mreži: doma, u lokalu ili na pristupnoj točki jednog telefona.';
 
   @override
   String get netHeadChecking => 'Provjeravam vezu…';

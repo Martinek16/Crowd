@@ -713,34 +713,46 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get netExcellentBody =>
-      'Phones on the same network as this one find the show by themselves. Some guest networks block this.';
+  String netExplainExcellent(int max) {
+    return 'The connection is excellent: phones on the same network find each other, so up to $max guests can join.';
+  }
 
   @override
-  String get netGoodBody =>
-      'No network needed: phones talk to this one directly. The first few get the fastest link. Android phones nearby only.';
+  String get netDoExcellent =>
+      'Put everyone on the same network and as close to the router as you can. The closer the phones, the steadier it is.';
 
   @override
-  String get netPoorBody =>
-      'No network needed: phones talk to this one directly, but slowly. Only a few Android phones nearby.';
+  String netExplainGood(int max) {
+    return 'The connection is good: nearby Android phones link up directly, without a network. A phone holds only so many direct links, so up to $max guests can join.';
+  }
 
   @override
-  String get netOfflineBody2 =>
-      'Other phones can\'t find this one yet. The show still runs on this phone.';
+  String netExplainPoor(int max) {
+    return 'The connection is weak: nearby Android phones link up directly, but slowly, and every extra phone slows it more. So up to $max guests can join.';
+  }
+
+  @override
+  String get netDoLink =>
+      'For more guests, put all phones on the same network. Keep the phones as close together as you can.';
+
+  @override
+  String get netExplainOfflineIos =>
+      'This iPhone can\'t find other phones right now, so nobody can join. The show on this phone still works.';
+
+  @override
+  String get netDoOfflineIos =>
+      'Put all phones on the same network: at home, at the venue or on one phone\'s hotspot.';
+
+  @override
+  String get netExplainOfflineAndroid =>
+      'This phone can\'t find other phones right now, so nobody can join. The show on this phone still works.';
+
+  @override
+  String get netDoOfflineAndroid =>
+      'If you see a Turn on button, tap it and flip the switch; you don\'t need to connect to anything. Otherwise put all phones on the same network.';
 
   @override
   String get netImproveTitle => 'Make it better';
-
-  @override
-  String get netTipsExcellent => 'Guests use the same network as you.';
-
-  @override
-  String get netTipsLink =>
-      'For more guests, put every phone on one network: at home, at the venue, or one phone\'s hotspot.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.';
-
-  @override
-  String get netTipsOffline =>
-      'Put every phone on one network: at home, at the venue, or one phone\'s hotspot.';
 
   @override
   String get netHeadChecking => 'Checking connection…';
