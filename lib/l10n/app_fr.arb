@@ -168,7 +168,7 @@
   "homeTileFollow": "Suis-nous",
   "settingsDeleteData": "Supprimer mes données",
   "settingsBetaTitle": "Aide-nous à améliorer Crowd",
-  "settingsBetaBody": "Après chaque show, ton téléphone nous envoie un court rapport anonyme sur le fonctionnement des lumières.",
+  "settingsBetaBody": "Les données anonymes de vos shows nous aident à améliorer Crowd.",
   "settingsBetaNote": "Le son n'est jamais enregistré. Les données sont conservées sous un identifiant aléatoire, pas sous ton nom. Tu peux désactiver le partage à tout moment.",
   "settingsSectionShow": "Show lumineux",
   "settingsSectionGeneral": "Général",
@@ -293,11 +293,11 @@
   "safetyLimitBody": "Crowd ne fait jamais clignoter l’écran ni la lampe torche plus de 3 fois par seconde, la limite des règles d’accessibilité WCAG 2.2. Les flashs rouges saturés restent dans la même limite. Cela ne peut pas être désactivé.",
   "safetyCareTitle": "Si vous êtes sensible",
   "safetyCareBody": "Les lumières clignotantes peuvent provoquer des crises chez les personnes atteintes d’épilepsie photosensible, et ces limites ne rendent pas un show sûr pour tout le monde. Si vous ou quelqu’un près de vous peut être sensible, évitez l’effet Flash, gardez l’écran loin des yeux ou passez ce show.",
-  "settingsBetaStateOn": "Activé : votre téléphone envoie un rapport anonyme après chaque show.",
-  "settingsBetaStateOff": "Désactivé : votre téléphone n’envoie rien.",
   "settingsTorch": "Autoriser la lampe torche",
   "safetySymptomsTitle": "Si vous vous sentez mal",
   "safetySymptomsBody": "Arrêtez immédiatement l’app et consultez un médecin en cas de vertiges, troubles de la vue, tics des yeux ou des muscles, désorientation, perte de conscience ou mouvements involontaires. Si vous avez des antécédents d’épilepsie, parlez-en d’abord à votre médecin. Ne dirigez pas un téléphone clignotant vers le visage des autres.",
-  "settingsBetaSent": "Envoyé : le fonctionnement des lumières et de la détection du rythme, le modèle du téléphone, les versions du système et de l’app, les rapports de plantage.",
-  "settingsBetaNotSent": "Jamais envoyé : le son, votre nom, vos contacts ni votre position."
+  "settingsBetaPoint1": "Meilleure détection du rythme",
+  "settingsBetaPoint2": "Lumières plus fluides sur chaque téléphone",
+  "settingsBetaPoint3": "Moins de plantages",
+  "settingsBetaNever": "* Jamais envoyé : son, données personnelles ni position."
 }

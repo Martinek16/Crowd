@@ -168,7 +168,7 @@
   "homeTileFollow": "Seguici",
   "settingsDeleteData": "Elimina i miei dati",
   "settingsBetaTitle": "Aiutaci a migliorare Crowd",
-  "settingsBetaBody": "Dopo ogni show il tuo telefono ci invia un breve rapporto anonimo su come hanno funzionato le luci.",
+  "settingsBetaBody": "I dati anonimi dei tuoi show ci aiutano a migliorare Crowd.",
   "settingsBetaNote": "L'audio non viene mai registrato. I dati sono salvati con un ID casuale, non con il tuo nome. Puoi disattivare tutto in qualsiasi momento.",
   "settingsSectionShow": "Show di luci",
   "settingsSectionGeneral": "Generali",
@@ -293,11 +293,11 @@
   "safetyLimitBody": "Crowd non fa mai lampeggiare lo schermo o la torcia più di 3 volte al secondo, il limite delle linee guida di accessibilità WCAG 2.2. I lampi rossi saturi restano entro lo stesso limite. Non si può disattivare.",
   "safetyCareTitle": "Se sei sensibile",
   "safetyCareBody": "Le luci lampeggianti possono provocare crisi nelle persone con epilessia fotosensibile, e questi limiti non rendono lo show sicuro per tutti. Se tu o qualcuno vicino a te potrebbe essere sensibile, evita l’effetto Flash, tieni lo schermo lontano dagli occhi o salta questo show.",
-  "settingsBetaStateOn": "Attivo: il telefono invia un rapporto anonimo dopo ogni show.",
-  "settingsBetaStateOff": "Disattivato: il telefono non invia nulla.",
   "settingsTorch": "Consenti la torcia",
   "safetySymptomsTitle": "Se ti senti male",
   "safetySymptomsBody": "Smetti subito di usare l’app e consulta un medico se avverti vertigini, disturbi della vista, contrazioni di occhi o muscoli, disorientamento, perdita di coscienza o movimenti involontari. Se hai una storia di epilessia, parlane prima con il tuo medico. Non puntare un telefono lampeggiante sul viso degli altri.",
-  "settingsBetaSent": "Viene inviato: come hanno funzionato le luci e il rilevamento del ritmo, modello del telefono, versione di sistema e app, rapporti di arresto anomalo.",
-  "settingsBetaNotSent": "Non viene mai inviato: audio, il tuo nome, contatti o posizione."
+  "settingsBetaPoint1": "Rilevamento del ritmo migliore",
+  "settingsBetaPoint2": "Luci più fluide su ogni telefono",
+  "settingsBetaPoint3": "Meno arresti anomali",
+  "settingsBetaNever": "* Non viene mai inviato: audio, dati personali o posizione."
 }

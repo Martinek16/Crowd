@@ -520,7 +520,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Después de cada show, tu teléfono nos envía un informe breve y anónimo sobre cómo funcionaron las luces.';
+      'Los datos anónimos de tus shows nos ayudan a mejorar Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -919,13 +919,6 @@ class AppLocalizationsEs extends AppLocalizations {
       'Las luces intermitentes pueden provocar convulsiones en personas con epilepsia fotosensible, y estos límites no hacen que un show sea seguro para todos. Si tú o alguien cerca puede ser sensible, evita el efecto Flash, mantén la pantalla lejos de los ojos o no participes en este show.';
 
   @override
-  String get settingsBetaStateOn =>
-      'Activado: tu teléfono envía un informe anónimo tras cada show.';
-
-  @override
-  String get settingsBetaStateOff => 'Desactivado: tu teléfono no envía nada.';
-
-  @override
   String get settingsTorch => 'Permitir linterna';
 
   @override
@@ -936,10 +929,15 @@ class AppLocalizationsEs extends AppLocalizations {
       'Deja de usar la app de inmediato y consulta a un médico si notas mareo, alteraciones de la visión, espasmos en ojos o músculos, desorientación, pérdida de consciencia o movimientos involuntarios. Si tienes antecedentes de epilepsia, habla antes con tu médico. No apuntes un teléfono parpadeante a la cara de otras personas.';
 
   @override
-  String get settingsBetaSent =>
-      'Se envía: cómo funcionaron las luces y la detección del ritmo, modelo del teléfono, versión del sistema y de la app, informes de fallos.';
+  String get settingsBetaPoint1 => 'Mejor detección del ritmo';
 
   @override
-  String get settingsBetaNotSent =>
-      'Nunca se envía: sonido, tu nombre, contactos ni ubicación.';
+  String get settingsBetaPoint2 => 'Luces más fluidas en cada teléfono';
+
+  @override
+  String get settingsBetaPoint3 => 'Menos fallos';
+
+  @override
+  String get settingsBetaNever =>
+      '* Nunca se envía: sonido, datos personales ni ubicación.';
 }

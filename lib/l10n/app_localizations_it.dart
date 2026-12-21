@@ -522,7 +522,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Dopo ogni show il tuo telefono ci invia un breve rapporto anonimo su come hanno funzionato le luci.';
+      'I dati anonimi dei tuoi show ci aiutano a migliorare Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -920,14 +920,6 @@ class AppLocalizationsIt extends AppLocalizations {
       'Le luci lampeggianti possono provocare crisi nelle persone con epilessia fotosensibile, e questi limiti non rendono lo show sicuro per tutti. Se tu o qualcuno vicino a te potrebbe essere sensibile, evita l’effetto Flash, tieni lo schermo lontano dagli occhi o salta questo show.';
 
   @override
-  String get settingsBetaStateOn =>
-      'Attivo: il telefono invia un rapporto anonimo dopo ogni show.';
-
-  @override
-  String get settingsBetaStateOff =>
-      'Disattivato: il telefono non invia nulla.';
-
-  @override
   String get settingsTorch => 'Consenti la torcia';
 
   @override
@@ -938,10 +930,15 @@ class AppLocalizationsIt extends AppLocalizations {
       'Smetti subito di usare l’app e consulta un medico se avverti vertigini, disturbi della vista, contrazioni di occhi o muscoli, disorientamento, perdita di coscienza o movimenti involontari. Se hai una storia di epilessia, parlane prima con il tuo medico. Non puntare un telefono lampeggiante sul viso degli altri.';
 
   @override
-  String get settingsBetaSent =>
-      'Viene inviato: come hanno funzionato le luci e il rilevamento del ritmo, modello del telefono, versione di sistema e app, rapporti di arresto anomalo.';
+  String get settingsBetaPoint1 => 'Rilevamento del ritmo migliore';
 
   @override
-  String get settingsBetaNotSent =>
-      'Non viene mai inviato: audio, il tuo nome, contatti o posizione.';
+  String get settingsBetaPoint2 => 'Luci più fluide su ogni telefono';
+
+  @override
+  String get settingsBetaPoint3 => 'Meno arresti anomali';
+
+  @override
+  String get settingsBetaNever =>
+      '* Non viene mai inviato: audio, dati personali o posizione.';
 }

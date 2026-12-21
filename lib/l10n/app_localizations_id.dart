@@ -519,7 +519,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Setelah setiap show, ponselmu mengirim laporan singkat dan anonim tentang cara kerja lampu.';
+      'Data anonim dari pertunjukanmu membantu kami memperbaiki Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -918,14 +918,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Lampu berkedip dapat memicu kejang pada penderita epilepsi fotosensitif, dan batas ini tidak membuat pertunjukan aman untuk semua orang. Jika kamu atau orang di dekatmu mungkin sensitif, hindari efek Flash, jauhkan layar dari mata, atau lewati pertunjukan ini.';
 
   @override
-  String get settingsBetaStateOn =>
-      'Aktif: ponselmu mengirim laporan anonim setelah setiap pertunjukan.';
-
-  @override
-  String get settingsBetaStateOff =>
-      'Nonaktif: ponselmu tidak mengirim apa pun.';
-
-  @override
   String get settingsTorch => 'Izinkan senter';
 
   @override
@@ -936,10 +928,15 @@ class AppLocalizationsId extends AppLocalizations {
       'Segera berhenti memakai aplikasi dan temui dokter jika kamu merasa pusing, penglihatan berubah, mata atau otot berkedut, disorientasi, kehilangan kesadaran, atau gerakan tak terkendali. Jika punya riwayat epilepsi, bicaralah dulu dengan dokter. Jangan arahkan ponsel yang berkedip ke wajah orang lain.';
 
   @override
-  String get settingsBetaSent =>
-      'Dikirim: cara kerja lampu dan deteksi ketukan, model ponsel, versi sistem dan aplikasi, laporan error.';
+  String get settingsBetaPoint1 => 'Deteksi ketukan lebih baik';
 
   @override
-  String get settingsBetaNotSent =>
-      'Tidak pernah dikirim: suara, namamu, kontak, atau lokasi.';
+  String get settingsBetaPoint2 => 'Lampu lebih mulus di setiap ponsel';
+
+  @override
+  String get settingsBetaPoint3 => 'Lebih sedikit error';
+
+  @override
+  String get settingsBetaNever =>
+      '* Tidak pernah dikirim: suara, data pribadi, atau lokasi.';
 }

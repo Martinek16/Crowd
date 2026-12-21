@@ -515,7 +515,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'After each show your phone sends us a short, anonymous report on how the lights worked.';
+      'Anonymous data from your shows helps us improve Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -910,13 +910,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Flashing lights can trigger seizures in people with photosensitive epilepsy, and these limits do not make a show safe for everyone. If you or someone near you may be sensitive, skip the Flash effect, keep the screen away from your eyes, or sit this show out.';
 
   @override
-  String get settingsBetaStateOn =>
-      'On: your phone sends an anonymous report after each show.';
-
-  @override
-  String get settingsBetaStateOff => 'Off: nothing is sent from your phone.';
-
-  @override
   String get settingsTorch => 'Allow flashlight';
 
   @override
@@ -927,10 +920,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'Stop using the app immediately and consult a doctor if you feel dizziness, altered vision, eye or muscle twitching, disorientation, loss of awareness or involuntary movements. If you have a history of epilepsy, talk to your doctor first. Do not point a flashing phone at other people\'s faces.';
 
   @override
-  String get settingsBetaSent =>
-      'Sent: how the lights and beat detection worked, phone model, system and app version, crash reports.';
+  String get settingsBetaPoint1 => 'Better beat detection';
 
   @override
-  String get settingsBetaNotSent =>
-      'Never sent: sound, your name, contacts or location.';
+  String get settingsBetaPoint2 => 'Smoother lights on every phone';
+
+  @override
+  String get settingsBetaPoint3 => 'Fewer crashes';
+
+  @override
+  String get settingsBetaNever =>
+      '* Never sent: sound, personal data or location.';
 }

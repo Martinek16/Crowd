@@ -749,7 +749,7 @@ class AboutPage extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 48.0),
+        const SizedBox(height: 64.0),
         SubpageGroup(
           children: [
             _SettingRow(label: l10n.aboutPrivacy, onTap: () => web('privacy')),

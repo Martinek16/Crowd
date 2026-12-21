@@ -168,7 +168,7 @@
   "homeTileFollow": "Segue-nos",
   "settingsDeleteData": "Eliminar os meus dados",
   "settingsBetaTitle": "Ajuda a melhorar o Crowd",
-  "settingsBetaBody": "Depois de cada show, o teu telemóvel envia-nos um relatório curto e anónimo sobre como as luzes funcionaram.",
+  "settingsBetaBody": "Os dados anónimos dos teus shows ajudam-nos a melhorar o Crowd.",
   "settingsBetaNote": "O som nunca é gravado. Os dados são guardados com um ID aleatório, não com o teu nome. Podes desativar a qualquer momento.",
   "settingsSectionShow": "Espetáculo de luzes",
   "settingsSectionGeneral": "Geral",
@@ -293,11 +293,11 @@
   "safetyLimitBody": "O Crowd nunca pisca o ecrã ou a lanterna mais de 3 vezes por segundo, o limite das diretrizes de acessibilidade WCAG 2.2. Os flashes vermelhos saturados ficam dentro do mesmo limite. Não pode ser desativado.",
   "safetyCareTitle": "Se és sensível",
   "safetyCareBody": "As luzes intermitentes podem provocar crises em pessoas com epilepsia fotossensível, e estes limites não tornam um show seguro para todos. Se tu ou alguém perto de ti puder ser sensível, evita o efeito Flash, mantém o ecrã longe dos olhos ou não participes neste show.",
-  "settingsBetaStateOn": "Ativado: o teu telemóvel envia um relatório anónimo após cada show.",
-  "settingsBetaStateOff": "Desativado: o teu telemóvel não envia nada.",
   "settingsTorch": "Permitir lanterna",
   "safetySymptomsTitle": "Se te sentires mal",
   "safetySymptomsBody": "Pára de usar a app imediatamente e consulta um médico se sentires tonturas, alterações de visão, tremores nos olhos ou músculos, desorientação, perda de consciência ou movimentos involuntários. Se tens historial de epilepsia, fala primeiro com o teu médico. Não apontes um telemóvel a piscar à cara de outras pessoas.",
-  "settingsBetaSent": "É enviado: como funcionaram as luzes e a deteção do ritmo, modelo do telemóvel, versão do sistema e da app, relatórios de falhas.",
-  "settingsBetaNotSent": "Nunca é enviado: som, o teu nome, contactos ou localização."
+  "settingsBetaPoint1": "Melhor deteção do ritmo",
+  "settingsBetaPoint2": "Luzes mais fluidas em cada telemóvel",
+  "settingsBetaPoint3": "Menos falhas",
+  "settingsBetaNever": "* Nunca é enviado: som, dados pessoais ou localização."
 }

@@ -523,7 +523,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Après chaque show, ton téléphone nous envoie un court rapport anonyme sur le fonctionnement des lumières.';
+      'Les données anonymes de vos shows nous aident à améliorer Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -925,14 +925,6 @@ class AppLocalizationsFr extends AppLocalizations {
       'Les lumières clignotantes peuvent provoquer des crises chez les personnes atteintes d’épilepsie photosensible, et ces limites ne rendent pas un show sûr pour tout le monde. Si vous ou quelqu’un près de vous peut être sensible, évitez l’effet Flash, gardez l’écran loin des yeux ou passez ce show.';
 
   @override
-  String get settingsBetaStateOn =>
-      'Activé : votre téléphone envoie un rapport anonyme après chaque show.';
-
-  @override
-  String get settingsBetaStateOff =>
-      'Désactivé : votre téléphone n’envoie rien.';
-
-  @override
   String get settingsTorch => 'Autoriser la lampe torche';
 
   @override
@@ -943,10 +935,15 @@ class AppLocalizationsFr extends AppLocalizations {
       'Arrêtez immédiatement l’app et consultez un médecin en cas de vertiges, troubles de la vue, tics des yeux ou des muscles, désorientation, perte de conscience ou mouvements involontaires. Si vous avez des antécédents d’épilepsie, parlez-en d’abord à votre médecin. Ne dirigez pas un téléphone clignotant vers le visage des autres.';
 
   @override
-  String get settingsBetaSent =>
-      'Envoyé : le fonctionnement des lumières et de la détection du rythme, le modèle du téléphone, les versions du système et de l’app, les rapports de plantage.';
+  String get settingsBetaPoint1 => 'Meilleure détection du rythme';
 
   @override
-  String get settingsBetaNotSent =>
-      'Jamais envoyé : le son, votre nom, vos contacts ni votre position.';
+  String get settingsBetaPoint2 => 'Lumières plus fluides sur chaque téléphone';
+
+  @override
+  String get settingsBetaPoint3 => 'Moins de plantages';
+
+  @override
+  String get settingsBetaNever =>
+      '* Jamais envoyé : son, données personnelles ni position.';
 }

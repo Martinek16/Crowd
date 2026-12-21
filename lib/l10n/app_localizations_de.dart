@@ -525,7 +525,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Nach jeder Show schickt uns dein Handy einen kurzen, anonymen Bericht, wie die Lichter liefen.';
+      'Anonyme Daten aus deinen Shows helfen uns, Crowd zu verbessern.';
 
   @override
   String get settingsBetaNote =>
@@ -925,13 +925,6 @@ class AppLocalizationsDe extends AppLocalizations {
       'Blinkende Lichter können bei Menschen mit photosensibler Epilepsie Anfälle auslösen, und diese Grenzen machen eine Show nicht für alle sicher. Wenn du oder jemand in deiner Nähe empfindlich sein könnte, verzichte auf den Flash-Effekt, halte den Bildschirm von den Augen fern oder lass diese Show aus.';
 
   @override
-  String get settingsBetaStateOn =>
-      'An: Dein Handy sendet nach jeder Show einen anonymen Bericht.';
-
-  @override
-  String get settingsBetaStateOff => 'Aus: Dein Handy sendet nichts.';
-
-  @override
   String get settingsTorch => 'Taschenlampe erlauben';
 
   @override
@@ -942,10 +935,15 @@ class AppLocalizationsDe extends AppLocalizations {
       'Beende die Nutzung sofort und suche ärztlichen Rat bei Schwindel, Sehstörungen, Zucken von Augen oder Muskeln, Orientierungslosigkeit, Bewusstseinsverlust oder unwillkürlichen Bewegungen. Bei Epilepsie sprich zuerst mit deinem Arzt. Richte ein blinkendes Handy nicht auf die Gesichter anderer.';
 
   @override
-  String get settingsBetaSent =>
-      'Gesendet wird: wie Lichter und Beat-Erkennung funktioniert haben, Handymodell, System- und App-Version, Absturzberichte.';
+  String get settingsBetaPoint1 => 'Bessere Beat-Erkennung';
 
   @override
-  String get settingsBetaNotSent =>
-      'Nie gesendet: Ton, dein Name, Kontakte oder Standort.';
+  String get settingsBetaPoint2 => 'Flüssigere Lichter auf jedem Handy';
+
+  @override
+  String get settingsBetaPoint3 => 'Weniger Abstürze';
+
+  @override
+  String get settingsBetaNever =>
+      '* Nie gesendet: Ton, persönliche Daten oder Standort.';
 }

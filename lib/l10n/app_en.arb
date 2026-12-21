@@ -223,7 +223,7 @@
   "homeTileFollow": "Follow us",
   "settingsDeleteData": "Delete my data",
   "settingsBetaTitle": "Help make Crowd better",
-  "settingsBetaBody": "After each show your phone sends us a short, anonymous report on how the lights worked.",
+  "settingsBetaBody": "Anonymous data from your shows helps us improve Crowd.",
   "settingsBetaNote": "Sound is never recorded. The data is stored under a random ID, not your name. You can turn this off at any time.",
   "settingsSectionShow": "Light show",
   "settingsSectionGeneral": "General",
@@ -461,11 +461,11 @@
   "safetyLimitBody": "Crowd never flashes the screen or the flashlight more than 3 times a second, the limit in the WCAG 2.2 accessibility guidelines. Saturated red flashes stay inside the same limit. This cannot be turned off.",
   "safetyCareTitle": "If you are sensitive",
   "safetyCareBody": "Flashing lights can trigger seizures in people with photosensitive epilepsy, and these limits do not make a show safe for everyone. If you or someone near you may be sensitive, skip the Flash effect, keep the screen away from your eyes, or sit this show out.",
-  "settingsBetaStateOn": "On: your phone sends an anonymous report after each show.",
-  "settingsBetaStateOff": "Off: nothing is sent from your phone.",
   "settingsTorch": "Allow flashlight",
   "safetySymptomsTitle": "If you feel unwell",
   "safetySymptomsBody": "Stop using the app immediately and consult a doctor if you feel dizziness, altered vision, eye or muscle twitching, disorientation, loss of awareness or involuntary movements. If you have a history of epilepsy, talk to your doctor first. Do not point a flashing phone at other people's faces.",
-  "settingsBetaSent": "Sent: how the lights and beat detection worked, phone model, system and app version, crash reports.",
-  "settingsBetaNotSent": "Never sent: sound, your name, contacts or location."
+  "settingsBetaPoint1": "Better beat detection",
+  "settingsBetaPoint2": "Smoother lights on every phone",
+  "settingsBetaPoint3": "Fewer crashes",
+  "settingsBetaNever": "* Never sent: sound, personal data or location."
 }

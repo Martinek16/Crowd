@@ -169,7 +169,7 @@
   "homeTileFollow": "Sledi nam",
   "settingsDeleteData": "Izbriši moje podatke",
   "settingsBetaTitle": "Pomagaj izboljšati Crowd",
-  "settingsBetaBody": "Po vsakem šovu nam telefon pošlje kratko, anonimno poročilo o tem, kako so delovale luči.",
+  "settingsBetaBody": "Anonimni podatki iz tvojih šovov nam pomagajo izboljšati Crowd.",
   "settingsBetaNote": "Zvoka nikoli ne snemamo. Podatki so shranjeni pod naključno oznako, ne pod tvojim imenom. Izklopiš lahko kadar koli.",
   "settingsSectionShow": "Svetlobni šov",
   "settingsSectionGeneral": "Splošno",
@@ -293,11 +293,11 @@
   "safetyLimitBody": "Crowd nikoli ne utripa z zaslonom ali svetilko več kot 3-krat na sekundo, kar je meja iz smernic dostopnosti WCAG 2.2. Nasičeni rdeči utripi so znotraj iste meje. Tega ni mogoče izklopiti.",
   "safetyCareTitle": "Če si občutljiv",
   "safetyCareBody": "Utripajoče luči lahko pri ljudeh s fotosenzitivno epilepsijo sprožijo napad, te omejitve pa ne naredijo šova varnega za vse. Če si ti ali kdo blizu tebe morda občutljiv, ne uporabi učinka Flash, drži zaslon stran od oči ali šova ne spremljaj.",
-  "settingsBetaStateOn": "Vklopljeno: telefon po vsakem šovu pošlje anonimno poročilo.",
-  "settingsBetaStateOff": "Izklopljeno: telefon ne pošlje ničesar.",
   "settingsTorch": "Dovoli svetilko",
   "safetySymptomsTitle": "Če se počutiš slabo",
   "safetySymptomsBody": "Uporabo takoj prekini in se posvetuj z zdravnikom, če zaznaš omotico, motnje vida, trzanje oči ali mišic, dezorientacijo, izgubo zavesti ali nehotene gibe. Če imaš epilepsijo, se najprej posvetuj z zdravnikom. Utripajočega telefona ne usmerjaj v obraze drugih.",
-  "settingsBetaSent": "Pošlje se: kako so delovale luči in zaznava ritma, model telefona, različica sistema in aplikacije, poročila o zrušitvah.",
-  "settingsBetaNotSent": "Nikoli se ne pošlje: zvok, tvoje ime, stiki ali lokacija."
+  "settingsBetaPoint1": "Boljša zaznava ritma",
+  "settingsBetaPoint2": "Bolj gladke luči na vsakem telefonu",
+  "settingsBetaPoint3": "Manj zrušitev",
+  "settingsBetaNever": "* Nikoli se ne pošlje: zvok, osebni podatki ali lokacija."
 }

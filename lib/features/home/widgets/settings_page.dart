@@ -257,9 +257,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       palette: palette,
       title: l10n.settingsBetaTitle,
       body: l10n.settingsBetaBody,
-      status: optIn ? l10n.settingsBetaStateOn : l10n.settingsBetaStateOff,
-      sent: l10n.settingsBetaSent,
-      notSent: l10n.settingsBetaNotSent,
+      points: [
+        l10n.settingsBetaPoint1,
+        l10n.settingsBetaPoint2,
+        l10n.settingsBetaPoint3,
+      ],
+      never: l10n.settingsBetaNever,
       value: optIn,
       onChanged: _setOptIn,
     );

@@ -492,25 +492,23 @@ class BetaTile extends StatelessWidget {
     required this.palette,
     required this.title,
     required this.body,
-    required this.sent,
-    required this.notSent,
+    required this.points,
+    required this.never,
     required this.value,
     required this.onChanged,
-    this.status,
   });
 
   final HomePalette palette;
   final String title;
   final String body;
 
-  /// What leaves the phone, and what never does.
-  final String sent;
-  final String notSent;
+  /// What the data is for, one short line each.
+  final List<String> points;
+
+  /// The starred line at the foot: what is never sent.
+  final String never;
   final bool value;
   final ValueChanged<bool> onChanged;
-
-  /// One line on what is happening now, for the current [value].
-  final String? status;
 
   @override
   Widget build(BuildContext context) {
@@ -579,17 +577,28 @@ class BetaTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(body, style: small(1)),
-                if (status != null) ...[
-                  const SizedBox(height: CrowdTokens.s8),
-                  Text(
-                    status!,
-                    style: small(1).copyWith(fontWeight: FontWeight.w600),
+                const SizedBox(height: CrowdTokens.s12),
+                for (final point in points)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: CrowdTokens.s4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.check_rounded, size: 16, color: ink),
+                        const SizedBox(width: CrowdTokens.s8),
+                        Expanded(
+                          child: Text(
+                            point,
+                            style: small(1).copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
                 const SizedBox(height: CrowdTokens.s8),
-                Text(sent, style: small(0.8)),
-                const SizedBox(height: CrowdTokens.s4),
-                Text(notSent, style: small(0.8)),
+                Text(never, style: small(0.75).copyWith(fontSize: 12)),
               ],
             ),
           ),

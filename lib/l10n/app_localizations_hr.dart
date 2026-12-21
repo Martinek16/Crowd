@@ -516,7 +516,7 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Nakon svakog showa mobitel nam pošalje kratko, anonimno izvješće o tome kako su svjetla radila.';
+      'Anonimni podaci iz tvojih showova pomažu nam poboljšati Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -913,13 +913,6 @@ class AppLocalizationsHr extends AppLocalizations {
       'Treperava svjetla mogu kod ljudi s fotosenzitivnom epilepsijom izazvati napadaj, a ova ograničenja ne čine show sigurnim za sve. Ako ti ili netko blizu tebe može biti osjetljiv, izbjegni efekt Flash, drži zaslon dalje od očiju ili preskoči ovaj show.';
 
   @override
-  String get settingsBetaStateOn =>
-      'Uključeno: telefon nakon svakog showa šalje anonimno izvješće.';
-
-  @override
-  String get settingsBetaStateOff => 'Isključeno: telefon ne šalje ništa.';
-
-  @override
   String get settingsTorch => 'Dopusti svjetiljku';
 
   @override
@@ -930,10 +923,15 @@ class AppLocalizationsHr extends AppLocalizations {
       'Odmah prestani koristiti aplikaciju i posavjetuj se s liječnikom ako osjetiš vrtoglavicu, smetnje vida, trzanje očiju ili mišića, dezorijentaciju, gubitak svijesti ili nehotične pokrete. Ako imaš epilepsiju, prvo se posavjetuj s liječnikom. Ne usmjeravaj treperavi telefon u lica drugih.';
 
   @override
-  String get settingsBetaSent =>
-      'Šalje se: kako su radila svjetla i prepoznavanje ritma, model telefona, verzija sustava i aplikacije, izvješća o rušenju.';
+  String get settingsBetaPoint1 => 'Bolje prepoznavanje ritma';
 
   @override
-  String get settingsBetaNotSent =>
-      'Nikada se ne šalje: zvuk, tvoje ime, kontakti ili lokacija.';
+  String get settingsBetaPoint2 => 'Glađa svjetla na svakom telefonu';
+
+  @override
+  String get settingsBetaPoint3 => 'Manje rušenja';
+
+  @override
+  String get settingsBetaNever =>
+      '* Nikada se ne šalje: zvuk, osobni podaci ili lokacija.';
 }

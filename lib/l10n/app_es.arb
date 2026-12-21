@@ -168,7 +168,7 @@
   "homeTileFollow": "Síguenos",
   "settingsDeleteData": "Eliminar mis datos",
   "settingsBetaTitle": "Ayuda a mejorar Crowd",
-  "settingsBetaBody": "Después de cada show, tu teléfono nos envía un informe breve y anónimo sobre cómo funcionaron las luces.",
+  "settingsBetaBody": "Los datos anónimos de tus shows nos ayudan a mejorar Crowd.",
   "settingsBetaNote": "Nunca se graba sonido. Los datos se guardan con un ID aleatorio, no con tu nombre. Puedes desactivarlo cuando quieras.",
   "settingsSectionShow": "Show de luces",
   "settingsSectionGeneral": "General",
@@ -293,11 +293,11 @@
   "safetyLimitBody": "Crowd nunca hace parpadear la pantalla ni la linterna más de 3 veces por segundo, el límite de las pautas de accesibilidad WCAG 2.2. Los destellos rojos saturados respetan el mismo límite. No se puede desactivar.",
   "safetyCareTitle": "Si eres sensible",
   "safetyCareBody": "Las luces intermitentes pueden provocar convulsiones en personas con epilepsia fotosensible, y estos límites no hacen que un show sea seguro para todos. Si tú o alguien cerca puede ser sensible, evita el efecto Flash, mantén la pantalla lejos de los ojos o no participes en este show.",
-  "settingsBetaStateOn": "Activado: tu teléfono envía un informe anónimo tras cada show.",
-  "settingsBetaStateOff": "Desactivado: tu teléfono no envía nada.",
   "settingsTorch": "Permitir linterna",
   "safetySymptomsTitle": "Si te sientes mal",
   "safetySymptomsBody": "Deja de usar la app de inmediato y consulta a un médico si notas mareo, alteraciones de la visión, espasmos en ojos o músculos, desorientación, pérdida de consciencia o movimientos involuntarios. Si tienes antecedentes de epilepsia, habla antes con tu médico. No apuntes un teléfono parpadeante a la cara de otras personas.",
-  "settingsBetaSent": "Se envía: cómo funcionaron las luces y la detección del ritmo, modelo del teléfono, versión del sistema y de la app, informes de fallos.",
-  "settingsBetaNotSent": "Nunca se envía: sonido, tu nombre, contactos ni ubicación."
+  "settingsBetaPoint1": "Mejor detección del ritmo",
+  "settingsBetaPoint2": "Luces más fluidas en cada teléfono",
+  "settingsBetaPoint3": "Menos fallos",
+  "settingsBetaNever": "* Nunca se envía: sonido, datos personales ni ubicación."
 }

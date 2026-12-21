@@ -520,7 +520,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Depois de cada show, o teu telemóvel envia-nos um relatório curto e anónimo sobre como as luzes funcionaram.';
+      'Os dados anónimos dos teus shows ajudam-nos a melhorar o Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -918,14 +918,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'As luzes intermitentes podem provocar crises em pessoas com epilepsia fotossensível, e estes limites não tornam um show seguro para todos. Se tu ou alguém perto de ti puder ser sensível, evita o efeito Flash, mantém o ecrã longe dos olhos ou não participes neste show.';
 
   @override
-  String get settingsBetaStateOn =>
-      'Ativado: o teu telemóvel envia um relatório anónimo após cada show.';
-
-  @override
-  String get settingsBetaStateOff =>
-      'Desativado: o teu telemóvel não envia nada.';
-
-  @override
   String get settingsTorch => 'Permitir lanterna';
 
   @override
@@ -936,10 +928,15 @@ class AppLocalizationsPt extends AppLocalizations {
       'Pára de usar a app imediatamente e consulta um médico se sentires tonturas, alterações de visão, tremores nos olhos ou músculos, desorientação, perda de consciência ou movimentos involuntários. Se tens historial de epilepsia, fala primeiro com o teu médico. Não apontes um telemóvel a piscar à cara de outras pessoas.';
 
   @override
-  String get settingsBetaSent =>
-      'É enviado: como funcionaram as luzes e a deteção do ritmo, modelo do telemóvel, versão do sistema e da app, relatórios de falhas.';
+  String get settingsBetaPoint1 => 'Melhor deteção do ritmo';
 
   @override
-  String get settingsBetaNotSent =>
-      'Nunca é enviado: som, o teu nome, contactos ou localização.';
+  String get settingsBetaPoint2 => 'Luzes mais fluidas em cada telemóvel';
+
+  @override
+  String get settingsBetaPoint3 => 'Menos falhas';
+
+  @override
+  String get settingsBetaNever =>
+      '* Nunca é enviado: som, dados pessoais ou localização.';
 }

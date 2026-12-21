@@ -1069,7 +1069,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsBetaBody.
   ///
   /// In en, this message translates to:
-  /// **'After each show your phone sends us a short, anonymous report on how the lights worked.'**
+  /// **'Anonymous data from your shows helps us improve Crowd.'**
   String get settingsBetaBody;
 
   /// No description provided for @settingsBetaNote.
@@ -1744,18 +1744,6 @@ abstract class AppLocalizations {
   /// **'Flashing lights can trigger seizures in people with photosensitive epilepsy, and these limits do not make a show safe for everyone. If you or someone near you may be sensitive, skip the Flash effect, keep the screen away from your eyes, or sit this show out.'**
   String get safetyCareBody;
 
-  /// No description provided for @settingsBetaStateOn.
-  ///
-  /// In en, this message translates to:
-  /// **'On: your phone sends an anonymous report after each show.'**
-  String get settingsBetaStateOn;
-
-  /// No description provided for @settingsBetaStateOff.
-  ///
-  /// In en, this message translates to:
-  /// **'Off: nothing is sent from your phone.'**
-  String get settingsBetaStateOff;
-
   /// No description provided for @settingsTorch.
   ///
   /// In en, this message translates to:
@@ -1774,17 +1762,29 @@ abstract class AppLocalizations {
   /// **'Stop using the app immediately and consult a doctor if you feel dizziness, altered vision, eye or muscle twitching, disorientation, loss of awareness or involuntary movements. If you have a history of epilepsy, talk to your doctor first. Do not point a flashing phone at other people\'s faces.'**
   String get safetySymptomsBody;
 
-  /// No description provided for @settingsBetaSent.
+  /// No description provided for @settingsBetaPoint1.
   ///
   /// In en, this message translates to:
-  /// **'Sent: how the lights and beat detection worked, phone model, system and app version, crash reports.'**
-  String get settingsBetaSent;
+  /// **'Better beat detection'**
+  String get settingsBetaPoint1;
 
-  /// No description provided for @settingsBetaNotSent.
+  /// No description provided for @settingsBetaPoint2.
   ///
   /// In en, this message translates to:
-  /// **'Never sent: sound, your name, contacts or location.'**
-  String get settingsBetaNotSent;
+  /// **'Smoother lights on every phone'**
+  String get settingsBetaPoint2;
+
+  /// No description provided for @settingsBetaPoint3.
+  ///
+  /// In en, this message translates to:
+  /// **'Fewer crashes'**
+  String get settingsBetaPoint3;
+
+  /// No description provided for @settingsBetaNever.
+  ///
+  /// In en, this message translates to:
+  /// **'* Never sent: sound, personal data or location.'**
+  String get settingsBetaNever;
 }
 
 class _AppLocalizationsDelegate
