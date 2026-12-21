@@ -611,7 +611,51 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get audioIntro =>
-      'Crowd s\'adapte tout seul à ton téléphone. Ici tu vois si les lumières ont bien suivi la musique, et tu peux corriger un éventuel décalage.';
+      'À quel point les lumières suivent la musique sur ce téléphone.';
+
+  @override
+  String get audioPageTitle => 'Audio du téléphone';
+
+  @override
+  String get audioResetTitle => 'Réinitialiser les données audio ?';
+
+  @override
+  String get audioResetConfirm => 'Réinitialiser';
+
+  @override
+  String get audioShowsTitle => 'Shows jusqu\'ici';
+
+  @override
+  String get audioShowsHint => 'Crowd s\'ajuste un peu après chaque show.';
+
+  @override
+  String get audioResetBody =>
+      'Efface ce que ce téléphone a appris. Les données déjà envoyées restent ; supprime-les dans Réglages.';
+
+  @override
+  String get audioMeasureTitle => 'Mesurer le décalage du haut-parleur';
+
+  @override
+  String get audioMeasureBody =>
+      'Joue quelques clics et mesure le retard du haut-parleur. Il faut une pièce calme, sans écouteurs ni musique.';
+
+  @override
+  String get audioMeasureStart => 'Démarrer';
+
+  @override
+  String get audioAdvPhone => 'Téléphone';
+
+  @override
+  String get audioAdvModel => 'Modèle';
+
+  @override
+  String get audioAdvMic => 'Micro';
+
+  @override
+  String get audioAdvScreen => 'Écran';
+
+  @override
+  String get audioAdvClass => 'Performances';
 
   @override
   String get audioStatusNone => 'Pas encore';

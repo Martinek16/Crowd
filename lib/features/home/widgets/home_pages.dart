@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show LicenseRegistry, kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../../app/di.dart';
@@ -17,9 +16,7 @@ import '../../../common/crowd_pressable.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../../core/analytics.dart';
 import '../../../core/app_info.dart';
-import '../../../core/device/device_checker.dart';
 import '../../../core/device_param_store.dart';
-import '../../../core/dsp_params.dart';
 import '../../../core/logger.dart';
 import '../../../core/permissions_service.dart';
 import 'feedback_sheet.dart';
@@ -1070,11 +1067,20 @@ class _AudioFacts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
-    // Plain rows on the ground, like Settings.
+    final large = MediaQuery.textScalerOf(context).scale(1) >= 1.35;
+    final labelStyle = CrowdTokens.body.copyWith(
+      color: t.text,
+      height: 20 / 15,
+    );
+    final valueStyle = CrowdTokens.tileMeta.copyWith(
+      color: t.textMuted,
+      fontWeight: FontWeight.w400,
+    );
+    // Plain rows on the ground, like Settings. Every row has the same padding
+    // top and bottom and ends in its own divider, so the gaps are identical.
     return Column(
       children: [
-        for (final (i, row) in rows.indexed) ...[
-          if (i > 0) const SubpageDivider(),
+        for (final row in rows) ...[
           Padding(
             padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s12),
             child: Row(
@@ -1086,61 +1092,16 @@ class _AudioFacts extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (MediaQuery.textScalerOf(context).scale(1) >= 1.35)
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              row.label,
-                              style: CrowdTokens.body.copyWith(
-                                color: t.text,
-                                height: 20 / 15,
-                              ),
-                            ),
-                            const SizedBox(height: CrowdTokens.s4),
-                            Text(
-                              row.value,
-                              style: CrowdTokens.tileMeta.copyWith(
-                                color: t.textMuted,
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                          ],
-                        )
-                      else
-                        LayoutBuilder(
-                          builder: (context, constraints) => Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  row.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: CrowdTokens.body.copyWith(
-                                    color: t.text,
-                                    height: 20 / 15,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: CrowdTokens.s8),
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: constraints.maxWidth * 0.55,
-                                ),
-                                child: Text(
-                                  row.value,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.right,
-                                  style: CrowdTokens.tileMeta.copyWith(
-                                    color: t.textMuted,
-                                    fontWeight: FontWeight.w400,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                      Text(
+                        row.label,
+                        maxLines: large ? null : 1,
+                        overflow: large ? null : TextOverflow.ellipsis,
+                        style: labelStyle,
+                      ),
+                      if (large) ...[
+                        const SizedBox(height: CrowdTokens.s4),
+                        Text(row.value, style: valueStyle),
+                      ],
                       if (row.hint != null) ...[
                         const SizedBox(height: 3),
                         Text(
@@ -1156,9 +1117,26 @@ class _AudioFacts extends StatelessWidget {
                     ],
                   ),
                 ),
+                // Centred against the whole row (title + hint), not the title.
+                if (!large) ...[
+                  const SizedBox(width: CrowdTokens.s8),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.3,
+                    ),
+                    child: Text(
+                      row.value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: valueStyle,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
+          const SubpageDivider(),
         ],
       ],
     );
@@ -1169,7 +1147,6 @@ class _AudioPageState extends State<AudioPage> {
   // Audio-learning status, read once when the page opens. Both fall back to
   // their empty state after a reset.
   int _learnedSessions = 0;
-  bool _hasLearned = false;
 
   bool _resetting = false;
 
@@ -1177,11 +1154,6 @@ class _AudioPageState extends State<AudioPage> {
   /// session has been scored yet. It is the only stored number that says
   /// whether the tuning is actually working, which is what the page is for.
   double _lockScore = -1;
-
-  /// Which audio settings the learning has moved on this phone, key -> value.
-  /// The map, not a count: "Advanced" names what changed, the count is its
-  /// length.
-  Map<String, double> _learnedTweaks = const {};
 
   /// The stored measurement (correction, agreement, when), null when there is
   /// none. One object, so "never measured" is one state and not three.
@@ -1202,11 +1174,6 @@ class _AudioPageState extends State<AudioPage> {
   /// into the generic "measurement failed" sentence.
   String? _sweepReport;
 
-  /// Device & audio profile loaded from local cache for the Advanced section.
-  String _deviceModel = '';
-  double _refreshHz = 60.0;
-  String _deviceGrade = '';
-
   @override
   void initState() {
     super.initState();
@@ -1216,23 +1183,12 @@ class _AudioPageState extends State<AudioPage> {
   Future<void> _load() async {
     final stats = await DeviceParamStore.loadStats();
     final saved = await LatencyCalibrationStore.loadSummary();
-    final profile = await DeviceChecker.loadCachedProfile();
-    final prefs = await SharedPreferences.getInstance();
-    final rawModel = (prefs.getString('device_model') ?? '').trim();
     if (!mounted) return;
     setState(() {
       _calSaved = saved;
-      final learned = DspParams.learnedOverrides();
-      _hasLearned = learned.isNotEmpty;
-      _learnedTweaks = learned;
       _learnedSessions = (stats['session_count'] as int?) ?? 0;
       final score = stats['learn_score'];
       _lockScore = score is num && score.isFinite ? score.toDouble() : -1;
-      _deviceModel = rawModel.isNotEmpty && rawModel != 'unknown'
-          ? rawModel
-          : '';
-      _refreshHz = profile.maxRefreshRate;
-      _deviceGrade = profile.grade.name;
     });
   }
 
@@ -1242,11 +1198,10 @@ class _AudioPageState extends State<AudioPage> {
     final l10n = AppLocalizations.of(context);
     final ok = await CrowdConfirm.show(
       context,
-      title: l10n.privacyResetTitle,
-      body: l10n.audioLearningResetWarn,
-      confirmLabel: l10n.audioLearningResetConfirm,
+      title: l10n.audioResetTitle,
+      body: l10n.audioResetBody,
+      confirmLabel: l10n.audioResetConfirm,
       cancelLabel: l10n.audioLearningCancel,
-      destructive: true,
     );
     if (ok) await _doReset();
   }
@@ -1258,8 +1213,6 @@ class _AudioPageState extends State<AudioPage> {
     if (!mounted) return;
     setState(() {
       _resetting = false;
-      _hasLearned = false;
-      _learnedTweaks = const {};
       _learnedSessions = 0;
       _lockScore = -1;
     });
@@ -1272,6 +1225,18 @@ class _AudioPageState extends State<AudioPage> {
   /// phone hears its own speaker. The measured offset is the only correction the
   /// goff closed loop cannot find on its own (grid and onsets shift together),
   /// so it is worth exposing to everyone, not just testers.
+  Future<void> _confirmMeasure() async {
+    final l10n = AppLocalizations.of(context);
+    final ok = await CrowdConfirm.show(
+      context,
+      title: l10n.audioMeasureTitle,
+      body: l10n.audioMeasureBody,
+      confirmLabel: l10n.audioMeasureStart,
+      cancelLabel: l10n.audioLearningCancel,
+    );
+    if (ok) await _runCalibration();
+  }
+
   Future<void> _runCalibration() async {
     final micOk = await PermissionsService.ensureMic(
       context: mounted ? context : null,
@@ -1351,7 +1316,7 @@ class _AudioPageState extends State<AudioPage> {
     final resetButton = SubpageButton(
       label: l10n.audioLearningResetCta,
       filled: false,
-      tone: t.error,
+      tone: t.accentStart,
       busy: _resetting,
       onTap: _resetting ? null : _confirmReset,
     );
@@ -1361,42 +1326,46 @@ class _AudioPageState extends State<AudioPage> {
     );
     final advancedWidget = SubpageExpandable(
       label: l10n.audioAdvanced,
-      body: [if (supportsCalibration) l10n.audioWhatMeasure],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ..._advancedBody(l10n),
-          if (supportsCalibration) ...[
-            ?_statusLine(l10n),
-            const SizedBox(height: CrowdTokens.s8),
-            Row(
-              children: [
-                Expanded(child: resetButton),
-                SizedBox(width: compact ? CrowdTokens.s8 : CrowdTokens.s12),
-                Expanded(
-                  child: SubpageButton(
-                    label: l10n.latencyCalCta,
-                    icon: Icons.graphic_eq_rounded,
-                    busy: _calRunning,
-                    onTap: _runCalibration,
-                  ),
-                ),
-              ],
-            ),
-          ] else ...[
-            const SizedBox(height: CrowdTokens.s8),
-            resetButton,
-          ],
-        ],
+        children: _advancedBody(l10n),
       ),
     );
+    // Both actions sit at the very bottom, pinned, in the app's button colour.
+    final status = supportsCalibration ? _statusLine(l10n) : null;
+    final actions = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ?status,
+        Row(
+          children: [
+            Expanded(child: resetButton),
+            if (supportsCalibration) ...[
+              SizedBox(width: compact ? CrowdTokens.s8 : CrowdTokens.s12),
+              Expanded(
+                child: SubpageButton(
+                  label: l10n.latencyCalCta,
+                  icon: Icons.graphic_eq_rounded,
+                  fillColor: t.accentStart,
+                  onFillColor: t.onAccentStart,
+                  busy: _calRunning,
+                  onTap: _confirmMeasure,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
     return CrowdSubpage(
-      title: l10n.homeTileAudio,
+      title: l10n.audioPageTitle,
       intro: l10n.audioIntro,
+      bottomActions: actions,
       maxWidth: expanded
           ? CrowdTokens.maxExpandedWidth
           : CrowdTokens.maxPageWidth,
-      contentGap: CrowdTokens.s12,
+      contentGap: CrowdTokens.s24,
       children: [
         if (expanded)
           Row(
@@ -1409,9 +1378,7 @@ class _AudioPageState extends State<AudioPage> {
           )
         else ...[
           factsWidget,
-          const SizedBox(height: CrowdTokens.s12),
-          const SubpageDivider(),
-          const SizedBox(height: CrowdTokens.s4),
+          const SizedBox(height: CrowdTokens.s16),
           advancedWidget,
         ],
       ],
@@ -1455,12 +1422,12 @@ class _AudioPageState extends State<AudioPage> {
               : l10n.audioTimingHintDone,
         ),
       (
-        icon: Icons.tune_rounded,
-        label: l10n.audioLearningTitle,
-        value: _hasLearned
-            ? l10n.audioStatusLearned(_learnedSessions)
+        icon: Icons.history_rounded,
+        label: l10n.audioShowsTitle,
+        value: _learnedSessions > 0
+            ? '$_learnedSessions'
             : l10n.audioStatusNone,
-        hint: l10n.audioLearningHint,
+        hint: l10n.audioShowsHint,
       ),
     ];
   }
@@ -1545,11 +1512,9 @@ class _AudioPageState extends State<AudioPage> {
     final t = CrowdTokens.of(context);
     final s = _calStats;
     final saved = _calSaved;
-    final kept = s?.kept ?? saved?.kept ?? 0;
-    final played = s?.played ?? saved?.played ?? 0;
-    final noise = s?.noiseDbfs ?? saved?.noiseDbfs ?? 0;
-    final hal = s?.halLatencyMs ?? saved?.halMs ?? -1;
-    final median = s?.medianMs ?? saved?.medianMs ?? -1;
+    // Only what matters to a user: the correction and how well the last show
+    // followed the beat. Tones, room level and the phone's own claims are
+    // diagnostics, not something to read on a small screen.
     final rows = <(String, String)>[
       if (saved != null)
         (
@@ -1560,166 +1525,73 @@ class _AudioPageState extends State<AudioPage> {
                     '${l10n.audioFactAccuracyMs(saved.spreadMs.round())}',
         ),
       if (_lockScore >= 0) (l10n.audioDetailScore, '${_lockScore.round()}/100'),
-      if (played > 0) (l10n.audioDetailTones, '$kept / $played'),
-      if (noise != 0)
-        (
-          l10n.audioDetailRoom,
-          '${noise.toStringAsFixed(0)} dB · '
-              '${noise > -24 ? l10n.audioDetailLoud : l10n.audioDetailQuiet}',
-        ),
-      if (hal >= 0) (l10n.audioDetailReported, l10n.audioTimingMs(hal.round())),
-      if (median >= 0)
-        (l10n.audioDetailMeasured, l10n.audioTimingMs(median.round())),
     ];
     if (rows.isEmpty) return const [];
-    final label = CrowdTokens.footnote.copyWith(color: t.textMuted);
-    final value = CrowdTokens.footnote.copyWith(
+    return [
+      _pairBlock(null, rows),
+      if (widget.showDevTools && s != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: CrowdTokens.s16),
+          child: Text(
+            s.debug,
+            style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+          ),
+        ),
+    ];
+  }
+
+  /// A heading and label / value pairs, no rules: the label says what the
+  /// value is, the value sits on the right in the page ink.
+  Widget _pairBlock(String? heading, List<(String, String)> rows) {
+    final t = CrowdTokens.of(context);
+    final label = CrowdTokens.tileMeta.copyWith(
+      color: t.textMuted,
+      fontWeight: FontWeight.w400,
+    );
+    final value = CrowdTokens.tileMeta.copyWith(
       color: t.text,
       fontWeight: FontWeight.w600,
     );
-    return [
-      Padding(
-        padding: const EdgeInsets.only(top: CrowdTokens.s8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(l10n.audioFactsDetail, style: label),
-            const SizedBox(height: CrowdTokens.s4),
-            for (final (k, v) in rows)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        k,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: label,
-                      ),
-                    ),
-                    const SizedBox(width: CrowdTokens.s8),
-                    Flexible(
-                      child: Text(v, textAlign: TextAlign.end, style: value),
-                    ),
-                  ],
-                ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (heading != null) ...[
+            Text(
+              heading,
+              style: CrowdTokens.footnote.copyWith(
+                color: t.textMuted,
+                fontWeight: FontWeight.w600,
               ),
-            if (widget.showDevTools && s != null)
-              Padding(
-                padding: const EdgeInsets.only(top: CrowdTokens.s4),
-                child: Text(s.debug, style: label),
-              ),
+            ),
+            const SizedBox(height: CrowdTokens.s8),
           ],
-        ),
+          for (final (k, v) in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 5, child: Text(k, style: label)),
+                  const SizedBox(width: CrowdTokens.s12),
+                  Expanded(
+                    flex: 6,
+                    child: Text(v, textAlign: TextAlign.end, style: value),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
-      const SizedBox(height: CrowdTokens.s8),
-    ];
+    );
   }
 
   /// What "Advanced" holds: the numbers behind the last measurement, then the
   /// one-off diagnostic and whatever it last reported. No actions of its own —
   /// both buttons live at the bottom of the page, where a button is looked for.
   List<Widget> _advancedBody(AppLocalizations l10n) {
-    return [
-      ..._detailBody(l10n),
-      ..._deviceBody(l10n),
-      ..._tweakBody(l10n),
-      ..._sweepBody(l10n),
-    ];
-  }
-
-  /// Compact one-line device & audio profile summary inside Advanced:
-  /// model/OS, capture rate (48 kHz) and display refresh rate (60/120 Hz).
-  List<Widget> _deviceBody(AppLocalizations l10n) {
-    final t = CrowdTokens.of(context);
-    final osName = Platform.isIOS
-        ? 'iOS'
-        : Platform.isAndroid
-        ? 'Android'
-        : Platform.operatingSystem;
-    final summary = <String>[
-      if (_deviceModel.isNotEmpty) _deviceModel,
-      osName,
-      '48 kHz',
-      '${_refreshHz.round()} Hz',
-      if (_deviceGrade.isNotEmpty) _deviceGrade,
-    ].join(' · ');
-    return [
-      Padding(
-        padding: const EdgeInsets.only(top: CrowdTokens.s4),
-        child: Text(
-          summary,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: CrowdTokens.footnote.copyWith(color: t.textMuted),
-        ),
-      ),
-    ];
-  }
-
-  /// Which settings the learning moved, with the value it settled on. The count
-  /// used to ride along on the summary row, where it said a number and nothing
-  /// about what changed; here it is the heading over the list itself. Param
-  /// keys stay unlocalised — they are the names in the config, not prose.
-  List<Widget> _tweakBody(AppLocalizations l10n) {
-    if (_learnedTweaks.isEmpty) return const [];
-    final t = CrowdTokens.of(context);
-    final label = CrowdTokens.footnote.copyWith(color: t.textMuted);
-    final value = CrowdTokens.footnote.copyWith(
-      color: t.text,
-      fontWeight: FontWeight.w600,
-    );
-    final keys = _learnedTweaks.keys.toList()..sort();
-    return [
-      Padding(
-        padding: const EdgeInsets.only(top: CrowdTokens.s8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(l10n.audioFactTweaksN(_learnedTweaks.length), style: label),
-            const SizedBox(height: CrowdTokens.s4),
-            for (final k in keys)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        k,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: label,
-                      ),
-                    ),
-                    const SizedBox(width: CrowdTokens.s8),
-                    Flexible(
-                      child: Text(
-                        _fmtTweak(k, _learnedTweaks[k]!),
-                        textAlign: TextAlign.end,
-                        style: value,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
-      const SizedBox(height: CrowdTokens.s8),
-    ];
-  }
-
-  /// Short enough to fit the row: no trailing zeros, at most three decimals.
-  static String _fmt(double v) =>
-      v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(3);
-
-  /// Shows the learned value next to its default (`48 ← 30`) so it is clear
-  /// what Crowd adjusted for this phone.
-  static String _fmtTweak(String key, double val) {
-    final p = DspParams.byKey(key);
-    if (p == null) return _fmt(val);
-    return '${_fmt(val)} (${_fmt(p.defaultValue)})';
+    return [..._detailBody(l10n), ..._sweepBody(l10n)];
   }
 
   /// The §17.1 sweep. Debug builds only, hence the unlocalised label, and it
