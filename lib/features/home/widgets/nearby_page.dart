@@ -5,15 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../../app/di.dart';
 import '../../../common/app_router.dart';
-import '../../../common/crowd_button.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../../common/crowd_avatar.dart';
 import '../../../common/models.dart';
 import '../../group_mode/discovered_room.dart';
-import '../../group_mode/enter_code_sheet.dart';
 import '../../group_mode/event_info_screen.dart';
 import '../../group_mode/group_state.dart';
-import '../../group_mode/pre_join_sheet.dart';
 import '../demo_shows.dart';
 import '../home_screen.dart' show homeGap, homeSidePad;
 import '../home_nearby_controller.dart';
@@ -41,17 +38,17 @@ class NearbyPage extends ConsumerWidget {
       resolveUiColors(settings),
       accentOverride: curatedPaletteSpecs[settings.palette]?.uiAccentStart,
     );
-    // Half of Home's Start card: Start is two rows and a gap tall.
+    // A low strip, well under Home's Start card.
     final width = math.min(
       MediaQuery.sizeOf(context).width,
       CrowdTokens.maxContentWidth,
     );
     final row = (width - 2 * homeSidePad - 2 * homeGap) / 3.0;
-    final cardHeight = (row + homeGap / 2).clamp(72.0, 120.0);
+    final cardHeight = (row * 0.7).clamp(72.0, 88.0);
     final liveRooms = DemoShows.merge(
       groupState.discoveredRooms,
       now: DateTime.now(),
-    ).where((r) => r.isListable).toList(growable: false);
+    ).where((r) => r.isListable && !r.isLocked).toList(growable: false);
     final activeRooms =
         groupState.status == GroupConnectionStatus.discovering ||
             liveRooms.isNotEmpty
@@ -59,29 +56,10 @@ class NearbyPage extends ConsumerWidget {
         : DemoShows.merge(
             rooms,
             now: DateTime.now(),
-          ).where((r) => r.isListable).toList(growable: false);
+          ).where((r) => r.isListable && !r.isLocked).toList(growable: false);
 
     return CrowdSubpage(
       title: l10n.nearbySheetTitle,
-      bottomAction: CrowdButton(
-        label: l10n.enterCodeTitle,
-        variant: CrowdButtonVariant.connect,
-        icon: Icons.dialpad_rounded,
-        onTap: () => EnterCodeSheet.show(
-          context,
-          onJoin: (code, room) async {
-            if (!context.mounted) return;
-            await Navigator.push(
-              context,
-              appRoute(
-                room != null
-                    ? EventInfoScreen(room: room)
-                    : EventInfoScreen(directCode: code),
-              ),
-            );
-          },
-        ),
-      ),
       children: [
         if (activeRooms.isEmpty)
           Padding(
@@ -108,18 +86,10 @@ class NearbyPage extends ConsumerWidget {
                   phonesLabel: l10n.homeNearbyPhones(
                     HomeNearbyController.phonesIn(room),
                   ),
-                  locked: room.isLocked,
-                  onTap: () async {
-                    final confirmed = await PreJoinSheet.show(
-                      context,
-                      room: room,
-                    );
-                    if (!confirmed || !context.mounted) return;
-                    await Navigator.push(
-                      context,
-                      appRoute(EventInfoScreen(room: room), from: card),
-                    );
-                  },
+                  onTap: () => Navigator.push(
+                    context,
+                    appRoute(EventInfoScreen(room: room), from: card),
+                  ),
                 ),
               ),
             ),
@@ -128,9 +98,9 @@ class NearbyPage extends ConsumerWidget {
   }
 }
 
-/// One show on the list page: full width, half the height of Home's Start card,
-/// drawn like Home's cards — avatar, name, phone count, and a disc on the right
-/// that says "tap me".
+/// One show on the list page: full width and low,
+/// drawn like Home's cards — avatar, name, phone count, and an arrow on the
+/// right that says "open".
 class NearbyShowCard extends StatelessWidget {
   const NearbyShowCard({
     super.key,
@@ -139,7 +109,6 @@ class NearbyShowCard extends StatelessWidget {
     required this.name,
     required this.avatarSeed,
     required this.phonesLabel,
-    required this.locked,
     required this.onTap,
   });
 
@@ -148,19 +117,17 @@ class NearbyShowCard extends StatelessWidget {
   final String name;
   final String? avatarSeed;
   final String phonesLabel;
-  final bool locked;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final avatar = math.min(52.0, height - 28);
-    final disc = math.min(44.0, height * 0.45);
+    final avatar = math.min(48.0, height - 24);
     return CrowdTile(
       color: palette.near,
       height: height,
       semanticLabel: '$name. $phonesLabel',
       onTap: onTap,
-      padding: EdgeInsets.fromLTRB(14, 0, (height - disc) / 2, 0),
+      padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
       child: Row(
         children: [
           CrowdAvatar(seed: avatarSeed, size: avatar),
@@ -200,32 +167,17 @@ class NearbyShowCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (locked) ...[
-                      const SizedBox(width: CrowdTokens.s4),
-                      Icon(
-                        Icons.lock_rounded,
-                        size: 13,
-                        color: HomePalette.ink.withValues(alpha: 0.7),
-                      ),
-                    ],
                   ],
                 ),
               ],
             ),
           ),
           const SizedBox(width: CrowdTokens.s8),
-          Container(
-            width: disc,
-            height: disc,
-            decoration: const BoxDecoration(
-              color: HomePalette.ink,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.chevron_right_rounded,
-              size: disc * 0.7,
-              color: palette.near,
-            ),
+          // A plain arrow, no disc: it says "open" without a second object.
+          const Icon(
+            Icons.chevron_right_rounded,
+            size: 30,
+            color: HomePalette.ink,
           ),
         ],
       ),

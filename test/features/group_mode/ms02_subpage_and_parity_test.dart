@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'package:crowd/app/di.dart';
 import 'package:crowd/common/crowd_button.dart';
 import 'package:crowd/common/crowd_tokens.dart';
-import 'package:crowd/common/show_card.dart';
 import 'package:crowd/core/udp_transport.dart';
 import 'package:crowd/features/group_mode/discovered_room.dart';
 import 'package:crowd/features/group_mode/event_info_screen.dart';
@@ -34,8 +33,12 @@ Widget _appShell({
   required Widget home,
   CrowdTokens tokens = CrowdTokens.dark,
   bool disableAnimations = false,
+  SharedPreferences? prefs,
 }) {
   return ProviderScope(
+    overrides: [
+      if (prefs != null) sharedPreferencesProvider.overrideWithValue(prefs),
+    ],
     child: MaterialApp(
       locale: const Locale('en'),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -72,18 +75,20 @@ void main() {
     });
 
     testWidgets(
-      'EventInfoScreen renders single room header on CrowdSubpage + CrowdButton',
+      'EventInfoScreen shows the code as title with Connect and Cancel',
       (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
         await tester.pumpWidget(
           _appShell(
             home: const EventInfoScreen(directCode: 'ABC234'),
+            prefs: prefs,
             tokens: CrowdTokens.dark,
           ),
         );
         await tester.pump();
-        expect(find.byType(CrowdSubpage), findsOneWidget);
-        // A typed code has no host card yet: the code is the title.
-        expect(find.byType(ShowCard), findsNothing);
+        // The show page: a code join has no host to present yet, so the code
+        // is the title.
         expect(find.text('ABC234'), findsOneWidget);
         expect(find.byType(CrowdButton), findsNWidgets(2));
         expect(find.text('Cancel'), findsOneWidget);

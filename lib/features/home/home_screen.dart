@@ -32,7 +32,6 @@ import '../group_mode/event_info_screen.dart';
 import '../group_mode/group_controller.dart';
 import '../group_mode/invalid_qr_screen.dart';
 import '../group_mode/join_code.dart';
-import '../group_mode/pre_join_sheet.dart';
 import '../group_mode/qr_scanner_screen.dart';
 import '../group_mode/recent_rooms.dart';
 import '../settings/setup_screen.dart';
@@ -371,8 +370,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         Analytics.capture('join_group_tapped');
         final room = _nearby.rooms.single;
         if (!mounted) return;
-        final confirmed = await PreJoinSheet.show(context, room: room);
-        if (!confirmed || !mounted) return;
         await _push(EventInfoScreen(room: room), from: 'nearby');
       case NearbyState.many:
         Analytics.capture('join_group_tapped');
@@ -466,15 +463,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         : null;
     final hotspotSsid = result.hotspotSsid ?? bleCreds?.ssid;
     final hotspotPassphrase = result.hotspotPassphrase ?? bleCreds?.passphrase;
-    final confirmed = await PreJoinSheet.show(
-      context,
-      room: match,
-      fallbackName: wanted,
-    );
-    if (!confirmed || !mounted) {
-      if (mounted) await _resumeDiscoveryIfGranted();
-      return;
-    }
     await _push(
       match != null
           ? EventInfoScreen(

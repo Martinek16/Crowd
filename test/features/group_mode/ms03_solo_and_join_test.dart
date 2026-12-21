@@ -9,7 +9,6 @@ import 'package:crowd/core/connectivity_checker.dart';
 import 'package:crowd/core/permissions_service.dart';
 import 'package:crowd/core/udp_transport.dart';
 import 'package:crowd/features/group_mode/discovered_room.dart';
-import 'package:crowd/features/group_mode/enter_code_sheet.dart';
 import 'package:crowd/features/group_mode/event_info_screen.dart';
 import 'package:crowd/features/group_mode/group_controller.dart';
 import 'package:crowd/features/group_mode/group_repository.dart';
@@ -483,87 +482,65 @@ void main() {
     );
   });
 
-  group('MS-03 EnterCodeSheet & EventInfoScreen', () {
+  group('MS-03 EventInfoScreen', () {
     testWidgets(
-      'rejects malformed codes inline, filters live rooms, and joins valid code onto EventInfoScreen',
+      'a code join (QR / link) shows the page and never asks for a PIN',
       (tester) async {
         final repo = _FakeGroupRepository();
         final ctrl = _SpyGroupController(repo);
-        ctrl.setDiscoveredRooms([
-          DiscoveredRoom(
-            roomId: 'room_ABC234',
-            name: 'Main Stage',
-            hostAddress: '192.168.1.20',
-            port: 4444,
-            isLocked: false,
-            isListable: true,
-            isNanPeer: false,
-            lastSeen: DateTime(2026),
-            txtData: const {'members': '4'},
-          ),
-        ]);
-
-        String? joinedCode;
         final app = await _wrapWithOverrides(
-          home: Builder(
-            builder: (context) => Center(
-              child: TextButton(
-                onPressed: () => EnterCodeSheet.show(
-                  context,
-                  onJoin: (code, room) async {
-                    joinedCode = code;
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => EventInfoScreen(directCode: code),
-                      ),
-                    );
-                  },
-                ),
-                child: const Text('Open Sheet'),
-              ),
-            ),
-          ),
+          home: const EventInfoScreen(directCode: 'ABC234', isQrScan: true),
           initialPrefs: {},
           repo: repo,
           ctrl: ctrl,
         );
 
         await tester.pumpWidget(app);
-        await tester.tap(find.text('Open Sheet'));
-        await tester.pumpAndSettle();
-
-        // Short & banned chars stay inline and never join.
-        await tester.enterText(find.byType(TextField), 'BAD000');
-        await tester.pump();
-        await tester.tap(find.text('Join'));
-        await tester.pumpAndSettle();
-        expect(
-          find.text('Enter a valid 6-character code (A–Z, 2–9).'),
-          findsOneWidget,
-        );
-        expect(joinedCode, isNull);
-
-        // Filtering discovered rooms by name substring.
-        await tester.enterText(find.byType(TextField), 'main');
-        await tester.pump();
-        expect(find.text('Main Stage'), findsOneWidget);
-
-        // Entering lowercase valid code uppercases & navigates to EventInfoScreen.
-        await tester.enterText(find.byType(TextField), 'abc234');
-        await tester.pump();
-        await tester.tap(find.text('Join'));
-        await tester.pump();
         await tester.pump();
 
-        expect(joinedCode, 'ABC234');
-        expect(find.byType(EventInfoScreen), findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
+        expect(find.text('PIN required'), findsNothing);
         expect(
           find.text(
             'This show may include flashing lights. Not suitable for photosensitive epilepsy.',
           ),
           findsOneWidget,
         );
+      },
+    );
+
+    testWidgets(
+      'a show picked from the list is presented first and does not dial until Connect',
+      (tester) async {
+        final repo = _FakeGroupRepository();
+        final ctrl = _SpyGroupController(repo);
+        final room = DiscoveredRoom(
+          roomId: 'room_ABC234',
+          name: 'Main Stage',
+          hostAddress: '192.168.1.20',
+          port: 4444,
+          isLocked: false,
+          isListable: true,
+          isNanPeer: false,
+          lastSeen: DateTime(2026),
+          txtData: const {'members': '4'},
+        );
+        final app = await _wrapWithOverrides(
+          home: EventInfoScreen(room: room),
+          initialPrefs: {},
+          repo: repo,
+          ctrl: ctrl,
+        );
+
+        await tester.pumpWidget(app);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('Main Stage'), findsOneWidget);
+        expect(find.text('4 phones'), findsOneWidget);
+        expect(find.text('Connect'), findsOneWidget);
+        expect(ctrl.joinRoomCalls, isEmpty);
+        expect(ctrl.joinByCodeCalls, isEmpty);
       },
     );
 

@@ -24,25 +24,25 @@ class DemoShows {
       String id,
       String name,
       int phones, {
-      bool locked = false,
+      required String avatar,
     }) {
       return DiscoveredRoom(
         roomId: '$idPrefix$id',
         name: name,
         hostAddress: '0.0.0.0',
         port: 0,
-        isLocked: locked,
+        isLocked: false,
         isListable: true,
         lastSeen: now,
-        txtData: {'members': '$phones'},
+        txtData: {'members': '$phones', 'avatar': avatar},
       );
     }
 
     return [
-      room('A1', 'Demo: Rooftop Party', 42),
-      room('B2', 'Demo: Club Aurora', 128, locked: true),
-      room('C3', 'Demo: Birthday Ana', 7),
-      room('D4', 'Demo: City Festival', 560),
+      room('A1', 'Rooftop Party', 42, avatar: '3fa9c1'),
+      room('B2', 'Club Aurora', 128, avatar: '9b2e57'),
+      room('C3', 'Birthday Ana', 7, avatar: 'c4d018'),
+      room('D4', 'City Festival', 560, avatar: '5e77a3'),
     ];
   }
 
