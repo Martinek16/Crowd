@@ -637,7 +637,7 @@ class AppLocalizationsSl extends AppLocalizations {
   }
 
   @override
-  String get groupPublicLabel => 'Javni šov';
+  String get groupPublicLabel => 'Skupinski šov';
 
   @override
   String get groupPublicOnSub =>

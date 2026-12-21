@@ -644,7 +644,7 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get groupPublicLabel => 'Show public';
+  String get groupPublicLabel => 'Show en groupe';
 
   @override
   String get groupPublicOnSub =>

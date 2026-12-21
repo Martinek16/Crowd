@@ -639,7 +639,7 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get groupPublicLabel => 'Pertunjukan publik';
+  String get groupPublicLabel => 'Pertunjukan grup';
 
   @override
   String get groupPublicOnSub =>

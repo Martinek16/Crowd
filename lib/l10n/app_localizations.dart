@@ -1273,7 +1273,7 @@ abstract class AppLocalizations {
   /// No description provided for @groupPublicLabel.
   ///
   /// In en, this message translates to:
-  /// **'Public show'**
+  /// **'Group show'**
   String get groupPublicLabel;
 
   /// No description provided for @groupPublicOnSub.

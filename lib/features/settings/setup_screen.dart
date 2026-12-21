@@ -1046,7 +1046,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             child: SubpageDivider(),
           ),
           _SettingRow(
-            label: l10n.settingsGroupMode,
+            label: l10n.groupPublicLabel,
             sub: _isPublic
                 ? l10n.groupPublicOnSub
                 : _tier == LinkTier.offline

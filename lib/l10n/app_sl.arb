@@ -210,7 +210,7 @@
       }
     }
   },
-  "groupPublicLabel": "Javni šov",
+  "groupPublicLabel": "Skupinski šov",
   "groupPublicOnSub": "Telefoni v bližini ga vidijo in se lahko pridružijo",
   "groupInvertLabel": "Polovica obratno",
   "groupInvertOffSub": "Vsi telefoni svetijo enako",

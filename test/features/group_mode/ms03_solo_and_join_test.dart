@@ -307,8 +307,9 @@ void main() {
 
         expect(find.text('Solo'), findsNothing);
         expect(find.text('Share with Crowd'), findsNothing);
-        expect(find.text('Public show'), findsOneWidget);
-        expect(find.byIcon(Icons.qr_code_rounded), findsAtLeastNWidgets(1));
+        expect(find.text('Group show'), findsOneWidget);
+        // Solo by default -> bottom QR button hidden until Group show is ON.
+        expect(find.byIcon(Icons.qr_code_rounded), findsNothing);
         expect(ensureNanBleCalls, greaterThanOrEqualTo(1));
         expect(ctrl.startHostingCalls, greaterThanOrEqualTo(1));
 
@@ -362,12 +363,13 @@ void main() {
 
         expect(ctrl.state.session?.isPublic, isFalse);
 
-        await tester.ensureVisible(find.text('Public show'));
-        await tester.tap(find.text('Public show'));
+        await tester.ensureVisible(find.text('Group show'));
+        await tester.tap(find.text('Group show'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
 
         expect(ctrl.state.session?.isPublic, isTrue);
+        expect(find.byIcon(Icons.qr_code_rounded), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 1));

@@ -210,7 +210,7 @@
       }
     }
   },
-  "groupPublicLabel": "Show público",
+  "groupPublicLabel": "Show em grupo",
   "groupPublicOnSub": "Celulares por perto veem e podem entrar",
   "groupInvertLabel": "Metade invertida",
   "groupInvertOffSub": "Todos os celulares brilham igual",
