@@ -131,6 +131,7 @@ final _screens = <String, _Builder>{
   'settings': () => const SettingsPage(),
   'about': () => const AboutPage(),
   'audio': () => const AudioPage(),
+  'feedback': () => const FeedbackPage(),
   'setup': () => const SetupScreen(),
   'event': () => const EventInfoScreen(directCode: 'K7Q2XM'),
 };
@@ -282,10 +283,17 @@ void main() {
                       theme: buildCrowdTheme(
                         _dark
                             ? tokens
+                            // As app.dart builds it: UI twins + accent.
                             : HomePalette.of(
-                                resolveColors(
+                                resolveUiColors(
                                   ref.watch(appStateProvider).settings,
                                 ),
+                                accentOverride:
+                                    curatedPaletteSpecs[ref
+                                            .watch(appStateProvider)
+                                            .settings
+                                            .palette]
+                                        ?.uiAccentStart,
                               ).tokens(),
                       ),
                       builder: (context, child) {
