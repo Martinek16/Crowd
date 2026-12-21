@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -203,9 +204,9 @@ String effectStyleLabel(BuildContext context, EffectStyle style) {
 /// Iconic still frame positions for unselected/reduced-motion effect cards.
 const Map<EffectStyle, double> effectPreviewStillT = {
   EffectStyle.basic: 0.0,
-  EffectStyle.pulse: 0.38,
+  EffectStyle.pulse: 0.08,
   EffectStyle.flow: 0.25,
-  EffectStyle.flash: 0.04,
+  EffectStyle.flash: 0.02,
 };
 
 /// Shared preview painter used by both [EffectCard] and Home's 4-effect
@@ -461,9 +462,8 @@ class _EffectCardState extends State<EffectCard>
   }
 }
 
-/// Basic: crisp hard-cut swap between palette colour A and B — rendered as a
-/// diagonal split so both colours are unmistakable on every preview frame and
-/// swap halves sharply on the beat.
+/// Basic: a hard cut between palette colour A and B. Two halves that swap on
+/// the beat, nothing else on the tile: that is all Basic does.
 class BasicCutPainter extends CustomPainter {
   const BasicCutPainter(this.c1, this.c2, this.t);
 
@@ -476,24 +476,15 @@ class BasicCutPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final firstHalf = t < 0.5;
-    final topColor = firstHalf ? c1 : c2;
-    final bottomColor = firstHalf ? c2 : c1;
-    final w = size.width;
-    final h = size.height;
-
-    final topPath = Path()
-      ..moveTo(0, 0)
-      ..lineTo(w, 0)
-      ..lineTo(0, h)
-      ..close();
-    final bottomPath = Path()
-      ..moveTo(w, 0)
-      ..lineTo(w, h)
-      ..lineTo(0, h)
-      ..close();
-
-    canvas.drawPath(topPath, Paint()..color = topColor);
-    canvas.drawPath(bottomPath, Paint()..color = bottomColor);
+    final half = size.width / 2;
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, half, size.height),
+      Paint()..color = firstHalf ? c1 : c2,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(half, 0, half + 1, size.height),
+      Paint()..color = firstHalf ? c2 : c1,
+    );
   }
 
   @override
@@ -501,48 +492,31 @@ class BasicCutPainter extends CustomPainter {
       old.c1 != c1 || old.c2 != c2 || (old.t < 0.5) != (t < 0.5);
 }
 
-/// Pulse: what `PulseEffectV2` actually draws — the screen is colour A, and
-/// each beat sends a soft band of colour B out from the centre, with a bloom
-/// at the source.
-///
-/// The three static discs this replaces were a target, not a pulse: nothing in
-/// the real effect sits still.
+/// Pulse: one thin ring of colour B leaves the centre on each beat and fades
+/// as it widens, over a field of colour A. One ring per beat, as in the show.
 class _PulseRingsPainter extends CustomPainter {
   const _PulseRingsPainter(this.c1, this.c2, this.t);
 
   final Color c1;
   final Color c2;
 
-  /// Loop position, 0…1. Two crisp rings per loop.
+  /// Loop position, 0…1. Two beats per loop.
   final double t;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Crisp flat 2D concentric rings expanding from the centre on solid c1.
     canvas.drawRect(Offset.zero & size, Paint()..color = c1);
-
-    final centre = Offset(size.width / 2, size.height / 2);
-    final maxR = sqrt(size.width * size.width + size.height * size.height) / 2;
-    final strokeW = (size.shortestSide * 0.085).clamp(2.5, 6.0);
-
-    for (var i = 0; i < 2; i++) {
-      final age = (t - i * 0.5) % 1.0;
-      final r = maxR * (0.18 + age * 0.88);
-      final alpha = (1.0 - age * 0.55).clamp(0.25, 1.0);
-      canvas.drawCircle(
-        centre,
-        r,
-        Paint()
-          ..color = c2.withValues(alpha: alpha)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = strokeW,
-      );
-    }
-
-    // Crisp centre beat dot.
-    final pulse = 1.0 - ((t * 2) % 1.0);
-    final dotR = size.shortestSide * (0.09 + 0.05 * pulse);
-    canvas.drawCircle(centre, dotR, Paint()..color = c2);
+    final age = (t * 2) % 1.0;
+    final radius = size.shortestSide * 0.72 * (0.10 + 0.90 * age);
+    final alpha = pow(1.0 - age, 1.4).toDouble();
+    canvas.drawCircle(
+      size.center(Offset.zero),
+      radius,
+      Paint()
+        ..color = c2.withValues(alpha: alpha)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = size.shortestSide * 0.05,
+    );
   }
 
   @override
@@ -550,35 +524,30 @@ class _PulseRingsPainter extends CustomPainter {
       old.c1 != c1 || old.c2 != c2 || old.t != t;
 }
 
-/// Flow: living liquid flow matching Stage 3 1:1 balanced colour waves.
-/// Tinted deep base, ambient underglow, and four alternating ribbons (A/B/A/B)
-/// gliding smoothly across the cycle.
+/// Flow: colour B rises through colour A as two slow, shallow waves.
 class _FlowWavesPainter extends CustomPainter {
   const _FlowWavesPainter(this.c1, this.c2, this.t);
 
   final Color c1;
   final Color c2;
 
-  /// Loop position, 0…1. The ribbons drift seamlessly across one bar cycle.
+  /// Loop position, 0…1. The waves drift seamlessly across one cycle.
   final double t;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Crisp flat 2D layered wave ribbons alternating c1 and c2 (zero blur).
     canvas.drawRect(Offset.zero & size, Paint()..color = c1);
-
     final w = size.width;
     final h = size.height;
     final phase = t * 2.0 * pi;
-    final amp = h * 0.11;
-
-    void drawWave(double baseY, double phaseShift, Color color) {
+    void wave(double base, double shift, double amp, Color color) {
       final path = Path()..moveTo(0, h);
-      const steps = 20;
+      const steps = 24;
       for (var i = 0; i <= steps; i++) {
-        final x = w * (i / steps);
-        final y = baseY + sin((i / steps) * 2.0 * pi + phase + phaseShift) * amp;
-        path.lineTo(x, y);
+        path.lineTo(
+          w * i / steps,
+          h * base + sin(i / steps * 2.0 * pi + phase + shift) * h * amp,
+        );
       }
       path
         ..lineTo(w, h)
@@ -586,9 +555,8 @@ class _FlowWavesPainter extends CustomPainter {
       canvas.drawPath(path, Paint()..color = color);
     }
 
-    drawWave(h * 0.34, 0.0, c2);
-    drawWave(h * 0.66, pi * 0.75, c1);
-    drawWave(h * 0.86, pi * 1.4, c2);
+    wave(0.42, 0.0, 0.07, c2);
+    wave(0.72, 2.2, 0.06, c2.withValues(alpha: 0.55));
   }
 
   @override
@@ -596,9 +564,8 @@ class _FlowWavesPainter extends CustomPainter {
       old.c1 != c1 || old.c2 != c2 || old.t != t;
 }
 
-/// Flash: flat 2D strobe icon — a crisp geometric lightning bolt with
-/// radiating 2D flash rays that pulse on the beat, matching the flat 2D visual
-/// language of Basic, Pulse, and Flow.
+/// Flash: a dark tile and one soft light that comes on with the beat and dies
+/// away, like the torch does. No bolt, no rays.
 class _FlashCornerPainter extends CustomPainter {
   const _FlashCornerPainter(this.background, this.light, this.t);
 
@@ -609,47 +576,18 @@ class _FlashCornerPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = background);
-    final s = size.shortestSide;
-    final center = Offset(size.width / 2, size.height / 2);
-
-    // Two crisp strobe hits per loop (flat 2D, no blur).
-    final beat = (t * 2) % 1.0;
-    final on = beat < 0.24;
-    final env = on ? 1.0 - (beat / 0.24) * 0.35 : 0.0;
-
-    // 8 flat 2D rays around the bolt.
-    final rayPaint = Paint()
-      ..color = light.withValues(alpha: 0.22 + 0.55 * env)
-      ..strokeWidth = (s * 0.036).clamp(1.5, 3.0)
-      ..strokeCap = StrokeCap.round;
-    final innerR = s * 0.27;
-    final outerR = s * (0.36 + 0.06 * env);
-    for (var i = 0; i < 8; i++) {
-      final angle = i * pi / 4;
-      final p1 = Offset(
-        center.dx + cos(angle) * innerR,
-        center.dy + sin(angle) * innerR,
-      );
-      final p2 = Offset(
-        center.dx + cos(angle) * outerR,
-        center.dy + sin(angle) * outerR,
-      );
-      canvas.drawLine(p1, p2, rayPaint);
-    }
-
-    // Crisp flat 2D lightning bolt centred in the tile.
-    final r = s * 0.26;
-    final bolt = Path()
-      ..moveTo(center.dx + r * 0.14, center.dy - r * 0.92)
-      ..lineTo(center.dx - r * 0.58, center.dy + r * 0.08)
-      ..lineTo(center.dx - r * 0.02, center.dy + r * 0.08)
-      ..lineTo(center.dx - r * 0.18, center.dy + r * 0.92)
-      ..lineTo(center.dx + r * 0.58, center.dy - r * 0.10)
-      ..lineTo(center.dx + r * 0.04, center.dy - r * 0.10)
-      ..close();
-    canvas.drawPath(
-      bolt,
-      Paint()..color = light.withValues(alpha: 0.78 + 0.22 * env),
+    final env = pow(1.0 - (t * 2) % 1.0, 2.2).toDouble();
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = ui.Gradient.radial(
+          size.center(Offset.zero),
+          size.shortestSide * 0.62,
+          [
+            light.withValues(alpha: 0.95 * env),
+            light.withValues(alpha: 0),
+          ],
+        ),
     );
   }
 

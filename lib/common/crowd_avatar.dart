@@ -20,6 +20,7 @@ class CrowdAvatar extends StatelessWidget {
     required this.seed,
     this.size = 40,
     this.emptyColor,
+    this.ink,
   });
 
   /// Six hex characters from `DeviceAvatar.seed()`. An empty or malformed seed
@@ -35,6 +36,11 @@ class CrowdAvatar extends StatelessWidget {
   /// Defaults to the card fill, so the dark half of the grid is the colour of
   /// whatever the avatar is sitting on — visible as texture, never as content.
   final Color? emptyColor;
+
+  /// Draws the lit dots in this colour instead of the seed's own hue. Only the
+  /// host's own card passes it (the show's theme colour); a guest list cannot
+  /// know a stranger's palette, so it keeps the seed's colour.
+  final Color? ink;
 
   /// The grid. Odd, so there is a centre column to mirror around.
   static const int cells = 5;
@@ -110,7 +116,7 @@ class CrowdAvatar extends StatelessWidget {
             : CustomPaint(
                 painter: _IdenticonPainter(
                   pattern: patternFor(s),
-                  ink: inkFor(s),
+                  ink: ink ?? inkFor(s),
                   empty: emptyColor ?? t.optionCard,
                 ),
               ),
