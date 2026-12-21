@@ -628,14 +628,14 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get audioResetBody =>
-      'Löscht, was Crowd auf diesem Handy gelernt hat: Abstimmung und Show-Anzahl. Bereits gesendete Daten bleiben; lösche sie in den Einstellungen.';
+      'Löscht, was dieses Handy gelernt hat. Bereits gesendete Daten bleiben; lösche sie in den Einstellungen.';
 
   @override
   String get audioMeasureTitle => 'Lautsprecher-Verzögerung messen';
 
   @override
   String get audioMeasureBody =>
-      'Das Handy spielt ein paar kurze Klicks und hört sie mit dem Mikrofon ab, um die Verzögerung des Lautsprechers zu finden. So treffen die Lichter den Beat. Nötig: ruhiger Raum, keine Kopfhörer, keine Musik. Dauert ein paar Sekunden.';
+      'Spielt ein paar Klicks ab und misst die Verzögerung des Lautsprechers. Nötig: ruhiger Raum, keine Kopfhörer, keine Musik.';
 
   @override
   String get audioMeasureStart => 'Starten';

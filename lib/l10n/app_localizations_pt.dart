@@ -623,14 +623,14 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get audioResetBody =>
-      'Apaga o que o Crowd aprendeu neste telemóvel: ajustes e número de shows. Os dados já enviados ficam; apaga-os nas Definições.';
+      'Apaga o que este telemóvel aprendeu. Os dados já enviados ficam; apaga-os nas Definições.';
 
   @override
   String get audioMeasureTitle => 'Medir o atraso da coluna';
 
   @override
   String get audioMeasureBody =>
-      'O telemóvel toca alguns cliques curtos e ouve-os com o microfone para descobrir o atraso da coluna, para as luzes caírem no ritmo. Precisa de uma sala silenciosa, sem auscultadores nem música. Demora alguns segundos.';
+      'Toca alguns cliques e mede o atraso da coluna. Precisa de uma sala silenciosa, sem auscultadores nem música.';
 
   @override
   String get audioMeasureStart => 'Iniciar';

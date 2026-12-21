@@ -625,14 +625,14 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get audioResetBody =>
-      'Cancella ciò che Crowd ha imparato su questo telefono: regolazioni e numero di show. I dati già inviati restano; cancellali in Impostazioni.';
+      'Cancella ciò che questo telefono ha imparato. I dati già inviati restano; cancellali in Impostazioni.';
 
   @override
   String get audioMeasureTitle => 'Misura il ritardo dell\'altoparlante';
 
   @override
   String get audioMeasureBody =>
-      'Il telefono riproduce alcuni clic brevi e li ascolta con il microfono per trovare il ritardo dell\'altoparlante, così le luci cadono sul ritmo. Serve una stanza silenziosa, senza cuffie né musica. Pochi secondi.';
+      'Riproduce alcuni clic e misura il ritardo dell\'altoparlante. Serve una stanza silenziosa, senza cuffie né musica.';
 
   @override
   String get audioMeasureStart => 'Avvia';

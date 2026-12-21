@@ -619,14 +619,14 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get audioResetBody =>
-      'Briše što je Crowd naučio na ovom telefonu: postavke i broj showova. Već poslani podaci ostaju; obriši ih u Postavkama.';
+      'Briše što je ovaj telefon naučio. Već poslani podaci ostaju; obriši ih u Postavkama.';
 
   @override
   String get audioMeasureTitle => 'Izmjeri kašnjenje zvučnika';
 
   @override
   String get audioMeasureBody =>
-      'Telefon pusti nekoliko kratkih klikova i sluša ih mikrofonom da otkrije koliko mu zvučnik kasni, pa svjetla pogađaju ritam. Treba tiha prostorija, bez slušalica i bez glazbe. Traje nekoliko sekundi.';
+      'Pusti nekoliko klikova i izmjeri kašnjenje zvučnika. Treba tiha prostorija, bez slušalica i glazbe.';
 
   @override
   String get audioMeasureStart => 'Započni';

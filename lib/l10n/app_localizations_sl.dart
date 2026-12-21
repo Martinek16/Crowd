@@ -617,14 +617,14 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get audioResetBody =>
-      'Izbriše, kar se je Crowd naučil na tem telefonu: nastavitve in število šovov. Že poslani podatki ostanejo; izbrišeš jih v Nastavitvah.';
+      'Izbriše, kar se je naučil ta telefon. Že poslani podatki ostanejo; izbrišeš jih v Nastavitvah.';
 
   @override
   String get audioMeasureTitle => 'Izmeri zamik zvočnika';
 
   @override
   String get audioMeasureBody =>
-      'Telefon predvaja nekaj kratkih klikov in jih posluša z mikrofonom, da izmeri, kako zamuja njegov zvočnik. Tako luči zadenejo ritem. Potrebuje tiho sobo, brez slušalk in brez glasbe. Traja nekaj sekund.';
+      'Predvaja nekaj klikov in izmeri zamik zvočnika. Potrebuje tiho sobo, brez slušalk in glasbe.';
 
   @override
   String get audioMeasureStart => 'Začni';

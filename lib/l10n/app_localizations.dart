@@ -1261,7 +1261,7 @@ abstract class AppLocalizations {
   /// No description provided for @audioResetBody.
   ///
   /// In en, this message translates to:
-  /// **'Clears what Crowd learned on this phone: tuning and show count. Data already sent to us stays; delete it in Settings.'**
+  /// **'Clears what this phone learned. Data already sent to us stays; delete it in Settings.'**
   String get audioResetBody;
 
   /// No description provided for @audioMeasureTitle.
@@ -1273,7 +1273,7 @@ abstract class AppLocalizations {
   /// No description provided for @audioMeasureBody.
   ///
   /// In en, this message translates to:
-  /// **'The phone plays a few short clicks and listens with its mic to find how late its speaker sounds, so the lights land on the beat. Needs a quiet room, no headphones and no music playing. Takes a few seconds.'**
+  /// **'Plays a few clicks to find your speaker\'s delay. Needs a quiet room, no headphones, no music.'**
   String get audioMeasureBody;
 
   /// No description provided for @audioMeasureStart.

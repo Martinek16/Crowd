@@ -623,14 +623,14 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get audioResetBody =>
-      'Menghapus yang dipelajari Crowd di ponsel ini: penyesuaian dan jumlah show. Data yang sudah terkirim tetap ada; hapus di Pengaturan.';
+      'Menghapus yang dipelajari ponsel ini. Data yang sudah terkirim tetap ada; hapus di Pengaturan.';
 
   @override
   String get audioMeasureTitle => 'Ukur jeda speaker';
 
   @override
   String get audioMeasureBody =>
-      'Ponsel memutar beberapa klik pendek dan mendengarnya lewat mikrofon untuk mengetahui keterlambatan speaker, agar lampu tepat di ketukan. Perlu ruangan tenang, tanpa headphone dan tanpa musik. Hanya beberapa detik.';
+      'Memutar beberapa klik dan mengukur jeda speaker. Perlu ruangan tenang, tanpa headphone dan musik.';
 
   @override
   String get audioMeasureStart => 'Mulai';

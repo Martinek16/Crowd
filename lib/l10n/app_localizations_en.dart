@@ -618,14 +618,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get audioResetBody =>
-      'Clears what Crowd learned on this phone: tuning and show count. Data already sent to us stays; delete it in Settings.';
+      'Clears what this phone learned. Data already sent to us stays; delete it in Settings.';
 
   @override
   String get audioMeasureTitle => 'Measure speaker delay';
 
   @override
   String get audioMeasureBody =>
-      'The phone plays a few short clicks and listens with its mic to find how late its speaker sounds, so the lights land on the beat. Needs a quiet room, no headphones and no music playing. Takes a few seconds.';
+      'Plays a few clicks to find your speaker\'s delay. Needs a quiet room, no headphones, no music.';
 
   @override
   String get audioMeasureStart => 'Start';

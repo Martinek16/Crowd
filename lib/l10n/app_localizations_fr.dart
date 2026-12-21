@@ -627,14 +627,14 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get audioResetBody =>
-      'Efface ce que Crowd a appris sur ce téléphone : réglages et nombre de shows. Les données déjà envoyées restent ; supprime-les dans Réglages.';
+      'Efface ce que ce téléphone a appris. Les données déjà envoyées restent ; supprime-les dans Réglages.';
 
   @override
   String get audioMeasureTitle => 'Mesurer le décalage du haut-parleur';
 
   @override
   String get audioMeasureBody =>
-      'Le téléphone joue quelques clics courts et les écoute avec son micro pour trouver le retard de son haut-parleur, afin que les lumières tombent sur le rythme. Il faut une pièce calme, sans écouteurs ni musique. Quelques secondes.';
+      'Joue quelques clics et mesure le retard du haut-parleur. Il faut une pièce calme, sans écouteurs ni musique.';
 
   @override
   String get audioMeasureStart => 'Démarrer';
