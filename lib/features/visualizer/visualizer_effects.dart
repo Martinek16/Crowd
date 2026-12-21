@@ -518,8 +518,7 @@ class SwapEffect extends VisualizerEffect {
   bool get basicActive => groupBasicShow != null || (!followerMode && basicShow.enabled);
 
   bool _showingA = true;
-  // issue-145: UnifiedMusicalState soft crossfade in introCalm/outro (0=A, 1=B).
-  double _umsCalmMix = 0.0;
+  // issue-145: UnifiedMusicalState calm flag & beat counter.
   bool _umsCalmActive = false;
   int _umsBeatCounter = 0;
 
@@ -2586,7 +2585,9 @@ class SwapEffect extends VisualizerEffect {
         path != 'wd' &&
         path != 'blh' &&
         path != 'wk' &&
-        path != 'fs') {
+        path != 'fs' &&
+        path != 'ums_bl' &&
+        path != 'ums_dr') {
       _logBlock('sil');
       return false;
     }
@@ -2596,6 +2597,8 @@ class SwapEffect extends VisualizerEffect {
         path != 'wk' &&
         path != 'bl' &&
         path != 'fs' &&
+        path != 'ums_bl' &&
+        path != 'ums_dr' &&
         !_calmNow &&
         !_dhSlow &&
         !_heard.heardRecently(nowMs: nowMs.toDouble(), bpm: a.bpm)) {
@@ -2862,47 +2865,6 @@ class SwapEffect extends VisualizerEffect {
     // Runs before every early return below (group, follower, rms gate) so the
     // state is never stale, and BEFORE the swap gauntlet so this frame's
     // decision already sees it.
-    // ── issue-145: UnifiedMusicalState + SingleMasterClock direct path ────
-    final ums = a.unifiedState;
-    if (ums != null && !followerMode && !basicActive) {
-      _umsCalmActive = ums.section == UnifiedSection.introCalm ||
-          ums.section == UnifiedSection.outro;
-      if (ums.section == UnifiedSection.silence ||
-          ums.section == UnifiedSection.preDropBreath) {
-        // Freeze colour during silence and pre-drop inhale (brightness dips 220 ms).
-        return;
-      }
-      if (ums.isDropEdge) {
-        _umsCalmActive = false;
-        _umsBeatCounter = 0;
-        _commitUnifiedSwap(nowMs, a, path: 'ums_dr');
-        return;
-      }
-      if (_umsCalmActive) {
-        // Soft 1.0-1.2 s crossfade ONLY on verified HCDF chord changes
-        // (HarmonicChangeGate: xi > max(0.28, mu+1.8*sigma) & H_chroma <= 0.88).
-        if (a.isHarmonicChangeEdge &&
-            ums.section == UnifiedSection.introCalm) {
-          _showingA = !_showingA;
-        }
-        return;
-      }
-      // Groove / Buildup / Drop: cut A<->B on SingleMasterClock screenBeatEdge
-      // with automatic half-time stride above 168 BPM (WCAG 2.8 Hz safety).
-      final beatHit = a.smcActive ? a.smcScreenBeatEdge : a.isBeat;
-      if (beatHit) {
-        _umsBeatCounter++;
-        final stride = FlashLimiter.requiresHalfTimeStride(ums.bpm)
-            ? 2
-            : (_barCadence.preferStride2 && ums.bpm >= 55.0 ? 2 : 1);
-        if (stride == 1 || _umsBeatCounter % stride == 0) {
-          _commitUnifiedSwap(nowMs, a, path: 'ums_bl');
-        }
-      }
-      return;
-    }
-    _umsCalmActive = false;
-
     final egBefore = _evidenceGate.state;
     if (_evidenceGate.onFrame(
       nowMs: nowMs.toDouble(),
@@ -2955,6 +2917,51 @@ class SwapEffect extends VisualizerEffect {
           _beatPresence.regularEdge, a.raw.nativeOsf ?? a.gatedOsf);
     }
     _heard.onFrame(nowMs: nowMs.toDouble(), onset: _heardOnset);
+
+    // ── issue-145: UnifiedMusicalState + SingleMasterClock direct path ────
+    // Runs AFTER _beatPresence, _evidenceGate, and _heard.onFrame so hearing
+    // telemetry (hoffr50 / hoffr_n / sgap) stays 100% live for webapp scoring.
+    final ums = a.unifiedState;
+    if (ums != null && !followerMode && !basicActive) {
+      _bpm = a.bpm > 0 ? a.bpm : _bpm;
+      _bpmConfidence = a.bpmConfidence;
+      _umsCalmActive = ums.section == UnifiedSection.introCalm ||
+          ums.section == UnifiedSection.outro;
+      if (ums.section == UnifiedSection.silence ||
+          ums.section == UnifiedSection.preDropBreath) {
+        // Hold colour during silence and pre-drop inhale (brightness dips 220 ms).
+        return;
+      }
+      if (ums.isDropEdge) {
+        _umsCalmActive = false;
+        _umsBeatCounter = 0;
+        _commitUnifiedSwap(nowMs, a, path: 'ums_dr');
+        return;
+      }
+      if (_umsCalmActive) {
+        // In introCalm, transition cleanly ONLY on verified HCDF chord changes
+        // (HarmonicChangeGate: xi > max(0.28, mu+1.8*sigma) & H_chroma <= 0.88).
+        if (a.isHarmonicChangeEdge &&
+            ums.section == UnifiedSection.introCalm) {
+          _commitUnifiedSwap(nowMs, a, path: 'ums_bl');
+        }
+        return;
+      }
+      // Groove / Buildup / Drop: cut A<->B on SingleMasterClock screenBeatEdge
+      // with automatic half-time stride above 168 BPM (WCAG 2.8 Hz safety).
+      final beatHit = a.smcActive ? a.smcScreenBeatEdge : a.isBeat;
+      if (beatHit) {
+        _umsBeatCounter++;
+        final stride = FlashLimiter.requiresHalfTimeStride(ums.bpm)
+            ? 2
+            : (_barCadence.preferStride2 && ums.bpm >= 55.0 ? 2 : 1);
+        if (stride == 1 || _umsBeatCounter % stride == 0) {
+          _commitUnifiedSwap(nowMs, a, path: 'ums_bl');
+        }
+      }
+      return;
+    }
+    _umsCalmActive = false;
     if (_density.onFrame(
         nowMs: nowMs.toDouble(), osf: a.raw.nativeOsf ?? a.gatedOsf)) {
       // Telemetry stride slot carries the shadow level: 1 tempo, 2 half,
@@ -3895,15 +3902,7 @@ class SwapEffect extends VisualizerEffect {
     // all (previously the intensity was advanced but discarded, so brightness
     // pulses did nothing on screen).
     final pulse = _vsm.advance(deltaTimeMs);
-    var base = _jumpBase(a, b, deltaTimeMs);
-    if (_umsCalmActive) {
-      final targetMix = _showingA ? 0.0 : 1.0;
-      final step = (deltaTimeMs / 1100.0).clamp(0.0, 1.0);
-      _umsCalmMix += (targetMix - _umsCalmMix).clamp(-step, step);
-      base = Color.lerp(a, b, _umsCalmMix.clamp(0.0, 1.0)) ?? base;
-    } else {
-      _umsCalmMix = _showingA ? 0.0 : 1.0;
-    }
+    final base = _jumpBase(a, b, deltaTimeMs);
     final gain = pulseGainAt(_bpmConfidence);
     if (pulse > 0.01 && gain > 0) {
       final boost = pulse * gain;
