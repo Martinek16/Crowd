@@ -604,7 +604,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get audioIntro =>
-      'Crowd tunes itself to your phone. Check beat sync, or measure delay if lights feel late.';
+      'How well the lights follow the music on this phone.';
+
+  @override
+  String get audioPageTitle => 'How this phone hears';
+
+  @override
+  String get audioShowsTitle => 'Shows so far';
+
+  @override
+  String get audioShowsHint =>
+      'Crowd adjusts itself a little after every show.';
 
   @override
   String get audioStatusNone => 'Not yet';

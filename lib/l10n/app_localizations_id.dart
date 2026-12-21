@@ -609,8 +609,17 @@ class AppLocalizationsId extends AppLocalizations {
   String get reportDone => 'Selesai';
 
   @override
-  String get audioIntro =>
-      'Crowd menyesuaikan diri dengan ponselmu. Di sini kamu bisa melihat seberapa pas lampu mengikuti musik, dan memperbaikinya jika terasa terlambat.';
+  String get audioIntro => 'Seberapa pas lampu mengikuti musik di ponsel ini.';
+
+  @override
+  String get audioPageTitle => 'Cara ponsel ini mendengar';
+
+  @override
+  String get audioShowsTitle => 'Show sejauh ini';
+
+  @override
+  String get audioShowsHint =>
+      'Crowd menyesuaikan diri sedikit setelah setiap show.';
 
   @override
   String get audioStatusNone => 'Belum';

@@ -247,7 +247,7 @@ void main() {
       expect(find.text('Not yet'), findsOneWidget);
       // Three rows, three subjects — and the delay figure appears under
       // Advanced, not on the summary.
-      expect(find.byType(SubpageDivider), findsNWidgets(2));
+      expect(find.byType(SubpageDivider), findsNWidgets(3));
       expect(find.textContaining('Measured delay'), findsNothing);
     });
 
@@ -270,14 +270,13 @@ void main() {
       expect(find.byKey(const Key('audio-summary')), findsOneWidget);
       expect(find.text('Advanced'), findsOneWidget);
       expect(find.textContaining('plays a few test tones'), findsNothing);
-      // Technical actions live inside Advanced, keeping the summary calm.
-      expect(find.text('Measure'), findsNothing);
-      expect(find.text('Reset audio data'), findsNothing);
+      // Both actions are pinned at the very bottom, outside Advanced.
+      expect(find.text('Measure'), findsOneWidget);
+      expect(find.text('Reset audio data'), findsOneWidget);
       expect(find.text('Save'), findsNothing);
       expect(find.text('Clear'), findsNothing);
       await tester.tap(find.text('Advanced'));
       await tester.pumpAndSettle();
-      // Measuring and reset are one tap away inside Advanced.
       expect(find.text('Measure'), findsOneWidget);
       expect(find.text('Reset audio data'), findsOneWidget);
       expect(find.textContaining('plays a few test tones'), findsOneWidget);

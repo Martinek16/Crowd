@@ -615,7 +615,16 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get audioIntro =>
-      'Crowd stellt sich selbst auf dein Handy ein. Hier siehst du, wie gut das Licht zur Musik gepasst hat, und kannst es korrigieren, falls es nachhängt.';
+      'Wie gut das Licht auf diesem Handy der Musik folgt.';
+
+  @override
+  String get audioPageTitle => 'Wie dieses Handy hört';
+
+  @override
+  String get audioShowsTitle => 'Bisherige Shows';
+
+  @override
+  String get audioShowsHint => 'Crowd passt sich nach jeder Show ein wenig an.';
 
   @override
   String get audioStatusNone => 'Noch nicht';

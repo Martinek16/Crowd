@@ -610,7 +610,16 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get audioIntro =>
-      'O Crowd ajusta-se sozinho ao teu telemóvel. Aqui vês quão bem as luzes acompanharam a música e podes corrigir se parecerem atrasadas.';
+      'Quão bem as luzes acompanham a música neste telemóvel.';
+
+  @override
+  String get audioPageTitle => 'Como este telemóvel ouve';
+
+  @override
+  String get audioShowsTitle => 'Shows até agora';
+
+  @override
+  String get audioShowsHint => 'O Crowd ajusta-se um pouco após cada show.';
 
   @override
   String get audioStatusNone => 'Ainda não';

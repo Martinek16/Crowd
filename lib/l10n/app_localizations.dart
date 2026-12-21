@@ -1237,8 +1237,26 @@ abstract class AppLocalizations {
   /// No description provided for @audioIntro.
   ///
   /// In en, this message translates to:
-  /// **'Crowd tunes itself to your phone. Check beat sync, or measure delay if lights feel late.'**
+  /// **'How well the lights follow the music on this phone.'**
   String get audioIntro;
+
+  /// No description provided for @audioPageTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'How this phone hears'**
+  String get audioPageTitle;
+
+  /// No description provided for @audioShowsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows so far'**
+  String get audioShowsTitle;
+
+  /// No description provided for @audioShowsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Crowd adjusts itself a little after every show.'**
+  String get audioShowsHint;
 
   /// No description provided for @audioStatusNone.
   ///

@@ -612,7 +612,16 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get audioIntro =>
-      'Crowd si adatta da solo al tuo telefono. Qui vedi quanto bene le luci hanno seguito la musica e puoi correggerle se sembrano in ritardo.';
+      'Quanto bene le luci seguono la musica su questo telefono.';
+
+  @override
+  String get audioPageTitle => 'Come sente questo telefono';
+
+  @override
+  String get audioShowsTitle => 'Show finora';
+
+  @override
+  String get audioShowsHint => 'Crowd si adatta un po\' dopo ogni show.';
 
   @override
   String get audioStatusNone => 'Non ancora';

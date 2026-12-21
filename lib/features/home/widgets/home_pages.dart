@@ -971,11 +971,17 @@ class _AudioFacts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
-    // Plain rows on the ground, like Settings.
+    final large = MediaQuery.textScalerOf(context).scale(1) >= 1.35;
+    final labelStyle = CrowdTokens.body.copyWith(color: t.text, height: 20 / 15);
+    final valueStyle = CrowdTokens.tileMeta.copyWith(
+      color: t.textMuted,
+      fontWeight: FontWeight.w400,
+    );
+    // Plain rows on the ground, like Settings. Every row has the same padding
+    // top and bottom and ends in its own divider, so the gaps are identical.
     return Column(
       children: [
-        for (final (i, row) in rows.indexed) ...[
-          if (i > 0) const SubpageDivider(),
+        for (final row in rows) ...[
           Padding(
             padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s12),
             child: Row(
@@ -987,61 +993,16 @@ class _AudioFacts extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (MediaQuery.textScalerOf(context).scale(1) >= 1.35)
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              row.label,
-                              style: CrowdTokens.body.copyWith(
-                                color: t.text,
-                                height: 20 / 15,
-                              ),
-                            ),
-                            const SizedBox(height: CrowdTokens.s4),
-                            Text(
-                              row.value,
-                              style: CrowdTokens.tileMeta.copyWith(
-                                color: t.textMuted,
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                          ],
-                        )
-                      else
-                        LayoutBuilder(
-                          builder: (context, constraints) => Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  row.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: CrowdTokens.body.copyWith(
-                                    color: t.text,
-                                    height: 20 / 15,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: CrowdTokens.s8),
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: constraints.maxWidth * 0.55,
-                                ),
-                                child: Text(
-                                  row.value,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.right,
-                                  style: CrowdTokens.tileMeta.copyWith(
-                                    color: t.textMuted,
-                                    fontWeight: FontWeight.w400,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                      Text(
+                        row.label,
+                        maxLines: large ? null : 1,
+                        overflow: large ? null : TextOverflow.ellipsis,
+                        style: labelStyle,
+                      ),
+                      if (large) ...[
+                        const SizedBox(height: CrowdTokens.s4),
+                        Text(row.value, style: valueStyle),
+                      ],
                       if (row.hint != null) ...[
                         const SizedBox(height: 3),
                         Text(
@@ -1057,9 +1018,26 @@ class _AudioFacts extends StatelessWidget {
                     ],
                   ),
                 ),
+                // Centred against the whole row (title + hint), not the title.
+                if (!large) ...[
+                  const SizedBox(width: CrowdTokens.s8),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.3,
+                    ),
+                    child: Text(
+                      row.value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: valueStyle,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
+          const SubpageDivider(),
         ],
       ],
     );
@@ -1070,7 +1048,6 @@ class _AudioPageState extends State<AudioPage> {
   // Audio-learning status, read once when the page opens. Both fall back to
   // their empty state after a reset.
   int _learnedSessions = 0;
-  bool _hasLearned = false;
 
   bool _resetting = false;
 
@@ -1124,7 +1101,6 @@ class _AudioPageState extends State<AudioPage> {
     setState(() {
       _calSaved = saved;
       final learned = DspParams.learnedOverrides();
-      _hasLearned = learned.isNotEmpty;
       _learnedTweaks = learned;
       _learnedSessions = (stats['session_count'] as int?) ?? 0;
       final score = stats['learn_score'];
@@ -1159,7 +1135,6 @@ class _AudioPageState extends State<AudioPage> {
     if (!mounted) return;
     setState(() {
       _resetting = false;
-      _hasLearned = false;
       _learnedTweaks = const {};
       _learnedSessions = 0;
       _lockScore = -1;
@@ -1252,7 +1227,7 @@ class _AudioPageState extends State<AudioPage> {
     final resetButton = SubpageButton(
       label: l10n.audioLearningResetCta,
       filled: false,
-      tone: t.error,
+      tone: t.accentStart,
       busy: _resetting,
       onTap: _resetting ? null : _confirmReset,
     );
@@ -1265,35 +1240,40 @@ class _AudioPageState extends State<AudioPage> {
       body: [if (supportsCalibration) l10n.audioWhatMeasure],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ..._advancedBody(l10n),
-          if (supportsCalibration) ...[
-            ?_statusLine(l10n),
-            const SizedBox(height: CrowdTokens.s8),
-            Row(
-              children: [
-                Expanded(child: resetButton),
-                SizedBox(width: compact ? CrowdTokens.s8 : CrowdTokens.s12),
-                Expanded(
-                  child: SubpageButton(
-                    label: l10n.latencyCalCta,
-                    icon: Icons.graphic_eq_rounded,
-                    busy: _calRunning,
-                    onTap: _runCalibration,
-                  ),
-                ),
-              ],
-            ),
-          ] else ...[
-            const SizedBox(height: CrowdTokens.s8),
-            resetButton,
-          ],
-        ],
+        children: _advancedBody(l10n),
       ),
     );
+    // Both actions sit at the very bottom, pinned, in the app's button colour.
+    final status = supportsCalibration ? _statusLine(l10n) : null;
+    final actions = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ?status,
+        Row(
+          children: [
+            Expanded(child: resetButton),
+            if (supportsCalibration) ...[
+              SizedBox(width: compact ? CrowdTokens.s8 : CrowdTokens.s12),
+              Expanded(
+                child: SubpageButton(
+                  label: l10n.latencyCalCta,
+                  icon: Icons.graphic_eq_rounded,
+                  fillColor: t.accentStart,
+                  onFillColor: t.onAccentStart,
+                  busy: _calRunning,
+                  onTap: _runCalibration,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
     return CrowdSubpage(
-      title: l10n.homeTileAudio,
+      title: l10n.audioPageTitle,
       intro: l10n.audioIntro,
+      bottomActions: actions,
       maxWidth: expanded
           ? CrowdTokens.maxExpandedWidth
           : CrowdTokens.maxPageWidth,
@@ -1310,9 +1290,6 @@ class _AudioPageState extends State<AudioPage> {
           )
         else ...[
           factsWidget,
-          const SizedBox(height: CrowdTokens.s12),
-          const SubpageDivider(),
-          const SizedBox(height: CrowdTokens.s4),
           advancedWidget,
         ],
       ],
@@ -1356,12 +1333,12 @@ class _AudioPageState extends State<AudioPage> {
               : l10n.audioTimingHintDone,
         ),
       (
-        icon: Icons.tune_rounded,
-        label: l10n.audioLearningTitle,
-        value: _hasLearned
-            ? l10n.audioStatusLearned(_learnedSessions)
+        icon: Icons.history_rounded,
+        label: l10n.audioShowsTitle,
+        value: _learnedSessions > 0
+            ? '$_learnedSessions'
             : l10n.audioStatusNone,
-        hint: l10n.audioLearningHint,
+        hint: l10n.audioShowsHint,
       ),
     ];
   }

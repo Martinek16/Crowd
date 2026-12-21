@@ -604,8 +604,16 @@ class AppLocalizationsSl extends AppLocalizations {
   String get reportDone => 'Končano';
 
   @override
-  String get audioIntro =>
-      'Crowd se sam prilagodi telefonu. Preveri usklajenost luči ali izmeri zamik, če zamujajo.';
+  String get audioIntro => 'Kako dobro luči sledijo glasbi na tem telefonu.';
+
+  @override
+  String get audioPageTitle => 'Kako telefon sliši';
+
+  @override
+  String get audioShowsTitle => 'Dosedanji šovi';
+
+  @override
+  String get audioShowsHint => 'Crowd se po vsakem šovu malo bolj prilagodi.';
 
   @override
   String get audioStatusNone => 'Še ne';
