@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:math';
 import 'dart:io';
@@ -1458,6 +1459,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// readable on every palette's ground without glaring.
   static const Color _inviteQrInk = Color(0xFFF4F1EA);
 
+  /// A 1x1 fully transparent PNG, see the QR's centre.
+  static final Uint8List _clearPng = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=',
+  );
+
   /// The QR a guest scans, in the app's own sheet — the same surface every
   /// confirmation uses. It was a panel on the page for one revision; a code
   /// meant to be held up to someone else's camera wants the screen, not a
@@ -1553,30 +1559,62 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                       child: SizedBox(
                         width: side,
                         height: side,
-                        child: StreamBuilder<({String ssid, String passphrase})?>(
-                          stream: groupRepo.hotspotCredentialsStream,
-                          initialData: groupRepo.activeHotspotCredentials,
-                          builder: (_, snapshot) => PrettyQrView.data(
-                            data: _buildQrUrl(snapshot.data),
-                            errorCorrectLevel: QrErrorCorrectLevel.H,
-                            decoration: PrettyQrDecoration(
-                              background: t.bg,
-                              shape: PrettyQrSmoothSymbol(
-                                color: qrInk,
-                                roundFactor: 0.6,
-                              ),
-                              image: const PrettyQrDecorationImage(
-                                image: AssetImage(
-                                  'assets/icons/crowd_mark_1024.png',
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            StreamBuilder<({String ssid, String passphrase})?>(
+                              stream: groupRepo.hotspotCredentialsStream,
+                              initialData: groupRepo.activeHotspotCredentials,
+                              builder: (_, snapshot) => PrettyQrView.data(
+                                data: _buildQrUrl(snapshot.data),
+                                errorCorrectLevel: QrErrorCorrectLevel.H,
+                                decoration: PrettyQrDecoration(
+                                  background: t.bg,
+                                  shape: PrettyQrSmoothSymbol(
+                                    color: qrInk,
+                                    roundFactor: 0.6,
+                                  ),
+                                  // An empty image: it only clears the modules
+                                  // under the centre, where the mark is drawn.
+                                  image: PrettyQrDecorationImage(
+                                    image: MemoryImage(_clearPng),
+                                    position: PrettyQrDecorationImagePosition
+                                        .embedded,
+                                    scale: 0.22,
+                                    padding: const EdgeInsets.all(4),
+                                  ),
                                 ),
-                                position:
-                                    PrettyQrDecorationImagePosition.embedded,
-                                scale: 0.22,
-                                padding: EdgeInsets.all(4),
-                                clipper: PrettyQrCircleClipper(),
                               ),
                             ),
-                          ),
+                            // "C." as on Home: white C, the dot in the
+                            // theme's main colour.
+                            SizedBox.square(
+                              dimension: side * 0.2,
+                              child: FittedBox(
+                                child: Text.rich(
+                                  TextSpan(
+                                    style: CrowdTokens.wordmark.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -1,
+                                      color: qrInk,
+                                    ),
+                                    children: [
+                                      const TextSpan(text: 'C'),
+                                      TextSpan(
+                                        text: '.',
+                                        style: TextStyle(
+                                          color: _goldUnlocked
+                                              ? _gold
+                                              : t.accentStart,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
