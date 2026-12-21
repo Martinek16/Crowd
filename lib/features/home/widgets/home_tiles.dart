@@ -525,7 +525,7 @@ class BetaTile extends StatelessWidget {
       bottomColor: palette.start,
       radius: homeRadius(double.infinity),
       specularAlpha: 0,
-      padding: const EdgeInsets.fromLTRB(20, 16, 12, 20),
+      padding: const EdgeInsets.fromLTRB(20, 12, 12, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -558,7 +558,7 @@ class BetaTile extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: CrowdTokens.s4,
-                        vertical: CrowdTokens.s12,
+                        vertical: CrowdTokens.s8,
                       ),
                       child: CrowdToggle(
                         value: value,
@@ -577,10 +577,10 @@ class BetaTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(body, style: small(1)),
-                const SizedBox(height: CrowdTokens.s12),
+                const SizedBox(height: CrowdTokens.s8),
                 for (final point in points)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: CrowdTokens.s4),
+                    padding: const EdgeInsets.only(bottom: 2),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -597,7 +597,7 @@ class BetaTile extends StatelessWidget {
                       ],
                     ),
                   ),
-                const SizedBox(height: CrowdTokens.s8),
+                const SizedBox(height: CrowdTokens.s4),
                 Text(never, style: small(0.75).copyWith(fontSize: 12)),
               ],
             ),

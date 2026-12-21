@@ -222,7 +222,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           chevron: true,
           onTap: () => openHomePage(context, HomePage.safety),
         ),
-        const SizedBox(height: CrowdTokens.s24),
+        const SizedBox(height: CrowdTokens.s16),
         SubpageSection(l10n.settingsSectionGeneral),
         _Row(
           palette: palette,
@@ -273,6 +273,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ? CrowdTokens.maxExpandedWidth
           : CrowdTokens.maxPageWidth,
       alignFooterToGestureBar: true,
+      contentGap: CrowdTokens.s8,
       children: [
         if (expanded)
           Row(
@@ -285,7 +286,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           )
         else ...[
           rows,
-          const SizedBox(height: CrowdTokens.s24),
+          const SizedBox(height: CrowdTokens.s16),
           improve,
         ],
       ],
@@ -338,8 +339,8 @@ class _Row extends StatelessWidget {
             onTap();
           },
           child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s8),
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s4),
             decoration: BoxDecoration(
               border: Border(
                 bottom: BorderSide(
