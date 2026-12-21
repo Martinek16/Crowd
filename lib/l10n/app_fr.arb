@@ -296,5 +296,7 @@
   "settingsBetaStateOn": "Activé : votre téléphone envoie un rapport anonyme après chaque show.",
   "settingsBetaStateOff": "Désactivé : votre téléphone n’envoie rien.",
   "settingsBetaNoteShort": "Le son n’est jamais enregistré. Les rapports utilisent un ID aléatoire, pas votre nom.",
-  "settingsTorch": "Autoriser la lampe torche"
+  "settingsTorch": "Autoriser la lampe torche",
+  "safetySymptomsTitle": "Si vous vous sentez mal",
+  "safetySymptomsBody": "Arrêtez immédiatement l’app et consultez un médecin en cas de vertiges, troubles de la vue, tics des yeux ou des muscles, désorientation, perte de conscience ou mouvements involontaires. Si vous avez des antécédents d’épilepsie, parlez-en d’abord à votre médecin. Ne dirigez pas un téléphone clignotant vers le visage des autres."
 }

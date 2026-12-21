@@ -922,4 +922,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsTorch => 'Allow flashlight';
+
+  @override
+  String get safetySymptomsTitle => 'If you feel unwell';
+
+  @override
+  String get safetySymptomsBody =>
+      'Stop using the app immediately and consult a doctor if you feel dizziness, altered vision, eye or muscle twitching, disorientation, loss of awareness or involuntary movements. If you have a history of epilepsy, talk to your doctor first. Do not point a flashing phone at other people\'s faces.';
 }

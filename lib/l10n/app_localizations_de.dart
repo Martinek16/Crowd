@@ -937,4 +937,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get settingsTorch => 'Taschenlampe erlauben';
+
+  @override
+  String get safetySymptomsTitle => 'Wenn dir unwohl wird';
+
+  @override
+  String get safetySymptomsBody =>
+      'Beende die Nutzung sofort und suche ärztlichen Rat bei Schwindel, Sehstörungen, Zucken von Augen oder Muskeln, Orientierungslosigkeit, Bewusstseinsverlust oder unwillkürlichen Bewegungen. Bei Epilepsie sprich zuerst mit deinem Arzt. Richte ein blinkendes Handy nicht auf die Gesichter anderer.';
 }

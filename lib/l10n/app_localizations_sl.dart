@@ -928,4 +928,11 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get settingsTorch => 'Dovoli svetilko';
+
+  @override
+  String get safetySymptomsTitle => 'Če se počutiš slabo';
+
+  @override
+  String get safetySymptomsBody =>
+      'Uporabo takoj prekini in se posvetuj z zdravnikom, če zaznaš omotico, motnje vida, trzanje oči ali mišic, dezorientacijo, izgubo zavesti ali nehotene gibe. Če imaš epilepsijo, se najprej posvetuj z zdravnikom. Utripajočega telefona ne usmerjaj v obraze drugih.';
 }

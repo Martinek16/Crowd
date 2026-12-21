@@ -296,5 +296,7 @@
   "settingsBetaStateOn": "Vklopljeno: telefon po vsakem šovu pošlje anonimno poročilo.",
   "settingsBetaStateOff": "Izklopljeno: telefon ne pošlje ničesar.",
   "settingsBetaNoteShort": "Zvoka nikoli ne snemamo. Poročila imajo naključno oznako, ne tvojega imena.",
-  "settingsTorch": "Dovoli svetilko"
+  "settingsTorch": "Dovoli svetilko",
+  "safetySymptomsTitle": "Če se počutiš slabo",
+  "safetySymptomsBody": "Uporabo takoj prekini in se posvetuj z zdravnikom, če zaznaš omotico, motnje vida, trzanje oči ali mišic, dezorientacijo, izgubo zavesti ali nehotene gibe. Če imaš epilepsijo, se najprej posvetuj z zdravnikom. Utripajočega telefona ne usmerjaj v obraze drugih."
 }

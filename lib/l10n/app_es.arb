@@ -296,5 +296,7 @@
   "settingsBetaStateOn": "Activado: tu teléfono envía un informe anónimo tras cada show.",
   "settingsBetaStateOff": "Desactivado: tu teléfono no envía nada.",
   "settingsBetaNoteShort": "El sonido nunca se graba. Los informes usan un ID aleatorio, no tu nombre.",
-  "settingsTorch": "Permitir linterna"
+  "settingsTorch": "Permitir linterna",
+  "safetySymptomsTitle": "Si te sientes mal",
+  "safetySymptomsBody": "Deja de usar la app de inmediato y consulta a un médico si notas mareo, alteraciones de la visión, espasmos en ojos o músculos, desorientación, pérdida de consciencia o movimientos involuntarios. Si tienes antecedentes de epilepsia, habla antes con tu médico. No apuntes un teléfono parpadeante a la cara de otras personas."
 }

@@ -933,4 +933,11 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsTorch => 'Consenti la torcia';
+
+  @override
+  String get safetySymptomsTitle => 'Se ti senti male';
+
+  @override
+  String get safetySymptomsBody =>
+      'Smetti subito di usare l’app e consulta un medico se avverti vertigini, disturbi della vista, contrazioni di occhi o muscoli, disorientamento, perdita di coscienza o movimenti involontari. Se hai una storia di epilessia, parlane prima con il tuo medico. Non puntare un telefono lampeggiante sul viso degli altri.';
 }

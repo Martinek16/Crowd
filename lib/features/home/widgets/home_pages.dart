@@ -787,6 +787,9 @@ class SafetyPage extends StatelessWidget {
         const SizedBox(height: CrowdTokens.s24),
         SubpageSection(l10n.safetyCareTitle),
         Text(l10n.safetyCareBody, style: body),
+        const SizedBox(height: CrowdTokens.s24),
+        SubpageSection(l10n.safetySymptomsTitle),
+        Text(l10n.safetySymptomsBody, style: body),
       ],
     );
   }

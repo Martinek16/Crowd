@@ -296,5 +296,7 @@
   "settingsBetaStateOn": "Attivo: il telefono invia un rapporto anonimo dopo ogni show.",
   "settingsBetaStateOff": "Disattivato: il telefono non invia nulla.",
   "settingsBetaNoteShort": "L’audio non viene mai registrato. I rapporti usano un ID casuale, non il tuo nome.",
-  "settingsTorch": "Consenti la torcia"
+  "settingsTorch": "Consenti la torcia",
+  "safetySymptomsTitle": "Se ti senti male",
+  "safetySymptomsBody": "Smetti subito di usare l’app e consulta un medico se avverti vertigini, disturbi della vista, contrazioni di occhi o muscoli, disorientamento, perdita di coscienza o movimenti involontari. Se hai una storia di epilessia, parlane prima con il tuo medico. Non puntare un telefono lampeggiante sul viso degli altri."
 }

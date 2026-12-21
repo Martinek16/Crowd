@@ -464,5 +464,7 @@
   "settingsBetaStateOn": "On: your phone sends an anonymous report after each show.",
   "settingsBetaStateOff": "Off: nothing is sent from your phone.",
   "settingsBetaNoteShort": "Sound is never recorded. Reports use a random ID, not your name.",
-  "settingsTorch": "Allow flashlight"
+  "settingsTorch": "Allow flashlight",
+  "safetySymptomsTitle": "If you feel unwell",
+  "safetySymptomsBody": "Stop using the app immediately and consult a doctor if you feel dizziness, altered vision, eye or muscle twitching, disorientation, loss of awareness or involuntary movements. If you have a history of epilepsy, talk to your doctor first. Do not point a flashing phone at other people's faces."
 }

@@ -1767,6 +1767,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Allow flashlight'**
   String get settingsTorch;
+
+  /// No description provided for @safetySymptomsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'If you feel unwell'**
+  String get safetySymptomsTitle;
+
+  /// No description provided for @safetySymptomsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop using the app immediately and consult a doctor if you feel dizziness, altered vision, eye or muscle twitching, disorientation, loss of awareness or involuntary movements. If you have a history of epilepsy, talk to your doctor first. Do not point a flashing phone at other people\'s faces.'**
+  String get safetySymptomsBody;
 }
 
 class _AppLocalizationsDelegate

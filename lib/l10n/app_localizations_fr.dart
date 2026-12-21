@@ -938,4 +938,11 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsTorch => 'Autoriser la lampe torche';
+
+  @override
+  String get safetySymptomsTitle => 'Si vous vous sentez mal';
+
+  @override
+  String get safetySymptomsBody =>
+      'Arrêtez immédiatement l’app et consultez un médecin en cas de vertiges, troubles de la vue, tics des yeux ou des muscles, désorientation, perte de conscience ou mouvements involontaires. Si vous avez des antécédents d’épilepsie, parlez-en d’abord à votre médecin. Ne dirigez pas un téléphone clignotant vers le visage des autres.';
 }

@@ -296,5 +296,7 @@
   "settingsBetaStateOn": "Ativado: o teu telemóvel envia um relatório anónimo após cada show.",
   "settingsBetaStateOff": "Desativado: o teu telemóvel não envia nada.",
   "settingsBetaNoteShort": "O som nunca é gravado. Os relatórios usam um ID aleatório, não o teu nome.",
-  "settingsTorch": "Permitir lanterna"
+  "settingsTorch": "Permitir lanterna",
+  "safetySymptomsTitle": "Se te sentires mal",
+  "safetySymptomsBody": "Pára de usar a app imediatamente e consulta um médico se sentires tonturas, alterações de visão, tremores nos olhos ou músculos, desorientação, perda de consciência ou movimentos involuntários. Se tens historial de epilepsia, fala primeiro com o teu médico. Não apontes um telemóvel a piscar à cara de outras pessoas."
 }

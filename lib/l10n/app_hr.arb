@@ -296,5 +296,7 @@
   "settingsBetaStateOn": "Uključeno: telefon nakon svakog showa šalje anonimno izvješće.",
   "settingsBetaStateOff": "Isključeno: telefon ne šalje ništa.",
   "settingsBetaNoteShort": "Zvuk se nikada ne snima. Izvješća imaju nasumičnu oznaku, ne tvoje ime.",
-  "settingsTorch": "Dopusti svjetiljku"
+  "settingsTorch": "Dopusti svjetiljku",
+  "safetySymptomsTitle": "Ako se osjećaš loše",
+  "safetySymptomsBody": "Odmah prestani koristiti aplikaciju i posavjetuj se s liječnikom ako osjetiš vrtoglavicu, smetnje vida, trzanje očiju ili mišića, dezorijentaciju, gubitak svijesti ili nehotične pokrete. Ako imaš epilepsiju, prvo se posavjetuj s liječnikom. Ne usmjeravaj treperavi telefon u lica drugih."
 }

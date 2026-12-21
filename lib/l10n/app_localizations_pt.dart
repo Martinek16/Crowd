@@ -931,4 +931,11 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get settingsTorch => 'Permitir lanterna';
+
+  @override
+  String get safetySymptomsTitle => 'Se te sentires mal';
+
+  @override
+  String get safetySymptomsBody =>
+      'Pára de usar a app imediatamente e consulta um médico se sentires tonturas, alterações de visão, tremores nos olhos ou músculos, desorientação, perda de consciência ou movimentos involuntários. Se tens historial de epilepsia, fala primeiro com o teu médico. Não apontes um telemóvel a piscar à cara de outras pessoas.';
 }

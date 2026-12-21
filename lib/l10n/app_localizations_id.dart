@@ -931,4 +931,11 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsTorch => 'Izinkan senter';
+
+  @override
+  String get safetySymptomsTitle => 'Jika kamu merasa tidak enak badan';
+
+  @override
+  String get safetySymptomsBody =>
+      'Segera berhenti memakai aplikasi dan temui dokter jika kamu merasa pusing, penglihatan berubah, mata atau otot berkedut, disorientasi, kehilangan kesadaran, atau gerakan tak terkendali. Jika punya riwayat epilepsi, bicaralah dulu dengan dokter. Jangan arahkan ponsel yang berkedip ke wajah orang lain.';
 }
