@@ -153,7 +153,7 @@ class _FeedbackFormState extends State<FeedbackForm> {
             child: Center(
               child: Column(
                 children: [
-                  Icon(Icons.check_circle_outline, size: 56, color: t.text),
+                  _DrawnTick(color: t.text),
                   const SizedBox(height: CrowdTokens.s16),
                   Text(
                     l10n.reportSentTitle,
@@ -258,4 +258,93 @@ class _FeedbackFormState extends State<FeedbackForm> {
       ),
     );
   }
+}
+
+/// A circle and a tick that draw themselves once, well inside the second the
+/// confirmation stays up. Drawn complete at once when the system asks for
+/// reduced motion.
+class _DrawnTick extends StatefulWidget {
+  const _DrawnTick({required this.color});
+
+  final Color color;
+
+  @override
+  State<_DrawnTick> createState() => _DrawnTickState();
+}
+
+class _DrawnTickState extends State<_DrawnTick>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 550),
+  );
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.value = 1;
+    } else {
+      _c.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: const Size.square(56),
+      painter: _TickPainter(_c, widget.color),
+    );
+  }
+}
+
+class _TickPainter extends CustomPainter {
+  _TickPainter(this.progress, this.color) : super(repaint: progress);
+
+  final Animation<double> progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final v = Curves.easeOutCubic.transform(progress.value);
+    // First 60 % of the motion draws the ring, the rest the tick.
+    final ring = (v / 0.6).clamp(0.0, 1.0);
+    final tick = ((v - 0.6) / 0.4).clamp(0.0, 1.0);
+    final r = size.width / 2 - paint.strokeWidth / 2;
+    final ringPath = Path()
+      ..addArc(
+        Rect.fromCircle(center: size.center(Offset.zero), radius: r),
+        -1.5708,
+        6.28319 * ring,
+      );
+    canvas.drawPath(ringPath, paint);
+    if (tick > 0) {
+      final w = size.width;
+      final path = Path()
+        ..moveTo(w * 0.30, w * 0.52)
+        ..lineTo(w * 0.45, w * 0.67)
+        ..lineTo(w * 0.72, w * 0.37);
+      for (final m in path.computeMetrics()) {
+        canvas.drawPath(m.extractPath(0, m.length * tick), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TickPainter old) => old.color != color;
 }

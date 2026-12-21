@@ -280,6 +280,38 @@ void main() {
       expect(find.byType(FeedbackForm), findsNothing);
     });
 
+    testWidgets('the tick animation is done well before the page closes', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _makeTestApp(
+          FeedbackForm(
+            appVersion: '1.0.0',
+            onSend:
+                ({
+                  required message,
+                  String category = 'other',
+                  String? contact,
+                  required appVersion,
+                  sessionId,
+                }) async => true,
+          ),
+        ),
+      );
+      await _openSheet(tester);
+      await tester.enterText(find.byType(TextField).first, 'Works great');
+      await tester.pump();
+      await tester.tap(find.text('Send'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.hasRunningAnimations, isTrue);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('Sent'), findsOneWidget);
+      expect(tester.hasRunningAnimations, isFalse);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+    });
+
     // ── Failure path ───────────────────────────────────────────────────────
 
     testWidgets('shows inline error and keeps the form open on failure', (
