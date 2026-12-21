@@ -236,26 +236,51 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           palette: palette,
           label: l10n.settingsAbout,
           detail: AppInfo.versionLabel,
-          onTap: () => openHomePage(context, HomePage.about),
-        ),
-        _Row(
-          palette: palette,
-          label: l10n.settingsDeleteData,
           last: true,
-          onTap: _requestDeletion,
+          onTap: () => openHomePage(context, HomePage.about),
         ),
       ],
     );
 
-    final improve = BetaTile(
-      palette: palette,
-      title: l10n.settingsBetaTitle,
-      body: l10n.settingsBetaBody,
-      note: l10n.settingsBetaNote,
-      enableLabel: l10n.betaConfirmEnableCta,
-      disableLabel: l10n.betaConfirmDisableCta,
-      value: ref.watch(analyticsOptInProvider),
-      onChanged: _setOptIn,
+    final improve = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BetaTile(
+          palette: palette,
+          title: l10n.settingsBetaTitle,
+          body: l10n.settingsBetaBody,
+          note: l10n.settingsBetaNote,
+          enableLabel: l10n.betaConfirmEnableCta,
+          disableLabel: l10n.betaConfirmDisableCta,
+          value: ref.watch(analyticsOptInProvider),
+          onChanged: _setOptIn,
+        ),
+        const SizedBox(height: CrowdTokens.s8),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Semantics(
+            button: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _requestDeletion,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: CrowdTokens.s4,
+                  vertical: CrowdTokens.s12,
+                ),
+                child: Text(
+                  l10n.settingsDeleteData,
+                  style: CrowdTokens.tileMeta.copyWith(
+                    color: HomePalette.ink.withValues(alpha: 0.65),
+                    decoration: TextDecoration.underline,
+                    decorationColor: HomePalette.ink.withValues(alpha: 0.45),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
 
     return CrowdSubpage(

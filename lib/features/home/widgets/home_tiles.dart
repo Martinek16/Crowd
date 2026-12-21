@@ -539,14 +539,20 @@ class BetaTile extends StatelessWidget {
             ),
           ),
           const SizedBox(height: CrowdTokens.s8),
-          Text(
-            note,
-            style: CrowdTokens.tileMeta.copyWith(
-              fontSize: 12,
-              height: 16 / 12,
-              color: ink.withValues(alpha: 0.75),
+          for (final point in note
+              .split(RegExp(r'(?<=[.!?])\s+'))
+              .where((s) => s.trim().isNotEmpty))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Text(
+                '• ${point.trim()}',
+                style: CrowdTokens.tileMeta.copyWith(
+                  fontSize: 12,
+                  height: 16 / 12,
+                  color: ink.withValues(alpha: 0.78),
+                ),
+              ),
             ),
-          ),
           const SizedBox(height: CrowdTokens.s8),
           Align(
             alignment: AlignmentDirectional.centerStart,

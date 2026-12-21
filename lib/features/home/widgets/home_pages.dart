@@ -1250,7 +1250,30 @@ class _AudioPageState extends State<AudioPage> {
       body: [if (supportsCalibration) l10n.audioWhatMeasure],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _advancedBody(l10n),
+        children: [
+          ..._advancedBody(l10n),
+          if (supportsCalibration) ...[
+            ?_statusLine(l10n),
+            const SizedBox(height: CrowdTokens.s8),
+            Row(
+              children: [
+                Expanded(child: resetButton),
+                SizedBox(width: compact ? CrowdTokens.s8 : CrowdTokens.s12),
+                Expanded(
+                  child: SubpageButton(
+                    label: l10n.latencyCalCta,
+                    icon: Icons.graphic_eq_rounded,
+                    busy: _calRunning,
+                    onTap: _runCalibration,
+                  ),
+                ),
+              ],
+            ),
+          ] else ...[
+            const SizedBox(height: CrowdTokens.s8),
+            resetButton,
+          ],
+        ],
       ),
     );
     return CrowdSubpage(
@@ -1260,29 +1283,6 @@ class _AudioPageState extends State<AudioPage> {
           ? CrowdTokens.maxExpandedWidth
           : CrowdTokens.maxPageWidth,
       contentGap: CrowdTokens.s12,
-      bottomAction: supportsCalibration ? null : resetButton,
-      bottomActions: supportsCalibration
-          ? Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ?_statusLine(l10n),
-                Row(
-                  children: [
-                    Expanded(child: resetButton),
-                    SizedBox(width: compact ? CrowdTokens.s8 : CrowdTokens.s12),
-                    Expanded(
-                      child: SubpageButton(
-                        label: l10n.latencyCalCta,
-                        icon: Icons.graphic_eq_rounded,
-                        busy: _calRunning,
-                        onTap: _runCalibration,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            )
-          : null,
       children: [
         if (expanded)
           Row(
