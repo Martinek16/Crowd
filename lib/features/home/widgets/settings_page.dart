@@ -192,8 +192,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // As Home and app.dart build it: the UI twins, main colour as the accent.
+    final settings = ref.watch(appStateProvider.select((s) => s.settings));
     final palette = HomePalette.of(
-      resolveColors(ref.watch(appStateProvider.select((s) => s.settings))),
+      resolveUiColors(settings),
+      accentOverride: curatedPaletteSpecs[settings.palette]?.uiAccentStart,
     );
     final expanded =
         CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
