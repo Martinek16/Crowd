@@ -902,7 +902,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get betaPointData => 'Nutzungsdaten verbessern die Erkennung';
 
   @override
-  String get betaPointPrivate => 'Ton wird nie aufgenommen';
+  String get betaPointPrivate => 'Nie dein Audio, Name oder Standort';
 
   @override
   String get netWifiImprove =>
@@ -1118,7 +1118,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Teile Absturzberichte, Daten zur Lichtshow und App-Nutzung, dein Handymodell und deinen ungefähren Standort. So können wir Fehler beheben und das Licht besser an die Musik anpassen.';
+      'Nach jeder Show schickt uns dein Handy einen kurzen, anonymen Bericht, wie die Lichter liefen.';
 
   @override
   String get settingsBetaNote =>
@@ -1132,7 +1132,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Löscht dauerhaft die Sitzungs- und Absturzberichte dieses Geräts und beendet das Teilen.';
+      'Löscht dauerhaft anonyme Sitzungs- und Absturzberichte dieses Geräts und beendet das Teilen.';
 
   @override
   String get settingsDeleteConfirmCta => 'Endgültig löschen';
@@ -1492,4 +1492,123 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get homeNearbyHowTo => 'Tippen, um zu sehen, was zu tun ist';
+
+  @override
+  String get betaConfirmEnableBody =>
+      'Dein Telefon sendet uns anonyme Infos, wenn etwas schiefgeht, und welche Funktionen du nutzt — damit wir Probleme beheben und die Lichter besser zur Musik passen. Wir hören nie dein Audio und wissen nie, wer du bist.';
+
+  @override
+  String get settingsBetaGetBeat => 'Ob die Lichter dem Beat gefolgt sind';
+
+  @override
+  String get settingsBetaGetCrash =>
+      'Ob die App hängen blieb oder sich geschlossen hat';
+
+  @override
+  String get settingsBetaGetPhone => 'Dein Handymodell und die Systemversion';
+
+  @override
+  String get settingsBetaNever => 'Nie dein Ton, Name oder Standort';
+
+  @override
+  String get settingsBetaDeleteAsk => 'Sollen wir sie löschen? ';
+
+  @override
+  String get homeEventName => 'Name des Events';
+
+  @override
+  String get homeEventYours => 'Dein Event hier';
+
+  @override
+  String get notifReminderTitle => 'Crowd.';
+
+  @override
+  String get notifReminderBody1 => 'Tonight’s crowd needs a light.';
+
+  @override
+  String get notifReminderBody2 => 'One beat. Every light.';
+
+  @override
+  String get notifReminderBody3 => 'Going out tonight? Bring the lights.';
+
+  @override
+  String get notifChannelName => 'Daily reminder';
+
+  @override
+  String get notifChannelDesc =>
+      'Short evening reminder before tonight’s show.';
+
+  @override
+  String get settingsTestNotification => 'Test notification (10 s)';
+
+  @override
+  String get settingsTestNotificationScheduled =>
+      'Notification scheduled in 10 s. Lock your phone to preview.';
+
+  @override
+  String get settingsHideNotifications => 'Hide notifications during show';
+
+  @override
+  String get iosShowDndTip =>
+      'For a clean screen, swipe from top-right and tap Do Not Disturb.';
+
+  @override
+  String get settingsIosStageSilence => 'Auto Do Not Disturb (Shortcuts)';
+
+  @override
+  String get settingsIosStageSilenceHint =>
+      'If alerts still appear, set Settings → Focus → Do Not Disturb → Options → Silence Notifications to Always.';
+
+  @override
+  String get preJoinCta => 'Join show';
+
+  @override
+  String get hostLeaveTitle => 'Show is still live';
+
+  @override
+  String hostLeaveBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count guests are connected.',
+      one: '1 guest is connected.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hostLeaveKeepLive => 'Keep live in background';
+
+  @override
+  String get hostLeaveEndShow => 'End show';
+
+  @override
+  String get guestLimitTitle => 'Guest limit';
+
+  @override
+  String guestLimitSub(int max) {
+    return 'Safe limit for this connection: up to $max guests.';
+  }
+
+  @override
+  String get homeReturnToShow => 'Return to your show';
+
+  @override
+  String get homeNearbyNoneCalm => 'No shows yet';
+
+  @override
+  String homeNearbyRejoin(String name) {
+    return 'Back to $name';
+  }
+
+  @override
+  String get homeNearbyRejoinMeta => 'Tap to rejoin';
+
+  @override
+  String homeNearbyManyCount(int count) {
+    return '$count shows nearby';
+  }
+
+  @override
+  String get shareLink => 'Share link';
 }

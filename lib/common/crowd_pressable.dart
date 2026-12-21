@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'crowd_tokens.dart';
 
 /// Applies a crisp `0.965` (90 ms) tactile press scale on interactive cards
@@ -31,6 +32,9 @@ class _CrowdPressableState extends State<CrowdPressable> {
 
   void _setPressed(bool value) {
     if (!widget.enabled || _pressed == value) return;
+    if (value) {
+      HapticFeedback.lightImpact();
+    }
     setState(() => _pressed = value);
   }
 
@@ -46,8 +50,10 @@ class _CrowdPressableState extends State<CrowdPressable> {
       onPointerCancel: (_) => _setPressed(false),
       child: AnimatedScale(
         scale: _pressed ? 0.965 : 1.0,
-        duration: CrowdTokens.press,
-        curve: CrowdTokens.standard,
+        duration: _pressed
+            ? CrowdTokens.press
+            : const Duration(milliseconds: 220),
+        curve: _pressed ? Curves.easeOut : Curves.easeOutBack,
         child: widget.child,
       ),
     );

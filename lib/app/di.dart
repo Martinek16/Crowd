@@ -72,6 +72,26 @@ final torchAllowedProvider = StateProvider<bool>(
       ref.watch(sharedPreferencesProvider).getBool(torchAllowedKey) ?? true,
 );
 
+/// Android-only: automatically enable Do Not Disturb during Stage Mode
+/// (requires ACCESS_NOTIFICATION_POLICY). Default OFF until granted & enabled.
+const androidHideNotificationsKey = 'settings_android_hide_notifications';
+final androidHideNotificationsProvider = StateProvider<bool>(
+  (ref) =>
+      ref.watch(sharedPreferencesProvider).getBool(androidHideNotificationsKey) ??
+      false,
+);
+
+/// iOS-only: optional Shortcuts x-callback-url ("Crowd Stage On" / "Off")
+/// triggered on Stage Mode entry/exit. Default OFF.
+const iosStageSilenceKey = 'settings_ios_stage_silence';
+final iosStageSilenceProvider = StateProvider<bool>(
+  (ref) =>
+      ref.watch(sharedPreferencesProvider).getBool(iosStageSilenceKey) ?? false,
+);
+
+/// iOS-only: one-time dismissible tip above "Start Light Show" on Your Show.
+const iosShowDndTipDismissedKey = 'setup_ios_dnd_tip_dismissed';
+
 /// Hardware capability check: true when this device has a controllable rear flash.
 final hasTorchProvider = FutureProvider<bool>((ref) => TorchService.hasTorch());
 

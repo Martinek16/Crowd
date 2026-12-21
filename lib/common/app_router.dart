@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
 import 'package:flutter/material.dart';
 
 import 'crowd_tokens.dart';
@@ -13,12 +15,15 @@ PageRoute<T> appRouteNoAnim<T>(Widget page) {
   );
 }
 
-/// The standard page route in the app: minimalist, smooth rise & fade.
-///
-/// The subpage glides up smoothly (~28 dp / 3.5 % screen height) while softly
-/// fading in with an imperceptible micro-scale (0.98 -> 1.0).
+/// The standard page route in the app:
+/// - **iOS:** native [CupertinoPageRoute] with interactive left-edge swipe back.
+/// - **Android:** smooth Shared-Axis rise & fade (~28 dp / 3.5 % screen height)
+///   with subtle micro-scale (0.98 -> 1.0).
 /// [from] is accepted for call-site compatibility.
 PageRoute<T> appRoute<T>(Widget page, {BuildContext? from}) {
+  if (Platform.isIOS) {
+    return CupertinoPageRoute<T>(builder: (_) => page);
+  }
   return PageRouteBuilder<T>(
     pageBuilder: (context, animation, secondaryAnimation) => page,
     transitionDuration: CrowdTokens.medium,

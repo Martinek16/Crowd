@@ -377,9 +377,9 @@
   },
   "betaPointData": "Usage stats sharpen beat detection",
   "@betaPointData": {
-    "description": "Beta explainer bullet: what beta stores (crash and usage data)."
+    "description": "Beta explainer bullet: what beta stores (anonymous crash and usage data)."
   },
-  "betaPointPrivate": "Sound is never recorded",
+  "betaPointPrivate": "Never your audio, name or location",
   "@betaPointPrivate": {
     "description": "Beta explainer bullet: what beta never collects (your audio or identity)."
   },
@@ -498,11 +498,11 @@
   "settingsDarkMode": "Dark mode",
   "settingsDeleteData": "Delete my data",
   "settingsBetaTitle": "Help make Crowd better",
-  "settingsBetaBody": "Share crash reports, light show data, app usage, your phone model and approximate location. This helps us fix bugs and match the lights to the music.",
+  "settingsBetaBody": "After each show your phone sends us a short, anonymous report on how the lights worked.",
   "settingsBetaNote": "Sound is never recorded. The data is stored under a random ID, not your name. You can turn this off at any time.",
   "settingsSectionShow": "Light show",
   "settingsSectionGeneral": "General",
-  "settingsDeleteBody": "Permanently deletes the session and crash logs linked to this phone and turns off sharing.",
+  "settingsDeleteBody": "Permanently deletes anonymous session and crash logs linked to this phone and turns off sharing.",
   "settingsDeleteConfirmCta": "Delete permanently",
   "settingsDeleteSuccess": "Your data has been deleted.",
   "settingsDeleteFailed": "Could not delete right now. Check your connection and try again.",
@@ -708,5 +708,72 @@
   "homeNearbyHowTo": "Tap to see what to do",
   "@homeNearbyHowTo": {
     "description": "Home nearby card subtitle: tap opens a how-to dialog"
-  }
+  },
+  "betaConfirmEnableBody": "Your phone will send us anonymous info when something goes wrong and which features you use — so we can fix problems and make the lights follow the music better. We never hear your audio and never know who you are.",
+  "settingsBetaGetBeat": "Whether the lights followed the beat",
+  "settingsBetaGetCrash": "Whether the app froze or closed",
+  "settingsBetaGetPhone": "Your phone model and system version",
+  "settingsBetaNever": "Never your sound, name or location",
+  "settingsBetaDeleteAsk": "Want it deleted? ",
+  "homeEventName": "Event name",
+  "@homeEventName": {
+    "description": "Home events block: placeholder title until real events exist"
+  },
+  "homeEventYours": "Your event here",
+  "@homeEventYours": {
+    "description": "Home events block: last slide, an offer to organisers"
+  },
+  "notifReminderTitle": "Crowd.",
+  "notifReminderBody1": "Tonight’s crowd needs a light.",
+  "notifReminderBody2": "One beat. Every light.",
+  "notifReminderBody3": "Going out tonight? Bring the lights.",
+  "notifChannelName": "Daily reminder",
+  "notifChannelDesc": "Short evening reminder before tonight’s show.",
+  "settingsTestNotification": "Test notification (10 s)",
+  "settingsTestNotificationScheduled": "Notification scheduled in 10 s. Lock your phone to preview.",
+  "settingsHideNotifications": "Hide notifications during show",
+  "iosShowDndTip": "For a clean screen, swipe from top-right and tap Do Not Disturb.",
+  "settingsIosStageSilence": "Auto Do Not Disturb (Shortcuts)",
+  "settingsIosStageSilenceHint": "If alerts still appear, set Settings → Focus → Do Not Disturb → Options → Silence Notifications to Always.",
+  "preJoinCta": "Join show",
+  "hostLeaveTitle": "Show is still live",
+  "hostLeaveBody": "{count, plural, =1{1 guest is connected.} other{{count} guests are connected.}}",
+  "@hostLeaveBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hostLeaveKeepLive": "Keep live in background",
+  "hostLeaveEndShow": "End show",
+  "guestLimitTitle": "Guest limit",
+  "guestLimitSub": "Safe limit for this connection: up to {max} guests.",
+  "@guestLimitSub": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "homeReturnToShow": "Return to your show",
+  "homeNearbyNoneCalm": "No shows yet",
+  "homeNearbyRejoin": "Back to {name}",
+  "@homeNearbyRejoin": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "homeNearbyRejoinMeta": "Tap to rejoin",
+  "homeNearbyManyCount": "{count} shows nearby",
+  "@homeNearbyManyCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareLink": "Share link"
 }

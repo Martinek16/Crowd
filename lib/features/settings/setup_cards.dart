@@ -108,84 +108,86 @@ class _PaletteCardState extends State<PaletteCard> {
           scale: _scale,
           duration: CrowdTokens.fast,
           curve: CrowdTokens.standard,
-          child: AnimatedContainer(
-            duration: CrowdTokens.medium,
-            curve: CrowdTokens.standard,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(CrowdTokens.r8),
-              border: Border.all(
-                // Unselected keeps a faint ink hairline, as the effect cards do: the
-                // optionCard fill vanished on the dark page and took the black
-                // half of the black/white palette with it.
-                color: widget.isSelected
-                    ? t.text
-                    : t.text.withValues(alpha: 0.12),
-                width: width,
-              ),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(CrowdTokens.r8 - width),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ColoredBox(color: t.optionCard),
-                  if (!widget.isCustom || widget.customSet)
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: buildPaletteGradient(widget.colors),
-                      ),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              Colors.white.withValues(alpha: 0.08),
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: 0.12),
-                            ],
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: 1.0,
+              child: AnimatedContainer(
+                duration: CrowdTokens.medium,
+                curve: CrowdTokens.standard,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: widget.isSelected
+                        ? t.text
+                        : t.text.withValues(alpha: 0.16),
+                    width: width,
+                  ),
+                ),
+                child: ClipOval(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ColoredBox(color: t.optionCard),
+                      if (!widget.isCustom || widget.customSet)
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: buildPaletteGradient(widget.colors),
                           ),
-                        ),
-                      ),
-                    )
-                  else
-                    ColoredBox(
-                      color: t.isDark
-                          ? t.optionCard
-                          : t.text.withValues(alpha: 0.04),
-                    ),
-                  if (widget.isCustom)
-                    widget.customSet
-                        ? const Positioned(
-                            top: CrowdTokens.s4,
-                            left: CrowdTokens.s4,
-                            child: _Badge(icon: Icons.edit_rounded),
-                          )
-                        : Semantics(
-                            label: l10n.paletteCustom,
-                            child: Center(
-                              child: Icon(
-                                Icons.add_rounded,
-                                size: 24,
-                                color: t.text,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Colors.white.withValues(alpha: 0.08),
+                                  Colors.transparent,
+                                  Colors.black.withValues(alpha: 0.12),
+                                ],
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
                               ),
                             ),
                           ),
-                  if (widget.isSelected)
-                    Positioned(
-                      bottom: CrowdTokens.s4,
-                      right: CrowdTokens.s4,
-                      child: Container(
-                        width: 18,
-                        height: 18,
-                        decoration: BoxDecoration(
-                          color: t.text,
-                          shape: BoxShape.circle,
+                        )
+                      else
+                        ColoredBox(
+                          color: t.isDark
+                              ? t.optionCard
+                              : t.text.withValues(alpha: 0.04),
                         ),
-                        child: Icon(Icons.check_rounded, size: 12, color: t.bg),
-                      ),
-                    ),
-                ],
+                      if (widget.isCustom)
+                        widget.customSet
+                            ? const Center(
+                                child: _Badge(icon: Icons.edit_rounded),
+                              )
+                            : Semantics(
+                                label: l10n.paletteCustom,
+                                child: Center(
+                                  child: Icon(
+                                    Icons.add_rounded,
+                                    size: 24,
+                                    color: t.text,
+                                  ),
+                                ),
+                              ),
+                      if (widget.isSelected &&
+                          (!widget.isCustom || !widget.customSet))
+                        Center(
+                          child: Container(
+                            width: 20,
+                            height: 20,
+                            decoration: BoxDecoration(
+                              color: t.text,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.check_rounded,
+                              size: 13,
+                              color: t.bg,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -717,113 +719,74 @@ class _FlowWavesPainter extends CustomPainter {
       old.c1 != c1 || old.c2 != c2 || old.t != t;
 }
 
-/// Flash: the corner of a phone, lying face down in the dark, with its lamp
-/// going on and off.
-///
-/// Only the top-left quarter of the device, blown up to fill the frame — the
-/// whole phone drawn small made the lamp a dot nobody could read. At this size
-/// the camera bump — a Pro-style triangle of three lenses, the lamp top right
-/// — is the picture, and the lamp is the only thing that moves.
+/// Flash: flat 2D strobe icon — a crisp geometric lightning bolt with
+/// radiating 2D flash rays that pulse on the beat, matching the flat 2D visual
+/// language of Basic, Pulse, and Flow.
 class _FlashCornerPainter extends CustomPainter {
   const _FlashCornerPainter(this.background, this.light, this.t);
 
-  /// The hero's near-black: a flash only reads as a flash against something
-  /// dark, so this is the one preview not on the card fill.
   final Color background;
-
-  /// The cream every foreground on a dark surface uses.
   final Color light;
-
   final double t;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = background);
-    final w = size.width;
-    final h = size.height;
     final s = size.shortestSide;
+    final center = Offset(size.width / 2, size.height / 2);
 
-    // On, then off, twice a loop — a torch strobe, not a fade. The rise is
-    // instant and the fall is short: that is what the lamp does.
+    // Two crisp strobe hits per loop.
     final beat = (t * 2) % 1.0;
-    final on = beat < 0.22;
-    final env = on ? 1.0 - (beat / 0.22) * 0.35 : 0.0;
+    final on = beat < 0.24;
+    final env = on ? 1.0 - (beat / 0.24) * 0.35 : 0.0;
 
-    // The device: one rounded corner at the top left, running off the bottom
-    // and the right of the frame. Only its corner radius says "phone", so the
-    // radius is generous.
-    final body = RRect.fromRectAndCorners(
-      Rect.fromLTWH(w * 0.10, h * 0.12, w * 1.2, h * 1.2),
-      topLeft: Radius.circular(s * 0.30),
-    );
-    canvas.drawRRect(
-      body,
-      Paint()..color = light.withValues(alpha: 0.10 + 0.12 * env),
-    );
-    canvas.drawRRect(
-      body,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = s * 0.018
-        ..color = light.withValues(alpha: 0.45),
-    );
-
-    // The camera bump, laid out as a current Pro phone's: three big lenses in
-    // a triangle, the lamp top right, LiDAR and a mic hole bottom right. That
-    // layout is what people recognise as "the back of a phone" at a glance.
-    // Everything is placed off this square so the group stays put when the
-    // frame changes shape.
-    final b = s * 0.62;
-    final bump = RRect.fromRectAndRadius(
-      Rect.fromLTWH(w * 0.18, h * 0.20, b, b),
-      Radius.circular(b * 0.27),
-    );
-    canvas.drawRRect(bump, Paint()..color = light.withValues(alpha: 0.08));
-    Offset at(double x, double y) =>
-        Offset(bump.left + b * x, bump.top + b * y);
-    final glass = Color.lerp(background, Colors.black, 0.6)!;
-    // Each lens: a metal ring, dark glass, one glint.
-    final lens = b * 0.20;
-    for (final c in [at(0.27, 0.27), at(0.27, 0.73), at(0.70, 0.50)]) {
-      canvas.drawCircle(
-        c,
-        lens,
-        Paint()..color = light.withValues(alpha: 0.40),
-      );
-      canvas.drawCircle(c, lens * 0.76, Paint()..color = glass);
-      canvas.drawCircle(
-        c - Offset(lens * 0.28, lens * 0.28),
-        lens * 0.13,
-        Paint()..color = light.withValues(alpha: 0.55),
-      );
-    }
-    final lidar = at(0.76, 0.83);
-    canvas.drawCircle(
-      lidar,
-      b * 0.07,
-      Paint()..color = light.withValues(alpha: 0.22),
-    );
-    canvas.drawCircle(lidar, b * 0.05, Paint()..color = glass);
-    canvas.drawCircle(at(0.55, 0.88), b * 0.025, Paint()..color = glass);
-
-    // The lamp. Dark when it is off — an unlit torch is not a dim torch.
-    final lamp = at(0.76, 0.17);
+    // Subtle radial bloom behind the bolt on beat hits.
     if (env > 0.01) {
-      final glow = s * (0.20 + 0.55 * env);
+      final glow = s * (0.28 + 0.36 * env);
       canvas.drawCircle(
-        lamp,
+        center,
         glow,
         Paint()
-          ..shader = ui.Gradient.radial(lamp, glow, [
-            light.withValues(alpha: 0.85 * env),
+          ..shader = ui.Gradient.radial(center, glow, [
+            light.withValues(alpha: 0.38 * env),
             light.withValues(alpha: 0.0),
           ]),
       );
     }
-    canvas.drawCircle(
-      lamp,
-      b * 0.08,
-      Paint()..color = env > 0.01 ? light : light.withValues(alpha: 0.22),
+
+    // 8 flat 2D rays around the bolt.
+    final rayPaint = Paint()
+      ..color = light.withValues(alpha: 0.22 + 0.55 * env)
+      ..strokeWidth = (s * 0.036).clamp(1.5, 3.0)
+      ..strokeCap = StrokeCap.round;
+    final innerR = s * 0.27;
+    final outerR = s * (0.36 + 0.06 * env);
+    for (var i = 0; i < 8; i++) {
+      final angle = i * pi / 4;
+      final p1 = Offset(
+        center.dx + cos(angle) * innerR,
+        center.dy + sin(angle) * innerR,
+      );
+      final p2 = Offset(
+        center.dx + cos(angle) * outerR,
+        center.dy + sin(angle) * outerR,
+      );
+      canvas.drawLine(p1, p2, rayPaint);
+    }
+
+    // Crisp flat 2D lightning bolt centred in the tile.
+    final r = s * 0.26;
+    final bolt = Path()
+      ..moveTo(center.dx + r * 0.14, center.dy - r * 0.92)
+      ..lineTo(center.dx - r * 0.58, center.dy + r * 0.08)
+      ..lineTo(center.dx - r * 0.02, center.dy + r * 0.08)
+      ..lineTo(center.dx - r * 0.18, center.dy + r * 0.92)
+      ..lineTo(center.dx + r * 0.58, center.dy - r * 0.10)
+      ..lineTo(center.dx + r * 0.04, center.dy - r * 0.10)
+      ..close();
+    canvas.drawPath(
+      bolt,
+      Paint()..color = light.withValues(alpha: 0.78 + 0.22 * env),
     );
   }
 

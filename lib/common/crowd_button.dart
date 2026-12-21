@@ -74,11 +74,13 @@ class CrowdButton extends StatelessWidget {
     }
 
     final fill = fillColor ?? defaultFill ?? resolvedTone;
+    final Color autoOnFill = fill.computeLuminance() > 0.45
+        ? CrowdTokens.darkInk
+        : t.onAccentStart;
     final foreground = onFillColor ??
-        defaultOnFill ??
         (fillColor != null
-            ? t.text
-            : (tone == null ? t.bg : t.onAccentStart));
+            ? autoOnFill
+            : (defaultOnFill ?? (tone == null ? t.bg : autoOnFill)));
     final disabled = busy || onTap == null;
     final baseLabelColor = isFilled ? foreground : resolvedTone;
     final labelColor =

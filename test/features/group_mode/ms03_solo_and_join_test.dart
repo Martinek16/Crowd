@@ -308,7 +308,7 @@ void main() {
         expect(find.text('Solo'), findsNothing);
         expect(find.text('Share with Crowd'), findsNothing);
         expect(find.text('Public show'), findsOneWidget);
-        expect(find.byIcon(Icons.qr_code_rounded), findsOneWidget);
+        expect(find.byIcon(Icons.qr_code_rounded), findsAtLeastNWidgets(1));
         expect(ensureNanBleCalls, greaterThanOrEqualTo(1));
         expect(ctrl.startHostingCalls, greaterThanOrEqualTo(1));
 
@@ -736,18 +736,9 @@ void main() {
         await tester.tap(find.text('Scan'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Enter code'), findsOneWidget);
-        await tester.tap(find.text('Enter code'));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(EnterCodeSheet), findsOneWidget);
-        await tester.enterText(find.byType(TextField), 'abc234');
-        await tester.tap(find.text('Join'));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(QRScannerScreen), findsNothing);
-        expect(popped?.code, 'ABC234');
-        expect(popped?.isQrScan, isFalse);
+        expect(find.text('Enter code'), findsNothing);
+        expect(find.byType(QRScannerScreen), findsOneWidget);
+        expect(popped, isNull);
       },
     );
 

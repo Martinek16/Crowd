@@ -17,7 +17,7 @@ void main() {
     // The stepper is gone (2026-09-28). What is left is the number
     // `GroupRepository` rejects joins above, and the one the easter egg
     // unlocks — which must be higher, or the egg changes nothing.
-    expect(hostMaxGuests, 20);
+    expect(hostMaxGuests, 25);
     expect(celebrationMaxGuests, greaterThan(hostMaxGuests));
   });
 
@@ -56,9 +56,8 @@ void main() {
       expect(excellent, hostMaxGuests);
       expect(good, lessThan(excellent));
       expect(poor, lessThan(good));
-      // Offline still hosts a LocalOnlyHotspot an iOS guest can join, so it
-      // must not lock the room at zero.
-      expect(tierMaxGuests(LinkTier.offline), greaterThan(0));
+      // Offline has no active link (solo only) -> 0 guests.
+      expect(tierMaxGuests(LinkTier.offline), 0);
       // Probing must not cap a room below what Wi-Fi would carry.
       expect(tierMaxGuests(LinkTier.checking), hostMaxGuests);
     });

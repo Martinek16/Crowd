@@ -21,6 +21,7 @@ import 'core/device/device_avatar.dart';
 import 'core/beta_telemetry_service.dart';
 import 'core/device_param_store.dart';
 import 'core/dsp_learner.dart';
+import 'core/local_notifications_service.dart';
 import 'core/supabase_service.dart';
 
 // Re-entrancy guard at file scope so all three error handlers (Flutter,
@@ -180,6 +181,7 @@ Future<void> _bootstrap() async {
   // Initialize analytics & crash reporting — enabled only when opted in.
   unawaited(Analytics.init(optIn: analyticsOptIn));
   unawaited(CrashReporter.init(optIn: analyticsOptIn));
+  unawaited(LocalNotificationsService.instance.init());
 
   // Ensure opted-in users are registered in beta_testers on every launch.
   // Fire-and-forget — handles the case where upsertBetaTester failed on first

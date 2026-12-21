@@ -440,6 +440,15 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             name: AVAudioSession.interruptionNotification,
             object: nil
         )
+        // Re-activate AVAudioSession on foreground return if an interruption
+        // ended without a .shouldResume delivery.
+        NotificationCenter.default.removeObserver(self, name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDidBecomeActive(_:)),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
 
         // Register for route-change notifications (headphones in/out, AirPods connect, BT switch).
         // Route changes do NOT fire an interruption; they require a separate handler.
@@ -468,6 +477,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if !isRunning { return }
         NotificationCenter.default.removeObserver(self, name: AVAudioSession.interruptionNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: AVAudioSession.routeChangeNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: UIApplication.didBecomeActiveNotification, object: nil)
         audioEngine.inputNode.removeTap(onBus: 0)
         audioEngine.stop()
         isRunning = false
@@ -503,6 +513,14 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             }
         @unknown default:
             break
+        }
+    }
+
+    @objc private func handleDidBecomeActive(_ notification: Notification) {
+        if isRunning && !audioEngine.isRunning {
+            DispatchQueue.main.async { [weak self] in
+                self?.restartAfterInterruption()
+            }
         }
     }
 

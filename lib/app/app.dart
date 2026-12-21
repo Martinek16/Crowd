@@ -7,6 +7,9 @@ import 'package:posthog_flutter/posthog_flutter.dart';
 import 'di.dart';
 import '../common/app_router.dart';
 import '../common/crowd_tokens.dart';
+import '../common/platform_system_ui.dart';
+import '../core/local_notifications_service.dart';
+import '../core/stage_shortcuts.dart';
 import '../core/supabase_service.dart';
 import '../features/group_mode/event_info_screen.dart';
 import '../features/group_mode/invalid_qr_screen.dart';
@@ -245,6 +248,7 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    LocalNotificationsService.instance.setOnOpenHome(_openHomeFromNotification);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       SystemChrome.setPreferredOrientations([
         DeviceOrientation.portraitUp,
@@ -259,8 +263,15 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
     });
   }
 
+  void _openHomeFromNotification() {
+    final nav = _navigatorKey.currentState;
+    if (nav == null) return;
+    nav.popUntil((route) => route.isFirst);
+  }
+
   @override
   void dispose() {
+    LocalNotificationsService.instance.setOnOpenHome(null);
     WidgetsBinding.instance.removeObserver(this);
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
@@ -283,6 +294,9 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
     RouteInformation routeInformation,
   ) async {
     final uri = routeInformation.uri;
+    if (StageShortcuts.isStageCallbackUri(uri)) {
+      return true;
+    }
     final code = parseCrowdJoinUri(uri);
     final nav = _navigatorKey.currentState;
     if (nav != null && code != null) {
@@ -380,15 +394,7 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
             ),
           ),
           child: AnnotatedRegion<SystemUiOverlayStyle>(
-            value: const SystemUiOverlayStyle(
-              statusBarColor: Colors.transparent,
-              statusBarIconBrightness: ink, // Android
-              statusBarBrightness: Brightness.dark, // iOS
-              systemNavigationBarColor: Colors.transparent,
-              systemNavigationBarDividerColor: Colors.transparent,
-              systemNavigationBarContrastEnforced: false,
-              systemNavigationBarIconBrightness: ink,
-            ),
+            value: platformOverlayStyle(iconBrightness: ink),
             child: child ?? const SizedBox.shrink(),
           ),
         );

@@ -19,6 +19,7 @@ import 'package:screen_brightness/screen_brightness.dart';
 import '../../app/di.dart';
 import '../../common/custom_palette_guardrails.dart';
 import '../../common/crowd_tokens.dart';
+import '../../common/platform_system_ui.dart';
 import '../../common/models.dart';
 import '../../audio/audio_features.dart';
 import '../../audio/audio_analyzer.dart';
@@ -44,6 +45,8 @@ import '../../audio/section_level.dart';
 import '../../audio/show_clock.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/crash_reporter.dart';
+import '../../core/local_notifications_service.dart';
+import '../../core/stage_shortcuts.dart';
 import '../../core/supabase_outbox.dart';
 import '../../core/udp_transport.dart';
 import '../../core/device/device_checker.dart';
@@ -69,6 +72,7 @@ import 'audio_status_banner.dart';
 import 'visualizer_intro_overlay.dart';
 import 'debug_overlay.dart';
 import 'hold_to_exit_indicator.dart';
+import 'stage_gesture_controller.dart';
 import 'visualizer_overlay_theme.dart';
 import '../group_mode/group_repository.dart';
 import '../group_mode/group_session.dart';
@@ -236,9 +240,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // user confirms the intro. A joining guest never gates — they start at once.
   bool _sessionStartHeldForIntro = false;
 
-  // Triple-tap state for the exit gesture
-  int _tapCount = 0;
-  Timer? _tapTimer;
+  // Stage Mode tap gesture hierarchy (1x: none, 2x: status only, 3x: controls)
+  late final StageGestureController _stageGestureController;
+  bool _stageControlsVisible = false;
 
   // ── Concert Guard (Edge Palm Rejection) & Hold-to-Exit ─────────────────────
   bool _edgeGuardEnabled = true;
@@ -742,12 +746,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // received yet → client falls back to its own auto-brightness.
   double? _syncHostBrightness;
 
-  // Triple-tap progress dots state
-  int _tapVisualCount = 0;
-
   // Slow EMA of local-mic RMS (~0.8 s time constant at 45 Hz). Drives the
-  // signal icon shown alongside the tap dots so it doesn't flicker between
-  // beats. Only meaningful for solo/host (a device actually listening).
+  // signal icon shown on double-tap status reveal so it doesn't flicker
+  // between beats. Only meaningful for solo/host (a device actually listening).
   double _signalRmsEma = 0.0;
 
   // Effect-independent presence telemetry. v1.2.7 telemetry showed
@@ -1255,10 +1256,21 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _sessionStartHeldForIntro =
         _showIntro && widget.role != VisualizerRole.client;
 
+    _stageGestureController = StageGestureController(
+      onShowStatus: _revealStageStatus,
+      onOpenControls: _openStageControls,
+    );
+    unawaited(LocalNotificationsService.instance.enterStageMode());
+    unawaited(_deviceStateChannel.setStageModeActive(true));
+    if (Platform.isIOS && ref.read(iosStageSilenceProvider)) {
+      unawaited(StageShortcuts.launch(enter: true));
+    }
     // Held until the intro is confirmed for host/solo (see _dismissIntro).
     if (!_sessionStartHeldForIntro) _startAudio();
     _startHeartbeat();
-    _deviceStateChannel.muteForVisualizer();
+    _deviceStateChannel.muteForVisualizer(
+      enableDnd: ref.read(androidHideNotificationsProvider),
+    );
 
     // Host: poll connected count every 2 s and rebuild badge when it changes.
     // When count increases (new client joined), invalidate _lastSentSettings so
@@ -3041,9 +3053,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive) {
-      // Transient system overlays (notification shade, permission sheet) fire
-      // inactive without backgrounding — cancel holds without tearing down audio.
+      // Transient system overlays (notification shade, permission sheet, Face ID,
+      // incoming call banner) fire inactive without backgrounding — keep rendering
+      // and connection alive, cancel holds, and write a fast session checkpoint.
       _cancelHold();
+      _flushOnPause();
       return;
     }
     if (state == AppLifecycleState.paused ||
@@ -3424,7 +3438,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _connectionLostTimer?.cancel();
     _autoRejoinTimer?.cancel();
     _audioWatchdog?.cancel();
-    _tapTimer?.cancel();
+    _stageGestureController.dispose();
     _holdStartTimer?.cancel();
     _holdProgressTimer?.cancel();
     _statusBadgeTimer?.cancel();
@@ -3444,8 +3458,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (widget.role != VisualizerRole.solo) {
       NetworkLockService.release(show: true);
     }
-    // Restore notification/ring volumes (safety net)
+    // Restore notification/ring volumes & native Stage Mode guards (safety net)
     _deviceStateChannel.unmuteForVisualizer();
+    unawaited(_deviceStateChannel.setStageModeActive(false));
+    unawaited(LocalNotificationsService.instance.exitStageMode());
     // Restore brightness (safety net — _exitVisualizer should handle this)
     _restoreBrightness();
     // Stop audio capture to release microphone
@@ -5672,46 +5688,48 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
   }
 
-  /// Triple tap → exit visualizer and permanently dismiss the hint.
+  /// Stage Mode tap hierarchy:
+  /// - 1× tap: no-op (no UI, no haptics — accidental-touch protection).
+  /// - 2× tap: briefly reveals status only (auto-dismisses after 4 s).
+  /// - 3× tap: opens Stage Mode session controls / exit overlay.
   void _handleTap() {
-    _tapCount++;
-    // Single tap reveals the mic signal quality snapshot and device/status badge for 4s
+    if (_stageControlsVisible) return;
+    _stageGestureController.recordTap();
+  }
+
+  void _revealStageStatus() {
+    if (!mounted || _isDisposed || _stageControlsVisible) return;
     if (_qIconEnabled) {
       _qTier = soundQualityTier(_qLive, good: _qIconGood, bad: _qIconBad);
     }
-
-    // Always reveal status badge (connected phone count on host, signal on client)
     _statusBadgeTimer?.cancel();
     _statusBadgeTimer = Timer(const Duration(seconds: 4), () {
       if (mounted && !_isDisposed) {
-        setState(() => _statusBadgeVisible = false);
+        setState(() {
+          _statusBadgeVisible = false;
+          _qTier = null;
+        });
       }
     });
-
-    if (mounted && !_isDisposed) {
-      setState(() {
-        _tapVisualCount = _tapCount;
-        _statusBadgeVisible = true;
-      });
-    }
-
+    setState(() => _statusBadgeVisible = true);
     HapticFeedback.selectionClick();
-    _tapTimer?.cancel();
-    _tapTimer = Timer(const Duration(milliseconds: 450), () {
-      _tapCount = 0;
-      _qTier = null;
-      if (mounted && !_isDisposed) setState(() => _tapVisualCount = 0);
-    });
+  }
 
-    if (_tapCount >= 3) {
-      _tapCount = 0;
+  void _openStageControls() {
+    if (!mounted || _isDisposed) return;
+    _statusBadgeTimer?.cancel();
+    _hintEverDismissed = true;
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _statusBadgeVisible = false;
       _qTier = null;
-      _tapTimer?.cancel();
-      _hintEverDismissed = true;
-      HapticFeedback.heavyImpact();
-      if (mounted && !_isDisposed) setState(() => _tapVisualCount = 0);
-      _exitVisualizer();
-    }
+      _stageControlsVisible = true;
+    });
+  }
+
+  void _closeStageControls() {
+    if (!mounted || _isDisposed) return;
+    setState(() => _stageControlsVisible = false);
   }
 
   /// Long press → toggle debug overlay, and stamp a `mark` event so a verbal
@@ -5772,8 +5790,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     try {
       // Ensure torch is off before leaving
       TorchService.off();
-      // Restore notification/ring volumes
+      // Restore notification/ring volumes & native Stage Mode guards
       await _deviceStateChannel.unmuteForVisualizer();
+      await _deviceStateChannel.setStageModeActive(false);
+      unawaited(LocalNotificationsService.instance.exitStageMode());
+      if (Platform.isIOS && ref.read(iosStageSilenceProvider)) {
+        unawaited(StageShortcuts.launch(enter: false));
+      }
       // Stop audio capture before leaving
       await _audioController.stop();
       // Release any process-bound offline hotspot before session telemetry/exit
@@ -5856,10 +5879,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         await _exitVisualizer();
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.light.copyWith(
-          statusBarColor: Colors.transparent,
-          systemNavigationBarColor: Colors.transparent,
-        ),
+        value: platformOverlayStyle(iconBrightness: Brightness.light),
         child: Scaffold(
           primary: false,
           backgroundColor: Colors.black,
@@ -5943,11 +5963,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   visible: _holdActive,
                   label: AppLocalizations.of(context).visHoldToExit,
                 ),
-              // Sound-quality icon (dark-launched) — top-centre, alongside the
-              // tap dots, on ALL roles. Shows the frozen 3-tier snapshot from
-              // the current tap sequence: green = good, amber = marginal,
-              // red = bad ("too quiet / no beat — move closer or turn it up").
-              if (_qIconEnabled && _qTier != null && (_tapVisualCount > 0 || _statusBadgeVisible))
+              // Sound-quality icon (dark-launched) — top-centre, shown on 2× tap
+              // status reveal only (1× tap displays nothing).
+              if (_qIconEnabled && _qTier != null && _statusBadgeVisible)
                 Positioned(
                   top: topInset + 8,
                   left: 0,
@@ -5956,12 +5974,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                     child: Center(child: _SignalMeter(tier: _qTier)),
                   ),
                 ),
-              // Legacy live mic-RMS meter — top-centre, shown alongside the tap
-              // dots. Only for a listening device (solo/host) and only while the
-              // quality icon is OFF. 3 green = strong, 2 amber = usable, 1 red =
-              // marginal, empty = no signal. No text — minimalist coaching only.
+              // Legacy live mic-RMS meter — top-centre, shown on 2× tap status
+              // reveal only. Only for a listening device (solo/host) and only
+              // while the quality icon is OFF.
               if (!_qIconEnabled &&
-                  (_tapVisualCount > 0 || _statusBadgeVisible) &&
+                  _statusBadgeVisible &&
                   widget.role != VisualizerRole.client &&
                   !audioController.isUsingFallback)
                 Positioned(
@@ -5970,33 +5987,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   right: 0,
                   child: IgnorePointer(
                     child: Center(child: _SignalMeter(rmsEma: _signalRmsEma)),
-                  ),
-                ),
-              // Triple-tap progress dots — bottom-centre, auto-dismiss after timeout
-              if (_tapVisualCount > 0)
-                Positioned(
-                  bottom: bottomInset + 16,
-                  left: 0,
-                  right: 0,
-                  child: IgnorePointer(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: List.generate(3, (i) {
-                        final filled = i < _tapVisualCount;
-                        return AnimatedContainer(
-                          duration: const Duration(milliseconds: 120),
-                          margin: const EdgeInsets.symmetric(horizontal: 5),
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: filled
-                                ? Colors.white.withValues(alpha: 0.85)
-                                : Colors.white.withValues(alpha: 0.25),
-                          ),
-                        );
-                      }),
-                    ),
                   ),
                 ),
               // Host: connected-count badge — top-left, amber when near NAN limit (≥7).
@@ -6355,6 +6345,124 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   },
                 ),
 
+              // Stage Mode session controls overlay — opened only via 3× tap
+              // (1× tap does nothing, 2× tap briefly shows status only).
+              if (_stageControlsVisible)
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _closeStageControls,
+                    child: Container(
+                      color: VisualizerOverlayTheme.backdrop,
+                      padding: EdgeInsets.fromLTRB(
+                        leftInset + CrowdTokens.s24,
+                        topInset + CrowdTokens.s24,
+                        rightInset + CrowdTokens.s24,
+                        bottomInset + CrowdTokens.s24,
+                      ),
+                      child: Center(
+                        child: GestureDetector(
+                          onTap: () {},
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxWidth: CrowdTokens.maxPageWidth,
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.all(CrowdTokens.s24),
+                              decoration: BoxDecoration(
+                                color: VisualizerOverlayTheme.cardFill,
+                                borderRadius: BorderRadius.circular(
+                                  VisualizerOverlayTheme.cardRadius,
+                                ),
+                                border: Border.all(
+                                  color: VisualizerOverlayTheme.hairline,
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    (widget.session?.eventName.isNotEmpty ??
+                                            false)
+                                        ? widget.session!.eventName
+                                        : AppLocalizations.of(
+                                            context,
+                                          ).settingsOnline,
+                                    textAlign: TextAlign.center,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: CrowdTokens.tileLabel.copyWith(
+                                      color: VisualizerOverlayTheme.text,
+                                    ),
+                                  ),
+                                  if (widget.role == VisualizerRole.host &&
+                                      _connectedCount > 0) ...[
+                                    const SizedBox(height: CrowdTokens.s8),
+                                    Text(
+                                      AppLocalizations.of(
+                                        context,
+                                      ).homeNearbyPhones(_connectedCount),
+                                      style: CrowdTokens.tileMeta.copyWith(
+                                        color: VisualizerOverlayTheme.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(height: CrowdTokens.s24),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      TextButton(
+                                        onPressed: _closeStageControls,
+                                        style: TextButton.styleFrom(
+                                          minimumSize: const Size(
+                                            CrowdTokens.minTarget,
+                                            CrowdTokens.minTarget,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          AppLocalizations.of(
+                                            context,
+                                          ).actionContinue,
+                                          style: CrowdTokens.body.copyWith(
+                                            color: VisualizerOverlayTheme
+                                                .textMuted,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: CrowdTokens.s16),
+                                      TextButton(
+                                        onPressed: () {
+                                          _closeStageControls();
+                                          unawaited(_exitVisualizer());
+                                        },
+                                        style: TextButton.styleFrom(
+                                          minimumSize: const Size(
+                                            CrowdTokens.minTarget,
+                                            CrowdTokens.minTarget,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          AppLocalizations.of(
+                                            context,
+                                          ).actionExit,
+                                          style: CrowdTokens.body.copyWith(
+                                            color: VisualizerOverlayTheme.text,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
               // First-run onboarding overlay — topmost so it dims everything
               // behind it. Host/solo learns swipe + exit; a joining guest only
               // learns the exit gesture.
@@ -6426,6 +6534,7 @@ class _HostCountBadge extends StatelessWidget {
                 color: textColor,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.4,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),

@@ -120,7 +120,9 @@ void main() {
     expect(shouldAskDnd(prefs), isFalse);
   });
 
-  testWidgets('iOS: a one-button tip, no system call', (tester) async {
+  testWidgets('iOS: clean no-op placeholder, no Android dialog or system call', (
+    tester,
+  ) async {
     AppHealthDiagnostics.instance.connGuidanceEnabled = true;
     final dnd = _Dnd();
     await tester.pumpWidget(
@@ -130,10 +132,8 @@ void main() {
     );
     await tester.tap(find.text('go'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Do Not Disturb'), findsOneWidget);
-    expect(find.text('Not now'), findsNothing);
-    await tester.tap(find.text('Got it'));
-    await tester.pumpAndSettle();
+    expect(find.text('No interruptions during the show'), findsNothing);
+    expect(find.text('Allow'), findsNothing);
     expect(dnd.requests, 0);
   });
 

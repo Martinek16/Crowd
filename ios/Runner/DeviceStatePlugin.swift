@@ -51,6 +51,11 @@ public class DeviceStatePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             result(nil)
         case "muteForVisualizer", "unmuteForVisualizer":
             result(nil)
+        case "setStageModeActive":
+            let args = call.arguments as? [String: Any]
+            let active = args?["active"] as? Bool ?? false
+            AppDelegate.setStageModeActive(active)
+            result(nil)
         case "isBatteryOptimized", "requestBatteryExemption",
              "hasDndPermission", "requestDndAccess":
             result(false)
