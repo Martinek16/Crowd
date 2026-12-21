@@ -584,9 +584,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get settingsMusicBrightness => 'O brilho segue a música';
 
   @override
-  String get settingsTorch => 'Permitir lanterna';
-
-  @override
   String get feedbackErrorNetwork =>
       'Não foi possível enviar — verifica a ligação e tenta de novo.';
 
@@ -769,13 +766,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get actionOpenSettings => 'Abrir definições';
 
   @override
-  String get settingsFlashDisabled =>
-      'A lanterna está desativada nas definições';
-
-  @override
-  String get settingsFlashEnable => 'Ativar';
-
-  @override
   String get settingsFlashNoHardware => 'Este dispositivo não tem lanterna';
 
   @override
@@ -909,4 +899,36 @@ class AppLocalizationsPt extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Festa $code';
   }
+
+  @override
+  String get settingsSafety => 'Luzes intermitentes e segurança';
+
+  @override
+  String get safetyLimitTitle => 'Como o Crowd limita os flashes';
+
+  @override
+  String get safetyLimitBody =>
+      'O Crowd nunca pisca o ecrã ou a lanterna mais de 3 vezes por segundo, o limite das diretrizes de acessibilidade WCAG 2.2. Os flashes vermelhos saturados ficam dentro do mesmo limite. Não pode ser desativado.';
+
+  @override
+  String get safetyCareTitle => 'Se és sensível';
+
+  @override
+  String get safetyCareBody =>
+      'As luzes intermitentes podem provocar crises em pessoas com epilepsia fotossensível, e estes limites não tornam um show seguro para todos. Se tu ou alguém perto de ti puder ser sensível, evita o efeito Flash, mantém o ecrã longe dos olhos ou não participes neste show.';
+
+  @override
+  String get settingsBetaStateOn =>
+      'Ativado: o teu telemóvel envia um relatório anónimo após cada show.';
+
+  @override
+  String get settingsBetaStateOff =>
+      'Desativado: o teu telemóvel não envia nada.';
+
+  @override
+  String get settingsBetaNoteShort =>
+      'O som nunca é gravado. Os relatórios usam um ID aleatório, não o teu nome.';
+
+  @override
+  String get settingsTorch => 'Permitir lanterna';
 }

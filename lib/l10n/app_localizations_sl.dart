@@ -579,9 +579,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get settingsMusicBrightness => 'Svetlost sledi glasbi';
 
   @override
-  String get settingsTorch => 'Dovoli svetilko';
-
-  @override
   String get feedbackErrorNetwork =>
       'Pošiljanje ni uspelo — preveri povezavo in poskusi znova.';
 
@@ -766,12 +763,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get actionOpenSettings => 'Odpri nastavitve';
 
   @override
-  String get settingsFlashDisabled => 'Svetilka je izklopljena v nastavitvah';
-
-  @override
-  String get settingsFlashEnable => 'Vklopi';
-
-  @override
   String get settingsFlashNoHardware => 'Ta naprava nima svetilke';
 
   @override
@@ -906,4 +897,35 @@ class AppLocalizationsSl extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Zabava $code';
   }
+
+  @override
+  String get settingsSafety => 'Utripajoče luči in varnost';
+
+  @override
+  String get safetyLimitTitle => 'Kako Crowd omejuje utripanje';
+
+  @override
+  String get safetyLimitBody =>
+      'Crowd nikoli ne utripa z zaslonom ali svetilko več kot 3-krat na sekundo, kar je meja iz smernic dostopnosti WCAG 2.2. Nasičeni rdeči utripi so znotraj iste meje. Tega ni mogoče izklopiti.';
+
+  @override
+  String get safetyCareTitle => 'Če si občutljiv';
+
+  @override
+  String get safetyCareBody =>
+      'Utripajoče luči lahko pri ljudeh s fotosenzitivno epilepsijo sprožijo napad, te omejitve pa ne naredijo šova varnega za vse. Če si ti ali kdo blizu tebe morda občutljiv, ne uporabi učinka Flash, drži zaslon stran od oči ali šova ne spremljaj.';
+
+  @override
+  String get settingsBetaStateOn =>
+      'Vklopljeno: telefon po vsakem šovu pošlje anonimno poročilo.';
+
+  @override
+  String get settingsBetaStateOff => 'Izklopljeno: telefon ne pošlje ničesar.';
+
+  @override
+  String get settingsBetaNoteShort =>
+      'Zvoka nikoli ne snemamo. Poročila imajo naključno oznako, ne tvojega imena.';
+
+  @override
+  String get settingsTorch => 'Dovoli svetilko';
 }

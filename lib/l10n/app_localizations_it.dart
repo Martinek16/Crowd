@@ -586,9 +586,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settingsMusicBrightness => 'La luminosità segue la musica';
 
   @override
-  String get settingsTorch => 'Consenti la torcia';
-
-  @override
   String get feedbackErrorNetwork =>
       'Invio non riuscito — controlla la connessione e riprova.';
 
@@ -771,13 +768,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get actionOpenSettings => 'Apri impostazioni';
 
   @override
-  String get settingsFlashDisabled =>
-      'La torcia è disattivata nelle impostazioni';
-
-  @override
-  String get settingsFlashEnable => 'Attiva';
-
-  @override
   String get settingsFlashNoHardware => 'Nessuna torcia su questo dispositivo';
 
   @override
@@ -911,4 +901,36 @@ class AppLocalizationsIt extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Festa $code';
   }
+
+  @override
+  String get settingsSafety => 'Luci lampeggianti e sicurezza';
+
+  @override
+  String get safetyLimitTitle => 'Come Crowd limita i lampeggi';
+
+  @override
+  String get safetyLimitBody =>
+      'Crowd non fa mai lampeggiare lo schermo o la torcia più di 3 volte al secondo, il limite delle linee guida di accessibilità WCAG 2.2. I lampi rossi saturi restano entro lo stesso limite. Non si può disattivare.';
+
+  @override
+  String get safetyCareTitle => 'Se sei sensibile';
+
+  @override
+  String get safetyCareBody =>
+      'Le luci lampeggianti possono provocare crisi nelle persone con epilessia fotosensibile, e questi limiti non rendono lo show sicuro per tutti. Se tu o qualcuno vicino a te potrebbe essere sensibile, evita l’effetto Flash, tieni lo schermo lontano dagli occhi o salta questo show.';
+
+  @override
+  String get settingsBetaStateOn =>
+      'Attivo: il telefono invia un rapporto anonimo dopo ogni show.';
+
+  @override
+  String get settingsBetaStateOff =>
+      'Disattivato: il telefono non invia nulla.';
+
+  @override
+  String get settingsBetaNoteShort =>
+      'L’audio non viene mai registrato. I rapporti usano un ID casuale, non il tuo nome.';
+
+  @override
+  String get settingsTorch => 'Consenti la torcia';
 }

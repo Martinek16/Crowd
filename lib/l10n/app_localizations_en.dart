@@ -578,9 +578,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsMusicBrightness => 'Brightness follows the music';
 
   @override
-  String get settingsTorch => 'Allow flashlight';
-
-  @override
   String get feedbackErrorNetwork =>
       'Could not send — check your connection and try again.';
 
@@ -762,12 +759,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actionOpenSettings => 'Open Settings';
 
   @override
-  String get settingsFlashDisabled => 'Flashlight is turned off in Settings';
-
-  @override
-  String get settingsFlashEnable => 'Turn on';
-
-  @override
   String get settingsFlashNoHardware => 'No flashlight on this device';
 
   @override
@@ -900,4 +891,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Party $code';
   }
+
+  @override
+  String get settingsSafety => 'Flashing lights and safety';
+
+  @override
+  String get safetyLimitTitle => 'How Crowd limits flashing';
+
+  @override
+  String get safetyLimitBody =>
+      'Crowd never flashes the screen or the flashlight more than 3 times a second, the limit in the WCAG 2.2 accessibility guidelines. Saturated red flashes stay inside the same limit. This cannot be turned off.';
+
+  @override
+  String get safetyCareTitle => 'If you are sensitive';
+
+  @override
+  String get safetyCareBody =>
+      'Flashing lights can trigger seizures in people with photosensitive epilepsy, and these limits do not make a show safe for everyone. If you or someone near you may be sensitive, skip the Flash effect, keep the screen away from your eyes, or sit this show out.';
+
+  @override
+  String get settingsBetaStateOn =>
+      'On: your phone sends an anonymous report after each show.';
+
+  @override
+  String get settingsBetaStateOff => 'Off: nothing is sent from your phone.';
+
+  @override
+  String get settingsBetaNoteShort =>
+      'Sound is never recorded. Reports use a random ID, not your name.';
+
+  @override
+  String get settingsTorch => 'Allow flashlight';
 }

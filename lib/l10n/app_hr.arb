@@ -188,7 +188,6 @@
   "aboutEmail": "E-mail",
   "aboutEmailCopied": "Adresa e-pošte kopirana",
   "settingsMusicBrightness": "Svjetlina prati glazbu",
-  "settingsTorch": "Dopusti svjetiljku",
   "feedbackErrorNetwork": "Slanje nije uspjelo — provjeri vezu i pokušaj ponovno.",
   "feedbackErrorDetail": "Dodaj malo više detalja.",
   "betaPointFix": "Izvještaji o rušenju ubrzaju popravke",
@@ -252,8 +251,6 @@
   "permissionNearbyTitle": "Potrebni uređaji u blizini",
   "permissionNearbyBody": "Crowd koristi uređaje u blizini i Bluetooth za pronalaženje i sinkronizaciju s mobitelima oko tebe. Omogući to u Postavkama.",
   "actionOpenSettings": "Otvori postavke",
-  "settingsFlashDisabled": "Svjetiljka je isključena u postavkama",
-  "settingsFlashEnable": "Uključi",
   "settingsFlashNoHardware": "Ovaj uređaj nema svjetiljku",
   "errorSurfaceTitle": "Nešto je stalo",
   "errorSurfaceBody": "Vrati se natrag ili ponovno otvori Crowd za nastavak.",
@@ -290,5 +287,14 @@
   "homeNearbyRejoinMeta": "Tap to rejoin",
   "homeNearbyManyCount": "{count} shows nearby",
   "shareLink": "Share link",
-  "defaultEventName": "Žurka {code}"
+  "defaultEventName": "Žurka {code}",
+  "settingsSafety": "Treperava svjetla i sigurnost",
+  "safetyLimitTitle": "Kako Crowd ograničava treperenje",
+  "safetyLimitBody": "Crowd nikada ne treperi zaslonom ili svjetiljkom više od 3 puta u sekundi, što je granica iz smjernica pristupačnosti WCAG 2.2. Zasićeni crveni bljeskovi ostaju unutar iste granice. Ovo se ne može isključiti.",
+  "safetyCareTitle": "Ako si osjetljiv",
+  "safetyCareBody": "Treperava svjetla mogu kod ljudi s fotosenzitivnom epilepsijom izazvati napadaj, a ova ograničenja ne čine show sigurnim za sve. Ako ti ili netko blizu tebe može biti osjetljiv, izbjegni efekt Flash, drži zaslon dalje od očiju ili preskoči ovaj show.",
+  "settingsBetaStateOn": "Uključeno: telefon nakon svakog showa šalje anonimno izvješće.",
+  "settingsBetaStateOff": "Isključeno: telefon ne šalje ništa.",
+  "settingsBetaNoteShort": "Zvuk se nikada ne snima. Izvješća imaju nasumičnu oznaku, ne tvoje ime.",
+  "settingsTorch": "Dopusti svjetiljku"
 }

@@ -482,9 +482,11 @@ class QrTile extends StatelessWidget {
   );
 }
 
-/// The "help improve" card, the only card in Settings: what is shared and why,
-/// a smaller note on privacy, and one button. Only the button is a target:
-/// consent is not given by brushing against a paragraph.
+/// The "help improve" card, the one card in Settings: in the palette's main
+/// colour like Home's Start button, so it carries the page. What is shared in
+/// one line, what the switch does now ([status]), a short privacy note and one
+/// button. Only the button is a target: consent is not given by brushing
+/// against a paragraph.
 class BetaTile extends StatelessWidget {
   const BetaTile({
     super.key,
@@ -496,6 +498,7 @@ class BetaTile extends StatelessWidget {
     required this.disableLabel,
     required this.value,
     required this.onChanged,
+    this.status,
   });
 
   final HomePalette palette;
@@ -507,53 +510,64 @@ class BetaTile extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
 
+  /// One line on what is happening now, for the current [value].
+  final String? status;
+
   @override
   Widget build(BuildContext context) {
-    final t = CrowdTokens.of(context);
-    const ink = HomePalette.ink;
+    // The palette's own text colour for its main colour, so the copy stays
+    // readable on a light accent too.
+    final ink = palette.onStart;
     return MatteGlassSurface(
-      topColor: t.surface,
-      bottomColor: t.surface,
+      topColor: palette.start,
+      bottomColor: palette.start,
       radius: homeRadius(double.infinity),
       specularAlpha: 0,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           WordSafeText(
             title,
             style: CrowdTokens.tileTitle.copyWith(
-              fontSize: 17,
-              height: 22 / 17,
-              letterSpacing: -0.3,
+              fontSize: 22,
+              height: 28 / 22,
+              fontWeight: FontWeight.w500,
+              letterSpacing: -0.4,
               color: ink,
             ),
           ),
-          const SizedBox(height: CrowdTokens.s4),
+          const SizedBox(height: CrowdTokens.s8),
           Text(
             body,
             style: CrowdTokens.body.copyWith(
-              fontSize: 13.5,
-              height: 19 / 13.5,
+              fontSize: 14,
+              height: 20 / 14,
               color: ink,
             ),
           ),
-          const SizedBox(height: CrowdTokens.s8),
-          for (final point in note
-              .split(RegExp(r'(?<=[.!?])\s+'))
-              .where((s) => s.trim().isNotEmpty))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 3),
-              child: Text(
-                '• ${point.trim()}',
-                style: CrowdTokens.tileMeta.copyWith(
-                  fontSize: 12,
-                  height: 16 / 12,
-                  color: ink.withValues(alpha: 0.78),
-                ),
+          if (status != null) ...[
+            const SizedBox(height: CrowdTokens.s12),
+            Text(
+              status!,
+              style: CrowdTokens.body.copyWith(
+                fontSize: 14,
+                height: 20 / 14,
+                fontWeight: FontWeight.w600,
+                color: ink,
               ),
             ),
-          const SizedBox(height: CrowdTokens.s8),
+          ],
+          const SizedBox(height: CrowdTokens.s4),
+          Text(
+            note,
+            style: CrowdTokens.tileMeta.copyWith(
+              fontSize: 12,
+              height: 16 / 12,
+              color: ink.withValues(alpha: 0.78),
+            ),
+          ),
+          const SizedBox(height: CrowdTokens.s12),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: _button(context, value ? disableLabel : enableLabel),
@@ -565,7 +579,6 @@ class BetaTile extends StatelessWidget {
 
   /// Filled while it invites, an outline once there is nothing left to ask.
   Widget _button(BuildContext context, String label) {
-    final t = CrowdTokens.of(context);
     return Semantics(
       button: true,
       child: CrowdPressable(
@@ -585,9 +598,9 @@ class BetaTile extends StatelessWidget {
                 vertical: CrowdTokens.s8,
               ),
               decoration: BoxDecoration(
-                color: value ? null : HomePalette.ink,
+                color: value ? null : palette.onStart,
                 border: Border.all(
-                  color: HomePalette.ink.withValues(alpha: value ? 0.45 : 1.0),
+                  color: palette.onStart.withValues(alpha: value ? 0.6 : 1.0),
                   width: 1.5,
                 ),
                 borderRadius: BorderRadius.circular(12),
@@ -598,7 +611,7 @@ class BetaTile extends StatelessWidget {
                 style: CrowdTokens.body.copyWith(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: value ? HomePalette.ink : t.surface,
+                  color: value ? palette.onStart : palette.start,
                 ),
               ),
             ),

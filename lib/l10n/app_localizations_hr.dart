@@ -579,9 +579,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsMusicBrightness => 'Svjetlina prati glazbu';
 
   @override
-  String get settingsTorch => 'Dopusti svjetiljku';
-
-  @override
   String get feedbackErrorNetwork =>
       'Slanje nije uspjelo — provjeri vezu i pokušaj ponovno.';
 
@@ -764,12 +761,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get actionOpenSettings => 'Otvori postavke';
 
   @override
-  String get settingsFlashDisabled => 'Svjetiljka je isključena u postavkama';
-
-  @override
-  String get settingsFlashEnable => 'Uključi';
-
-  @override
   String get settingsFlashNoHardware => 'Ovaj uređaj nema svjetiljku';
 
   @override
@@ -903,4 +894,35 @@ class AppLocalizationsHr extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Žurka $code';
   }
+
+  @override
+  String get settingsSafety => 'Treperava svjetla i sigurnost';
+
+  @override
+  String get safetyLimitTitle => 'Kako Crowd ograničava treperenje';
+
+  @override
+  String get safetyLimitBody =>
+      'Crowd nikada ne treperi zaslonom ili svjetiljkom više od 3 puta u sekundi, što je granica iz smjernica pristupačnosti WCAG 2.2. Zasićeni crveni bljeskovi ostaju unutar iste granice. Ovo se ne može isključiti.';
+
+  @override
+  String get safetyCareTitle => 'Ako si osjetljiv';
+
+  @override
+  String get safetyCareBody =>
+      'Treperava svjetla mogu kod ljudi s fotosenzitivnom epilepsijom izazvati napadaj, a ova ograničenja ne čine show sigurnim za sve. Ako ti ili netko blizu tebe može biti osjetljiv, izbjegni efekt Flash, drži zaslon dalje od očiju ili preskoči ovaj show.';
+
+  @override
+  String get settingsBetaStateOn =>
+      'Uključeno: telefon nakon svakog showa šalje anonimno izvješće.';
+
+  @override
+  String get settingsBetaStateOff => 'Isključeno: telefon ne šalje ništa.';
+
+  @override
+  String get settingsBetaNoteShort =>
+      'Zvuk se nikada ne snima. Izvješća imaju nasumičnu oznaku, ne tvoje ime.';
+
+  @override
+  String get settingsTorch => 'Dopusti svjetiljku';
 }

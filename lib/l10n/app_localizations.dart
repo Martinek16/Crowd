@@ -1186,12 +1186,6 @@ abstract class AppLocalizations {
   /// **'Brightness follows the music'**
   String get settingsMusicBrightness;
 
-  /// No description provided for @settingsTorch.
-  ///
-  /// In en, this message translates to:
-  /// **'Allow flashlight'**
-  String get settingsTorch;
-
   /// No description provided for @feedbackErrorNetwork.
   ///
   /// In en, this message translates to:
@@ -1498,18 +1492,6 @@ abstract class AppLocalizations {
   /// **'Open Settings'**
   String get actionOpenSettings;
 
-  /// Inline Setup notice shown when Flash effect is selected while flashlight permission toggle in Settings is off
-  ///
-  /// In en, this message translates to:
-  /// **'Flashlight is turned off in Settings'**
-  String get settingsFlashDisabled;
-
-  /// Inline Setup action button to enable flashlight in Settings
-  ///
-  /// In en, this message translates to:
-  /// **'Turn on'**
-  String get settingsFlashEnable;
-
   /// Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware
   ///
   /// In en, this message translates to:
@@ -1731,6 +1713,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Party {code}'**
   String defaultEventName(String code);
+
+  /// No description provided for @settingsSafety.
+  ///
+  /// In en, this message translates to:
+  /// **'Flashing lights and safety'**
+  String get settingsSafety;
+
+  /// No description provided for @safetyLimitTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'How Crowd limits flashing'**
+  String get safetyLimitTitle;
+
+  /// No description provided for @safetyLimitBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Crowd never flashes the screen or the flashlight more than 3 times a second, the limit in the WCAG 2.2 accessibility guidelines. Saturated red flashes stay inside the same limit. This cannot be turned off.'**
+  String get safetyLimitBody;
+
+  /// No description provided for @safetyCareTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'If you are sensitive'**
+  String get safetyCareTitle;
+
+  /// No description provided for @safetyCareBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Flashing lights can trigger seizures in people with photosensitive epilepsy, and these limits do not make a show safe for everyone. If you or someone near you may be sensitive, skip the Flash effect, keep the screen away from your eyes, or sit this show out.'**
+  String get safetyCareBody;
+
+  /// No description provided for @settingsBetaStateOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On: your phone sends an anonymous report after each show.'**
+  String get settingsBetaStateOn;
+
+  /// No description provided for @settingsBetaStateOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off: nothing is sent from your phone.'**
+  String get settingsBetaStateOff;
+
+  /// No description provided for @settingsBetaNoteShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Sound is never recorded. Reports use a random ID, not your name.'**
+  String get settingsBetaNoteShort;
+
+  /// No description provided for @settingsTorch.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow flashlight'**
+  String get settingsTorch;
 }
 
 class _AppLocalizationsDelegate

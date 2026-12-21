@@ -188,7 +188,6 @@
   "aboutEmail": "E-mail",
   "aboutEmailCopied": "Correo copiado",
   "settingsMusicBrightness": "El brillo sigue la música",
-  "settingsTorch": "Permitir linterna",
   "feedbackErrorNetwork": "No se pudo enviar — revisa la conexión e inténtalo otra vez.",
   "feedbackErrorDetail": "Añade un poco más de detalle.",
   "betaPointFix": "Informes de fallos: arreglos más rápidos",
@@ -252,8 +251,6 @@
   "settingsEditShow": "Editar show",
   "settingsShowIcon": "Icono",
   "settingsShowIconHint": "Toca el icono para elegir otro",
-  "settingsFlashDisabled": "La linterna está desactivada en Ajustes",
-  "settingsFlashEnable": "Activar",
   "settingsFlashNoHardware": "Este dispositivo no tiene linterna",
   "errorSurfaceTitle": "Algo se ha detenido",
   "errorSurfaceBody": "Vuelve atrás o vuelve a abrir Crowd para continuar.",
@@ -290,5 +287,14 @@
   "homeNearbyRejoinMeta": "Tap to rejoin",
   "homeNearbyManyCount": "{count} shows nearby",
   "shareLink": "Share link",
-  "defaultEventName": "Fiesta {code}"
+  "defaultEventName": "Fiesta {code}",
+  "settingsSafety": "Luces intermitentes y seguridad",
+  "safetyLimitTitle": "Cómo limita Crowd los destellos",
+  "safetyLimitBody": "Crowd nunca hace parpadear la pantalla ni la linterna más de 3 veces por segundo, el límite de las pautas de accesibilidad WCAG 2.2. Los destellos rojos saturados respetan el mismo límite. No se puede desactivar.",
+  "safetyCareTitle": "Si eres sensible",
+  "safetyCareBody": "Las luces intermitentes pueden provocar convulsiones en personas con epilepsia fotosensible, y estos límites no hacen que un show sea seguro para todos. Si tú o alguien cerca puede ser sensible, evita el efecto Flash, mantén la pantalla lejos de los ojos o no participes en este show.",
+  "settingsBetaStateOn": "Activado: tu teléfono envía un informe anónimo tras cada show.",
+  "settingsBetaStateOff": "Desactivado: tu teléfono no envía nada.",
+  "settingsBetaNoteShort": "El sonido nunca se graba. Los informes usan un ID aleatorio, no tu nombre.",
+  "settingsTorch": "Permitir linterna"
 }

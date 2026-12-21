@@ -587,9 +587,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get settingsMusicBrightness => 'La luminosité suit la musique';
 
   @override
-  String get settingsTorch => 'Autoriser la lampe torche';
-
-  @override
   String get feedbackErrorNetwork =>
       'Envoi impossible — vérifie ta connexion et réessaie.';
 
@@ -776,13 +773,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get actionOpenSettings => 'Ouvrir les réglages';
 
   @override
-  String get settingsFlashDisabled =>
-      'La lampe torche est désactivée dans les réglages';
-
-  @override
-  String get settingsFlashEnable => 'Activer';
-
-  @override
   String get settingsFlashNoHardware => 'Aucun flash sur cet appareil';
 
   @override
@@ -916,4 +906,36 @@ class AppLocalizationsFr extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Soirée $code';
   }
+
+  @override
+  String get settingsSafety => 'Lumières clignotantes et sécurité';
+
+  @override
+  String get safetyLimitTitle => 'Comment Crowd limite les flashs';
+
+  @override
+  String get safetyLimitBody =>
+      'Crowd ne fait jamais clignoter l’écran ni la lampe torche plus de 3 fois par seconde, la limite des règles d’accessibilité WCAG 2.2. Les flashs rouges saturés restent dans la même limite. Cela ne peut pas être désactivé.';
+
+  @override
+  String get safetyCareTitle => 'Si vous êtes sensible';
+
+  @override
+  String get safetyCareBody =>
+      'Les lumières clignotantes peuvent provoquer des crises chez les personnes atteintes d’épilepsie photosensible, et ces limites ne rendent pas un show sûr pour tout le monde. Si vous ou quelqu’un près de vous peut être sensible, évitez l’effet Flash, gardez l’écran loin des yeux ou passez ce show.';
+
+  @override
+  String get settingsBetaStateOn =>
+      'Activé : votre téléphone envoie un rapport anonyme après chaque show.';
+
+  @override
+  String get settingsBetaStateOff =>
+      'Désactivé : votre téléphone n’envoie rien.';
+
+  @override
+  String get settingsBetaNoteShort =>
+      'Le son n’est jamais enregistré. Les rapports utilisent un ID aléatoire, pas votre nom.';
+
+  @override
+  String get settingsTorch => 'Autoriser la lampe torche';
 }

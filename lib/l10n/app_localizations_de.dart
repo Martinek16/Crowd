@@ -588,9 +588,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get settingsMusicBrightness => 'Helligkeit folgt der Musik';
 
   @override
-  String get settingsTorch => 'Taschenlampe erlauben';
-
-  @override
   String get feedbackErrorNetwork =>
       'Senden fehlgeschlagen — Verbindung prüfen und erneut versuchen.';
 
@@ -776,13 +773,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get actionOpenSettings => 'Einstellungen öffnen';
 
   @override
-  String get settingsFlashDisabled =>
-      'Taschenlampe ist in den Einstellungen deaktiviert';
-
-  @override
-  String get settingsFlashEnable => 'Einschalten';
-
-  @override
   String get settingsFlashNoHardware => 'Dieses Gerät hat keine Taschenlampe';
 
   @override
@@ -916,4 +906,35 @@ class AppLocalizationsDe extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Party $code';
   }
+
+  @override
+  String get settingsSafety => 'Blinklichter und Sicherheit';
+
+  @override
+  String get safetyLimitTitle => 'Wie Crowd das Blinken begrenzt';
+
+  @override
+  String get safetyLimitBody =>
+      'Crowd lässt Display und Taschenlampe nie öfter als 3-mal pro Sekunde blinken – die Grenze der WCAG-2.2-Richtlinien. Gesättigte rote Blitze bleiben innerhalb derselben Grenze. Das lässt sich nicht abschalten.';
+
+  @override
+  String get safetyCareTitle => 'Wenn du empfindlich bist';
+
+  @override
+  String get safetyCareBody =>
+      'Blinkende Lichter können bei Menschen mit photosensibler Epilepsie Anfälle auslösen, und diese Grenzen machen eine Show nicht für alle sicher. Wenn du oder jemand in deiner Nähe empfindlich sein könnte, verzichte auf den Flash-Effekt, halte den Bildschirm von den Augen fern oder lass diese Show aus.';
+
+  @override
+  String get settingsBetaStateOn =>
+      'An: Dein Handy sendet nach jeder Show einen anonymen Bericht.';
+
+  @override
+  String get settingsBetaStateOff => 'Aus: Dein Handy sendet nichts.';
+
+  @override
+  String get settingsBetaNoteShort =>
+      'Ton wird nie aufgezeichnet. Berichte nutzen eine zufällige ID, nicht deinen Namen.';
+
+  @override
+  String get settingsTorch => 'Taschenlampe erlauben';
 }

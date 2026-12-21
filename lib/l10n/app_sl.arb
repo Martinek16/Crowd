@@ -189,7 +189,6 @@
   "aboutEmail": "E-pošta",
   "aboutEmailCopied": "E-poštni naslov kopiran",
   "settingsMusicBrightness": "Svetlost sledi glasbi",
-  "settingsTorch": "Dovoli svetilko",
   "feedbackErrorNetwork": "Pošiljanje ni uspelo — preveri povezavo in poskusi znova.",
   "feedbackErrorDetail": "Dodaj še malo podrobnosti.",
   "betaPointFix": "Poročila o sesutjih pohitrijo popravke",
@@ -252,8 +251,6 @@
   "permissionNearbyTitle": "Potrebne bližnje naprave",
   "permissionNearbyBody": "Crowd uporablja bližnje naprave in Bluetooth za iskanje ter sinhronizacijo s telefoni v bližini. Omogoči to v Nastavitvah.",
   "actionOpenSettings": "Odpri nastavitve",
-  "settingsFlashDisabled": "Svetilka je izklopljena v nastavitvah",
-  "settingsFlashEnable": "Vklopi",
   "settingsFlashNoHardware": "Ta naprava nima svetilke",
   "errorSurfaceTitle": "Nekaj se je ustavilo",
   "errorSurfaceBody": "Vrni se nazaj ali znova odpri Crowd.",
@@ -290,5 +287,14 @@
   "homeNearbyRejoinMeta": "Tapni za vrnitev",
   "homeNearbyManyCount": "{count} šovi v bližini",
   "shareLink": "Deli povezavo",
-  "defaultEventName": "Zabava {code}"
+  "defaultEventName": "Zabava {code}",
+  "settingsSafety": "Utripajoče luči in varnost",
+  "safetyLimitTitle": "Kako Crowd omejuje utripanje",
+  "safetyLimitBody": "Crowd nikoli ne utripa z zaslonom ali svetilko več kot 3-krat na sekundo, kar je meja iz smernic dostopnosti WCAG 2.2. Nasičeni rdeči utripi so znotraj iste meje. Tega ni mogoče izklopiti.",
+  "safetyCareTitle": "Če si občutljiv",
+  "safetyCareBody": "Utripajoče luči lahko pri ljudeh s fotosenzitivno epilepsijo sprožijo napad, te omejitve pa ne naredijo šova varnega za vse. Če si ti ali kdo blizu tebe morda občutljiv, ne uporabi učinka Flash, drži zaslon stran od oči ali šova ne spremljaj.",
+  "settingsBetaStateOn": "Vklopljeno: telefon po vsakem šovu pošlje anonimno poročilo.",
+  "settingsBetaStateOff": "Izklopljeno: telefon ne pošlje ničesar.",
+  "settingsBetaNoteShort": "Zvoka nikoli ne snemamo. Poročila imajo naključno oznako, ne tvojega imena.",
+  "settingsTorch": "Dovoli svetilko"
 }

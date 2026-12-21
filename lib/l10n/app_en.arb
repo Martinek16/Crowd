@@ -246,7 +246,6 @@
   },
   "aboutEmailCopied": "Email address copied",
   "settingsMusicBrightness": "Brightness follows the music",
-  "settingsTorch": "Allow flashlight",
   "@aboutTagline": {
     "description": "One line under the app name on the About page: what Crowd does."
   },
@@ -339,14 +338,6 @@
   "permissionNearbyTitle": "Nearby devices needed",
   "permissionNearbyBody": "Crowd uses Nearby devices and Bluetooth to find and sync with phones around you. Enable it in Settings.",
   "actionOpenSettings": "Open Settings",
-  "settingsFlashDisabled": "Flashlight is turned off in Settings",
-  "@settingsFlashDisabled": {
-    "description": "Inline Setup notice shown when Flash effect is selected while flashlight permission toggle in Settings is off"
-  },
-  "settingsFlashEnable": "Turn on",
-  "@settingsFlashEnable": {
-    "description": "Inline Setup action button to enable flashlight in Settings"
-  },
   "settingsFlashNoHardware": "No flashlight on this device",
   "@settingsFlashNoHardware": {
     "description": "Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware"
@@ -464,5 +455,14 @@
         "type": "String"
       }
     }
-  }
+  },
+  "settingsSafety": "Flashing lights and safety",
+  "safetyLimitTitle": "How Crowd limits flashing",
+  "safetyLimitBody": "Crowd never flashes the screen or the flashlight more than 3 times a second, the limit in the WCAG 2.2 accessibility guidelines. Saturated red flashes stay inside the same limit. This cannot be turned off.",
+  "safetyCareTitle": "If you are sensitive",
+  "safetyCareBody": "Flashing lights can trigger seizures in people with photosensitive epilepsy, and these limits do not make a show safe for everyone. If you or someone near you may be sensitive, skip the Flash effect, keep the screen away from your eyes, or sit this show out.",
+  "settingsBetaStateOn": "On: your phone sends an anonymous report after each show.",
+  "settingsBetaStateOff": "Off: nothing is sent from your phone.",
+  "settingsBetaNoteShort": "Sound is never recorded. Reports use a random ID, not your name.",
+  "settingsTorch": "Allow flashlight"
 }

@@ -442,7 +442,9 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('Brightness follows the music'), findsOneWidget);
-          expect(find.text('Allow flashlight'), findsOneWidget);
+          expect(find.text('Allow flashlight'), findsNothing);
+          expect(find.text('Flashing lights and safety'), findsOneWidget);
+          expect(find.text('Delete my data'), findsOneWidget);
           expect(find.text('Language'), findsOneWidget);
           expect(find.text('Dark mode'), findsNothing);
           expect(find.text('About'), findsOneWidget);
@@ -454,7 +456,7 @@ void main() {
       );
     }
 
-    testWidgets('a switch row is kept; tapping again undoes it', (
+    testWidgets('the brightness switch is kept; tapping again undoes it', (
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
@@ -471,15 +473,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final torch = find.text('Allow flashlight');
+      final row = find.text('Brightness follows the music');
       bool value() => ProviderScope.containerOf(
-        tester.element(torch),
-      ).read(torchAllowedProvider);
+        tester.element(row),
+      ).read(musicBrightnessProvider);
       // One node, one name, and it says it is a switch.
       expect(
-        tester.getSemantics(torch),
+        tester.getSemantics(row),
         isSemantics(
-          label: 'Allow flashlight',
+          label: 'Brightness follows the music',
           isButton: true,
           hasToggledState: true,
           isToggled: value(),
@@ -487,10 +489,10 @@ void main() {
       );
       final before = value();
       for (final expected in [!before, before]) {
-        await tester.tap(torch);
+        await tester.tap(row);
         await tester.pumpAndSettle();
         expect(value(), expected);
-        expect(prefs.getBool(torchAllowedKey), expected);
+        expect(prefs.getBool(musicBrightnessKey), expected);
       }
     });
 

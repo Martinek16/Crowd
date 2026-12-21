@@ -20,7 +20,6 @@ import '../../../core/device_param_store.dart';
 import '../../../core/dsp_params.dart';
 import '../../../core/logger.dart';
 import '../../../core/permissions_service.dart';
-import '../../startup/startup_screen.dart' show CrowdMarkPainter;
 import 'feedback_sheet.dart';
 import 'settings_page.dart';
 
@@ -32,7 +31,7 @@ export 'settings_page.dart';
 /// straight on the thing that was tapped. What used to be two separate audio
 /// pages — the learner and the speaker-timing measurement — is one page now: the
 /// user has no way to know which of the two a symptom belongs to.
-enum HomePage { feedback, audio, settings, about, licences }
+enum HomePage { feedback, audio, settings, about, licences, safety }
 
 /// Opens [page] on the app's one route, growing out of the card in [from].
 Future<void> openHomePage(
@@ -48,6 +47,7 @@ Future<void> openHomePage(
       HomePage.settings => const SettingsPage(),
       HomePage.about => const AboutPage(),
       HomePage.licences => const LicencesPage(),
+      HomePage.safety => const SafetyPage(),
     }, from: from),
   );
 }
@@ -659,8 +659,9 @@ class _SettingRow extends StatelessWidget {
   }
 }
 
-/// About: the app's name, version and one line on what it does, then its
-/// legal pages, the open-source licences and how to reach us.
+/// About: the app's name and one line on what it does, then its legal pages,
+/// the open-source licences and how to reach us. The version sits pinned at
+/// the foot of the page.
 ///
 /// Privacy and terms live on the website, not in the app: the stores want a
 /// public URL anyway, and the text can change without a release.
@@ -690,39 +691,42 @@ class AboutPage extends StatelessWidget {
     void web(String path) =>
         unawaited(openWebPage(Uri.parse('https://crowdapp.live/$path')));
 
+    // The wordmark exactly as on Home, centred.
+    final wordmark = CrowdTokens.wordmark.copyWith(
+      fontWeight: FontWeight.w800,
+      letterSpacing: -2.5,
+    );
+
     return CrowdSubpage(
       title: l10n.settingsAbout,
+      bottomActions: Center(
+        child: Text(
+          '${AppInfo.versionLabel} (${AppInfo.buildNumber})',
+          style: CrowdTokens.tileMeta.copyWith(color: t.textMuted),
+        ),
+      ),
+      bottomActionGap: CrowdTokens.s24,
       children: [
         Center(
           child: Column(
             children: [
-              const CustomPaint(
-                size: Size(56, 56 * CrowdMarkPainter.aspect),
-                painter: CrowdMarkPainter(),
-              ),
-              const SizedBox(height: CrowdTokens.s12),
-              Text.rich(
-                TextSpan(
-                  style: CrowdTokens.wordmark.copyWith(
-                    color: t.text,
-                    fontSize: 32,
-                    height: 36 / 32,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text.rich(
+                  TextSpan(
+                    style: wordmark.copyWith(color: t.text),
+                    children: [
+                      const TextSpan(text: 'Crowd'),
+                      TextSpan(
+                        text: '.',
+                        style: wordmark.copyWith(color: t.accentStart),
+                      ),
+                    ],
                   ),
-                  children: [
-                    const TextSpan(text: 'Crowd'),
-                    TextSpan(
-                      text: '.',
-                      style: TextStyle(color: t.accentStart),
-                    ),
-                  ],
+                  maxLines: 1,
                 ),
               ),
-              const SizedBox(height: CrowdTokens.s4),
-              Text(
-                '${AppInfo.versionLabel} (${AppInfo.buildNumber})',
-                style: CrowdTokens.tileMeta.copyWith(color: t.textMuted),
-              ),
-              const SizedBox(height: CrowdTokens.s16),
+              const SizedBox(height: CrowdTokens.s12),
               Text(
                 l10n.aboutTagline,
                 textAlign: TextAlign.center,
@@ -735,11 +739,15 @@ class AboutPage extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: CrowdTokens.s24),
+        const SizedBox(height: 48.0),
         SubpageGroup(
           children: [
             _SettingRow(label: l10n.aboutPrivacy, onTap: () => web('privacy')),
             _SettingRow(label: l10n.settingsTerms, onTap: () => web('terms')),
+            _SettingRow(
+              label: l10n.settingsSafety,
+              onTap: () => openHomePage(context, HomePage.safety),
+            ),
             _SettingRow(
               label: l10n.aboutLicences,
               onTap: () => openHomePage(context, HomePage.licences),
@@ -751,6 +759,34 @@ class AboutPage extends StatelessWidget {
             ),
           ],
         ),
+      ],
+    );
+  }
+}
+
+/// Flashing lights and safety: how Crowd limits flashing, and what a sensitive
+/// person should do. Plain text for now; the official wording and any further
+/// pages come in a later pass.
+class SafetyPage extends StatelessWidget {
+  const SafetyPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final t = CrowdTokens.of(context);
+    final body = CrowdTokens.body.copyWith(
+      fontSize: 14,
+      height: 20 / 14,
+      color: t.text,
+    );
+    return CrowdSubpage(
+      title: l10n.settingsSafety,
+      children: [
+        SubpageSection(l10n.safetyLimitTitle),
+        Text(l10n.safetyLimitBody, style: body),
+        const SizedBox(height: CrowdTokens.s24),
+        SubpageSection(l10n.safetyCareTitle),
+        Text(l10n.safetyCareBody, style: body),
       ],
     );
   }

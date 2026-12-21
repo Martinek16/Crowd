@@ -583,9 +583,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsMusicBrightness => 'Kecerahan mengikuti musik';
 
   @override
-  String get settingsTorch => 'Izinkan senter';
-
-  @override
   String get feedbackErrorNetwork =>
       'Gagal mengirim — periksa koneksi lalu coba lagi.';
 
@@ -769,12 +766,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get actionOpenSettings => 'Buka Pengaturan';
 
   @override
-  String get settingsFlashDisabled => 'Senter dimatikan di Pengaturan';
-
-  @override
-  String get settingsFlashEnable => 'Aktifkan';
-
-  @override
   String get settingsFlashNoHardware => 'Perangkat ini tidak memiliki senter';
 
   @override
@@ -908,4 +899,36 @@ class AppLocalizationsId extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Pesta $code';
   }
+
+  @override
+  String get settingsSafety => 'Lampu berkedip dan keamanan';
+
+  @override
+  String get safetyLimitTitle => 'Cara Crowd membatasi kedipan';
+
+  @override
+  String get safetyLimitBody =>
+      'Crowd tidak pernah mengedipkan layar atau senter lebih dari 3 kali per detik, batas dalam pedoman aksesibilitas WCAG 2.2. Kilatan merah jenuh tetap dalam batas yang sama. Ini tidak bisa dimatikan.';
+
+  @override
+  String get safetyCareTitle => 'Jika kamu sensitif';
+
+  @override
+  String get safetyCareBody =>
+      'Lampu berkedip dapat memicu kejang pada penderita epilepsi fotosensitif, dan batas ini tidak membuat pertunjukan aman untuk semua orang. Jika kamu atau orang di dekatmu mungkin sensitif, hindari efek Flash, jauhkan layar dari mata, atau lewati pertunjukan ini.';
+
+  @override
+  String get settingsBetaStateOn =>
+      'Aktif: ponselmu mengirim laporan anonim setelah setiap pertunjukan.';
+
+  @override
+  String get settingsBetaStateOff =>
+      'Nonaktif: ponselmu tidak mengirim apa pun.';
+
+  @override
+  String get settingsBetaNoteShort =>
+      'Suara tidak pernah direkam. Laporan memakai ID acak, bukan namamu.';
+
+  @override
+  String get settingsTorch => 'Izinkan senter';
 }

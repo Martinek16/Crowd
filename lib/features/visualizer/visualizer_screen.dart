@@ -4282,16 +4282,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
     }
 
-    // Toggle physical torch when in Flash mode — unless Settings or ThermalGuard L2+ forbids it.
+    // Toggle physical torch when in Flash mode — unless ThermalGuard L2+ forbids it.
     if (_currentEffect is FlashEffect) {
       final flash = _currentEffect as FlashEffect;
       final thermal = ThermalGuardLevel.fromThermalState(
         _brandRuntime?.thermalState ?? ThermalState.nominal,
       );
-      final rearTorchPermitted =
-          ref.read(torchAllowedProvider) && thermal.allowRearTorch;
       flash.thermalScreenFallback = !thermal.allowRearTorch;
-      if (!rearTorchPermitted) {
+      if (!thermal.allowRearTorch) {
         TorchService.setTorch(false);
       } else if (flash.unifiedTorchLevel != null) {
         final lvl = flash.unifiedTorchLevel!;
@@ -4321,7 +4319,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   }
 
   void _applyPunchTorchLevel(double level) {
-    if (!ref.read(torchAllowedProvider) || level <= 0.0) {
+    if (level <= 0.0) {
       TorchService.setTorch(false);
       return;
     }

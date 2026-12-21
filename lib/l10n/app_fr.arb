@@ -188,7 +188,6 @@
   "aboutEmail": "E-mail",
   "aboutEmailCopied": "Adresse e-mail copiée",
   "settingsMusicBrightness": "La luminosité suit la musique",
-  "settingsTorch": "Autoriser la lampe torche",
   "feedbackErrorNetwork": "Envoi impossible — vérifie ta connexion et réessaie.",
   "feedbackErrorDetail": "Ajoutez un peu plus de détails.",
   "betaPointFix": "Rapports de plantage, correctifs rapides",
@@ -252,8 +251,6 @@
   "settingsEditShow": "Modifier le show",
   "settingsShowIcon": "Icône",
   "settingsShowIconHint": "Appuie sur l'icône pour en changer",
-  "settingsFlashDisabled": "La lampe torche est désactivée dans les réglages",
-  "settingsFlashEnable": "Activer",
   "settingsFlashNoHardware": "Aucun flash sur cet appareil",
   "errorSurfaceTitle": "Quelque chose s'est arrêté",
   "errorSurfaceBody": "Reviens en arrière ou rouvre Crowd pour continuer.",
@@ -290,5 +287,14 @@
   "homeNearbyRejoinMeta": "Tap to rejoin",
   "homeNearbyManyCount": "{count} shows nearby",
   "shareLink": "Share link",
-  "defaultEventName": "Soirée {code}"
+  "defaultEventName": "Soirée {code}",
+  "settingsSafety": "Lumières clignotantes et sécurité",
+  "safetyLimitTitle": "Comment Crowd limite les flashs",
+  "safetyLimitBody": "Crowd ne fait jamais clignoter l’écran ni la lampe torche plus de 3 fois par seconde, la limite des règles d’accessibilité WCAG 2.2. Les flashs rouges saturés restent dans la même limite. Cela ne peut pas être désactivé.",
+  "safetyCareTitle": "Si vous êtes sensible",
+  "safetyCareBody": "Les lumières clignotantes peuvent provoquer des crises chez les personnes atteintes d’épilepsie photosensible, et ces limites ne rendent pas un show sûr pour tout le monde. Si vous ou quelqu’un près de vous peut être sensible, évitez l’effet Flash, gardez l’écran loin des yeux ou passez ce show.",
+  "settingsBetaStateOn": "Activé : votre téléphone envoie un rapport anonyme après chaque show.",
+  "settingsBetaStateOff": "Désactivé : votre téléphone n’envoie rien.",
+  "settingsBetaNoteShort": "Le son n’est jamais enregistré. Les rapports utilisent un ID aléatoire, pas votre nom.",
+  "settingsTorch": "Autoriser la lampe torche"
 }

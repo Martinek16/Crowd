@@ -64,14 +64,6 @@ final musicBrightnessProvider = StateProvider<bool>(
       ref.watch(sharedPreferencesProvider).getBool(musicBrightnessKey) ?? true,
 );
 
-// Off: the camera flashlight never lights, whatever the effect — including a
-// host that switches its guests to Flash.
-const torchAllowedKey = 'settings_torch_allowed';
-final torchAllowedProvider = StateProvider<bool>(
-  (ref) =>
-      ref.watch(sharedPreferencesProvider).getBool(torchAllowedKey) ?? true,
-);
-
 /// Android-only: automatically enable Do Not Disturb during Stage Mode
 /// (requires ACCESS_NOTIFICATION_POLICY). Default OFF until granted & enabled.
 const androidHideNotificationsKey = 'settings_android_hide_notifications';

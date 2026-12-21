@@ -188,7 +188,6 @@
   "aboutEmail": "E-Mail",
   "aboutEmailCopied": "E-Mail-Adresse kopiert",
   "settingsMusicBrightness": "Helligkeit folgt der Musik",
-  "settingsTorch": "Taschenlampe erlauben",
   "feedbackErrorNetwork": "Senden fehlgeschlagen — Verbindung prüfen und erneut versuchen.",
   "feedbackErrorDetail": "Bitte etwas mehr Details hinzufügen.",
   "betaPointFix": "Absturzberichte beschleunigen Fixes",
@@ -252,8 +251,6 @@
   "settingsEditShow": "Show bearbeiten",
   "settingsShowIcon": "Symbol",
   "settingsShowIconHint": "Tippe auf das Symbol für ein neues",
-  "settingsFlashDisabled": "Taschenlampe ist in den Einstellungen deaktiviert",
-  "settingsFlashEnable": "Einschalten",
   "settingsFlashNoHardware": "Dieses Gerät hat keine Taschenlampe",
   "errorSurfaceTitle": "Etwas hat gestoppt",
   "errorSurfaceBody": "Geh zurück oder öffne Crowd neu, um fortzufahren.",
@@ -290,5 +287,14 @@
   "homeNearbyRejoinMeta": "Tap to rejoin",
   "homeNearbyManyCount": "{count} shows nearby",
   "shareLink": "Share link",
-  "defaultEventName": "Party {code}"
+  "defaultEventName": "Party {code}",
+  "settingsSafety": "Blinklichter und Sicherheit",
+  "safetyLimitTitle": "Wie Crowd das Blinken begrenzt",
+  "safetyLimitBody": "Crowd lässt Display und Taschenlampe nie öfter als 3-mal pro Sekunde blinken – die Grenze der WCAG-2.2-Richtlinien. Gesättigte rote Blitze bleiben innerhalb derselben Grenze. Das lässt sich nicht abschalten.",
+  "safetyCareTitle": "Wenn du empfindlich bist",
+  "safetyCareBody": "Blinkende Lichter können bei Menschen mit photosensibler Epilepsie Anfälle auslösen, und diese Grenzen machen eine Show nicht für alle sicher. Wenn du oder jemand in deiner Nähe empfindlich sein könnte, verzichte auf den Flash-Effekt, halte den Bildschirm von den Augen fern oder lass diese Show aus.",
+  "settingsBetaStateOn": "An: Dein Handy sendet nach jeder Show einen anonymen Bericht.",
+  "settingsBetaStateOff": "Aus: Dein Handy sendet nichts.",
+  "settingsBetaNoteShort": "Ton wird nie aufgezeichnet. Berichte nutzen eine zufällige ID, nicht deinen Namen.",
+  "settingsTorch": "Taschenlampe erlauben"
 }

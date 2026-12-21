@@ -188,7 +188,6 @@
   "aboutEmail": "E-mail",
   "aboutEmailCopied": "Endereço de email copiado",
   "settingsMusicBrightness": "O brilho segue a música",
-  "settingsTorch": "Permitir lanterna",
   "feedbackErrorNetwork": "Não foi possível enviar — verifica a ligação e tenta de novo.",
   "feedbackErrorDetail": "Acrescenta um pouco mais de detalhe.",
   "betaPointFix": "Relatórios de falhas aceleram correções",
@@ -252,8 +251,6 @@
   "settingsEditShow": "Editar show",
   "settingsShowIcon": "Ícone",
   "settingsShowIconHint": "Toca no ícone para mudar",
-  "settingsFlashDisabled": "A lanterna está desativada nas definições",
-  "settingsFlashEnable": "Ativar",
   "settingsFlashNoHardware": "Este dispositivo não tem lanterna",
   "errorSurfaceTitle": "Algo parou",
   "errorSurfaceBody": "Volta atrás ou reabre o Crowd para continuar.",
@@ -290,5 +287,14 @@
   "homeNearbyRejoinMeta": "Tap to rejoin",
   "homeNearbyManyCount": "{count} shows nearby",
   "shareLink": "Share link",
-  "defaultEventName": "Festa {code}"
+  "defaultEventName": "Festa {code}",
+  "settingsSafety": "Luzes intermitentes e segurança",
+  "safetyLimitTitle": "Como o Crowd limita os flashes",
+  "safetyLimitBody": "O Crowd nunca pisca o ecrã ou a lanterna mais de 3 vezes por segundo, o limite das diretrizes de acessibilidade WCAG 2.2. Os flashes vermelhos saturados ficam dentro do mesmo limite. Não pode ser desativado.",
+  "safetyCareTitle": "Se és sensível",
+  "safetyCareBody": "As luzes intermitentes podem provocar crises em pessoas com epilepsia fotossensível, e estes limites não tornam um show seguro para todos. Se tu ou alguém perto de ti puder ser sensível, evita o efeito Flash, mantém o ecrã longe dos olhos ou não participes neste show.",
+  "settingsBetaStateOn": "Ativado: o teu telemóvel envia um relatório anónimo após cada show.",
+  "settingsBetaStateOff": "Desativado: o teu telemóvel não envia nada.",
+  "settingsBetaNoteShort": "O som nunca é gravado. Os relatórios usam um ID aleatório, não o teu nome.",
+  "settingsTorch": "Permitir lanterna"
 }
