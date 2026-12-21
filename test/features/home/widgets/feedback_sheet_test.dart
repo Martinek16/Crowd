@@ -249,6 +249,36 @@ void main() {
       );
     });
 
+    testWidgets('closes itself about a second after a successful send', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _makeTestApp(
+          FeedbackForm(
+            appVersion: '1.0.0',
+            onSend:
+                ({
+                  required message,
+                  String category = 'other',
+                  String? contact,
+                  required appVersion,
+                  sessionId,
+                }) async => true,
+          ),
+        ),
+      );
+      await _openSheet(tester);
+      await tester.enterText(find.byType(TextField).first, 'Works great');
+      await tester.pump();
+      await tester.tap(find.text('Send'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(FeedbackForm), findsOneWidget, reason: 'too early');
+      await tester.pump(const Duration(milliseconds: 1000));
+      await tester.pumpAndSettle();
+      expect(find.byType(FeedbackForm), findsNothing);
+    });
+
     // ── Failure path ───────────────────────────────────────────────────────
 
     testWidgets('shows inline error and keeps the form open on failure', (

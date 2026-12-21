@@ -475,11 +475,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get feedbackSend => 'Senden';
 
   @override
-  String get feedbackHint => 'Was ist passiert? Je mehr Details, desto besser.';
+  String get feedbackHint => 'Beschreibe das Problem oder deine Idee …';
 
   @override
-  String get feedbackContactHint =>
-      'E-Mail (optional, falls du eine Antwort willst)';
+  String get feedbackContactHint => 'E-Mail (optional)';
 
   @override
   String get homeHeadline => 'Ein Beat.\nAlle Lichter.';
@@ -604,8 +603,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get betaPointOff => 'Jederzeit abschaltbar';
 
   @override
-  String get reportIntro =>
-      'Erzähl uns, was passiert ist oder was besser werden soll.';
+  String get reportIntro => 'Fehler gefunden oder eine Idee? Sag es uns.';
 
   @override
   String get reportSentBody => 'Dein Feedback ist unterwegs. Danke!';

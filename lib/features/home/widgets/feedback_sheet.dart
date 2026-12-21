@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../../common/crowd_button.dart';
@@ -49,12 +51,18 @@ class _FeedbackFormState extends State<FeedbackForm> {
   final _contactController = TextEditingController();
   bool _sending = false;
   bool _sent = false;
+  bool _closed = false;
+  Timer? _closeTimer;
+
+  /// How long the "sent" confirmation stays before the page closes itself.
+  static const _confirmationTime = Duration(milliseconds: 1200);
 
   /// Null until a send fails, then the reason to show under the fields.
   String? _errorText;
 
   @override
   void dispose() {
+    _closeTimer?.cancel();
     _messageController.dispose();
     _contactController.dispose();
     super.dispose();
@@ -86,11 +94,14 @@ class _FeedbackFormState extends State<FeedbackForm> {
     // issue-135: optimistic — the thank-you shows at once; a rejected send
     // (not an offline one, which the outbox keeps) brings the form back with
     // the text still in it and the error under it.
+    // The keyboard goes away with the form, so the confirmation has the room.
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _sending = true;
       _sent = true;
       _errorText = null;
     });
+    final shownAt = DateTime.now();
 
     final sendFn = widget.onSend ?? SupabaseService.sendFeedback;
     final success = await sendFn(
@@ -108,9 +119,17 @@ class _FeedbackFormState extends State<FeedbackForm> {
       _sent = success;
       _errorText = success ? null : l10n.feedbackErrorNetwork;
     });
+    if (success) {
+      // Back to Home by itself once the confirmation has been readable for
+      // a moment (counted from when it appeared, not from the server answer).
+      final left = _confirmationTime - DateTime.now().difference(shownAt);
+      _closeTimer = Timer(left.isNegative ? Duration.zero : left, _done);
+    }
   }
 
   void _done() {
+    if (_closed || !mounted) return;
+    _closed = true;
     if (widget.onSent != null) {
       widget.onSent!();
     } else {
