@@ -81,9 +81,9 @@ class _ConfirmSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(title, style: CrowdTokens.tileTitle.copyWith(color: t.text)),
+            Text(title, style: CrowdTokens.pageTitle.copyWith(color: t.text)),
             const SizedBox(height: CrowdTokens.s12),
-            Text(body, style: CrowdTokens.body.copyWith(color: t.textMuted)),
+            Text(body, style: CrowdTokens.intro.copyWith(color: t.textMuted)),
             const SizedBox(height: CrowdTokens.s24),
             // Equal-width buttons (1:1) with matching 52 dp height and r12
             // corners via unified CrowdButton.

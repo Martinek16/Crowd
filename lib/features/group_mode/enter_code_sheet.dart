@@ -6,6 +6,7 @@ import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/show_card.dart';
 import '../home/home_nearby_controller.dart';
+import '../home/widgets/home_pages.dart';
 import 'discovered_room.dart';
 import 'join_code.dart';
 import 'room_search.dart';
@@ -20,7 +21,7 @@ class EnterCodeSheet extends ConsumerStatefulWidget {
   static Future<void> show(
     BuildContext context, {
     required Future<void> Function(String code, DiscoveredRoom? matchedRoom)
-        onJoin,
+    onJoin,
   }) {
     final t = CrowdTokens.of(context);
     return showModalBottomSheet<void>(
@@ -54,10 +55,7 @@ class _EnterCodeSheetState extends ConsumerState<EnterCodeSheet> {
     super.dispose();
   }
 
-  DiscoveredRoom? _exactMatch(
-    String code,
-    List<DiscoveredRoom> rooms,
-  ) {
+  DiscoveredRoom? _exactMatch(String code, List<DiscoveredRoom> rooms) {
     for (final r in rooms) {
       final id = r.roomId.toUpperCase();
       if (id == code || id == 'ROOM_$code') return r;
@@ -217,30 +215,31 @@ class _EnterCodeSheetState extends ConsumerState<EnterCodeSheet> {
               const SizedBox(height: CrowdTokens.s8),
               Text(
                 _errorText!,
-                style: CrowdTokens.body.copyWith(color: t.statusError),
+                style: CrowdTokens.tileMeta.copyWith(color: t.statusError),
               ),
             ],
             if (suggestions.isNotEmpty) ...[
               const SizedBox(height: CrowdTokens.s12),
-              for (final room in suggestions)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
-                  child: ShowCard(
-                    name: room.name,
-                    avatarSeed: room.txtData['avatar'],
-                    phonesLabel: l10n.homeNearbyPhones(
-                      HomeNearbyController.phonesIn(room),
+              SubpageGroup(
+                children: [
+                  for (final room in suggestions)
+                    ShowCard(
+                      name: room.name,
+                      avatarSeed: room.txtData['avatar'],
+                      phonesLabel: l10n.homeNearbyPhones(
+                        HomeNearbyController.phonesIn(room),
+                      ),
+                      onTap: () {
+                        final raw = room.roomId.toUpperCase();
+                        final code = raw.startsWith('ROOM_')
+                            ? raw.substring(5)
+                            : raw;
+                        Navigator.pop(context);
+                        widget.onJoin(code, room);
+                      },
                     ),
-                    onTap: () {
-                      final raw = room.roomId.toUpperCase();
-                      final code = raw.startsWith('ROOM_')
-                          ? raw.substring(5)
-                          : raw;
-                      Navigator.pop(context);
-                      widget.onJoin(code, room);
-                    },
-                  ),
-                ),
+                ],
+              ),
             ],
             const SizedBox(height: CrowdTokens.s16),
             CrowdButton(

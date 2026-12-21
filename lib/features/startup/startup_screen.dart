@@ -28,7 +28,10 @@ abstract final class StartupCoordinator {
     return forceUpdate || tooOld;
   }
 
-  static String updateMessage(BuildContext context, Map<String, dynamic> config) =>
+  static String updateMessage(
+    BuildContext context,
+    Map<String, dynamic> config,
+  ) =>
       config['force_update_message']?.toString() ??
       AppLocalizations.of(context).startupUpdateBody;
 
@@ -72,7 +75,8 @@ abstract final class StartupCoordinator {
     }
   }
 
-  static const String _playMarketUrl = 'market://details?id=com.crowd.lightshow';
+  static const String _playMarketUrl =
+      'market://details?id=com.crowd.lightshow';
   static const String _playWebUrl =
       'https://play.google.com/store/apps/details?id=com.crowd.lightshow';
   static const String _iosFallbackUrl = 'https://crowdapp.live';
@@ -87,7 +91,8 @@ abstract final class StartupCoordinator {
     final launcher = launchStore ?? _defaultLaunchStore;
     if (Platform.isIOS) {
       final raw = config?['store_url_ios']?.toString().trim();
-      final uri = Uri.tryParse(raw != null && raw.isNotEmpty ? raw : _iosFallbackUrl) ??
+      final uri =
+          Uri.tryParse(raw != null && raw.isNotEmpty ? raw : _iosFallbackUrl) ??
           Uri.parse(_iosFallbackUrl);
       try {
         await launcher(uri);
@@ -96,7 +101,8 @@ abstract final class StartupCoordinator {
     }
 
     final customAndroid = config?['store_url_android']?.toString().trim();
-    final primary = Uri.tryParse(
+    final primary =
+        Uri.tryParse(
           customAndroid != null && customAndroid.isNotEmpty
               ? customAndroid
               : _playMarketUrl,
@@ -152,22 +158,19 @@ abstract final class StartupCoordinator {
               children: [
                 Text(
                   l10n.startupUpdateTitle,
-                  style: CrowdTokens.tileTitle.copyWith(color: t.text),
+                  style: CrowdTokens.pageTitle.copyWith(color: t.text),
                 ),
                 const SizedBox(height: CrowdTokens.s12),
                 Text(
                   message,
-                  style: CrowdTokens.body.copyWith(color: t.textMuted),
+                  style: CrowdTokens.intro.copyWith(color: t.textMuted),
                 ),
                 const SizedBox(height: CrowdTokens.s24),
                 CrowdButton(
                   label: l10n.startupUpdateOpenStore,
                   variant: CrowdButtonVariant.primary,
                   onTap: () => unawaited(() async {
-                    await _openStore(
-                      config: config,
-                      launchStore: launchStore,
-                    );
+                    await _openStore(config: config, launchStore: launchStore);
                     if (refreshConfig != null) {
                       final fresh = await refreshConfig();
                       if (!isUpdateRequired(fresh) && ctx.mounted) {

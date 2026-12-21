@@ -304,7 +304,8 @@ void main() {
       expect(find.textContaining('settings tuned'), findsNothing);
       await tester.tap(find.text('Advanced'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('SETTINGS TUNED'), findsOneWidget);
+      // A sentence-case heading, like every section heading.
+      expect(find.textContaining('settings tuned'), findsOneWidget);
       expect(find.text('native_osf_beat_thresh'), findsOneWidget);
     });
 

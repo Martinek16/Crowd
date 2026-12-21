@@ -273,15 +273,16 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
     _loadOrCreateCode();
     _checkSignal();
-    _networkWarningSub = ref.read(groupRepositoryProvider).networkWarnings.listen((
-      warning,
-    ) {
-      if (!mounted) return;
-      if (_networkWarningKey != warning) {
-        setState(() => _networkWarningKey = warning);
-      }
-      unawaited(_checkSignal());
-    });
+    _networkWarningSub = ref
+        .read(groupRepositoryProvider)
+        .networkWarnings
+        .listen((warning) {
+          if (!mounted) return;
+          if (_networkWarningKey != warning) {
+            setState(() => _networkWarningKey = warning);
+          }
+          unawaited(_checkSignal());
+        });
     if (_avatarSeed == null) {
       DeviceAvatar.seed().then((seed) {
         if (mounted) setState(() => _avatarSeed = seed);
@@ -319,8 +320,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           !isIos &&
           await ref.read(wifiAwareChannelProvider).isAvailable();
       // Only an iPhone can lack broadcast; probing costs one datagram.
-      final broadcast = !(isIos && hasWifi) ||
-          await ConnectivityChecker.maySendBroadcast();
+      final broadcast =
+          !(isIos && hasWifi) || await ConnectivityChecker.maySendBroadcast();
       if (!mounted) return;
       final plan = planConnection(
         ConnectionProbe(
@@ -378,9 +379,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     }
     if (!_isStarting) {
       final ctrl = _groupController;
-      unawaited(Future.microtask(() async {
-        if (ctrl.mounted) await ctrl.stop();
-      }));
+      unawaited(
+        Future.microtask(() async {
+          if (ctrl.mounted) await ctrl.stop();
+        }),
+      );
     }
     super.dispose();
   }
@@ -451,11 +454,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// "Half opposite" row is dark-launched: shown only when the cached remote
   /// config carries `grp_invert_enabled` >= 0.5 (issue-104).
   bool get _invertRowEnabled => GroupRepository.parseFlag(
-        cachedRemoteConfigValue(
-          ref.read(sharedPreferencesProvider),
-          'grp_invert_enabled',
-        ),
-      );
+    cachedRemoteConfigValue(
+      ref.read(sharedPreferencesProvider),
+      'grp_invert_enabled',
+    ),
+  );
 
   /// Not on the beacon, so no hosting restart: the next Start builds the
   /// session with it (`_session()`); the pending session is kept in step so a
@@ -608,8 +611,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final torchAllowed = ref.watch(torchAllowedProvider);
     final hasTorch = ref.watch(hasTorchProvider).valueOrNull ?? true;
     final torchUnavailable = !hasTorch || !torchAllowed;
-    final isFlashBlocked =
-        activeStyle == EffectStyle.flash && torchUnavailable;
+    final isFlashBlocked = activeStyle == EffectStyle.flash && torchUnavailable;
 
     final groupState = ref.watch(groupControllerProvider);
     final online =
@@ -625,8 +627,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       children: [
         CrowdSubpage(
           title: l10n.settingsSetup,
-          maxWidth:
-              expanded ? CrowdTokens.maxExpandedWidth : CrowdTokens.maxPageWidth,
+          maxWidth: expanded
+              ? CrowdTokens.maxExpandedWidth
+              : CrowdTokens.maxPageWidth,
           contentGap: CrowdTokens.s4,
           bottomAction: _bottomBar(
             joined: joined,
@@ -693,7 +696,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               ),
               _paletteGrid(settings, activeStyle: activeStyle),
               const SizedBox(height: CrowdTokens.s16),
-              SubpageSection(l10n.settingsEffectStyle, rule: false, dense: true),
+              SubpageSection(
+                l10n.settingsEffectStyle,
+                rule: false,
+                dense: true,
+              ),
               _effectRow(
                 settings,
                 activeStyle: activeStyle,
@@ -726,9 +733,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     unawaited(HapticFeedback.selectionClick());
     ref.read(torchAllowedProvider.notifier).state = true;
     try {
-      await ref
-          .read(sharedPreferencesProvider)
-          .setBool(torchAllowedKey, true);
+      await ref.read(sharedPreferencesProvider).setBool(torchAllowedKey, true);
     } catch (_) {}
   }
 
@@ -758,7 +763,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             hasTorch
                 ? l10n.settingsFlashDisabled
                 : l10n.settingsFlashNoHardware,
-            style: CrowdTokens.body.copyWith(color: t.text),
+            style: CrowdTokens.intro.copyWith(color: t.text),
           ),
         ),
       ],
@@ -770,38 +775,23 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             style: TextButton.styleFrom(
               foregroundColor: t.statusWarn,
               minimumSize: const Size(0, CrowdTokens.minTarget),
-              padding: const EdgeInsets.symmetric(
-                horizontal: CrowdTokens.s12,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s12),
             ),
             child: Text(
               l10n.settingsFlashEnable,
-              style: CrowdTokens.tileMeta.copyWith(
-                color: t.statusWarn,
-                fontWeight: FontWeight.w700,
-              ),
+              style: CrowdTokens.body.copyWith(color: t.statusWarn),
             ),
           )
         : null;
 
-    return Container(
-      margin: const EdgeInsets.only(top: CrowdTokens.s12),
-      padding: const EdgeInsets.symmetric(
-        horizontal: CrowdTokens.s12,
-        vertical: CrowdTokens.s8,
-      ),
-      decoration: BoxDecoration(
-        color: t.statusWarn.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        border: Border.all(color: t.statusWarn.withValues(alpha: 0.40)),
-      ),
+    // On the page, under the effects: the icon carries the warning colour, so
+    // the line needs no tinted box around it.
+    return Padding(
+      padding: const EdgeInsets.only(top: CrowdTokens.s12),
       child: stackAction
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                messageRow,
-                ?enableButton,
-              ],
+              children: [messageRow, ?enableButton],
             )
           : Row(
               children: [
@@ -951,10 +941,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                       maxLines: 2,
                       textAlign: TextAlign.center,
                       overflow: TextOverflow.ellipsis,
-                      style: CrowdTokens.tileMeta.copyWith(
-                        color: t.text,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: CrowdTokens.tileMeta.copyWith(color: t.text),
                     ),
                   ),
                 ],
@@ -1019,10 +1006,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// stepper, the PIN (all 2026-09-28), and the "Visible nearby" switch
   /// (2026-09-30), which is folded into the one Public switch; the brightness
   /// and guest-effects rows (2026-10-02).
-  Widget _sharingBlock({
-    required bool online,
-    required int joined,
-  }) {
+  Widget _sharingBlock({required bool online, required int joined}) {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
     final name = _showName.trim().isEmpty ? _eventCode : _showName.trim();
@@ -1033,8 +1017,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       // Between the list row's 40 and the header's 56: the card is the page's
       // one object, and the avatar is not the thing being read.
       avatarSize: 48,
-      // The same card a guest taps in the join list, on the same fill.
-      filled: true,
+      // On the page, like the rest of it (owner, 2026-12-21): no card.
       chevron: false,
       // The pencil, and the sheet behind it. Not while the Celebration egg is
       // lit: that name is the egg, not a choice.
@@ -1057,10 +1040,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       footer: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Divider(
-            height: CrowdTokens.s16,
-            thickness: 1,
-            color: t.text.withValues(alpha: 0.08),
+          const Padding(
+            padding: EdgeInsets.only(bottom: CrowdTokens.s4),
+            child: SubpageDivider(),
           ),
           _SettingRow(
             label: l10n.groupPublicLabel,
@@ -1081,12 +1063,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 ? unawaited(_showNetworkSheet())
                 : unawaited(_setPublic(!_isPublic)),
           ),
+          if (_invertRowEnabled) const SubpageDivider(),
           if (_invertRowEnabled)
             _SettingRow(
               label: l10n.groupInvertLabel,
-              sub: _invertHalf
-                  ? l10n.groupInvertOnSub
-                  : l10n.groupInvertOffSub,
+              sub: _invertHalf ? l10n.groupInvertOnSub : l10n.groupInvertOffSub,
               trailing: CrowdToggle(
                 value: _invertHalf,
                 foreground: t.text,
@@ -1297,10 +1278,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                           },
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: CrowdTokens.tileLabel.copyWith(
-                            color: t.text,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: CrowdTokens.tileLabel.copyWith(color: t.text),
                         ),
                         if (detail.isNotEmpty)
                           Text(
@@ -1317,17 +1295,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 ],
               ),
               const SizedBox(height: CrowdTokens.s12),
-              Text(body, style: CrowdTokens.body.copyWith(color: t.textMuted)),
+              Text(body, style: CrowdTokens.intro.copyWith(color: t.textMuted)),
               if (tips != null) ...[
-                const SizedBox(height: CrowdTokens.s16),
-                Text(
-                  l10n.netImproveTitle,
-                  style: CrowdTokens.tileMeta.copyWith(
-                    color: t.text,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: CrowdTokens.s8),
+                const SizedBox(height: CrowdTokens.s24),
+                SubpageSection(l10n.netImproveTitle),
                 for (final tip in tips.split('\n'))
                   Padding(
                     padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
@@ -1337,10 +1308,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                         // A plain bullet (owner, 2026-10-02), on the
                         // first line's middle.
                         Padding(
-                          padding: const EdgeInsets.only(top: 8),
+                          padding: const EdgeInsets.only(top: 7),
                           child: Container(
-                            width: 5,
-                            height: 5,
+                            width: 4,
+                            height: 4,
                             decoration: BoxDecoration(
                               color: t.text,
                               shape: BoxShape.circle,
@@ -1351,7 +1322,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                         Expanded(
                           child: Text(
                             tip,
-                            style: CrowdTokens.body.copyWith(color: t.text),
+                            style: CrowdTokens.intro.copyWith(color: t.text),
                           ),
                         ),
                       ],
@@ -1525,10 +1496,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         );
       } else {
         await SharePlus.instance.share(
-          ShareParams(
-            text: shareText,
-            subject: l10n.groupInviteFriends,
-          ),
+          ShareParams(text: shareText, subject: l10n.groupInviteFriends),
         );
       }
     } catch (_) {
@@ -1537,10 +1505,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           '${l10n.groupInviteFriends}: $_joinUrl\n'
           '${l10n.inviteCodePrefix}: $_eventCode';
       await SharePlus.instance.share(
-        ShareParams(
-          text: shareText,
-          subject: l10n.groupInviteFriends,
-        ),
+        ShareParams(text: shareText, subject: l10n.groupInviteFriends),
       );
     }
   }
@@ -1592,150 +1557,150 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                CrowdTokens.gutter,
-                CrowdTokens.s16,
-                CrowdTokens.gutter,
-                CrowdTokens.s12,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      l10n.settingsInviteGuests,
-                      style: CrowdTokens.pageTitle.copyWith(color: t.text),
-                    ),
-                  ),
-                  Semantics(
-                    button: true,
-                    label: MaterialLocalizations.of(context).closeButtonTooltip,
-                    child: InkResponse(
-                      onTap: () => Navigator.pop(ctx),
-                      radius: CrowdTokens.minTarget / 2,
-                      child: SizedBox(
-                        width: CrowdTokens.minTarget,
-                        height: CrowdTokens.minTarget,
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: 24,
-                            color: t.text,
-                          ),
-                        ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  CrowdTokens.gutter,
+                  CrowdTokens.s16,
+                  CrowdTokens.gutter,
+                  CrowdTokens.s12,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l10n.settingsInviteGuests,
+                        style: CrowdTokens.pageTitle.copyWith(color: t.text),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final maxByWidth =
-                    constraints.maxWidth - 2 * CrowdTokens.gutter;
-                final maxByHeight = MediaQuery.sizeOf(context).height * 0.48;
-                final side = min(maxByWidth, maxByHeight).clamp(140.0, 320.0);
-                // Always dark-on-light (#161B1A on #FBF7EC) inside a padded r12
-                // light card so optical scanners read cleanly in the dark.
-                const qrSurface = CrowdTokens.qrPaper;
-                final qrInk = _goldUnlocked ? _gold : CrowdTokens.darkInk;
-                return Semantics(
-                  button: true,
-                  label: l10n.actionShare,
-                  child: GestureDetector(
-                    onTap: () => unawaited(_shareQrCode(ctx)),
-                    child: Container(
-                      padding: const EdgeInsets.all(CrowdTokens.s16),
-                      decoration: BoxDecoration(
-                        color: qrSurface,
-                        borderRadius: BorderRadius.circular(CrowdTokens.r12),
-                        border: Border.all(color: t.hairline),
-                      ),
-                      child: SizedBox(
-                        width: side,
-                        height: side,
-                        child: StreamBuilder<
-                            ({String ssid, String passphrase})?>(
-                          stream: groupRepo.hotspotCredentialsStream,
-                          initialData: groupRepo.activeHotspotCredentials,
-                          builder: (_, snapshot) => PrettyQrView.data(
-                            data: _buildQrUrl(snapshot.data),
-                            errorCorrectLevel: QrErrorCorrectLevel.H,
-                            decoration: PrettyQrDecoration(
-                              background: qrSurface,
-                              shape: PrettyQrSmoothSymbol(
-                                color: qrInk,
-                                roundFactor: 0.6,
-                              ),
-                              image: const PrettyQrDecorationImage(
-                                image: AssetImage(
-                                  'assets/icons/crowd_mark_1024.png',
-                                ),
-                                position:
-                                    PrettyQrDecorationImagePosition.embedded,
-                                scale: 0.22,
-                                padding: EdgeInsets.all(4),
-                                clipper: PrettyQrCircleClipper(),
-                              ),
+                    Semantics(
+                      button: true,
+                      label: MaterialLocalizations.of(
+                        context,
+                      ).closeButtonTooltip,
+                      child: InkResponse(
+                        onTap: () => Navigator.pop(ctx),
+                        radius: CrowdTokens.minTarget / 2,
+                        child: SizedBox(
+                          width: CrowdTokens.minTarget,
+                          height: CrowdTokens.minTarget,
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 24,
+                              color: t.text,
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                );
-              },
-            ),
-            const SizedBox(height: CrowdTokens.s8),
-            Semantics(
-              button: true,
-              label: '${l10n.inviteCodePrefix}: $_eventCode',
-              child: InkWell(
-                onTap: _copyCode,
-                borderRadius: BorderRadius.circular(CrowdTokens.r8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: CrowdTokens.s16,
-                    vertical: CrowdTokens.s12,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _eventCode,
-                        style: CrowdTokens.monoCode.copyWith(
-                          color: _goldUnlocked ? _gold : t.text,
+                  ],
+                ),
+              ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final maxByWidth =
+                      constraints.maxWidth - 2 * CrowdTokens.gutter;
+                  final maxByHeight = MediaQuery.sizeOf(context).height * 0.48;
+                  final side = min(maxByWidth, maxByHeight).clamp(140.0, 320.0);
+                  // Always dark-on-light (#161B1A on #FBF7EC) inside a padded r12
+                  // light card so optical scanners read cleanly in the dark.
+                  const qrSurface = CrowdTokens.qrPaper;
+                  final qrInk = _goldUnlocked ? _gold : CrowdTokens.darkInk;
+                  return Semantics(
+                    button: true,
+                    label: l10n.actionShare,
+                    child: GestureDetector(
+                      onTap: () => unawaited(_shareQrCode(ctx)),
+                      child: Container(
+                        padding: const EdgeInsets.all(CrowdTokens.s16),
+                        decoration: BoxDecoration(
+                          color: qrSurface,
+                          borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                          border: Border.all(color: t.hairline),
+                        ),
+                        child: SizedBox(
+                          width: side,
+                          height: side,
+                          child:
+                              StreamBuilder<
+                                ({String ssid, String passphrase})?
+                              >(
+                                stream: groupRepo.hotspotCredentialsStream,
+                                initialData: groupRepo.activeHotspotCredentials,
+                                builder: (_, snapshot) => PrettyQrView.data(
+                                  data: _buildQrUrl(snapshot.data),
+                                  errorCorrectLevel: QrErrorCorrectLevel.H,
+                                  decoration: PrettyQrDecoration(
+                                    background: qrSurface,
+                                    shape: PrettyQrSmoothSymbol(
+                                      color: qrInk,
+                                      roundFactor: 0.6,
+                                    ),
+                                    image: const PrettyQrDecorationImage(
+                                      image: AssetImage(
+                                        'assets/icons/crowd_mark_1024.png',
+                                      ),
+                                      position: PrettyQrDecorationImagePosition
+                                          .embedded,
+                                      scale: 0.22,
+                                      padding: EdgeInsets.all(4),
+                                      clipper: PrettyQrCircleClipper(),
+                                    ),
+                                  ),
+                                ),
+                              ),
                         ),
                       ),
-                      const SizedBox(width: CrowdTokens.s8),
-                      Icon(
-                        Icons.copy_rounded,
-                        size: 18,
-                        color: t.textMuted,
-                      ),
-                    ],
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: CrowdTokens.s8),
+              Semantics(
+                button: true,
+                label: '${l10n.inviteCodePrefix}: $_eventCode',
+                child: InkWell(
+                  onTap: _copyCode,
+                  borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CrowdTokens.s16,
+                      vertical: CrowdTokens.s12,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _eventCode,
+                          style: CrowdTokens.monoCode.copyWith(
+                            color: _goldUnlocked ? _gold : t.text,
+                          ),
+                        ),
+                        const SizedBox(width: CrowdTokens.s8),
+                        Icon(Icons.copy_rounded, size: 18, color: t.textMuted),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                CrowdTokens.gutter,
-                CrowdTokens.s4,
-                CrowdTokens.gutter,
-                CrowdTokens.s16,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  CrowdTokens.gutter,
+                  CrowdTokens.s4,
+                  CrowdTokens.gutter,
+                  CrowdTokens.s16,
+                ),
+                child: CrowdButton(
+                  label: l10n.actionShare,
+                  icon: Icons.share_rounded,
+                  variant: CrowdButtonVariant.quiet,
+                  fillColor: t.optionCard,
+                  onFillColor: t.text,
+                  onTap: () => unawaited(_shareQrCode(ctx)),
+                ),
               ),
-              child: CrowdButton(
-                label: l10n.actionShare,
-                icon: Icons.share_rounded,
-                variant: CrowdButtonVariant.quiet,
-                fillColor: t.optionCard,
-                onFillColor: t.text,
-                onTap: () => unawaited(_shareQrCode(ctx)),
-              ),
-            ),
-          ],
+            ],
           ),
         ),
       ),
@@ -2058,7 +2023,7 @@ class _EditShowSheetState extends State<_EditShowSheet> {
           children: [
             Text(
               l10n.settingsEditShow,
-              style: CrowdTokens.tileTitle.copyWith(color: t.text),
+              style: CrowdTokens.pageTitle.copyWith(color: t.text),
             ),
             const SizedBox(height: CrowdTokens.s16),
             Row(
@@ -2189,7 +2154,6 @@ class _SettingRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: CrowdTokens.body.copyWith(
                         color: t.text,
-                        fontWeight: FontWeight.w600,
                         height: 1.15,
                       ),
                     ),

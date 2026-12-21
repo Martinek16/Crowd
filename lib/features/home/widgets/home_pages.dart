@@ -174,10 +174,8 @@ class CrowdSubpage extends StatelessWidget {
                           const SizedBox(height: CrowdTokens.s4),
                           Text(
                             intro!,
-                            style: CrowdTokens.body.copyWith(
+                            style: CrowdTokens.intro.copyWith(
                               color: t.textMuted,
-                              fontSize: 13.5,
-                              height: 19 / 13.5,
                             ),
                           ),
                         ],
@@ -490,9 +488,10 @@ class _SubpageExpandableState extends State<SubpageExpandable> {
                     Expanded(
                       child: Text(
                         widget.label,
-                        style: CrowdTokens.tileMeta.copyWith(
+                        // A row label, like every other row (15, w500).
+                        style: CrowdTokens.body.copyWith(
                           color: t.text,
-                          fontWeight: FontWeight.w600,
+                          height: 20 / 15,
                         ),
                       ),
                     ),
@@ -994,23 +993,15 @@ class _AudioFacts extends StatelessWidget {
                               row.label,
                               style: CrowdTokens.body.copyWith(
                                 color: t.text,
-                                fontSize: 14,
-                                height: 19 / 14,
-                                fontWeight: FontWeight.w600,
+                                height: 20 / 15,
                               ),
                             ),
                             const SizedBox(height: CrowdTokens.s4),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              child: Text(
-                                row.value,
-                                style: CrowdTokens.footnote.copyWith(
-                                  color: t.text,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                            Text(
+                              row.value,
+                              style: CrowdTokens.tileMeta.copyWith(
+                                color: t.textMuted,
+                                fontWeight: FontWeight.w400,
                               ),
                             ),
                           ],
@@ -1026,9 +1017,7 @@ class _AudioFacts extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: CrowdTokens.body.copyWith(
                                     color: t.text,
-                                    fontSize: 14,
-                                    height: 19 / 14,
-                                    fontWeight: FontWeight.w600,
+                                    height: 20 / 15,
                                   ),
                                 ),
                               ),
@@ -1037,20 +1026,14 @@ class _AudioFacts extends StatelessWidget {
                                 constraints: BoxConstraints(
                                   maxWidth: constraints.maxWidth * 0.55,
                                 ),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  child: Text(
-                                    row.value,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.right,
-                                    style: CrowdTokens.footnote.copyWith(
-                                      color: t.text,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                child: Text(
+                                  row.value,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.right,
+                                  style: CrowdTokens.tileMeta.copyWith(
+                                    color: t.textMuted,
+                                    fontWeight: FontWeight.w400,
                                   ),
                                 ),
                               ),
@@ -1486,13 +1469,7 @@ class _AudioPageState extends State<AudioPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              l10n.audioFactsDetail.toUpperCase(),
-              style: label.copyWith(
-                letterSpacing: 0.8,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            Text(l10n.audioFactsDetail, style: label),
             const SizedBox(height: CrowdTokens.s4),
             for (final (k, v) in rows)
               Padding(
@@ -1552,13 +1529,7 @@ class _AudioPageState extends State<AudioPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              l10n.audioFactTweaksN(_learnedTweaks.length).toUpperCase(),
-              style: label.copyWith(
-                letterSpacing: 0.8,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            Text(l10n.audioFactTweaksN(_learnedTweaks.length), style: label),
             const SizedBox(height: CrowdTokens.s4),
             for (final k in keys)
               Padding(
@@ -1756,7 +1727,7 @@ class _AudioSweepSheetState extends State<_AudioSweepSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(title, style: CrowdTokens.tileTitle.copyWith(color: t.text)),
+            Text(title, style: CrowdTokens.pageTitle.copyWith(color: t.text)),
             const SizedBox(height: CrowdTokens.s12),
             if (!_running && _report == null) ...[
               Text(

@@ -24,6 +24,23 @@ setting on its own, and "Help improve" thought through.
 - "Delete my data" is a row instead of a link in a sentence. The flow behind it is the same.
 - Code: `settings_page.dart`, split out of `home_pages.dart`.
 
+**Sheets, dialogs and the remaining pages (owner, 2026-12-21: "every screen, popups included")**
+- Your show: the Guests block sits on the page, not in a card, with hairlines between its rows;
+  row labels at 15/w500; the Flash warning is a plain line with a warning-coloured icon, no tinted
+  box; the Connection sheet's header at 17, its paragraph and tips at 13.5, "Make it better" as a
+  section heading; the Edit show sheet's title at 22.
+- Every sheet title at 22 (confirm/delete, force update, first-launch prompt, audio check); the
+  paragraph under a page or sheet title is one token, `CrowdTokens.intro` (13.5), and the smallest
+  step is `CrowdTokens.note` (12).
+- First-launch "Help improve" prompt: the Settings card's paragraph and privacy note, no icon list.
+- Shows nearby and the code sheet's suggestions: plain rows with a hairline between them.
+- Invalid QR and "Report sent": the text as the page's intro. The error screen: no card.
+- Audio: fact labels 15/w500, values 13 muted without the old pill padding; Advanced headings
+  sentence case.
+- Not changed: the join screen (kept on 1.6), the visualizer overlays (they sit on the show and
+  fall under the eval gate), the custom-colour sheet (already 22 and plain).
+- The `betaPoint*` strings are now unused; left in the ARB files.
+
 **Not a flag:** static screens, no audio or show behaviour; revert = revert this change.
 
-**Next:** Audio, Feedback, About, Your show. Untested on a phone.
+**Next:** owner's look at the screenshots. Untested on a phone.
