@@ -27,12 +27,12 @@ Widget _harness({required Size size, required double scale}) {
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     theme: ThemeData.light().copyWith(
-      extensions: const <ThemeExtension<dynamic>>[CrowdTokens.light],
+      extensions: const <ThemeExtension<dynamic>>[CrowdTokens.dark],
     ),
     home: MediaQuery(
       data: MediaQueryData(size: size, textScaler: scaler),
       child: Scaffold(
-        backgroundColor: CrowdTokens.light.bg,
+        backgroundColor: CrowdTokens.dark.bg,
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(

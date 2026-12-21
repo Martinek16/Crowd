@@ -38,7 +38,6 @@ import '../../core/beta_telemetry_service.dart';
 import '../../audio/beat_drift_monitor.dart';
 import '../../audio/beat_twin_detector.dart';
 import 'acoustic_evidence.dart';
-import 'flash_limiter.dart';
 import 'main_beat_gate.dart';
 import 'swap_cadence.dart';
 import 'timing/beat_scheduler_gate.dart';
@@ -1366,6 +1365,11 @@ class SwapEffect extends VisualizerEffect {
   /// the guard ACCEPT a host lead that is genuinely far from this phone's own.
   /// A guard that judges a sum of two unrelated quantities judges neither.
   double get effectiveFireLeadMs => boundedLead(sharedFireLeadMs);
+
+  /// True when local [AdaptiveFireLead] has converged and is not overridden by
+  /// a group host's shared lead — safe to sample for per-device lead learning.
+  bool get isFireLeadConverged =>
+      _leadAutoEnabled && !sharedLeadActive && _adaptiveLead.isConverged;
 
   /// The two parts summed and bounded — the ONE place the ceiling is applied,
   /// because both the solo getter above and the group branch in [beatTrigger]
@@ -3974,6 +3978,9 @@ class _CleanRing {
   final int lifeMs; // centre to past the corner, constant speed
   final int n; // rings on screen at spawn: width = 0.40 · spacing
   double ageMs = 0.0;
+  /// Normalized travel progress [0, 1] used by `pe_cr_smooth` so all active
+  /// rings advance at the same shared speed and can never overtake each other.
+  double p = 0.0;
   _CleanRing(this.lifeMs, this.n);
 }
 
@@ -4117,6 +4124,17 @@ class PulseEffectV2 extends VisualizerEffect {
   double _crShare = 0.40;
   double get crShare => _crShare;
   bool get crAreaActive => _clean && _crArea;
+  // `pe_cr_smooth` (dark, needs pe_clean_rings): clean hollow rings from the
+  // center (no solid dot / bubble-pop at r=0) advancing at one shared speed
+  // `_cleanCurrentLifeMs` so faster tempo rings can never overtake older rings.
+  bool _crSmooth = false;
+  bool _crStride2 = false;
+  double _cleanCurrentLifeMs = 1500.0;
+  bool get crSmoothActive => _clean && _crSmooth;
+  bool get crStride2Active => _clean && _crStride2;
+  @visibleForTesting
+  List<double> get debugCleanRingProgress =>
+      [for (final r in _cleanRings) r.p];
   Size _crTableSize = Size.zero;
   final List<double> _crTable = []; // r at u = i / (len - 1)
   /// True while `pe_clean_rings` draws the rings (the screen then holds a
@@ -4229,6 +4247,22 @@ class PulseEffectV2 extends VisualizerEffect {
       final on = crArea >= 0.5;
       if (on != _crArea) _cleanRings.clear();
       _crArea = on;
+    }
+    final crSmooth = cfg['pe_cr_smooth'];
+    if (crSmooth is num && crSmooth.isFinite) {
+      final on = crSmooth >= 0.5;
+      if (on != _crSmooth) _cleanRings.clear();
+      _crSmooth = on;
+    }
+    final crStride2 = cfg['pe_cr_stride_2'];
+    if (crStride2 is num && crStride2.isFinite) {
+      final on = crStride2 >= 0.5;
+      if (on != _crStride2) {
+        _cleanRings.clear();
+        _cleanStride = 0;
+        _cleanN = 0;
+      }
+      _crStride2 = on;
     }
     final crShare = cfg['pe_cr_b_share'];
     if (crShare is num && crShare.isFinite) {
@@ -4366,32 +4400,44 @@ class PulseEffectV2 extends VisualizerEffect {
 
   /// `pe_clean_rings` (issue-134): spawn on the ShowClock beat only.
   void _cleanFrame(MusicalFrame frame) {
-    if (frame.isSilent || !frame.clockBeat) return;
+    if (frame.isSilent || (!frame.clockBeat && !(_crStride2 && frame.dropEdge))) {
+      return;
+    }
     final bpm = frame.bpm;
     if (!bpm.isFinite || bpm <= 0) return;
-    // Stride 1 / 2 around 145 BPM with ±5 hysteresis; n 2 / 3 around 100.
-    if (_cleanStride == 0) {
-      _cleanStride = bpm > 145 ? 2 : 1;
-    } else if (_cleanStride == 1 && bpm > 150) {
+    if (_crStride2) {
+      // Minimalist 2-beat cadence (same ~55-65/min feel as Basic/Flash, max 2
+      // rings on screen at once) + guaranteed ring spawn on dropEdge.
       _cleanStride = 2;
-    } else if (_cleanStride == 2 && bpm < 140) {
-      _cleanStride = 1;
-    }
-    if (_cleanN == 0) {
-      _cleanN = bpm >= 100 ? 3 : 2;
-    } else if (_cleanN == 2 && bpm > 105) {
-      _cleanN = 3;
-    } else if (_cleanN == 3 && bpm < 95) {
       _cleanN = 2;
+    } else {
+      // Stride 1 / 2 around 145 BPM with ±5 hysteresis; n 2 / 3 around 100.
+      if (_cleanStride == 0) {
+        _cleanStride = bpm > 145 ? 2 : 1;
+      } else if (_cleanStride == 1 && bpm > 150) {
+        _cleanStride = 2;
+      } else if (_cleanStride == 2 && bpm < 140) {
+        _cleanStride = 1;
+      }
+      if (_cleanN == 0) {
+        _cleanN = bpm >= 100 ? 3 : 2;
+      } else if (_cleanN == 2 && bpm > 105) {
+        _cleanN = 3;
+      } else if (_cleanN == 3 && bpm < 95) {
+        _cleanN = 2;
+      }
     }
     final idx = frame.beatIdx >= 0 ? frame.beatIdx : _cleanBeatCount;
-    _cleanBeatCount++;
-    if (_cleanStride == 2 && idx.isOdd) return;
+    if (frame.clockBeat) _cleanBeatCount++;
+    if (_cleanStride == 2 && idx.isOdd && !(_crStride2 && frame.dropEdge)) {
+      return;
+    }
     if (_cleanRings.length >= cleanMaxRings) return;
     final intervalMs = 60000.0 / bpm * _cleanStride;
     // Area mode travels 1 + 2h in u at 1/n per interval: (1 + 2h) · n.
-    final travel = _crArea ? 1 + _crShare / _cleanN : 1.0;
+    final travel = (_crArea && !_crSmooth) ? 1 + _crShare / _cleanN : 1.0;
     final lifeMs = (intervalMs * _cleanN * travel).round().clamp(600, 6000);
+    _cleanCurrentLifeMs = (intervalMs * _cleanN).clamp(600.0, 6000.0);
     _cleanRings.add(_CleanRing(lifeMs, _cleanN));
     BetaTelemetryService.onColorSwap();
     emitVisualEvent('pu', frame.leadMs);
@@ -4407,9 +4453,28 @@ class PulseEffectV2 extends VisualizerEffect {
     _ringPaint
       ..shader = null
       ..maskFilter = null
-      ..color = FlashLimiter.clampSafeRed(b).withValues(alpha: 1.0);
+      ..color = b.withValues(alpha: 1.0);
     _cleanRings.removeWhere((ring) {
       ring.ageMs += stepMs;
+      if (_crSmooth) {
+        // Shared speed across all active rings: mathematically impossible for
+        // a newer ring to overtake or overlap an older ring on tempo changes.
+        ring.p += stepMs / _cleanCurrentLifeMs;
+        if (ring.p >= 1.0) return true;
+        final fullW = cleanRingWidth(exitR, ring.n);
+        final r = ring.p * (exitR + fullW * 0.5);
+        // Smooth width ramp from center, clamped <= 1.35 * r so inner radius
+        // stays strictly > 0 (clean hollow ring from birth, never a solid dot
+        // or popping bubble).
+        final ramp = (ring.p / 0.10).clamp(0.0, 1.0);
+        final strokeW = min(fullW * ramp, r * 1.35);
+        if (r < 1.0 || strokeW < 0.5) return false;
+        _ringPaint
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeW;
+        c.drawCircle(center, r, _ringPaint);
+        return false;
+      }
       final p = ring.ageMs / ring.lifeMs;
       if (p >= 1.0) return true;
       final (inner, outer) = _cleanRadii(ring, s, exitR);
@@ -4638,10 +4703,8 @@ class PulseEffectV2 extends VisualizerEffect {
 
   void _triggerImpactFlash(double wantedFlash, int nowMs) {
     final clamped = wantedFlash.clamp(0.0, 1.0);
-    final safeB = FlashLimiter.clampSafeRed(_lastColorB);
-    final bloomPeak = FlashLimiter.clampSafeRed(
-      _luminousShade(safeB, (clamped * 0.70).clamp(0.0, 0.90)),
-    );
+    final safeB = _lastColorB;
+    final bloomPeak = _luminousShade(safeB, (clamped * 0.70).clamp(0.0, 0.90));
     if (safetySeam.admitOverlaySurge(
       baseColor: _lastColorA,
       peakColor: bloomPeak,
@@ -4906,15 +4969,16 @@ class PulseEffectV2 extends VisualizerEffect {
     // presence and glowing body rather than looking like thin spray dots.
     final bandUnit = s.shortestSide * 0.11 * _thickness;
 
-    final safeB = FlashLimiter.clampSafeRed(b);
+    final safeB = b;
 
     // Center bloom on beat — luminous radial glow radiating into the expanding ring.
     // Blooms in a radiant shade of [b] rather than washing out with white.
     if (_impactFlash > 0.01) {
       final fr = s.shortestSide * (0.08 + 0.14 * _impactFlash);
       final flashAlpha = (_impactFlash * 0.95).clamp(0.0, 1.0);
-      final flashColor = FlashLimiter.clampSafeRed(
-        _luminousShade(safeB, (_impactFlash * 0.70).clamp(0.0, 0.90)),
+      final flashColor = _luminousShade(
+        safeB,
+        (_impactFlash * 0.70).clamp(0.0, 0.90),
       );
       _lastBloomColor = flashColor;
       _flashColors[0] = flashColor.withValues(alpha: flashAlpha);
@@ -4965,9 +5029,7 @@ class PulseEffectV2 extends VisualizerEffect {
       final coreOuterStop = ((r + coreHalf) / outer).clamp(0.0, 1.0);
 
       final tintFactor = wave.accent ? 0.85 : (0.35 + wave.strength * 0.45);
-      final peakColor = FlashLimiter.clampSafeRed(
-        _luminousShade(safeB, tintFactor),
-      );
+      final peakColor = _luminousShade(safeB, tintFactor);
       final shoulderAlpha = (alpha * 0.90).clamp(0.0, 1.0);
 
       _ringColors[0] = safeB.withValues(alpha: 0.0);
@@ -5009,7 +5071,7 @@ class PulseEffectV2 extends VisualizerEffect {
     final center = Offset(s.width * 0.5, s.height * 0.5);
     final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0;
     final unit = s.shortestSide * 0.125 * _thickness;
-    final safeB = FlashLimiter.clampSafeRed(b);
+    final safeB = b;
     final stepMs = deltaTimeMs.clamp(0.0, 100.0);
     _ringPaint
       ..shader = null
@@ -5052,7 +5114,7 @@ class PulseEffectV2 extends VisualizerEffect {
     final bArgb = b.toARGB32();
     if (bArgb != _v2CachedBArgb) {
       _v2CachedBArgb = bArgb;
-      _v2SafeB = FlashLimiter.clampSafeRed(b);
+      _v2SafeB = b;
       _v2IsSaturatedRedB = PulseV2Engine.isSaturatedRed(bArgb);
     }
 
@@ -5286,7 +5348,7 @@ class BarsEffect extends VisualizerEffect {
     }
 
     if (frame.dropEdge) {
-      final safeBase = FlashLimiter.clampSafeRed(_lastColorA);
+      final safeBase = _lastColorA;
       if (safetySeam.admitOverlaySurge(
         baseColor: safeBase,
         peakColor: _paletteGlow(safeBase, 0.45),
@@ -5415,8 +5477,8 @@ class BarsEffect extends VisualizerEffect {
     final seamNowMs =
         safetyClockMs?.call() ?? (_paintClockMs += deltaTimeMs.round());
     final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
-    final safeA = FlashLimiter.clampSafeRed(colorA);
-    final safeB = FlashLimiter.clampSafeRed(colorB);
+    final safeA = colorA;
+    final safeB = colorB;
 
     // Advance the colour tide. With the bar grid locked the phase free-runs
     // at the detected tempo and is gently pulled onto the shared grid target
@@ -5449,9 +5511,7 @@ class BarsEffect extends VisualizerEffect {
 
     // Tinted deep c1/c2 base matching MS-05 previews (avoids pure black OLED void).
     final mid = Color.lerp(safeA, safeB, 0.5)!;
-    final deepBase = FlashLimiter.clampSafeRed(
-      Color.lerp(const Color(0xFF0E0D0C), mid, 0.28)!,
-    );
+    final deepBase = Color.lerp(const Color(0xFF0E0D0C), mid, 0.28)!;
     _bgPaint.color = deepBase;
     _lastDeepBase = deepBase;
 
@@ -5496,11 +5556,9 @@ class BarsEffect extends VisualizerEffect {
       final isBandB = i.isOdd;
       final bandBaseColor = isBandB ? safeB : safeA;
       final swell = (_dropPunch * 0.65 + _beatPulse * 0.35).clamp(0.0, 1.0);
-      final bandHighlight = FlashLimiter.clampSafeRed(
-        swell > 0.01
-            ? _paletteGlow(bandBaseColor, swell * 0.45)
-            : bandBaseColor,
-      );
+      final bandHighlight = swell > 0.01
+          ? _paletteGlow(bandBaseColor, swell * 0.45)
+          : bandBaseColor;
       _lastBandHighlight = bandHighlight;
 
       final bandAlpha = (0.28 +
@@ -5662,6 +5720,11 @@ class FlashEffect extends VisualizerEffect {
   double _bcMinBeats = 0;
   bool _bcDefer = false;
   bool _bcPending = false;
+  // issue-143 (dark `fe_bc_drop_on`): guarantee the torch hits ON on a drop
+  // (using the 334 ms WCAG floor instead of the 600 ms groove floor) and dip
+  // dark during a pre-drop breath so drops always explode from dark -> ON.
+  bool _bcDropOn = false;
+  bool get basicCadenceDropOn => _bcDropOn;
   // The last toggle was a kept edge fired late. The next stride edge then
   // comes a beat early relative to it; deferring that one too would keep
   // Flash a beat behind Basic for good, so it is dropped and the phase
@@ -5989,6 +6052,10 @@ class FlashEffect extends VisualizerEffect {
       _bcDefer = bcDefer >= 0.5;
       if (!_bcDefer) _bcPending = false;
     }
+    final bcDropOn = cfg['fe_bc_drop_on'];
+    if (bcDropOn is num && bcDropOn.isFinite) {
+      _bcDropOn = bcDropOn >= 0.5;
+    }
     _anticipator.applyRemoteConfig(cfg);
     _stride.applyRemoteConfig(cfg);
     _fade.applyRemoteConfig(cfg);
@@ -6147,6 +6214,53 @@ class FlashEffect extends VisualizerEffect {
     _silentMs = 0;
     _dropFlash = false;
     _togglePending = false;
+    if (_bcDropOn) {
+      // Pre-drop breath: dip dark (respecting WCAG 334 ms floor) and HOLD dark
+      // for the entire breath so coasting stride edges cannot flip the torch
+      // back ON before the drop explodes from dark -> full torch ON.
+      if (frame.isPreDropBreath && !frame.dropEdge) {
+        if (_screenOn &&
+            nowMs - _lastToggleMs >= VisualSafetySeam.hardMinTorchGapMs &&
+            safetySeam.admitTorchToggle(
+              nowMs,
+              minGapMs: VisualSafetySeam.hardMinTorchGapMs,
+            )) {
+          _screenOn = false;
+          _lastToggleMs = nowMs;
+          _bcPending = false;
+          _bcLastDeferred = false;
+          BetaTelemetryService.onColorSwap();
+          emitVisualEvent('fx', frame.leadMs);
+        }
+        active = _screenOn;
+        return;
+      }
+      // Drop impact: guarantee torch lands ON (never turns OFF on a drop!).
+      if (frame.dropEdge) {
+        if (!_screenOn &&
+            nowMs - _lastToggleMs >= VisualSafetySeam.hardMinTorchGapMs &&
+            safetySeam.admitTorchToggle(
+              nowMs,
+              minGapMs: VisualSafetySeam.hardMinTorchGapMs,
+            )) {
+          _screenOn = true;
+          _dropFlash = true;
+          _lastToggleMs = nowMs;
+          _bcPending = false;
+          _bcLastDeferred = false;
+          BetaTelemetryService.onColorSwap();
+          emitVisualEvent('fx', frame.leadMs);
+        } else if (_screenOn) {
+          // Already ON: hold ON through the drop impact instead of flipping OFF.
+          _dropFlash = true;
+          _lastToggleMs = nowMs;
+          _bcPending = false;
+          _bcLastDeferred = false;
+        }
+        active = _screenOn;
+        return;
+      }
+    }
     final floorMs = bcFloorMs(_bcMinGapMs, _bcMinBeats, frame.bpm);
     if (frame.clockStrideEdge || (_bcPending && frame.clockBeat)) {
       final deferredFire = !frame.clockStrideEdge;

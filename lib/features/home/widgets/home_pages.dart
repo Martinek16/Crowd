@@ -3,13 +3,10 @@ import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show LicenseRegistry, kDebugMode;
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:crowd/l10n/app_localizations.dart';
-import '../../../app/di.dart';
 import '../../../audio/latency_calibration.dart';
 import '../../../common/app_router.dart';
 import '../../../common/crowd_button.dart';
@@ -17,16 +14,15 @@ import '../../../common/crowd_confirm.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../../core/analytics.dart';
 import '../../../core/app_info.dart';
-import '../../../core/beta_telemetry_service.dart';
-import '../../../core/crash_reporter.dart';
 import '../../../core/device_param_store.dart';
 import '../../../core/dsp_params.dart';
 import '../../../core/logger.dart';
 import '../../../core/permissions_service.dart';
-import '../../../core/supabase_service.dart';
 import '../../startup/startup_screen.dart' show CrowdMarkPainter;
 import 'feedback_sheet.dart';
-import 'home_tiles.dart';
+import 'settings_page.dart';
+
+export 'settings_page.dart';
 
 /// The destinations behind Home's secondary cards and the Settings rows.
 ///
@@ -95,9 +91,13 @@ class CrowdSubpage extends StatelessWidget {
     this.contentGap = CrowdTokens.s16,
     this.bottomActionGap = CrowdTokens.s16,
     this.alignFooterToGestureBar = false,
+    this.background,
   });
 
   final String title;
+
+  /// The page's ground; the app's own when null.
+  final Color? background;
 
   /// Optional column width override (defaults to [CrowdTokens.maxPageWidth]).
   final double? maxWidth;
@@ -136,7 +136,7 @@ class CrowdSubpage extends StatelessWidget {
     final footer = bottomAction ?? bottomActions;
 
     return Scaffold(
-      backgroundColor: t.bg,
+      backgroundColor: background ?? t.bg,
       // Keep the scroll pane stable when keyboards open; only the pinned
       // bottom bar tracks `viewInsets.bottom`.
       resizeToAvoidBottomInset: false,
@@ -159,11 +159,11 @@ class CrowdSubpage extends StatelessWidget {
                       CrowdTokens.gutter,
                       footer == null
                           ? (alignFooterToGestureBar
-                                ? CrowdTokens.gestureBottomReserve(
-                                    media.viewPadding.bottom,
-                                  )
-                                : CrowdTokens.s24) +
-                              media.viewInsets.bottom
+                                    ? CrowdTokens.gestureBottomReserve(
+                                        media.viewPadding.bottom,
+                                      )
+                                    : CrowdTokens.s24) +
+                                media.viewInsets.bottom
                           : CrowdTokens.s16,
                     ),
                     child: Column(
@@ -514,7 +514,9 @@ class _SubpageExpandableState extends State<SubpageExpandable> {
             behavior: HitTestBehavior.opaque,
             onTap: () => setState(() => _open = !_open),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: CrowdTokens.minTarget),
+              constraints: const BoxConstraints(
+                minHeight: CrowdTokens.minTarget,
+              ),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Row(
@@ -630,333 +632,34 @@ class FeedbackPage extends StatelessWidget {
   }
 }
 
-/// Settings: groups of rows — the show, the app's own switches, then About —
-/// and straight under them one card for the beta, in plain words: what it is,
-/// what we get, what we never get, the opt-in and the way to ask for the data
-/// to be deleted.
-///
-/// Dark mode flips the app's palette through [darkModeProvider]. There is no
-/// notifications row: the app sends none, and a switch that does nothing is
-/// worse than no switch.
-class SettingsPage extends ConsumerStatefulWidget {
-  const SettingsPage({super.key});
-
-  /// Each language's own name for itself, so the row reads right whichever
-  /// language the app is in. Not translated on purpose.
-  static const _languageNames = {
-    'de': 'Deutsch',
-    'en': 'English',
-    'es': 'Español',
-    'fr': 'Français',
-    'hr': 'Hrvatski',
-    'id': 'Bahasa Indonesia',
-    'it': 'Italiano',
-    'pt': 'Português',
-    'sl': 'Slovenščina',
-  };
-
-  @override
-  ConsumerState<SettingsPage> createState() => _SettingsPageState();
-}
-
-class _SettingsPageState extends ConsumerState<SettingsPage> {
-  void _setPref(String key, bool value) {
-    unawaited(ref.read(sharedPreferencesProvider).setBool(key, value));
-    setState(() {});
-  }
-
-  Future<void> _setOptIn(bool enabled) async {
-    final l10n = AppLocalizations.of(context);
-    if (!enabled) {
-      final confirmed = await CrowdConfirm.show(
-        context,
-        title: l10n.betaConfirmDisableTitle,
-        body: l10n.betaConfirmDisableBody,
-        confirmLabel: l10n.betaConfirmDisableCta,
-        cancelLabel: l10n.actionCancel,
-        destructive: true,
-      );
-      if (!confirmed || !mounted) return;
-    }
-
-    await ref
-        .read(sharedPreferencesProvider)
-        .setBool('analytics_opt_in', enabled);
-    if (!mounted) return;
-    ref.read(analyticsOptInProvider.notifier).state = enabled;
-    Analytics.setOptIn(enabled);
-    BetaTelemetryService.setOptIn(enabled);
-    SupabaseService.setTelemetryOptIn(enabled);
-    unawaited(CrashReporter.setOptIn(enabled));
-    if (enabled) {
-      unawaited(SupabaseService.upsertBetaTester(appVersion: AppInfo.version));
-    }
-  }
-
-  late final _deleteTap = TapGestureRecognizer()..onTap = _requestDeletion;
-  bool _deletingData = false;
-
-  @override
-  void dispose() {
-    _deleteTap.dispose();
-    super.dispose();
-  }
-
-  /// A sheet with every language the app ships, each in its own name. Until
-  /// one is picked the app follows the phone, and the phone's language is the
-  /// one ticked (owner, 2026-09-30: no separate "phone language" entry). The
-  /// pick applies at once, app-wide, and is kept across launches.
-  Future<void> _pickLanguage() async {
-    final t = CrowdTokens.of(context);
-    final current = Localizations.localeOf(context).languageCode;
-    // Null is a dismissed sheet.
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: t.surface,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final MapEntry(key: code, value: name)
-                  in SettingsPage._languageNames.entries)
-                InkWell(
-                  onTap: () => Navigator.pop(context, code),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 52),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: CrowdTokens.gutter,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            name,
-                            style: CrowdTokens.body.copyWith(color: t.text),
-                          ),
-                        ),
-                        if (current == code)
-                          Icon(Icons.check_rounded, size: 24, color: t.text),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (picked == null || !mounted) return;
-    await ref.read(sharedPreferencesProvider).setString(appLocaleKey, picked);
-    if (!mounted) return;
-    ref.read(appLocaleProvider.notifier).state = Locale(picked);
-  }
-
-  /// Permanently erase server-side anonymous device records and local
-  /// telemetry identifiers (GDPR Art. 17). Never fakes success when offline or
-  /// if the server RPC fails.
-  Future<void> _requestDeletion() async {
-    if (_deletingData) return;
-    final l10n = AppLocalizations.of(context);
-    final go = await CrowdConfirm.show(
-      context,
-      title: l10n.settingsDeleteData,
-      body: l10n.settingsDeleteBody,
-      confirmLabel: l10n.settingsDeleteConfirmCta,
-      cancelLabel: l10n.actionCancel,
-      destructive: true,
-    );
-    if (!go || !mounted) return;
-
-    _deletingData = true;
-    final bool deleted;
-    try {
-      deleted = await SupabaseService.deleteAllDeviceData();
-    } finally {
-      _deletingData = false;
-    }
-    if (!mounted) return;
-    if (deleted) {
-      ref.read(analyticsOptInProvider.notifier).state = false;
-      BetaTelemetryService.setOptIn(false);
-    }
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          deleted ? l10n.settingsDeleteSuccess : l10n.settingsDeleteFailed,
-        ),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final t = CrowdTokens.of(context);
-    final optIn = ref.watch(analyticsOptInProvider);
-    final expanded =
-        CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
-
-    final showAndGeneral = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SubpageGroup(
-          children: [
-            _SettingRow(
-              icon: Icons.brightness_6_rounded,
-              label: l10n.settingsMusicBrightness,
-              value: ref.watch(musicBrightnessProvider),
-              onChanged: (v) {
-                _setPref(musicBrightnessKey, v);
-                ref.read(musicBrightnessProvider.notifier).state = v;
-              },
-            ),
-            _SettingRow(
-              icon: Icons.flashlight_on_rounded,
-              label: l10n.settingsTorch,
-              value: ref.watch(torchAllowedProvider),
-              onChanged: (v) {
-                _setPref(torchAllowedKey, v);
-                ref.read(torchAllowedProvider.notifier).state = v;
-              },
-            ),
-          ],
-        ),
-        const SizedBox(height: CrowdTokens.s12),
-        SubpageGroup(
-          children: [
-            _SettingRow(
-              icon: Icons.language_rounded,
-              label: l10n.settingsLanguage,
-              detail: SettingsPage
-                  ._languageNames[Localizations.localeOf(context).languageCode],
-              onChanged: (_) => _pickLanguage(),
-            ),
-            _SettingRow(
-              icon: Icons.dark_mode_rounded,
-              label: l10n.settingsDarkMode,
-              value: ref.watch(darkModeProvider),
-              onChanged: (v) {
-                _setPref(darkModeKey, v);
-                ref.read(darkModeProvider.notifier).state = v;
-              },
-            ),
-            _SettingRow(
-              icon: Icons.info_rounded,
-              label: l10n.settingsAbout,
-              detail: AppInfo.versionLabel,
-              onChanged: (_) => openHomePage(context, HomePage.about),
-            ),
-          ],
-        ),
-      ],
-    );
-
-    final betaCard = BetaTile(
-      title: l10n.settingsBetaTitle,
-      body: l10n.settingsBetaBody,
-      info: [
-        (Icons.graphic_eq_rounded, l10n.settingsBetaGetBeat),
-        (Icons.bug_report_rounded, l10n.settingsBetaGetCrash),
-        (Icons.smartphone_rounded, l10n.settingsBetaGetPhone),
-        (Icons.mic_off_rounded, l10n.settingsBetaNever),
-      ],
-      color: t.cardFill,
-      foreground: t.text,
-      value: optIn,
-      onChanged: _setOptIn,
-      footer: Text.rich(
-        TextSpan(
-          text: l10n.settingsBetaDeleteAsk,
-          children: [
-            TextSpan(
-              text: l10n.settingsDeleteData,
-              recognizer: _deleteTap,
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                decoration: TextDecoration.underline,
-              ),
-            ),
-          ],
-        ),
-        style: CrowdTokens.tileMeta.copyWith(
-          color: t.text.withValues(alpha: 0.85),
-        ),
-      ),
-    );
-
-    return CrowdSubpage(
-      title: l10n.homeTileSettings,
-      maxWidth:
-          expanded ? CrowdTokens.maxExpandedWidth : CrowdTokens.maxPageWidth,
-      alignFooterToGestureBar: true,
-      children: [
-        if (expanded)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: showAndGeneral),
-              const SizedBox(width: CrowdTokens.s24),
-              Expanded(child: betaCard),
-            ],
-          )
-        else ...[
-          showAndGeneral,
-          const SizedBox(height: CrowdTokens.s12),
-          betaCard,
-        ],
-      ],
-    );
-  }
-}
-
-/// One row of a [SubpageGroup]: icon, label, then a toggle — or, with no
-/// [value], an optional [detail] and a chevron to the page it opens. The whole
-/// row is the target.
-///
-/// [onChanged] may be null: the row is laid out for a setting whose behaviour
-/// ships later, and a tap on it does nothing yet.
+/// One row of a [SubpageGroup]: icon, label, an optional [detail] and a chevron
+/// to what it opens. The whole row is the target.
 class _SettingRow extends StatelessWidget {
   const _SettingRow({
     required this.icon,
     required this.label,
-    this.value,
     this.detail,
-    this.onChanged,
+    required this.onTap,
   });
 
   final IconData icon;
   final String label;
-  final bool? value;
   final String? detail;
-  final ValueChanged<bool>? onChanged;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
     return Semantics(
-      toggled: value,
+      button: true,
       label: label,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          onTap: onChanged == null
-              ? null
-              : () {
-                  HapticFeedback.selectionClick();
-                  onChanged!(!(value ?? false));
-                },
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
           borderRadius: BorderRadius.circular(CrowdTokens.r12),
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -1028,39 +731,28 @@ class _SettingRow extends StatelessWidget {
                               ),
                             ),
                     ),
-                    if (value case final on?) ...[
-                      const SizedBox(width: CrowdTokens.s16),
-                      CrowdToggle(
-                        value: on,
-                        foreground: t.text,
-                        knob: t.cardFill,
-                      ),
-                    ] else ...[
-                      const SizedBox(width: CrowdTokens.s12),
-                      if (!stackDetail)
-                        if (detail case final d?)
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: maxDetailWidth,
-                            ),
-                            child: Text(
-                              d,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.end,
-                              style: CrowdTokens.body.copyWith(
-                                color: t.textMuted,
-                                fontSize: 14,
-                                height: 19 / 14,
-                              ),
+                    const SizedBox(width: CrowdTokens.s12),
+                    if (!stackDetail)
+                      if (detail case final d?)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: maxDetailWidth),
+                          child: Text(
+                            d,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.end,
+                            style: CrowdTokens.body.copyWith(
+                              color: t.textMuted,
+                              fontSize: 14,
+                              height: 19 / 14,
                             ),
                           ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 22,
-                        color: t.textMuted,
-                      ),
-                    ],
+                        ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 22,
+                      color: t.textMuted,
+                    ),
                   ],
                 ),
               );
@@ -1146,23 +838,23 @@ class AboutPage extends StatelessWidget {
             _SettingRow(
               icon: Icons.shield_rounded,
               label: l10n.aboutPrivacy,
-              onChanged: (_) => web('privacy'),
+              onTap: () => web('privacy'),
             ),
             _SettingRow(
               icon: Icons.description_rounded,
               label: l10n.settingsTerms,
-              onChanged: (_) => web('terms'),
+              onTap: () => web('terms'),
             ),
             _SettingRow(
               icon: Icons.code_rounded,
               label: l10n.aboutLicences,
-              onChanged: (_) => openHomePage(context, HomePage.licences),
+              onTap: () => openHomePage(context, HomePage.licences),
             ),
             _SettingRow(
               icon: Icons.mail_rounded,
               label: l10n.aboutContact,
               detail: l10n.aboutEmail,
-              onChanged: (_) => unawaited(_mail(context)),
+              onTap: () => unawaited(_mail(context)),
             ),
           ],
         ),
@@ -1289,7 +981,9 @@ class _LicenceRow extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             onTap: onTap,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: CrowdTokens.minTarget),
+              constraints: const BoxConstraints(
+                minHeight: CrowdTokens.minTarget,
+              ),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Row(
@@ -1409,11 +1103,7 @@ class _AudioFacts extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Icon(
-                    row.icon,
-                    size: 25,
-                    color: t.text,
-                  ),
+                  Icon(row.icon, size: 25, color: t.text),
                   const SizedBox(width: CrowdTokens.s12),
                   Expanded(
                     child: Column(
@@ -1696,7 +1386,8 @@ class _AudioPageState extends State<AudioPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
-    final supportsCalibration = widget.supportsCalibration ?? Platform.isAndroid;
+    final supportsCalibration =
+        widget.supportsCalibration ?? Platform.isAndroid;
     final expanded =
         CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
     final compact = CrowdTokens.sizeClassOf(context) == CrowdSizeClass.compact;
@@ -1707,7 +1398,10 @@ class _AudioPageState extends State<AudioPage> {
       busy: _resetting,
       onTap: _resetting ? null : _confirmReset,
     );
-    final factsWidget = _AudioFacts(_facts(l10n), key: const Key('audio-summary'));
+    final factsWidget = _AudioFacts(
+      _facts(l10n),
+      key: const Key('audio-summary'),
+    );
     final advancedWidget = SubpageExpandable(
       label: l10n.audioAdvanced,
       body: [if (supportsCalibration) l10n.audioWhatMeasure],
@@ -1719,8 +1413,9 @@ class _AudioPageState extends State<AudioPage> {
     return CrowdSubpage(
       title: l10n.homeTileAudio,
       intro: l10n.audioIntro,
-      maxWidth:
-          expanded ? CrowdTokens.maxExpandedWidth : CrowdTokens.maxPageWidth,
+      maxWidth: expanded
+          ? CrowdTokens.maxExpandedWidth
+          : CrowdTokens.maxPageWidth,
       contentGap: CrowdTokens.s12,
       bottomAction: supportsCalibration ? null : resetButton,
       bottomActions: supportsCalibration
@@ -1731,9 +1426,7 @@ class _AudioPageState extends State<AudioPage> {
                 Row(
                   children: [
                     Expanded(child: resetButton),
-                    SizedBox(
-                      width: compact ? CrowdTokens.s8 : CrowdTokens.s12,
-                    ),
+                    SizedBox(width: compact ? CrowdTokens.s8 : CrowdTokens.s12),
                     Expanded(
                       child: SubpageButton(
                         label: l10n.latencyCalCta,
@@ -1776,7 +1469,8 @@ class _AudioPageState extends State<AudioPage> {
   List<AudioFact> _facts(AppLocalizations l10n) {
     final saved = _calSaved;
     final score = _lockScore;
-    final supportsCalibration = widget.supportsCalibration ?? Platform.isAndroid;
+    final supportsCalibration =
+        widget.supportsCalibration ?? Platform.isAndroid;
     return [
       (
         icon: Icons.flare_rounded,
@@ -1854,7 +1548,7 @@ class _AudioPageState extends State<AudioPage> {
           ? Icons.info_outline_rounded
           : Icons.check_circle_outline_rounded;
       text = s.spreadOnlyFailure ? l10n.latencyCalNoisy : l10n.latencyCalOk;
-      colour = s.spreadOnlyFailure ? t.textMuted : t.accentJoin;
+      colour = s.spreadOnlyFailure ? t.textMuted : t.statusOk;
     } else {
       return null;
     }
@@ -1908,8 +1602,7 @@ class _AudioPageState extends State<AudioPage> {
               : '${l10n.audioTimingMs(saved.offsetMs.round())} '
                     '${l10n.audioFactAccuracyMs(saved.spreadMs.round())}',
         ),
-      if (_lockScore >= 0)
-        (l10n.audioDetailScore, '${_lockScore.round()}/100'),
+      if (_lockScore >= 0) (l10n.audioDetailScore, '${_lockScore.round()}/100'),
       if (played > 0) (l10n.audioDetailTones, '$kept / $played'),
       if (noise != 0)
         (
@@ -1956,11 +1649,7 @@ class _AudioPageState extends State<AudioPage> {
                     ),
                     const SizedBox(width: CrowdTokens.s8),
                     Flexible(
-                      child: Text(
-                        v,
-                        textAlign: TextAlign.end,
-                        style: value,
-                      ),
+                      child: Text(v, textAlign: TextAlign.end, style: value),
                     ),
                   ],
                 ),
@@ -2231,18 +1920,19 @@ class _AudioSweepSheetState extends State<_AudioSweepSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final (i, line) in (isSl
-                            ? [
-                                '1. Osnovni zamik zvočnika in mikrofona',
-                                '2. Natančnost zaznavanja zamika',
-                                '3. Stabilnost zvočnih medpomnilnikov',
-                              ]
-                            : [
-                                '1. Baseline speaker and microphone delay',
-                                '2. Delay detection accuracy',
-                                '3. Audio buffer stability',
-                              ])
-                        .indexed)
+                    for (final (i, line)
+                        in (isSl
+                                ? [
+                                    '1. Osnovni zamik zvočnika in mikrofona',
+                                    '2. Natančnost zaznavanja zamika',
+                                    '3. Stabilnost zvočnih medpomnilnikov',
+                                  ]
+                                : [
+                                    '1. Baseline speaker and microphone delay',
+                                    '2. Delay detection accuracy',
+                                    '3. Audio buffer stability',
+                                  ])
+                            .indexed)
                       Padding(
                         padding: EdgeInsets.only(
                           top: i == 0 ? 0 : CrowdTokens.s8,

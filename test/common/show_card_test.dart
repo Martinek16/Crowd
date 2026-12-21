@@ -9,7 +9,7 @@ import 'package:crowd/common/show_card.dart';
 void main() {
   Widget harness(Widget child, {double scale = 1.0}) => MaterialApp(
     theme: ThemeData.light().copyWith(
-      extensions: const <ThemeExtension<dynamic>>[CrowdTokens.light],
+      extensions: const <ThemeExtension<dynamic>>[CrowdTokens.dark],
     ),
     home: MediaQuery(
       data: MediaQueryData(

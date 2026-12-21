@@ -62,10 +62,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get betaTitle => 'Pridruži se beta programu';
 
   @override
-  String get betaBody =>
-      'Pomozi nam poboljšati Crowd dijeljenjem anonimnih podataka o uređaju i performansama. Bez osobnih podataka — samo statistika koja nam je potrebna da aplikaciju učinimo boljom za sve.';
-
-  @override
   String get betaInfoDevice => 'Model uređaja i verzija OS-a';
 
   @override
@@ -433,6 +429,18 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get settingsColorsMustDiffer => 'Odaberi dvije jasno različite boje';
+
+  @override
+  String get settingsLightness => 'Svjetlina';
+
+  @override
+  String get settingsAutoContrast => 'Auto kontrast';
+
+  @override
+  String get settingsCvdWarning => 'Nizak kontrast za daltonizam';
+
+  @override
+  String get settingsCvdFix => 'Prilagodi';
 
   @override
   String get effectBasic => 'Osnovno';
@@ -863,10 +871,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Pomoći poboljšati Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Tvoj telefon slat će nam anonimne podatke kad nešto pođe po zlu i koje značajke koristiš — kako bismo popravili probleme i poboljšali praćenje glazbe svjetlima. Nikad ne čujemo tvoj zvuk i ne znamo tko si.';
-
-  @override
   String get betaConfirmDisableTitle => 'Prestati dijeliti?';
 
   @override
@@ -1100,20 +1104,14 @@ class AppLocalizationsHr extends AppLocalizations {
       'Nakon svakog showa mobitel nam pošalje kratko, anonimno izvješće o tome kako su svjetla radila.';
 
   @override
-  String get settingsBetaGetBeat => 'Jesu li svjetla pratila ritam';
+  String get settingsBetaNote =>
+      'Zvuk se nikad ne snima. Podaci se spremaju pod nasumičnom oznakom, a ne pod tvojim imenom. Možeš isključiti u bilo kojem trenutku.';
 
   @override
-  String get settingsBetaGetCrash =>
-      'Je li se aplikacija zamrznula ili zatvorila';
+  String get settingsSectionShow => 'Svjetlosni show';
 
   @override
-  String get settingsBetaGetPhone => 'Model mobitela i verzija sustava';
-
-  @override
-  String get settingsBetaNever => 'Nikad tvoj zvuk, ime ili lokacija';
-
-  @override
-  String get settingsBetaDeleteAsk => 'Želiš da ih obrišemo? ';
+  String get settingsSectionGeneral => 'Općenito';
 
   @override
   String get settingsDeleteBody =>
@@ -1471,4 +1469,123 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get homeNearbyHowTo => 'Dodirni za upute';
+
+  @override
+  String get betaConfirmEnableBody =>
+      'Tvoj telefon slat će nam anonimne podatke kad nešto pođe po zlu i koje značajke koristiš — kako bismo popravili probleme i poboljšali praćenje glazbe svjetlima. Nikad ne čujemo tvoj zvuk i ne znamo tko si.';
+
+  @override
+  String get settingsBetaGetBeat => 'Jesu li svjetla pratila ritam';
+
+  @override
+  String get settingsBetaGetCrash =>
+      'Je li se aplikacija zamrznula ili zatvorila';
+
+  @override
+  String get settingsBetaGetPhone => 'Model mobitela i verzija sustava';
+
+  @override
+  String get settingsBetaNever => 'Nikad tvoj zvuk, ime ili lokacija';
+
+  @override
+  String get settingsBetaDeleteAsk => 'Želiš da ih obrišemo? ';
+
+  @override
+  String get homeEventName => 'Naziv događaja';
+
+  @override
+  String get homeEventYours => 'Tvoj događaj ovdje';
+
+  @override
+  String get notifReminderTitle => 'Crowd.';
+
+  @override
+  String get notifReminderBody1 => 'Tonight’s crowd needs a light.';
+
+  @override
+  String get notifReminderBody2 => 'One beat. Every light.';
+
+  @override
+  String get notifReminderBody3 => 'Going out tonight? Bring the lights.';
+
+  @override
+  String get notifChannelName => 'Daily reminder';
+
+  @override
+  String get notifChannelDesc =>
+      'Short evening reminder before tonight’s show.';
+
+  @override
+  String get settingsTestNotification => 'Test notification (10 s)';
+
+  @override
+  String get settingsTestNotificationScheduled =>
+      'Notification scheduled in 10 s. Lock your phone to preview.';
+
+  @override
+  String get settingsHideNotifications => 'Hide notifications during show';
+
+  @override
+  String get iosShowDndTip =>
+      'For a clean screen, swipe from top-right and tap Do Not Disturb.';
+
+  @override
+  String get settingsIosStageSilence => 'Auto Do Not Disturb (Shortcuts)';
+
+  @override
+  String get settingsIosStageSilenceHint =>
+      'If alerts still appear, set Settings → Focus → Do Not Disturb → Options → Silence Notifications to Always.';
+
+  @override
+  String get preJoinCta => 'Join show';
+
+  @override
+  String get hostLeaveTitle => 'Show is still live';
+
+  @override
+  String hostLeaveBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count guests are connected.',
+      one: '1 guest is connected.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hostLeaveKeepLive => 'Keep live in background';
+
+  @override
+  String get hostLeaveEndShow => 'End show';
+
+  @override
+  String get guestLimitTitle => 'Guest limit';
+
+  @override
+  String guestLimitSub(int max) {
+    return 'Safe limit for this connection: up to $max guests.';
+  }
+
+  @override
+  String get homeReturnToShow => 'Return to your show';
+
+  @override
+  String get homeNearbyNoneCalm => 'No shows yet';
+
+  @override
+  String homeNearbyRejoin(String name) {
+    return 'Back to $name';
+  }
+
+  @override
+  String get homeNearbyRejoinMeta => 'Tap to rejoin';
+
+  @override
+  String homeNearbyManyCount(int count) {
+    return '$count shows nearby';
+  }
+
+  @override
+  String get shareLink => 'Share link';
 }

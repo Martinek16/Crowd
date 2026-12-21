@@ -62,10 +62,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get betaTitle => 'Pridruži se beta programu';
 
   @override
-  String get betaBody =>
-      'Pomagaj nam izboljšati Crowd z deljenjem anonimnih podatkov o napravi in zmogljivosti. Brez osebnih podatkov — le statistika, ki jo potrebujemo, da bo aplikacija boljša za vse.';
-
-  @override
   String get betaInfoDevice => 'Model naprave in različica OS';
 
   @override
@@ -435,6 +431,18 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get settingsColorsMustDiffer => 'Izberi dve dovolj različni barvi';
+
+  @override
+  String get settingsLightness => 'Svetlost';
+
+  @override
+  String get settingsAutoContrast => 'Avto kontrast';
+
+  @override
+  String get settingsCvdWarning => 'Nizek kontrast za barvno slepoto';
+
+  @override
+  String get settingsCvdFix => 'Prilagodi';
 
   @override
   String get effectBasic => 'Osnovno';
@@ -864,10 +872,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get betaConfirmEnableTitle => 'Pomagaš izboljšati Crowd?';
 
   @override
-  String get betaConfirmEnableBody =>
-      'Tvoj telefon nam bo poslal anonimne podatke, kadar gre kaj narobe, in katere funkcije uporabljaš — da lahko odpravimo napake in izboljšamo, kako luči sledijo glasbi. Nikoli ne slišimo tvojega zvoka in ne vemo, kdo si.';
-
-  @override
   String get betaConfirmDisableTitle => 'Nehaš deliti?';
 
   @override
@@ -1102,20 +1106,14 @@ class AppLocalizationsSl extends AppLocalizations {
       'Po vsakem šovu nam telefon pošlje kratko, anonimno poročilo o tem, kako so delovale luči.';
 
   @override
-  String get settingsBetaGetBeat => 'Ali so luči sledile ritmu';
+  String get settingsBetaNote =>
+      'Zvoka nikoli ne snemamo. Podatki so shranjeni pod naključno oznako, ne pod tvojim imenom. Izklopiš lahko kadar koli.';
 
   @override
-  String get settingsBetaGetCrash =>
-      'Ali se je aplikacija zataknila ali zaprla';
+  String get settingsSectionShow => 'Svetlobni šov';
 
   @override
-  String get settingsBetaGetPhone => 'Model telefona in različica sistema';
-
-  @override
-  String get settingsBetaNever => 'Nikoli tvojega zvoka, imena ali lokacije';
-
-  @override
-  String get settingsBetaDeleteAsk => 'Želiš, da jih izbrišemo? ';
+  String get settingsSectionGeneral => 'Splošno';
 
   @override
   String get settingsDeleteBody =>
@@ -1474,4 +1472,125 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get homeNearbyHowTo => 'Tapni za navodilo';
+
+  @override
+  String get betaConfirmEnableBody =>
+      'Tvoj telefon nam bo poslal anonimne podatke, kadar gre kaj narobe, in katere funkcije uporabljaš — da lahko odpravimo napake in izboljšamo, kako luči sledijo glasbi. Nikoli ne slišimo tvojega zvoka in ne vemo, kdo si.';
+
+  @override
+  String get settingsBetaGetBeat => 'Ali so luči sledile ritmu';
+
+  @override
+  String get settingsBetaGetCrash =>
+      'Ali se je aplikacija zataknila ali zaprla';
+
+  @override
+  String get settingsBetaGetPhone => 'Model telefona in različica sistema';
+
+  @override
+  String get settingsBetaNever => 'Nikoli tvojega zvoka, imena ali lokacije';
+
+  @override
+  String get settingsBetaDeleteAsk => 'Želiš, da jih izbrišemo? ';
+
+  @override
+  String get homeEventName => 'Ime dogodka';
+
+  @override
+  String get homeEventYours => 'Tukaj je lahko tvoj dogodek';
+
+  @override
+  String get notifReminderTitle => 'Crowd.';
+
+  @override
+  String get notifReminderBody1 => 'Nocojšnja množica rabi luč.';
+
+  @override
+  String get notifReminderBody2 => 'En utrip. Vse luči.';
+
+  @override
+  String get notifReminderBody3 => 'Greš nocoj ven? Vzemi luči s sabo.';
+
+  @override
+  String get notifChannelName => 'Dnevni opomnik';
+
+  @override
+  String get notifChannelDesc =>
+      'Kratek večerni opomnik pred nocojšnjim šovom.';
+
+  @override
+  String get settingsTestNotification => 'Testno obvestilo (10 s)';
+
+  @override
+  String get settingsTestNotificationScheduled =>
+      'Obvestilo je nastavljeno čez 10 s. Zakleni telefon za predogled.';
+
+  @override
+  String get settingsHideNotifications => 'Skrij obvestila med šovom';
+
+  @override
+  String get iosShowDndTip =>
+      'Za čist zaslon potegni z desnega vrha in tapni Ne moti.';
+
+  @override
+  String get settingsIosStageSilence => 'Samodejno Ne moti (Shortcuts)';
+
+  @override
+  String get settingsIosStageSilenceHint =>
+      'Če se obvestila še prikazujejo, v Nastavitve → Fokus → Ne moti → Možnosti izberi Utišaj obvestila: Vedno.';
+
+  @override
+  String get preJoinCta => 'Pridruži se šovu';
+
+  @override
+  String get hostLeaveTitle => 'Šov še vedno teče';
+
+  @override
+  String hostLeaveBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Povezanih je $count gostov.',
+      few: 'Povezani so $count gostje.',
+      two: 'Povezana sta 2 gosta.',
+      one: 'Povezan je 1 gost.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hostLeaveKeepLive => 'Ohrani v ozadju';
+
+  @override
+  String get hostLeaveEndShow => 'Zaključi šov';
+
+  @override
+  String get guestLimitTitle => 'Omejitev gostov';
+
+  @override
+  String guestLimitSub(int max) {
+    return 'Varna meja za to povezavo: do $max gostov.';
+  }
+
+  @override
+  String get homeReturnToShow => 'Vrni se v svoj šov';
+
+  @override
+  String get homeNearbyNoneCalm => 'Še brez šovov';
+
+  @override
+  String homeNearbyRejoin(String name) {
+    return 'Nazaj v $name';
+  }
+
+  @override
+  String get homeNearbyRejoinMeta => 'Tapni za vrnitev';
+
+  @override
+  String homeNearbyManyCount(int count) {
+    return '$count šovi v bližini';
+  }
+
+  @override
+  String get shareLink => 'Deli povezavo';
 }

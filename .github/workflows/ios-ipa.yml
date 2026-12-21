@@ -69,12 +69,24 @@ jobs:
           flutter build ios --release --no-codesign \
             --dart-define-from-file=dart_defines/prod.json \
             --dart-define=GIT_SHA="$SHA"
+      - name: Build CoreML BeatThisLive.mlmodelc (issue-140)
+        run: |
+          PY=$(command -v python3.12 || command -v python3.11 || command -v python3)
+          "$PY" --version
+          "$PY" -m venv /tmp/btl-venv
+          /tmp/btl-venv/bin/pip install --quiet --upgrade pip
+          /tmp/btl-venv/bin/pip install --quiet "torch<2.8" coremltools einops rotary-embedding-torch "numpy<2"
+          /tmp/btl-venv/bin/python scripts/export_btl_coreml.py --out /tmp/BeatThisLive.mlpackage --work-dir /tmp/btl-work
+          mkdir -p /tmp/btl-compiled
+          xcrun coremlcompiler compile /tmp/BeatThisLive.mlpackage /tmp/btl-compiled
+          ls -la /tmp/btl-compiled/BeatThisLive.mlmodelc
       - name: Package .ipa
         run: |
           SHA=$(git rev-parse --short HEAD)
           VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | tr '+' '_')
           mkdir -p out/Payload
           cp -R build/ios/iphoneos/Runner.app out/Payload/
+          cp -R /tmp/btl-compiled/BeatThisLive.mlmodelc out/Payload/Runner.app/
           (cd out && zip -qry "Crowd-${VER}-${SHA}.ipa" Payload)
           ls -l out/*.ipa
       - uses: actions/upload-artifact@v4

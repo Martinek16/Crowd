@@ -1,15 +1,16 @@
 import 'dart:math' as math;
 import 'dart:ui' show Color;
 
+import '../../common/crowd_color_math.dart';
 import 'flash_limiter.dart';
 
-/// Unified, locally un-bypassable WCAG 2.3.1 / 2.3.2 safety seam (MS-08).
+/// Unified, locally un-bypassable WCAG 2.2 SC 2.3.1 / 2.3.2 safety seam (MS-08,
+/// upgraded in issue-142 for WCAG 2.2 linear-RGB + CIE 1976 UCS red flashes).
 ///
 /// Wraps [FlashLimiter] with a shared 1000 ms transition budget across all
 /// screen effects (`Basic` swaps, `Pulse` background + center/drop blooms,
-/// `Flow` ambient wash + drop surges), runtime saturated-red clamping, and a
-/// local hardware torch toggle floor (>= 334 ms) for `Flash` (both solo beats
-/// and incoming group sync ticks).
+/// `Flow` ambient wash + drop surges), and a local hardware torch toggle floor
+/// (>= 334 ms) for `Flash` (both solo beats and incoming group sync ticks).
 ///
 /// Pure Dart, injected `nowMs` integers only — zero `DateTime.now()`, zero
 /// Flutter widget dependencies. Never returns black on rejection (holds the
@@ -20,7 +21,8 @@ class VisualSafetySeam {
     double deltaLThreshold = hardMaxDeltaL,
     int minTorchGapMs = defaultMinTorchGapMs,
   })  : _screenLimiter = FlashLimiter(
-          maxFlashesPerSecond: maxFlashesPerSecond.clamp(1, hardMaxFlashesPerSecond),
+          maxFlashesPerSecond:
+              maxFlashesPerSecond.clamp(1, hardMaxFlashesPerSecond),
           deltaLThreshold: deltaLThreshold.clamp(0.02, hardMaxDeltaL),
         ),
         _minTorchGapMs = minTorchGapMs.clamp(hardMinTorchGapMs, 5000) {
@@ -28,7 +30,7 @@ class VisualSafetySeam {
     _screenLimiter.onSafetyNotice = (msg) => onSafetyNotice?.call(msg);
   }
 
-  /// Hard local WCAG ceiling for general flashes per sliding 1000 ms window.
+  /// Hard local WCAG ceiling for general and red flashes per sliding 1000 ms.
   static const int hardMaxFlashesPerSecond = 3;
 
   /// Hard local WCAG ceiling for relative-luminance contrast threshold.
@@ -44,13 +46,16 @@ class VisualSafetySeam {
 
   final FlashLimiter _screenLimiter;
 
-  /// Shared timestamps (ms) of all qualifying luminance swings/surges across
-  /// screen fills, ambient wash reversals, and high-coverage overlay blooms.
+  /// Shared timestamps (ms) of all qualifying luminance or WCAG 2.2 red-flash
+  /// swings across screen fills, ambient wash reversals, and overlay blooms.
   final List<int> _sharedFlashesMs = <int>[];
 
-  // ── Flow (ambient wash) direction-aware state ─────────────────────────────
+  // ── Flow (ambient wash) direction-aware + red-flash state ─────────────────
   Color? _washCurrent;
   double? _washExtremeL;
+  double? _washRefU;
+  double? _washRefV;
+  bool _washRefSatRed = false;
   int _washDir = 0; // -1 = dimming, 0 = unset, +1 = brightening
 
   // ── Flash (rear torch) local floor state ──────────────────────────────────
@@ -70,26 +75,24 @@ class VisualSafetySeam {
   Color? get currentWashColor => _washCurrent;
 
   /// Screen fill seam for `Basic` (`SwapEffect.drawGate`) and `Pulse`
-  /// background colour. Enforces saturated-red clamp and shared `<= 3/s`
-  /// sliding budget, holding the previous safe colour on rejection.
+  /// background colour. Enforces shared `<= 3/s` sliding budget for both
+  /// general luminance flashes and WCAG 2.2 saturated-red flashes, holding the
+  /// previous colour on rejection.
   Color admitScreenColor(Color wanted, int nowMs) {
-    final safe = FlashLimiter.clampSafeRed(wanted);
     if (_screenLimiter.current == null) {
-      return _screenLimiter.admit(safe, nowMs);
+      return _screenLimiter.admit(wanted, nowMs);
     }
-    final isFlash = _screenLimiter.isQualifyingFlash(safe);
+    final isFlash = _screenLimiter.isQualifyingFlash(wanted);
     if (isFlash) {
       _prune(nowMs);
       if (_sharedFlashesMs.length >= maxFlashesPerSecond &&
-          !_screenLimiter.wouldBlock(safe, nowMs)) {
-        // Shared budget already consumed by overlay surges even if raw
-        // screen-only window had room.
+          !_screenLimiter.wouldBlock(wanted, nowMs)) {
         onBlocked?.call();
         return _screenLimiter.current!;
       }
     }
-    final out = _screenLimiter.admit(safe, nowMs);
-    if (isFlash && out == safe) {
+    final out = _screenLimiter.admit(wanted, nowMs);
+    if (isFlash && out == wanted) {
       _sharedFlashesMs.add(nowMs);
     }
     return out;
@@ -99,23 +102,58 @@ class VisualSafetySeam {
   ///
   /// Smooth monotonic colour tides pass with zero visual stutter; opposing
   /// luminance reversals crossing `>= deltaLThreshold` (with darker `< 0.80`)
-  /// share the sliding `<= 3/s` budget, and staircase / rapid alternation
-  /// attacks hold the previously admitted safe wash colour.
+  /// OR iso-luminant WCAG 2.2 saturated-red chromaticity swings (`Δu'v' > 0.20`)
+  /// share the sliding `<= 3/s` budget.
   Color admitAmbientWash(Color wanted, int nowMs) {
-    final safe = FlashLimiter.clampSafeRed(wanted);
     final prev = _washCurrent;
     final extreme = _washExtremeL;
     if (prev == null || extreme == null) {
-      final l = FlashLimiter.relativeLuminance(safe);
-      _washCurrent = safe;
+      final l = FlashLimiter.relativeLuminance(wanted);
+      final uv = CrowdColorMath.toCie1976Uv(wanted);
+      _washCurrent = wanted;
       _washExtremeL = l;
+      _washRefU = uv.u;
+      _washRefV = uv.v;
+      _washRefSatRed = FlashLimiter.isSaturatedRed(wanted);
       _washDir = 0;
-      return safe;
+      return wanted;
     }
-    if (prev == safe) return prev;
+    if (prev == wanted) return prev;
 
-    final l = FlashLimiter.relativeLuminance(safe);
+    final l = FlashLimiter.relativeLuminance(wanted);
     final d = l - extreme;
+
+    final wantedSatRed = FlashLimiter.isSaturatedRed(wanted);
+    var isRedSwing = false;
+    ({double u, double v})? wantedUv;
+    if (_washRefSatRed || wantedSatRed) {
+      wantedUv = CrowdColorMath.toCie1976Uv(wanted);
+      isRedSwing =
+          CrowdColorMath.deltaUvCoords(
+            _washRefU!,
+            _washRefV!,
+            wantedUv.u,
+            wantedUv.v,
+          ) >
+          FlashLimiter.redFlashDeltaUvThreshold;
+    }
+
+    if (isRedSwing) {
+      _prune(nowMs);
+      if (_sharedFlashesMs.length >= maxFlashesPerSecond) {
+        onBlocked?.call();
+        return prev;
+      }
+      _sharedFlashesMs.add(nowMs);
+      _washRefU = wantedUv!.u;
+      _washRefV = wantedUv.v;
+      _washRefSatRed = wantedSatRed;
+      _washExtremeL = l;
+      if (d != 0) _washDir = d > 0 ? 1 : -1;
+      _washCurrent = wanted;
+      return wanted;
+    }
+
     if (_washDir == 0) {
       final darker = l < extreme ? l : extreme;
       if (d.abs() >= deltaLThreshold && darker < 0.80) {
@@ -127,26 +165,31 @@ class VisualSafetySeam {
         _sharedFlashesMs.add(nowMs);
         _washDir = d >= 0 ? 1 : -1;
         _washExtremeL = l;
+        _updateWashChromaRef(wanted, wantedSatRed, wantedUv);
+      } else if (!_washRefSatRed && wantedSatRed) {
+        _updateWashChromaRef(wanted, true, wantedUv);
       }
-      _washCurrent = safe;
-      return safe;
+      _washCurrent = wanted;
+      return wanted;
     }
 
     if ((_washDir > 0 && l >= extreme) || (_washDir < 0 && l <= extreme)) {
-      // Continuing in the current monotonic direction: extend peak/trough
-      // freely so slow fades never stutter.
+      if (!_washRefSatRed && wantedSatRed) {
+        _updateWashChromaRef(wanted, true, wantedUv);
+      }
       _washExtremeL = l;
-      _washCurrent = safe;
-      return safe;
+      _washCurrent = wanted;
+      return wanted;
     }
 
-    // Moving opposite to current direction — measure cumulative reversal
-    // against the extremum [_washExtremeL] (anti-staircase).
     final reversal = (extreme - l).abs();
     final darker = l < extreme ? l : extreme;
     if (reversal < deltaLThreshold || darker >= 0.80) {
-      _washCurrent = safe;
-      return safe;
+      if (!_washRefSatRed && wantedSatRed) {
+        _updateWashChromaRef(wanted, true, wantedUv);
+      }
+      _washCurrent = wanted;
+      return wanted;
     }
 
     _prune(nowMs);
@@ -157,26 +200,33 @@ class VisualSafetySeam {
     _sharedFlashesMs.add(nowMs);
     _washDir = -_washDir;
     _washExtremeL = l;
-    _washCurrent = safe;
-    return safe;
+    _updateWashChromaRef(wanted, wantedSatRed, wantedUv);
+    _washCurrent = wanted;
+    return wanted;
+  }
+
+  void _updateWashChromaRef(
+    Color c,
+    bool isSatRed,
+    ({double u, double v})? precomputedUv,
+  ) {
+    final uv = precomputedUv ?? CrowdColorMath.toCie1976Uv(c);
+    _washRefU = uv.u;
+    _washRefV = uv.v;
+    _washRefSatRed = isSatRed;
   }
 
   /// Overlay bloom / drop-surge seam for `Pulse` (`_impactFlash` center/drop
   /// bloom) and `Flow` (`_dropPunch` white surge).
-  ///
-  /// Returns true when permitted (sub-threshold or within sliding budget),
-  /// false when blocked so the effect holds/decays instead of flashing.
   bool admitOverlaySurge({
     required Color baseColor,
     required Color peakColor,
     required double coverageAlpha,
     required int nowMs,
   }) {
-    final safeBase = FlashLimiter.clampSafeRed(baseColor);
-    final safePeak = FlashLimiter.clampSafeRed(peakColor);
     final alpha = coverageAlpha.clamp(0.0, 1.0);
-    final effective = Color.lerp(safeBase, safePeak, alpha) ?? safeBase;
-    if (!_screenLimiter.isFlashBetween(safeBase, effective)) {
+    final effective = Color.lerp(baseColor, peakColor, alpha) ?? baseColor;
+    if (!_screenLimiter.isFlashBetween(baseColor, effective)) {
       return true;
     }
     _prune(nowMs);
@@ -189,10 +239,12 @@ class VisualSafetySeam {
   }
 
   /// Hardware torch toggle guard for `FlashEffect` (solo beats and client
-  /// `syncTick` consumption). Guarantees a minimum local gap >= 334 ms and
-  /// rejects rapid bursts or backward clock jumps.
+  /// `syncTick` consumption). Guarantees a minimum local gap >= 334 ms.
   bool admitTorchToggle(int nowMs, {int? minGapMs}) {
-    final effectiveGap = math.max(hardMinTorchGapMs, minGapMs ?? _minTorchGapMs);
+    final effectiveGap = math.max(
+      hardMinTorchGapMs,
+      minGapMs ?? _minTorchGapMs,
+    );
     final last = _lastTorchToggleMs;
     if (last != null && (nowMs - last) < effectiveGap) {
       onBlocked?.call();
@@ -202,8 +254,8 @@ class VisualSafetySeam {
     return true;
   }
 
-  /// Record a safety turn-off (e.g. silence watchdog turning torch OFF) so a
-  /// subsequent turn-on still honours [hardMinTorchGapMs].
+  /// Record a safety turn-off so a subsequent turn-on still honours
+  /// [hardMinTorchGapMs].
   void recordTorchToggle(int nowMs) {
     _lastTorchToggleMs = nowMs;
   }
@@ -228,6 +280,9 @@ class VisualSafetySeam {
     _sharedFlashesMs.clear();
     _washCurrent = null;
     _washExtremeL = null;
+    _washRefU = null;
+    _washRefV = null;
+    _washRefSatRed = false;
     _washDir = 0;
     _lastTorchToggleMs = null;
   }

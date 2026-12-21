@@ -4,12 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:crowd/l10n/app_localizations.dart';
-import '../../app/di.dart';
 import '../../common/app_router.dart';
-import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
+import '../../common/platform_system_ui.dart';
 import '../../core/app_health_diagnostics.dart';
-import 'enter_code_sheet.dart';
 import 'invalid_qr_screen.dart';
 import 'join_code.dart';
 
@@ -33,27 +31,25 @@ class QRScannerScreen extends ConsumerStatefulWidget {
 class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
   late final MobileScannerController? _controller =
       widget.scannerBuilder == null ? MobileScannerController() : null;
+  bool _cameraReady = false;
   bool _hasScanned = false;
 
-  // Existence check state. While verifying, the camera stays open and a
-  // "checking" hint shows at the bottom; if the room never appears on the
-  // network within the grace window we surface "not found" inline and let the
-  // user scan again instead of opening a dead event screen.
-  bool _checking = false;
-  bool _notFound = false;
-  Timer? _checkTimer;
-  // Last scanned payload, kept so the "try anyway" fallback can hand it to
-  // the join handshake even when discovery never surfaced the room.
-  CrowdJoinPayload? _pendingPayload;
+  @override
+  void initState() {
+    super.initState();
+    _controller?.addListener(_onControllerChanged);
+  }
 
-  // How long to wait for the scanned room to surface in discovery before
-  // declaring it not found. Covers beacon timing / mDNS TXT gaps.
-  static const Duration _verifyWindow = Duration(seconds: 3);
-  static const Duration _pollInterval = Duration(milliseconds: 150);
+  void _onControllerChanged() {
+    if (_cameraReady) return;
+    if (_controller?.value.isRunning == true && mounted) {
+      setState(() => _cameraReady = true);
+    }
+  }
 
   @override
   void dispose() {
-    _checkTimer?.cancel();
+    _controller?.removeListener(_onControllerChanged);
     _controller?.dispose();
     super.dispose();
   }
@@ -68,8 +64,8 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
 
     _hasScanned = true;
 
-    // Only accept Crowd URL format: https://crowdapp.live/join/{code}
-    // (with optional #s=<ssid>&p=<pass> offline hotspot fragment when enabled).
+    // Accept Crowd URL formats: https://crowdapp.live/join/{code} or
+    // crowd://join/{code} (with optional offline hotspot fragment).
     final uri = Uri.tryParse(raw.trim());
     if (uri != null) {
       final payload = parseCrowdJoinPayload(
@@ -77,46 +73,8 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
         allowHotspotFragment: AppHealthDiagnostics.instance.qrHotspotEnabled,
       );
       if (payload != null) {
-        _verifyAndReturn(payload);
-        return;
-      }
-    }
-
-    // Not a Crowd QR code — show invalid screen (replaces scanner in nav stack)
-    Navigator.pushReplacement(context, appRoute(const InvalidQrScreen()));
-  }
-
-  /// Confirm the scanned room is actually live on the network before returning
-  /// its code. Discovery keeps running while this screen is open (Group Mode
-  /// stays in the stack holding the multicast lock), so the room surfaces in
-  /// the discovered list if it exists. Private join-by-code rooms are included.
-  void _verifyAndReturn(CrowdJoinPayload payload) {
-    final searchCode = payload.code.trim().toUpperCase();
-    _pendingPayload = payload;
-    setState(() {
-      _checking = true;
-      _notFound = false;
-    });
-
-    if (_roomExists(searchCode) || payload.hasHotspot) {
-      Navigator.pop<QrScanResult>(context, (
-        code: payload.code,
-        isQrScan: true,
-        hotspotSsid: payload.hotspotSsid,
-        hotspotPassphrase: payload.hotspotPassphrase,
-      ));
-      return;
-    }
-
-    final deadline = DateTime.now().add(_verifyWindow);
-    _checkTimer?.cancel();
-    _checkTimer = Timer.periodic(_pollInterval, (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      if (_roomExists(searchCode)) {
-        timer.cancel();
+        HapticFeedback.mediumImpact();
+        unawaited(_controller?.stop());
         Navigator.pop<QrScanResult>(context, (
           code: payload.code,
           isQrScan: true,
@@ -125,51 +83,11 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
         ));
         return;
       }
-      if (DateTime.now().isAfter(deadline)) {
-        timer.cancel();
-        setState(() {
-          _checking = false;
-          _notFound = true;
-        });
-        // Allow another scan attempt.
-        _hasScanned = false;
-      }
-    });
-  }
-
-  bool _roomExists(String searchCode) {
-    final rooms = ref.read(groupControllerProvider).discoveredRooms;
-    for (final r in rooms) {
-      final id = r.roomId.toUpperCase();
-      if (id == searchCode || id == 'ROOM_$searchCode') return true;
     }
-    return false;
-  }
 
-  Future<void> _enterCode() async {
-    _checkTimer?.cancel();
-    setState(() {
-      _hasScanned = true;
-      _checking = false;
-      _notFound = false;
-    });
-    var joined = false;
-    await EnterCodeSheet.show(
-      context,
-      onJoin: (code, _) async {
-        joined = true;
-        if (!mounted) return;
-        Navigator.pop<QrScanResult>(context, (
-          code: code,
-          isQrScan: false,
-          hotspotSsid: null,
-          hotspotPassphrase: null,
-        ));
-      },
-    );
-    if (!joined && mounted) {
-      setState(() => _hasScanned = false);
-    }
+    // Not a Crowd QR code — show invalid screen (replaces scanner in nav stack)
+    unawaited(_controller?.stop());
+    Navigator.pushReplacement(context, appRoute(const InvalidQrScreen()));
   }
 
   @override
@@ -177,19 +95,24 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
     final l10n = AppLocalizations.of(context);
     // Warm Charcoal system navigation bar + light icons to match the camera view.
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
-        systemNavigationBarColor: CrowdTokens.dark.bg,
-        systemNavigationBarIconBrightness: Brightness.light,
+      value: platformOverlayStyle(
+        iconBrightness: Brightness.light,
+        androidNavBarColor: CrowdTokens.dark.bg,
       ),
       child: Scaffold(
         backgroundColor: CrowdTokens.dark.bg,
         body: Stack(
           children: [
             widget.scannerBuilder?.call(context) ??
-                MobileScanner(controller: _controller, onDetect: _onDetect),
+                AnimatedOpacity(
+                  opacity: _cameraReady ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  child: MobileScanner(
+                    controller: _controller,
+                    onDetect: _onDetect,
+                  ),
+                ),
             // Top & bottom matte scrims keep header and controls readable over
             // bright lights or screens in the live camera feed.
             Positioned(
@@ -269,7 +192,28 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 48),
+                          if (_controller != null)
+                            ValueListenableBuilder<MobileScannerState>(
+                              valueListenable: _controller,
+                              builder: (context, state, _) {
+                                final on = state.torchState == TorchState.on;
+                                return IconButton(
+                                  tooltip: l10n.settingsTorch,
+                                  onPressed: () =>
+                                      unawaited(_controller.toggleTorch()),
+                                  icon: Icon(
+                                    on
+                                        ? Icons.flashlight_on_rounded
+                                        : Icons.flashlight_off_rounded,
+                                    color: on
+                                        ? CrowdTokens.dark.accentStart
+                                        : CrowdTokens.dark.onHero,
+                                  ),
+                                );
+                              },
+                            )
+                          else
+                            const SizedBox(width: 48),
                         ],
                       ),
                     ),
@@ -288,7 +232,13 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
                   constraints: const BoxConstraints(
                     maxWidth: CrowdTokens.maxPageWidth,
                   ),
-                  child: _buildBottomStatus(l10n),
+                  child: Text(
+                    l10n.qrScanHint,
+                    textAlign: TextAlign.center,
+                    style: CrowdTokens.body.copyWith(
+                      color: CrowdTokens.dark.onHero,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -297,123 +247,4 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
       ),
     );
   }
-
-  Widget _buildBottomStatus(AppLocalizations l10n) {
-    if (_checking) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-            SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: CrowdTokens.dark.onHero,
-              ),
-            ),
-            const SizedBox(width: CrowdTokens.s12),
-            Flexible(
-              child: Text(
-                l10n.qrScanChecking,
-                textAlign: TextAlign.center,
-                style: CrowdTokens.body.copyWith(color: _onCamera),
-              ),
-            ),
-          ],
-        );
-      }
-
-      if (_notFound) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: CrowdTokens.dark.statusError.withValues(alpha: 0.20),
-                borderRadius: BorderRadius.circular(CrowdTokens.r12),
-                border: Border.all(
-                  color: CrowdTokens.dark.statusError.withValues(alpha: 0.55),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.error_outline_rounded,
-                    size: 18,
-                    color: CrowdTokens.dark.onHero,
-                  ),
-                  const SizedBox(width: CrowdTokens.s8),
-                  Flexible(
-                    child: Text(
-                      l10n.qrScanNotFound,
-                      textAlign: TextAlign.center,
-                      style: CrowdTokens.body.copyWith(
-                        color: CrowdTokens.dark.onHero,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: CrowdTokens.s12),
-            // Discovery can lag behind a room that is actually reachable; let the
-            // user fall through to the real join handshake instead of hard-failing.
-            CrowdButton(
-              label: l10n.qrScanTryAnyway,
-              variant: CrowdButtonVariant.quiet,
-              fillColor: CrowdTokens.dark.surface,
-              onFillColor: CrowdTokens.dark.onHero,
-              onTap: _pendingPayload == null
-                  ? null
-                  : () => Navigator.pop<QrScanResult>(
-                        context,
-                        (
-                          code: _pendingPayload!.code,
-                          isQrScan: true,
-                          hotspotSsid: _pendingPayload!.hotspotSsid,
-                          hotspotPassphrase:
-                              _pendingPayload!.hotspotPassphrase,
-                        ),
-                      ),
-            ),
-            const SizedBox(height: CrowdTokens.s8),
-            CrowdButton(
-              label: l10n.enterCodeTitle,
-              icon: Icons.dialpad_rounded,
-              variant: CrowdButtonVariant.quiet,
-              fillColor: CrowdTokens.dark.optionCard,
-              onFillColor: CrowdTokens.dark.onHero,
-              onTap: _enterCode,
-            ),
-          ],
-        );
-      }
-
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            l10n.qrScanHint,
-            textAlign: TextAlign.center,
-            style: CrowdTokens.body.copyWith(color: CrowdTokens.dark.onHero),
-          ),
-          const SizedBox(height: CrowdTokens.s16),
-          CrowdButton(
-            label: l10n.enterCodeTitle,
-            icon: Icons.dialpad_rounded,
-            variant: CrowdButtonVariant.quiet,
-            fillColor: CrowdTokens.dark.surface,
-            onFillColor: CrowdTokens.dark.onHero,
-            onTap: _enterCode,
-          ),
-        ],
-      );
-    }
-
-  /// Readable Warm Sand ink over the live camera feed (`>= 72%` opacity).
-  static final Color _onCamera = CrowdTokens.dark.onHero.withValues(
-    alpha: 0.78,
-  );
 }

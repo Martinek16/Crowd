@@ -21,6 +21,10 @@ List<Map<String, dynamic>> session({
   double searchingPct = 0.0,
   double isBeatPct = 0.10,
   int swapCount = 2,
+  int forceSwaps = 1,
+  int kickRefractories = 0,
+  double fireLeadMs = 0.0,
+  int fireLeadN = 0,
 }) =>
     List.generate(
         n,
@@ -29,8 +33,10 @@ List<Map<String, dynamic>> session({
               'searching_pct': searchingPct,
               'is_beat_pct': isBeatPct,
               'swap_count': swapCount,
-              'force_swaps': 1,
-              'kick_refractories': 0,
+              'force_swaps': forceSwaps,
+              'kick_refractories': kickRefractories,
+              if (fireLeadN > 0) 'fire_lead_ms': fireLeadMs,
+              if (fireLeadN > 0) 'fire_lead_n': fireLeadN,
             });
 
 void main() {
@@ -105,6 +111,16 @@ void main() {
       expect(p.value, closeTo(DspLearner.innerMin(p), 1e-9));
       // Once pinned at the band edge, further nudges report 0.0.
       expect(DspLearner.nudgeGuarded(p, -0.01), 0.0);
+    });
+
+    test('never pulls a fleet value above innerMax backwards on positive nudge',
+        () {
+      final p = DspParams.seFireLeadMs; // default 40, innerMax 64
+      DspParams.applyMap({'se_fire_lead_ms': 70.0});
+      expect(p.value, closeTo(70.0, 1e-9));
+      expect(DspLearner.nudgeGuarded(p, 5.0), 0.0);
+      expect(p.value, closeTo(70.0, 1e-9));
+      expect(p.isLearned, isFalse);
     });
   });
 
@@ -255,6 +271,117 @@ void main() {
         expect(cur, lessThanOrEqualTo(prev));
         prev = cur;
       }
+    });
+  });
+
+  group('learn_legacy_rules_off (dark launch)', () {
+    test('default OFF still runs legacy rules', () async {
+      expect(DspParams.learnLegacyRulesOff.value, 0.0);
+      await DspLearner.consume(session(searchingPct: 0.5, freezePct: 0.3));
+      expect(DspParams.learnedOverrides(), isNotEmpty);
+    });
+
+    test('when ON, skips r1-r5 even when all legacy triggers fire', () async {
+      DspParams.applyMap({'learn_legacy_rules_off': 1});
+      await DspLearner.consume(session(
+        freezePct: 0.4,
+        searchingPct: 0.6,
+        isBeatPct: 0.15,
+        swapCount: 2,
+        forceSwaps: 0,
+        kickRefractories: 2,
+      ));
+      expect(DspParams.learnedOverrides(), isEmpty);
+      final stats = await DeviceParamStore.loadStats();
+      expect(stats['last_nudge'], isEmpty);
+      expect(stats['last_nudge_rules'], isEmpty);
+    });
+  });
+
+  group('learn_lead_enabled (r7, dark launch)', () {
+    test('default OFF never nudges se_fire_lead_ms', () async {
+      expect(DspParams.learnLeadEnabled.value, 0.0);
+      await DspLearner.consume(session(fireLeadMs: 60.0, fireLeadN: 10));
+      expect(DspParams.seFireLeadMs.isLearned, isFalse);
+      expect(DspParams.seFireLeadMs.value, DspParams.seFireLeadMs.defaultValue);
+    });
+
+    test('when ON, converges se_fire_lead_ms within inner band and persists',
+        () async {
+      DspParams.applyMap({
+        'learn_legacy_rules_off': 1,
+        'learn_lead_enabled': 1,
+      });
+      // 30 windows * 10 samples = 300 samples (>= 60 gate), target = 60 ms.
+      // Session 0 (cold, stepScale = 3.0): delta = (60 - 40) * 0.20 * 3.0 = +12 -> 52.0 ms.
+      await DspLearner.consume(session(fireLeadMs: 60.0, fireLeadN: 10));
+      expect(DspParams.seFireLeadMs.isLearned, isTrue);
+      expect(DspParams.seFireLeadMs.value, closeTo(52.0, 1e-6));
+
+      final stats = await DeviceParamStore.loadStats();
+      expect((stats['last_nudge'] as Map).keys, ['se_fire_lead_ms']);
+      expect(stats['last_nudge_rules'], ['r7']);
+      expect(stats['avg_fire_lead_ms'], closeTo(60.0, 1e-6));
+
+      // Survives DeviceParamStore reload round-trip.
+      DspParams.resetAll();
+      await DeviceParamStore.load();
+      expect(DspParams.seFireLeadMs.isLearned, isTrue);
+      expect(DspParams.seFireLeadMs.value, closeTo(52.0, 1e-6));
+    });
+
+    test('clamps extreme measured lead to inner band ceiling', () async {
+      DspParams.applyMap({'learn_lead_enabled': 1});
+      for (int i = 0; i < 6; i++) {
+        await DspLearner.consume(session(fireLeadMs: 110.0, fireLeadN: 10));
+      }
+      expect(
+        DspParams.seFireLeadMs.value,
+        closeTo(DspLearner.innerMax(DspParams.seFireLeadMs), 1e-6),
+      );
+    });
+
+    test('ignores insufficient samples (< 60) and invalid/out-of-range values',
+        () async {
+      DspParams.applyMap({'learn_lead_enabled': 1});
+      // Only 30 total samples (< 60 gate).
+      await DspLearner.consume(session(n: 30, fireLeadMs: 60.0, fireLeadN: 1));
+      expect(DspParams.seFireLeadMs.isLearned, isFalse);
+
+      // Out-of-range low (< 10 ms) and high (> 120 ms) and NaN.
+      await DspLearner.consume(session(fireLeadMs: 5.0, fireLeadN: 10));
+      expect(DspParams.seFireLeadMs.isLearned, isFalse);
+      await DspLearner.consume(session(fireLeadMs: 150.0, fireLeadN: 10));
+      expect(DspParams.seFireLeadMs.isLearned, isFalse);
+      await DspLearner.consume(session(fireLeadMs: double.nan, fireLeadN: 10));
+      expect(DspParams.seFireLeadMs.isLearned, isFalse);
+    });
+
+    test('regret brake reverts r7 nudge and pauses r7 after two score drops',
+        () async {
+      DspParams.applyMap({
+        'learn_legacy_rules_off': 1,
+        'learn_lead_enabled': 1,
+      });
+      // Session A (score 94): r7 nudges se_fire_lead_ms up toward 60.
+      await DspLearner.consume(
+          session(searchingPct: 0.10, fireLeadMs: 60.0, fireLeadN: 10));
+      final afterA = DspParams.seFireLeadMs.value;
+      expect(afterA, greaterThan(DspParams.seFireLeadMs.defaultValue));
+
+      // Session B (score 70, drop #1): r7 nudges again.
+      await DspLearner.consume(
+          session(searchingPct: 0.50, fireLeadMs: 60.0, fireLeadN: 10));
+      final afterB = DspParams.seFireLeadMs.value;
+      expect(afterB, greaterThan(afterA));
+
+      // Session C (score 46, drop #2): brake reverts B's nudge and pauses r7.
+      await DspLearner.consume(
+          session(searchingPct: 0.90, fireLeadMs: 60.0, fireLeadN: 10));
+      expect(DspParams.seFireLeadMs.value, lessThan(afterB));
+      final stats = await DeviceParamStore.loadStats();
+      final pauses = Map<String, dynamic>.from(stats['rule_pause'] as Map);
+      expect(pauses.containsKey('r7'), isTrue);
     });
   });
 }

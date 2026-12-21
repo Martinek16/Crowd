@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "Crowd utilise la caméra pour scanner les codes QR et rejoindre des spectacles de groupe.";
+"NSMicrophoneUsageDescription" = "Crowd a besoin du microphone pour créer un jeu de lumières qui réagit à la musique.";
+"NSLocalNetworkUsageDescription" = "Crowd utilise le réseau local pour découvrir et synchroniser les appareils à proximité.";
+"NSBluetoothAlwaysUsageDescription" = "Crowd utilise le Bluetooth pour découvrir les téléphones proches sans Wi-Fi.";
+"NSBluetoothPeripheralUsageDescription" = "Crowd utilise le Bluetooth pour découvrir les téléphones proches sans Wi-Fi.";

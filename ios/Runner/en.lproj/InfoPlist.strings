@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "Crowd uses the camera to scan QR codes for joining group sessions.";
+"NSMicrophoneUsageDescription" = "Crowd needs access to your microphone to create a light show that reacts to music and sound.";
+"NSLocalNetworkUsageDescription" = "Crowd uses the local network to discover and sync with other devices for synchronized light shows.";
+"NSBluetoothAlwaysUsageDescription" = "Crowd uses Bluetooth to discover nearby phones hosting a light show when no Wi-Fi is available.";
+"NSBluetoothPeripheralUsageDescription" = "Crowd uses Bluetooth to discover nearby phones hosting a light show when no Wi-Fi is available.";

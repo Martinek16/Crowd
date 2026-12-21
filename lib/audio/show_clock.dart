@@ -124,6 +124,13 @@ class ShowClock {
   /// positive (e.g. +30 ms moves measured `-30 ms` on native-driven windows
   /// toward `0 ms` across Basic, Pulse, and Flash). 0.0 = off, bit-identical.
   double _natPhaseBiasMs = 0.0;
+  /// `btl_phase_src` (dark, default OFF): when on-device Beat This! Live is
+  /// active (`a.btlActive`), steer BarCadence directly from BTL's neural beat
+  /// phase (`a.beatPhase`) instead of the competing legacy onset trackers
+  /// (`bass`/`osf`/`nb`/`b01`). Eliminates mid-window `bl_ps` switches and
+  /// phase drift across Basic, Pulse, and Flash.
+  bool _btlPhaseSrc = false;
+  bool get btlPhaseSrc => _btlPhaseSrc;
   final OnsetPeakGoff _peakGoff = OnsetPeakGoff();
   double _prevGatedOnset = 0;
 
@@ -374,6 +381,7 @@ class ShowClock {
     _seLeadAuto = cfgBool(cfg, 'se_lead_auto_enabled') ?? _seLeadAuto;
     _natPhaseBiasMs =
         _num(cfg, 'shc_nat_phase_bias_ms', -60.0, 60.0) ?? _natPhaseBiasMs;
+    _btlPhaseSrc = cfgBool(cfg, 'btl_phase_src') ?? _btlPhaseSrc;
     // The loop's own keys, with SwapEffect's clamps (it applies the same map
     // to the same object; idempotent).
     adaptiveLead.minLeadMs =
@@ -712,12 +720,15 @@ class ShowClock {
           live &&
           liveSrc == 'pll' &&
           _phaseRes.appliesTo(liveSrc);
-      var gridPhase = liveTracker != null
-          ? _phaseSel.corrected(liveSrc, liveTracker.phase, a.bpm)
-          : (onsetSteer
-              ? _onsetPhase.phase
-              : (prOwnsPll ? alignmentPhase(a) : pllPhase));
-      if (_phaseRes.enabled && live) {
+      final useBtlPhase = _btlPhaseSrc && a.btlActive;
+      var gridPhase = useBtlPhase
+          ? a.beatPhase
+          : (liveTracker != null
+              ? _phaseSel.corrected(liveSrc, liveTracker.phase, a.bpm)
+              : (onsetSteer
+                  ? _onsetPhase.phase
+                  : (prOwnsPll ? alignmentPhase(a) : pllPhase)));
+      if (!useBtlPhase && _phaseRes.enabled && live) {
         _phaseRes.noteLeader(liveSrc, a.bpm);
         if (_phaseRes.appliesTo(liveSrc)) {
           gridPhase = _phaseRes.resolve(
@@ -731,14 +742,16 @@ class ShowClock {
           _bar.snapNextObservation(phaseOnly: true);
         }
       }
-      if (_natPhaseBiasMs != 0.0 && a.bpmSourceIsNative && a.bpm > 0) {
+      if (!useBtlPhase && _natPhaseBiasMs != 0.0 && a.bpmSourceIsNative && a.bpm > 0) {
         final beatMs = 60000.0 / a.bpm;
         gridPhase = (gridPhase + _natPhaseBiasMs / beatMs) % 1.0;
         if (gridPhase < 0) gridPhase += 1.0;
       }
-      final pllTrusted = live
-          ? liveSrc != PhaseSourceSelector.none
-          : onsetSteer || !_bar.srcConsistency || pllOk;
+      final pllTrusted = useBtlPhase
+          ? true
+          : (live
+              ? liveSrc != PhaseSourceSelector.none
+              : onsetSteer || !_bar.srcConsistency || pllOk);
       final edge = _bar.onFrame(
         pllTrusted: pllTrusted,
         nowMs: nowMs.toDouble(),
@@ -755,8 +768,8 @@ class ShowClock {
         accentContrast: a.accentContrast,
       );
       _mode = ShowClockMode.inScope;
-      _live = live;
-      _liveSrc = liveSrc;
+      _live = useBtlPhase ? true : live;
+      _liveSrc = useBtlPhase ? 'btl' : liveSrc;
       _onsetSteer = onsetSteer;
       _pllTrusted = pllTrusted;
       _coastedMs = _coasting ? nowMs - _coastStartMs : 0;

@@ -4,7 +4,7 @@ import 'package:crowd/common/crowd_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Widget _wrap(Widget child, {CrowdTokens tokens = CrowdTokens.light}) {
+Widget _wrap(Widget child, {CrowdTokens tokens = CrowdTokens.dark}) {
   return MaterialApp(
     theme: ThemeData(extensions: <ThemeExtension<dynamic>>[tokens]),
     home: Scaffold(body: Center(child: Padding(padding: const EdgeInsets.all(16), child: child))),
@@ -52,7 +52,7 @@ void main() {
       final primaryBtn = tester.widget<FilledButton>(find.byType(FilledButton));
       expect(
         primaryBtn.style?.backgroundColor?.resolve({}),
-        equals(CrowdTokens.light.accentStart),
+        equals(CrowdTokens.dark.accentStart),
       );
 
       await tester.pumpWidget(
@@ -67,7 +67,7 @@ void main() {
       final connectBtn = tester.widget<FilledButton>(find.byType(FilledButton));
       expect(
         connectBtn.style?.backgroundColor?.resolve({}),
-        equals(CrowdTokens.light.accentJoin),
+        equals(CrowdTokens.dark.accentJoin),
       );
     });
 
@@ -117,7 +117,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale,
-        equals(0.97),
+        equals(0.965),
       );
       await gesture.up();
       await tester.pumpAndSettle();
