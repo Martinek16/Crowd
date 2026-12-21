@@ -267,6 +267,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ? CrowdTokens.maxExpandedWidth
           : CrowdTokens.maxPageWidth,
       alignFooterToGestureBar: true,
+      scrollable: true,
       children: [
         if (expanded)
           Row(

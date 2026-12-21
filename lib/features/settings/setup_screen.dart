@@ -686,6 +686,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                         child: LayoutBuilder(
                           builder: (context, constraints) {
                             final availH = constraints.maxHeight;
+                            final allowScroll =
+                                MediaQuery.textScalerOf(context).scale(1.0) >
+                                    1.25 ||
+                                availH < 400;
                             final compact = availH < 560;
                             final sectionGap = compact
                                 ? CrowdTokens.s8
@@ -792,28 +796,40 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                                         rule: false,
                                         dense: true,
                                       ),
-                                      Flexible(
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          alignment: Alignment.topCenter,
-                                          child: SizedBox(
-                                            width: constraints.maxWidth -
-                                                2 * CrowdTokens.gutter,
-                                            child: _sharingBlock(
-                                              online: online,
-                                              joined: joined,
+                                      if (allowScroll)
+                                        _sharingBlock(
+                                          online: online,
+                                          joined: joined,
+                                        )
+                                      else
+                                        Flexible(
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            alignment: Alignment.topCenter,
+                                            child: SizedBox(
+                                              width: constraints.maxWidth -
+                                                  2 * CrowdTokens.gutter,
+                                              child: _sharingBlock(
+                                                online: online,
+                                                joined: joined,
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
                                     ],
                                   );
-                            return Padding(
+                            final padded = Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: CrowdTokens.gutter,
                               ),
                               child: body,
                             );
+                            return allowScroll
+                                ? SingleChildScrollView(
+                                    physics: const ClampingScrollPhysics(),
+                                    child: padded,
+                                  )
+                                : padded;
                           },
                         ),
                       ),
