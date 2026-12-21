@@ -54,8 +54,14 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     private var savedNotificationVolume: Int = -1
     private var savedRingVolume: Int = -1
 
-    // Saved DND state for visualizer
+    // Saved DND state for visualizer (mirrored to SharedPreferences for crash/force-close recovery)
     private var savedInterruptionFilter: Int = -1
+
+    companion object {
+        private const val DND_PREFS = "crowd_stage_dnd"
+        private const val KEY_DND_ACTIVE = "dnd_active"
+        private const val KEY_SAVED_FILTER = "saved_interruption_filter"
+    }
 
     // Current known state
     private var isForeground = true
@@ -68,6 +74,8 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         eventChannel = EventChannel(binding.binaryMessenger, "crowd/device_state_events")
         methodChannel.setMethodCallHandler(this)
         eventChannel.setStreamHandler(this)
+        // Safety recovery: restore DND if a previous process crashed or was force-closed mid-show.
+        restoreDndIfPending()
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -99,11 +107,15 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
                 result.success(null)
             }
             "muteForVisualizer" -> {
-                muteForVisualizer()
+                val enableDnd = call.argument<Boolean>("enableDnd") ?: true
+                muteForVisualizer(enableDnd)
                 result.success(null)
             }
             "unmuteForVisualizer" -> {
                 unmuteForVisualizer()
+                result.success(null)
+            }
+            "setStageModeActive" -> {
                 result.success(null)
             }
             "isBatteryOptimized" -> {
@@ -181,7 +193,7 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         }
     }
 
-    private fun muteForVisualizer() {
+    private fun muteForVisualizer(enableDnd: Boolean) {
         // 1. Mute audio streams (wrapped: devices already in DND without
         //    ACCESS_NOTIFICATION_POLICY throw SecurityException on setStreamVolume)
         try {
@@ -198,13 +210,23 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         } catch (_: Throwable) {
         }
 
-        // 2. Enable DND (blocks all notifications + LEDs/dots) if permission is granted.
-        //    ACCESS_NOTIFICATION_POLICY is a special permission the user must grant
-        //    once in Settings → Apps → Special app access → Do Not Disturb.
+        if (!enableDnd) return
+
+        // 2. Enable DND (blocks all notifications + LEDs/dots) only when the user
+        //    enabled the setting and ACCESS_NOTIFICATION_POLICY is granted.
+        //    Persist the previous filter synchronously BEFORE switching so a
+        //    crash or force-close can always restore it on the next launch.
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (nm.isNotificationPolicyAccessGranted && savedInterruptionFilter == -1) {
-                savedInterruptionFilter = nm.currentInterruptionFilter
+            val prefs = context.getSharedPreferences(DND_PREFS, Context.MODE_PRIVATE)
+            val alreadyActive = savedInterruptionFilter != -1 || prefs.getBoolean(KEY_DND_ACTIVE, false)
+            if (nm.isNotificationPolicyAccessGranted && !alreadyActive) {
+                val previous = nm.currentInterruptionFilter
+                savedInterruptionFilter = previous
+                prefs.edit()
+                    .putBoolean(KEY_DND_ACTIVE, true)
+                    .putInt(KEY_SAVED_FILTER, previous)
+                    .commit()
                 nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
             }
         } catch (_: SecurityException) {
@@ -229,17 +251,39 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         }
 
         // 2. Restore previous DND/interruption filter
-        if (savedInterruptionFilter != -1) {
-            try {
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                if (nm.isNotificationPolicyAccessGranted) {
-                    nm.setInterruptionFilter(savedInterruptionFilter)
-                }
-            } catch (_: SecurityException) {
-            } catch (_: Throwable) {
-            } finally {
-                savedInterruptionFilter = -1
+        restoreDndIfPending()
+    }
+
+    /**
+     * Safety restore for Do Not Disturb: restores the persisted pre-show
+     * interruption filter if Stage Mode exited normally, backgrounded (onStop),
+     * destroyed (onDestroy), or previously crashed / was force-closed.
+     */
+    fun restoreDndIfPending() {
+        if (!::context.isInitialized) return
+        val prefs = context.getSharedPreferences(DND_PREFS, Context.MODE_PRIVATE)
+        val pendingInPrefs = prefs.getBoolean(KEY_DND_ACTIVE, false)
+        val filterToRestore = when {
+            savedInterruptionFilter != -1 -> savedInterruptionFilter
+            pendingInPrefs -> prefs.getInt(
+                KEY_SAVED_FILTER,
+                NotificationManager.INTERRUPTION_FILTER_ALL,
+            )
+            else -> return
+        }
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.isNotificationPolicyAccessGranted) {
+                nm.setInterruptionFilter(filterToRestore)
             }
+        } catch (_: SecurityException) {
+        } catch (_: Throwable) {
+        } finally {
+            savedInterruptionFilter = -1
+            prefs.edit()
+                .remove(KEY_DND_ACTIVE)
+                .remove(KEY_SAVED_FILTER)
+                .commit()
         }
     }
 

@@ -243,6 +243,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   bool _isPublic = false;
   bool _invertHalf = false;
   String? _hostGroupSessionId;
+  bool _iosDndTipDismissed = true;
 
   @override
   void initState() {
@@ -272,6 +273,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     }
 
     _loadOrCreateCode();
+    if (Platform.isIOS) {
+      _iosDndTipDismissed =
+          ref.read(sharedPreferencesProvider).getBool(iosShowDndTipDismissedKey) ??
+          false;
+    }
     _checkSignal();
     _networkWarningSub = ref.read(groupRepositoryProvider).networkWarnings.listen((
       warning,
@@ -1388,10 +1394,19 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// height this bar must declare for itself.
   static const double _barHeight = 52;
 
+  void _dismissIosDndTip() {
+    setState(() => _iosDndTipDismissed = true);
+    unawaited(
+      ref.read(sharedPreferencesProvider).setBool(iosShowDndTipDismissedKey, true),
+    );
+  }
+
   /// The pinned action, and — while sharing is on — the way into the invite
-  /// sheet beside it.
+  /// sheet beside it. On iOS, shows a subtle one-time dismissible tip above
+  /// the Start button.
   Widget _bottomBar({required int joined, bool startDisabled = false}) {
     final l10n = AppLocalizations.of(context);
+    final t = CrowdTokens.of(context);
     final start = CrowdButton(
       label: l10n.actionStartShow,
       variant: CrowdButtonVariant.primary,
@@ -1401,7 +1416,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       onTap: startDisabled ? null : _start,
     );
 
-    return ConstrainedBox(
+    final actionRow = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: _barHeight),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -1427,6 +1442,39 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           );
         },
       ),
+    );
+
+    if (!Platform.isIOS || _iosDndTipDismissed) {
+      return actionRow;
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l10n.iosShowDndTip,
+                  style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+                ),
+              ),
+              IconButton(
+                onPressed: _dismissIosDndTip,
+                icon: Icon(Icons.close_rounded, size: 16, color: t.textMuted),
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                tooltip: l10n.actionDismiss,
+              ),
+            ],
+          ),
+        ),
+        actionRow,
+      ],
     );
   }
 

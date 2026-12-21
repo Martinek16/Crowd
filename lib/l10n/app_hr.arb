@@ -515,5 +515,9 @@
   "notifChannelName": "Daily reminder",
   "notifChannelDesc": "Short evening reminder before tonight’s show.",
   "settingsTestNotification": "Test notification (10 s)",
-  "settingsTestNotificationScheduled": "Notification scheduled in 10 s. Lock your phone to preview."
+  "settingsTestNotificationScheduled": "Notification scheduled in 10 s. Lock your phone to preview.",
+  "settingsHideNotifications": "Hide notifications during show",
+  "iosShowDndTip": "For a clean screen, swipe from top-right and tap Do Not Disturb.",
+  "settingsIosStageSilence": "Auto Do Not Disturb (Shortcuts)",
+  "settingsIosStageSilenceHint": "If alerts still appear, set Settings → Focus → Do Not Disturb → Options → Silence Notifications to Always."
 }

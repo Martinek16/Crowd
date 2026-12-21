@@ -45,6 +45,7 @@ import '../../audio/show_clock.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/crash_reporter.dart';
 import '../../core/local_notifications_service.dart';
+import '../../core/stage_shortcuts.dart';
 import '../../core/supabase_outbox.dart';
 import '../../core/udp_transport.dart';
 import '../../core/device/device_checker.dart';
@@ -1255,10 +1256,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       onOpenControls: _openStageControls,
     );
     unawaited(LocalNotificationsService.instance.enterStageMode());
+    unawaited(_deviceStateChannel.setStageModeActive(true));
+    if (Platform.isIOS && ref.read(iosStageSilenceProvider)) {
+      unawaited(StageShortcuts.launch(enter: true));
+    }
     // Held until the intro is confirmed for host/solo (see _dismissIntro).
     if (!_sessionStartHeldForIntro) _startAudio();
     _startHeartbeat();
-    _deviceStateChannel.muteForVisualizer();
+    _deviceStateChannel.muteForVisualizer(
+      enableDnd: ref.read(androidHideNotificationsProvider),
+    );
 
     // Host: poll connected count every 2 s and rebuild badge when it changes.
     // When count increases (new client joined), invalidate _lastSentSettings so
@@ -2941,9 +2948,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive) {
-      // Transient system overlays (notification shade, permission sheet) fire
-      // inactive without backgrounding — cancel holds without tearing down audio.
+      // Transient system overlays (notification shade, permission sheet, Face ID,
+      // incoming call banner) fire inactive without backgrounding — keep rendering
+      // and connection alive, cancel holds, and write a fast session checkpoint.
       _cancelHold();
+      _flushOnPause();
       return;
     }
     if (state == AppLifecycleState.paused ||
@@ -3344,8 +3353,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (widget.role != VisualizerRole.solo) {
       NetworkLockService.release(show: true);
     }
-    // Restore notification/ring volumes (safety net)
+    // Restore notification/ring volumes & native Stage Mode guards (safety net)
     _deviceStateChannel.unmuteForVisualizer();
+    unawaited(_deviceStateChannel.setStageModeActive(false));
     unawaited(LocalNotificationsService.instance.exitStageMode());
     // Restore brightness (safety net — _exitVisualizer should handle this)
     _restoreBrightness();
@@ -5666,9 +5676,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     try {
       // Ensure torch is off before leaving
       TorchService.off();
-      // Restore notification/ring volumes
+      // Restore notification/ring volumes & native Stage Mode guards
       await _deviceStateChannel.unmuteForVisualizer();
+      await _deviceStateChannel.setStageModeActive(false);
       unawaited(LocalNotificationsService.instance.exitStageMode());
+      if (Platform.isIOS && ref.read(iosStageSilenceProvider)) {
+        unawaited(StageShortcuts.launch(enter: false));
+      }
       // Stop audio capture before leaving
       await _audioController.stop();
       // Release any process-bound offline hotspot before session telemetry/exit

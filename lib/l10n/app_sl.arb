@@ -516,5 +516,9 @@
   "notifChannelName": "Dnevni opomnik",
   "notifChannelDesc": "Kratek večerni opomnik pred nocojšnjim šovom.",
   "settingsTestNotification": "Testno obvestilo (10 s)",
-  "settingsTestNotificationScheduled": "Obvestilo je nastavljeno čez 10 s. Zakleni telefon za predogled."
+  "settingsTestNotificationScheduled": "Obvestilo je nastavljeno čez 10 s. Zakleni telefon za predogled.",
+  "settingsHideNotifications": "Skrij obvestila med šovom",
+  "iosShowDndTip": "Za čist zaslon potegni z desnega vrha in tapni Ne moti.",
+  "settingsIosStageSilence": "Samodejno Ne moti (Shortcuts)",
+  "settingsIosStageSilenceHint": "Če se obvestila še prikazujejo, v Nastavitve → Fokus → Ne moti → Možnosti izberi Utišaj obvestila: Vedno."
 }

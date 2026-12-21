@@ -661,7 +661,49 @@ class SettingsPage extends ConsumerStatefulWidget {
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends ConsumerState<SettingsPage> {
+class _SettingsPageState extends ConsumerState<SettingsPage>
+    with WidgetsBindingObserver {
+  bool _pendingDndPermissionCheck = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _pendingDndPermissionCheck) {
+      _pendingDndPermissionCheck = false;
+      unawaited(_syncAndroidDndAfterSettings());
+    }
+  }
+
+  Future<void> _syncAndroidDndAfterSettings() async {
+    final granted = await ref.read(deviceStateChannelProvider).hasDndPermission();
+    if (!mounted) return;
+    _setPref(androidHideNotificationsKey, granted);
+    ref.read(androidHideNotificationsProvider.notifier).state = granted;
+  }
+
+  Future<void> _toggleAndroidHideNotifications(bool enable) async {
+    if (!enable) {
+      _setPref(androidHideNotificationsKey, false);
+      ref.read(androidHideNotificationsProvider.notifier).state = false;
+      return;
+    }
+    final channel = ref.read(deviceStateChannelProvider);
+    final granted = await channel.hasDndPermission();
+    if (!mounted) return;
+    if (granted) {
+      _setPref(androidHideNotificationsKey, true);
+      ref.read(androidHideNotificationsProvider.notifier).state = true;
+      return;
+    }
+    _pendingDndPermissionCheck = true;
+    await channel.requestDndAccess();
+  }
+
   void _setPref(String key, bool value) {
     unawaited(ref.read(sharedPreferencesProvider).setBool(key, value));
     setState(() {});
@@ -700,6 +742,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _deleteTap.dispose();
     super.dispose();
   }
@@ -833,8 +876,38 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ref.read(torchAllowedProvider.notifier).state = v;
               },
             ),
+            if (Platform.isAndroid)
+              _SettingRow(
+                icon: Icons.do_not_disturb_on_rounded,
+                label: l10n.settingsHideNotifications,
+                value: ref.watch(androidHideNotificationsProvider),
+                onChanged: (v) => unawaited(_toggleAndroidHideNotifications(v)),
+              ),
+            if (Platform.isIOS)
+              _SettingRow(
+                icon: Icons.do_not_disturb_on_rounded,
+                label: l10n.settingsIosStageSilence,
+                value: ref.watch(iosStageSilenceProvider),
+                onChanged: (v) {
+                  _setPref(iosStageSilenceKey, v);
+                  ref.read(iosStageSilenceProvider.notifier).state = v;
+                },
+              ),
           ],
         ),
+        if (Platform.isIOS)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              CrowdTokens.s16,
+              CrowdTokens.s8,
+              CrowdTokens.s16,
+              0,
+            ),
+            child: Text(
+              l10n.settingsIosStageSilenceHint,
+              style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+            ),
+          ),
         const SizedBox(height: CrowdTokens.s12),
         SubpageGroup(
           children: [

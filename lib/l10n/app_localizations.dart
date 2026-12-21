@@ -2859,6 +2859,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Notification scheduled in 10 s. Lock your phone to preview.'**
   String get settingsTestNotificationScheduled;
+
+  /// No description provided for @settingsHideNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide notifications during show'**
+  String get settingsHideNotifications;
+
+  /// No description provided for @iosShowDndTip.
+  ///
+  /// In en, this message translates to:
+  /// **'For a clean screen, swipe from top-right and tap Do Not Disturb.'**
+  String get iosShowDndTip;
+
+  /// No description provided for @settingsIosStageSilence.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto Do Not Disturb (Shortcuts)'**
+  String get settingsIosStageSilence;
+
+  /// No description provided for @settingsIosStageSilenceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'If alerts still appear, set Settings → Focus → Do Not Disturb → Options → Silence Notifications to Always.'**
+  String get settingsIosStageSilenceHint;
 }
 
 class _AppLocalizationsDelegate

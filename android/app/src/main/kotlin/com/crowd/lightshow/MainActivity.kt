@@ -491,7 +491,13 @@ class MainActivity: FlutterActivity() {
         }
     }
 
+    override fun onStop() {
+        deviceStatePlugin?.restoreDndIfPending()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        deviceStatePlugin?.restoreDndIfPending()
         clickPlayer?.stop()
         clickPlayer = null
         torchCallback?.let { cb ->

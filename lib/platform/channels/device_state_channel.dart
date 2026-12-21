@@ -71,15 +71,34 @@ class DeviceStateChannel {
   static bool get _isAndroid => isAndroidOverride ?? Platform.isAndroid;
 
   /// Mute notification and ring streams while visualizer is active (Android only).
-  /// Saves previous volumes and restores them on [unmuteForVisualizer].
-  Future<void> muteForVisualizer() async {
+  /// When [enableDnd] is true and DND access is granted, also enables
+  /// INTERRUPTION_FILTER_NONE with crash-safe SharedPreferences persistence.
+  /// Saves previous state and restores it on [unmuteForVisualizer].
+  Future<void> muteForVisualizer({bool enableDnd = true}) async {
     if (!_isAndroid) return;
     try {
-      await _methodChannel.invokeMethod('muteForVisualizer');
+      await _methodChannel.invokeMethod('muteForVisualizer', {
+        'enableDnd': enableDnd,
+      });
     } on MissingPluginException {
       // Platforms without native volume channel — silently ignored
     } on PlatformException {
       // Older Android — silently ignored
+    }
+  }
+
+  /// Toggles native Stage Mode protections (on iOS: screen-edge gesture deferral,
+  /// AVAudioSession system-alert suppression, and foreground notification
+  /// silencing; no-op on Android).
+  Future<void> setStageModeActive(bool active) async {
+    try {
+      await _methodChannel.invokeMethod('setStageModeActive', {
+        'active': active,
+      });
+    } on MissingPluginException {
+      // Tests or platforms without native plugin — silently ignored
+    } on PlatformException {
+      // Silently ignored
     }
   }
 

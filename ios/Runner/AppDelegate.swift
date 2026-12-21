@@ -3,8 +3,43 @@ import UIKit
 import AVFoundation
 import UserNotifications
 
+/// Subclass of FlutterViewController that defers top/bottom system edge gestures
+/// only while Stage Mode is active. `prefersHomeIndicatorAutoHidden` stays false
+/// so iOS does not override bottom edge gesture deferral.
+@objc class StageFlutterViewController: FlutterViewController {
+    private var stageModeActive: Bool = false
+
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
+        return stageModeActive ? [.top, .bottom] : []
+    }
+
+    override var prefersHomeIndicatorAutoHidden: Bool {
+        return false
+    }
+
+    func setStageModeActive(_ active: Bool) {
+        guard stageModeActive != active else { return }
+        stageModeActive = active
+        setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+    }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate {
+    static var stageModeActive: Bool = false
+
+    static func setStageModeActive(_ active: Bool) {
+        DispatchQueue.main.async {
+            stageModeActive = active
+            if let vc = (UIApplication.shared.delegate as? AppDelegate)?.window?.rootViewController as? StageFlutterViewController {
+                vc.setStageModeActive(active)
+            }
+            if #available(iOS 14.5, *) {
+                try? AVAudioSession.sharedInstance().setPrefersNoInterruptionsFromSystemAlerts(active)
+            }
+        }
+    }
+
     private var audioPlugin = AudioReactivePlugin()
     private var deviceStatePlugin = DeviceStatePlugin()
     private var audioStatePlugin = AudioStatePlugin()
@@ -61,6 +96,19 @@ import UserNotifications
 
         GeneratedPluginRegistrant.register(with: self)
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    }
+
+    /// Silence all of Crowd's own local/push notifications while Stage Mode is active.
+    override func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        if AppDelegate.stageModeActive {
+            completionHandler([])
+            return
+        }
+        super.userNotificationCenter(center, willPresent: notification, withCompletionHandler: completionHandler)
     }
 
     // issue-128: torch lead latency telemetry and stuck-state counter.

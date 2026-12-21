@@ -22,6 +22,23 @@
 		<string>????</string>
 		<key>CFBundleVersion</key>
 		<string>$(FLUTTER_BUILD_NUMBER)</string>
+		<key>CFBundleURLTypes</key>
+		<array>
+			<dict>
+				<key>CFBundleTypeRole</key>
+				<string>Editor</string>
+				<key>CFBundleURLName</key>
+				<string>com.crowd.lightshow</string>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>crowd</string>
+				</array>
+			</dict>
+		</array>
+		<key>LSApplicationQueriesSchemes</key>
+		<array>
+			<string>shortcuts</string>
+		</array>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
 		<key>UILaunchStoryboardName</key>
@@ -74,6 +91,12 @@
 			<string>bluetooth-peripheral</string>
 			<string>bluetooth-central</string>
 		</array>
+		<key>UIUserInterfaceStyle</key>
+		<string>Dark</string>
+		<key>UIWhitePointAdaptivityStyle</key>
+		<string>UIWhitePointAdaptivityStylePhoto</string>
+		<key>UIStatusBarStyle</key>
+		<string>UIStatusBarStyleLightContent</string>
 		<key>UIStatusBarHidden</key>
 		<true/>
 		<key>UIViewControllerBasedStatusBarAppearance</key>

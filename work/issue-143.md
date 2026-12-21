@@ -16,3 +16,8 @@
    - `android/app/build.gradle.kts` & `android/app/src/main/AndroidManifest.xml`: core library desugaring, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, boot/scheduled receivers, `crowd_reminders` channel.
    - `ios/Runner/AppDelegate.swift`: `UNUserNotificationCenter.current().delegate = self` (no APNs/Push capability).
    - `lib/core/local_notifications_service.dart`: daily 19:00 local-time rotating reminders (`Crowd.`), tap opens Home, suppressed in Stage Mode, debug-only 10 s test trigger in Settings.
+
+4. **Stage Mode interruption & notification protection (iOS & Android)**
+   - Flutter: `AppLifecycleState.inactive` writes a fast session checkpoint without pausing render/sync; Crowd local notifications suppressed during Stage Mode (`UNUserNotificationCenterDelegate.willPresent` returns `[]` on iOS).
+   - iOS (`AppDelegate.swift`, `Main.storyboard`, `DeviceStatePlugin.swift`, `AudioReactivePlugin.swift`, `Info.plist`): `StageFlutterViewController` defers `[.top, .bottom]` screen-edge gestures (`prefersHomeIndicatorAutoHidden = false`), `setPrefersNoInterruptionsFromSystemAlerts(true/false)`, `AVAudioSession` foreground re-activation, one-time dismissible tip on *Your Show*, optional `Auto Do Not Disturb (Shortcuts)` (`crowd://stage-ready` / `crowd://stage-done`).
+   - Android (`DeviceStatePlugin.kt`, `MainActivity.kt`, `home_pages.dart`): `Hide notifications during show` toggle in Settings with `ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS` flow; crash/force-close-safe DND persistence in `SharedPreferences` (`crowd_stage_dnd`) restored on exit, `onStop`, `onDestroy`, and next launch (`onAttachedToEngine`).

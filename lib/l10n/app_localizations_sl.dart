@@ -1518,4 +1518,18 @@ class AppLocalizationsSl extends AppLocalizations {
   @override
   String get settingsTestNotificationScheduled =>
       'Obvestilo je nastavljeno čez 10 s. Zakleni telefon za predogled.';
+
+  @override
+  String get settingsHideNotifications => 'Skrij obvestila med šovom';
+
+  @override
+  String get iosShowDndTip =>
+      'Za čist zaslon potegni z desnega vrha in tapni Ne moti.';
+
+  @override
+  String get settingsIosStageSilence => 'Samodejno Ne moti (Shortcuts)';
+
+  @override
+  String get settingsIosStageSilenceHint =>
+      'Če se obvestila še prikazujejo, v Nastavitve → Fokus → Ne moti → Možnosti izberi Utišaj obvestila: Vedno.';
 }

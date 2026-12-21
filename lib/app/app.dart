@@ -9,6 +9,7 @@ import '../common/app_router.dart';
 import '../common/crowd_tokens.dart';
 import '../common/platform_system_ui.dart';
 import '../core/local_notifications_service.dart';
+import '../core/stage_shortcuts.dart';
 import '../core/supabase_service.dart';
 import '../features/group_mode/event_info_screen.dart';
 import '../features/group_mode/invalid_qr_screen.dart';
@@ -293,6 +294,9 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
     RouteInformation routeInformation,
   ) async {
     final uri = routeInformation.uri;
+    if (StageShortcuts.isStageCallbackUri(uri)) {
+      return true;
+    }
     final code = parseCrowdJoinUri(uri);
     final nav = _navigatorKey.currentState;
     if (nav != null && code != null) {
