@@ -678,6 +678,7 @@ class AudioAnalyzer {
   final HypermeterTracker hypermeter = HypermeterTracker();
   double _prevSmcKickEnergy = 0.0;
   double _lastFallbackSmcMs = -1000.0;
+  double _lastBtlFusionMs = -100000.0;
 
   AcousticClippingReconstructor get clippingReconstructor => _clippingReconstructor;
   MuffledMicCompensator get muffledMic => _muffledMic;
@@ -2339,13 +2340,14 @@ class AudioAnalyzer {
           btlConf >= 0.25 &&
           btlAge >= 0.0 &&
           btlAge <= 4000.0) {
+        _lastBtlFusionMs = nowD;
         masterClock.fuseBtlMeasurement(
           bpm: btlBpm,
           beatAgeMs: btlAge,
           confidence: btlConf,
           nowMs: nowD,
         );
-      } else {
+      } else if ((nowD - _lastBtlFusionMs) > 6000.0) {
         // DSP fallback cold-start seed & 4 Hz (~240 ms) cadence fusion when
         // BTL is warming up or running in offline eval.py.
         final fallbackBpm = (effectiveBpm >= 50.0 && effectiveBpm <= 200.0)
@@ -2847,6 +2849,7 @@ class AudioAnalyzer {
     hypermeter.reset();
     _prevSmcKickEnergy = 0.0;
     _lastFallbackSmcMs = -1000.0;
+    _lastBtlFusionMs = -100000.0;
     _pulseDetector.reset();
     _venueCalibrator.reset();
     _nfTracker.reset();

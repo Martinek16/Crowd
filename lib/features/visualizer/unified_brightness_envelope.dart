@@ -84,54 +84,82 @@ class UnifiedBrightnessEnvelope {
     _lastNowMs = -1.0;
   }
 
-  /// Compute the target brightness and beat-scaled `(tauUpSec, tauDownSec)` for
-  /// a given [UnifiedMusicalState]. Pure helper for testing & inspection.
-  static ({double target, double tauUpSec, double tauDownSec}) profileFor(
-    UnifiedMusicalState s,
-  ) {
+  /// Compute the continuous, cliff-free target brightness, organic time
+  /// constants, and per-second slew-rate caps for a given [UnifiedMusicalState].
+  ///
+  /// Design (field feedback v180): brightness must breathe invisibly with the
+  /// music — zero jarring section-boundary jumps or 25 ms strobe steps.
+  static ({
+    double target,
+    double tauUpSec,
+    double tauDownSec,
+    double maxSlewUpPerSec,
+    double maxSlewDownPerSec,
+  }) profileFor(UnifiedMusicalState s) {
     final e = s.energy.clamp(0.0, 1.0);
+    final r = s.pulseConfidence.clamp(0.0, 1.0);
     final t = s.tension.clamp(0.0, 1.0);
     final tMem = s.tensionMemory.clamp(0.0, 1.0);
     final tBeat = s.beatPeriodSec.clamp(0.30, 1.20);
 
+    // Continuous cliff-free musical base across introCalm / groove / buildup:
+    // no sudden step when pulseConfidence crosses the rhythmic threshold.
+    final continuousBase = (0.22 + 0.46 * e + 0.14 * r).clamp(0.18, 0.84);
+
     return switch (s.section) {
       UnifiedSection.silence => (
-        target: 0.14,
-        tauUpSec: 0.80,
-        tauDownSec: 2.50,
+        target: 0.16,
+        tauUpSec: 1.50,
+        tauDownSec: 3.50,
+        maxSlewUpPerSec: 0.16,
+        maxSlewDownPerSec: 0.12,
       ),
       UnifiedSection.introCalm => (
-        target: (0.22 + 0.30 * e).clamp(0.14, 1.0),
-        tauUpSec: (1.2 * tBeat).clamp(0.45, 0.90),
-        tauDownSec: (3.0 * tBeat).clamp(1.20, 2.40),
+        target: continuousBase,
+        tauUpSec: (3.0 * tBeat).clamp(1.20, 2.20),
+        tauDownSec: (6.0 * tBeat).clamp(2.60, 4.20),
+        maxSlewUpPerSec: 0.16,
+        maxSlewDownPerSec: 0.12,
       ),
       UnifiedSection.groove => (
-        target: (0.40 + 0.42 * e).clamp(0.14, 0.85),
-        tauUpSec: (0.35 * tBeat).clamp(0.12, 0.24),
-        tauDownSec: (1.8 * tBeat).clamp(0.65, 1.20),
+        target: continuousBase,
+        tauUpSec: (2.4 * tBeat).clamp(1.00, 1.80),
+        tauDownSec: (5.0 * tBeat).clamp(2.20, 3.60),
+        maxSlewUpPerSec: 0.18,
+        maxSlewDownPerSec: 0.14,
       ),
       UnifiedSection.buildup => (
-        target: (0.45 + 0.30 * e + 0.10 * t).clamp(0.14, 0.90),
-        tauUpSec: (0.40 * tBeat).clamp(0.14, 0.26),
-        tauDownSec: (1.5 * tBeat).clamp(0.55, 1.00),
+        target: (continuousBase + 0.08 * t).clamp(0.22, 0.88),
+        tauUpSec: (2.0 * tBeat).clamp(0.90, 1.60),
+        tauDownSec: (4.5 * tBeat).clamp(2.00, 3.20),
+        maxSlewUpPerSec: 0.20,
+        maxSlewDownPerSec: 0.14,
       ),
       UnifiedSection.preDropBreath => (
-        target: (0.32 * (1.0 - 0.45 * tMem)).clamp(0.16, 0.32),
-        tauUpSec: 0.15,
-        tauDownSec: 0.22, // rapid 220 ms collective inhale
+        // Smooth collective inhale (never a jarring snap).
+        target: (0.36 * (1.0 - 0.35 * tMem)).clamp(0.20, 0.36),
+        tauUpSec: 0.60,
+        tauDownSec: 0.70,
+        maxSlewUpPerSec: 0.30,
+        maxSlewDownPerSec: 0.45,
       ),
       UnifiedSection.drop => (
+        // Smooth, powerful lift on genuine drop (never a harsh 25 ms strobe).
         target: (0.86 +
                 0.14 * e +
-                0.12 * math.exp(-s.timeSinceDropSec / (5.0 * tBeat)))
-            .clamp(0.14, 1.0),
-        tauUpSec: 0.025, // instant 25 ms impact spike
-        tauDownSec: (1.5 * tBeat).clamp(0.50, 0.90),
+                0.10 * math.exp(-s.timeSinceDropSec / (6.0 * tBeat)))
+            .clamp(0.20, 1.0),
+        tauUpSec: 0.25,
+        tauDownSec: (3.5 * tBeat).clamp(1.60, 2.80),
+        maxSlewUpPerSec: 0.85,
+        maxSlewDownPerSec: 0.18,
       ),
       UnifiedSection.outro => (
-        target: (0.14 + 0.48 * e).clamp(0.14, 1.0),
-        tauUpSec: 0.50,
-        tauDownSec: (4.5 * tBeat).clamp(1.80, 3.00),
+        target: (0.16 + 0.42 * e).clamp(0.16, 0.72),
+        tauUpSec: 1.50,
+        tauDownSec: (7.0 * tBeat).clamp(3.00, 4.80),
+        maxSlewUpPerSec: 0.14,
+        maxSlewDownPerSec: 0.10,
       ),
     };
   }
@@ -153,10 +181,13 @@ class UnifiedBrightnessEnvelope {
     }
 
     final p = profileFor(state);
-    final tau = p.target >= _bEnv ? p.tauUpSec : p.tauDownSec;
+    final rising = p.target >= _bEnv;
+    final tau = rising ? p.tauUpSec : p.tauDownSec;
     final alpha = tau <= 1e-6 ? 1.0 : 1.0 - math.exp(-dt / tau);
-    _bEnv = (_bEnv + alpha * (p.target - _bEnv))
-        .clamp(minBrightness, maxBrightness);
+    final rawDelta = alpha * (p.target - _bEnv);
+    final maxStep = (rising ? p.maxSlewUpPerSec : p.maxSlewDownPerSec) * dt;
+    final clampedDelta = rawDelta.clamp(-maxStep, maxStep);
+    _bEnv = (_bEnv + clampedDelta).clamp(minBrightness, maxBrightness);
 
     return math.min(stevensGain(_bEnv), thermal.maxPaintGain);
   }

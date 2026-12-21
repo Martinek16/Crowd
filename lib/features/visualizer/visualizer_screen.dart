@@ -18,7 +18,6 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import '../../app/di.dart';
 import '../../common/custom_palette_guardrails.dart';
-import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/platform_system_ui.dart';
 import '../../common/models.dart';
@@ -5442,6 +5441,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             _sessionEventLogger.logDrawn(lum, source);
             return out;
           };
+          swap.washGate = (colour, source) {
+            final out = _safetySeam.admitAmbientWash(colour, SessionClock.nowMs);
+            final lum = FlashLimiter.relativeLuminance(out);
+            _sessionEventLogger.logDrawn(lum, source);
+            return out;
+          };
           // Item A: diagnostic logging for swap trigger paths and block reasons.
           // SessionEventLogger aggregates these per 10s window inside beat_sample,
           // so this stays cheap even at >1 swap/sec.
@@ -6408,87 +6413,96 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                     child: Container(
                       color: VisualizerOverlayTheme.backdrop,
                       padding: EdgeInsets.fromLTRB(
-                        leftInset + CrowdTokens.s24,
+                        leftInset + CrowdTokens.s32,
                         topInset + CrowdTokens.s24,
-                        rightInset + CrowdTokens.s24,
+                        rightInset + CrowdTokens.s32,
                         bottomInset + CrowdTokens.s24,
                       ),
                       child: Center(
-                        child: GestureDetector(
-                          onTap: () {},
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              maxWidth: CrowdTokens.maxPageWidth,
-                            ),
-                            child: Container(
-                              padding: const EdgeInsets.all(CrowdTokens.s24),
-                              decoration: BoxDecoration(
-                                color: VisualizerOverlayTheme.cardFill,
-                                borderRadius: BorderRadius.circular(
-                                  VisualizerOverlayTheme.cardRadius,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: CrowdTokens.maxPageWidth,
+                          ),
+                          // On the dimmed show, no card around it.
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                (widget.session?.eventName.isNotEmpty ?? false)
+                                    ? widget.session!.eventName
+                                    : AppLocalizations.of(
+                                        context,
+                                      ).settingsOnline,
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: CrowdTokens.pageTitle.copyWith(
+                                  color: VisualizerOverlayTheme.text,
                                 ),
                               ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    (widget.session?.eventName.isNotEmpty ??
-                                            false)
-                                        ? widget.session!.eventName
-                                        : AppLocalizations.of(
-                                            context,
-                                          ).settingsOnline,
-                                    textAlign: TextAlign.center,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: CrowdTokens.tileLabel.copyWith(
-                                      color: VisualizerOverlayTheme.text,
-                                    ),
+                              if (widget.role == VisualizerRole.host &&
+                                  _connectedCount > 0) ...[
+                                const SizedBox(height: CrowdTokens.s8),
+                                Text(
+                                  AppLocalizations.of(
+                                    context,
+                                  ).homeNearbyPhones(_connectedCount),
+                                  textAlign: TextAlign.center,
+                                  style: CrowdTokens.intro.copyWith(
+                                    color: VisualizerOverlayTheme.textMuted,
                                   ),
-                                  if (widget.role == VisualizerRole.host &&
-                                      _connectedCount > 0) ...[
-                                    const SizedBox(height: CrowdTokens.s8),
-                                    Text(
+                                ),
+                              ],
+                              const SizedBox(height: CrowdTokens.s24),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  TextButton(
+                                    onPressed: _closeStageControls,
+                                    style: TextButton.styleFrom(
+                                      minimumSize: const Size(
+                                        CrowdTokens.minTarget,
+                                        CrowdTokens.minTarget,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: CrowdTokens.s16,
+                                      ),
+                                    ),
+                                    child: Text(
                                       AppLocalizations.of(
                                         context,
-                                      ).homeNearbyPhones(_connectedCount),
-                                      style: CrowdTokens.tileMeta.copyWith(
+                                      ).actionContinue,
+                                      style: CrowdTokens.body.copyWith(
                                         color: VisualizerOverlayTheme.textMuted,
                                       ),
                                     ),
-                                  ],
-                                  const SizedBox(height: CrowdTokens.s24),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: CrowdButton(
-                                          label: AppLocalizations.of(
-                                            context,
-                                          ).actionContinue,
-                                          fillColor: CrowdTokens.dark.optionCard,
-                                          onFillColor:
-                                              VisualizerOverlayTheme.text,
-                                          onTap: _closeStageControls,
-                                        ),
+                                  ),
+                                  const SizedBox(width: CrowdTokens.s24),
+                                  TextButton(
+                                    onPressed: () {
+                                      _closeStageControls();
+                                      unawaited(_exitVisualizer());
+                                    },
+                                    style: TextButton.styleFrom(
+                                      minimumSize: const Size(
+                                        CrowdTokens.minTarget,
+                                        CrowdTokens.minTarget,
                                       ),
-                                      const SizedBox(width: CrowdTokens.s12),
-                                      Expanded(
-                                        child: CrowdButton(
-                                          label: AppLocalizations.of(
-                                            context,
-                                          ).actionExit,
-                                          variant: CrowdButtonVariant.primary,
-                                          onTap: () {
-                                            _closeStageControls();
-                                            unawaited(_exitVisualizer());
-                                          },
-                                        ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: CrowdTokens.s16,
                                       ),
-                                    ],
+                                    ),
+                                    child: Text(
+                                      AppLocalizations.of(context).actionExit,
+                                      style: CrowdTokens.body.copyWith(
+                                        color: VisualizerOverlayTheme.text,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
                                   ),
                                 ],
                               ),
-                            ),
+                            ],
                           ),
                         ),
                       ),

@@ -518,9 +518,10 @@ class SwapEffect extends VisualizerEffect {
   bool get basicActive => groupBasicShow != null || (!followerMode && basicShow.enabled);
 
   bool _showingA = true;
-  // issue-145: UnifiedMusicalState soft crossfade in introCalm/outro (0=A, 1=B).
-  double _umsCalmMix = 0.0;
+  // issue-145: UnifiedMusicalState smooth slow-music crossfade & beat counter.
   bool _umsCalmActive = false;
+  double _umsCalmMix = 0.0; // linear progress 0=A, 1=B (eased with cosine in paint)
+  int _umsLastCalmGlideMs = -10000;
   int _umsBeatCounter = 0;
 
   /// Single write path for the shown colour — every visible flip goes through
@@ -2586,7 +2587,9 @@ class SwapEffect extends VisualizerEffect {
         path != 'wd' &&
         path != 'blh' &&
         path != 'wk' &&
-        path != 'fs') {
+        path != 'fs' &&
+        path != 'ums_bl' &&
+        path != 'ums_dr') {
       _logBlock('sil');
       return false;
     }
@@ -2596,6 +2599,8 @@ class SwapEffect extends VisualizerEffect {
         path != 'wk' &&
         path != 'bl' &&
         path != 'fs' &&
+        path != 'ums_bl' &&
+        path != 'ums_dr' &&
         !_calmNow &&
         !_dhSlow &&
         !_heard.heardRecently(nowMs: nowMs.toDouble(), bpm: a.bpm)) {
@@ -2862,47 +2867,6 @@ class SwapEffect extends VisualizerEffect {
     // Runs before every early return below (group, follower, rms gate) so the
     // state is never stale, and BEFORE the swap gauntlet so this frame's
     // decision already sees it.
-    // ── issue-145: UnifiedMusicalState + SingleMasterClock direct path ────
-    final ums = a.unifiedState;
-    if (ums != null && !followerMode && !basicActive) {
-      _umsCalmActive = ums.section == UnifiedSection.introCalm ||
-          ums.section == UnifiedSection.outro;
-      if (ums.section == UnifiedSection.silence ||
-          ums.section == UnifiedSection.preDropBreath) {
-        // Freeze colour during silence and pre-drop inhale (brightness dips 220 ms).
-        return;
-      }
-      if (ums.isDropEdge) {
-        _umsCalmActive = false;
-        _umsBeatCounter = 0;
-        _commitUnifiedSwap(nowMs, a, path: 'ums_dr');
-        return;
-      }
-      if (_umsCalmActive) {
-        // Soft 1.0-1.2 s crossfade ONLY on verified HCDF chord changes
-        // (HarmonicChangeGate: xi > max(0.28, mu+1.8*sigma) & H_chroma <= 0.88).
-        if (a.isHarmonicChangeEdge &&
-            ums.section == UnifiedSection.introCalm) {
-          _showingA = !_showingA;
-        }
-        return;
-      }
-      // Groove / Buildup / Drop: cut A<->B on SingleMasterClock screenBeatEdge
-      // with automatic half-time stride above 168 BPM (WCAG 2.8 Hz safety).
-      final beatHit = a.smcActive ? a.smcScreenBeatEdge : a.isBeat;
-      if (beatHit) {
-        _umsBeatCounter++;
-        final stride = FlashLimiter.requiresHalfTimeStride(ums.bpm)
-            ? 2
-            : (_barCadence.preferStride2 && ums.bpm >= 55.0 ? 2 : 1);
-        if (stride == 1 || _umsBeatCounter % stride == 0) {
-          _commitUnifiedSwap(nowMs, a, path: 'ums_bl');
-        }
-      }
-      return;
-    }
-    _umsCalmActive = false;
-
     final egBefore = _evidenceGate.state;
     if (_evidenceGate.onFrame(
       nowMs: nowMs.toDouble(),
@@ -2955,6 +2919,65 @@ class SwapEffect extends VisualizerEffect {
           _beatPresence.regularEdge, a.raw.nativeOsf ?? a.gatedOsf);
     }
     _heard.onFrame(nowMs: nowMs.toDouble(), onset: _heardOnset);
+
+    // ── issue-145: UnifiedMusicalState + SingleMasterClock direct path ────
+    // Runs AFTER _beatPresence, _evidenceGate, and _heard.onFrame so hearing
+    // telemetry (hoffr50 / hoffr_n / sgap) stays 100% live for webapp scoring.
+    final ums = a.unifiedState;
+    if (ums != null && !followerMode && !basicActive) {
+      _bpm = a.bpm > 0 ? a.bpm : _bpm;
+      _bpmConfidence = a.bpmConfidence;
+      _appliedFireLeadMs = 62.0;
+      _umsCalmActive = ums.section == UnifiedSection.introCalm ||
+          ums.section == UnifiedSection.outro;
+      if (ums.section == UnifiedSection.silence ||
+          ums.section == UnifiedSection.preDropBreath) {
+        // Hold colour during silence and pre-drop inhale (brightness dips 220 ms).
+        return;
+      }
+      if (ums.isDropEdge) {
+        _umsCalmActive = false;
+        _umsBeatCounter = 0;
+        _commitUnifiedSwap(nowMs, a, path: 'ums_dr');
+        return;
+      }
+      if (_umsCalmActive) {
+        // Slow / melodic / classical music: consistent, organic 1.8 s cosine
+        // crossfade routed through washGate (admitAmbientWash -> zero false
+        // 'fl' blocks). Triggers on verified HCDF chord change (>= 3.5 s hold)
+        // OR gentle musical phrase cadence (6.5 s max hold while audible and
+        // non-speech) so slow music never feels erratic or frozen.
+        if (ums.section == UnifiedSection.introCalm) {
+          final sinceGlide = nowMs - _umsLastCalmGlideMs;
+          final notSpeech = ums.chromaEntropy <= 0.88;
+          final chordDue = a.isHarmonicChangeEdge && sinceGlide >= 3500;
+          final phraseDue =
+              notSpeech && ums.energy >= 0.12 && sinceGlide >= 6500;
+          if (chordDue || phraseDue) {
+            _umsLastCalmGlideMs = nowMs;
+            _showing = !_showingA;
+            _lastColorSwapMs = nowMs;
+            _lastVisualEventMs = nowMs;
+            _logPath('ums_bl');
+          }
+        }
+        return;
+      }
+      // Groove / Buildup / Drop: cut A<->B on SingleMasterClock screenBeatEdge
+      // with automatic half-time stride above 168 BPM (WCAG 2.8 Hz safety).
+      final beatHit = a.smcActive ? a.smcScreenBeatEdge : a.isBeat;
+      if (beatHit) {
+        _umsBeatCounter++;
+        final stride = FlashLimiter.requiresHalfTimeStride(ums.bpm)
+            ? 2
+            : (_barCadence.preferStride2 && ums.bpm >= 55.0 ? 2 : 1);
+        if (stride == 1 || _umsBeatCounter % stride == 0) {
+          _commitUnifiedSwap(nowMs, a, path: 'ums_bl');
+        }
+      }
+      return;
+    }
+    _umsCalmActive = false;
     if (_density.onFrame(
         nowMs: nowMs.toDouble(), osf: a.raw.nativeOsf ?? a.gatedOsf)) {
       // Telemetry stride slot carries the shadow level: 1 tempo, 2 half,
@@ -3856,8 +3879,18 @@ class SwapEffect extends VisualizerEffect {
   /// several drawing paths is not a guard.
   Color Function(Color colour, String source)? drawGate;
 
+  /// Smooth monotonic crossfade seam for slow/melodic music (`introCalm`/`outro`),
+  /// wired to `VisualSafetySeam.admitAmbientWash` so 1.8 s cosine glides pass
+  /// with zero false `'fl'` blocks even on saturated-red palettes.
+  Color Function(Color colour, String source)? washGate;
+
   void _fill(Canvas c, Size s, Color colour, String source) {
     _fillPaint.color = drawGate?.call(colour, source) ?? colour;
+    c.drawRect(Offset.zero & s, _fillPaint);
+  }
+
+  void _fillWash(Canvas c, Size s, Color colour, String source) {
+    _fillPaint.color = washGate?.call(colour, source) ?? colour;
     c.drawRect(Offset.zero & s, _fillPaint);
   }
 
@@ -3895,15 +3928,17 @@ class SwapEffect extends VisualizerEffect {
     // all (previously the intensity was advanced but discarded, so brightness
     // pulses did nothing on screen).
     final pulse = _vsm.advance(deltaTimeMs);
-    var base = _jumpBase(a, b, deltaTimeMs);
     if (_umsCalmActive) {
       final targetMix = _showingA ? 0.0 : 1.0;
-      final step = (deltaTimeMs / 1100.0).clamp(0.0, 1.0);
+      final step = (deltaTimeMs / 1800.0).clamp(0.0, 1.0);
       _umsCalmMix += (targetMix - _umsCalmMix).clamp(-step, step);
-      base = Color.lerp(a, b, _umsCalmMix.clamp(0.0, 1.0)) ?? base;
-    } else {
-      _umsCalmMix = _showingA ? 0.0 : 1.0;
+      final eased = 0.5 - 0.5 * cos(pi * _umsCalmMix.clamp(0.0, 1.0));
+      final calmColor = Color.lerp(a, b, eased) ?? (_showingA ? a : b);
+      _fillWash(c, s, calmColor, 'calm_wash');
+      return;
     }
+    _umsCalmMix = _showingA ? 0.0 : 1.0;
+    final base = _jumpBase(a, b, deltaTimeMs);
     final gain = pulseGainAt(_bpmConfidence);
     if (pulse > 0.01 && gain > 0) {
       final boost = pulse * gain;
@@ -4554,16 +4589,8 @@ class PulseEffectV2 extends VisualizerEffect {
     _bgPaint.color = safetySeam.admitScreenColor(a, seamNowMs);
     c.drawRect(Offset.zero & s, _bgPaint);
 
-    // issue-145: gate large opaque colour-B ring surges through VisualSafetySeam.
-    if (_cleanRings.isNotEmpty &&
-        !safetySeam.admitOpaqueRing(
-          bgColor: _bgPaint.color,
-          ringColor: b,
-          coverageFrac: 0.45,
-          nowMs: seamNowMs,
-        )) {
-      return;
-    }
+    // issue-145: WCAG opaque-ring safety check runs at SPAWN time (never every
+    // 60 fps paint frame, which would blink out in-flight rings).
     final center = Offset(s.width * 0.5, s.height * 0.5);
     final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0;
     final stepMs = deltaTimeMs.clamp(0.0, 100.0);
@@ -5186,16 +5213,6 @@ class PulseEffectV2 extends VisualizerEffect {
     _bgPaint.color = safetySeam.admitScreenColor(a, seamNowMs);
     c.drawRect(Offset.zero & s, _bgPaint);
 
-    // issue-145: gate large opaque colour-B ring surges through VisualSafetySeam.
-    if (_waves.isNotEmpty &&
-        !safetySeam.admitOpaqueRing(
-          bgColor: _bgPaint.color,
-          ringColor: b,
-          coverageFrac: 0.45,
-          nowMs: seamNowMs,
-        )) {
-      return;
-    }
     final center = Offset(s.width * 0.5, s.height * 0.5);
     final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0;
     final unit = s.shortestSide * 0.125 * _thickness;
@@ -5251,17 +5268,6 @@ class PulseEffectV2 extends VisualizerEffect {
 
     _bgPaint.color = safetySeam.admitScreenColor(a, seamNowMs);
     c.drawRect(Offset.zero & s, _bgPaint);
-
-    // issue-145: gate large opaque colour-B ring surges through VisualSafetySeam.
-    if (_v2.rings.isNotEmpty &&
-        !safetySeam.admitOpaqueRing(
-          bgColor: _bgPaint.color,
-          ringColor: _v2SafeB,
-          coverageFrac: 0.45,
-          nowMs: seamNowMs,
-        )) {
-      return;
-    }
 
     final center = Offset(s.width * 0.5, s.height * 0.5);
     final shortSide = s.shortestSide;

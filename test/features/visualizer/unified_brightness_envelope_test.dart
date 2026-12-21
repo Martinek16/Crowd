@@ -34,40 +34,46 @@ void main() {
       );
 
   group('UnifiedBrightnessEnvelope', () {
-    test('Pre-drop breath dips rapidly (220 ms tau) and drop spikes instantly (25 ms tau)', () {
-      final env = UnifiedBrightnessEnvelope()..reset(initialBrightness: 0.80);
+    test('Brightness breathes smoothly with slew-rate cap (zero jarring jumps) and lifts cleanly on drop', () {
+      final env = UnifiedBrightnessEnvelope()..reset(initialBrightness: 0.72);
       env.applyRemoteConfig({'ube_enabled': 1});
 
-      // 350 ms of preDropBreath with high tensionMemory -> rapid inhale dip.
+      // 1.0 s of preDropBreath with high tensionMemory -> smooth organic inhale.
       final breath = makeState(
         UnifiedSection.preDropBreath,
         energy: 0.15,
         tensionMemory: 0.95,
       );
-      for (var i = 0; i < 21; i++) {
+      var prev = env.brightness;
+      for (var i = 0; i < 60; i++) {
         env.step(
           state: breath,
           dtSec: 1.0 / 60.0,
           autoBrightnessEnabled: true,
         );
+        // Never jumps sharply in a single 16.7 ms frame (<= 0.015/frame).
+        expect((env.brightness - prev).abs(), lessThanOrEqualTo(0.015));
+        prev = env.brightness;
       }
-      expect(env.brightness, lessThan(0.35));
+      expect(env.brightness, lessThan(0.45));
 
-      // 80 ms of drop -> instant 25 ms impact spike >= 0.90.
+      // 0.8 s of genuine drop -> smooth, powerful lift >= 0.85 without harsh strobe.
       final drop = makeState(
         UnifiedSection.drop,
         energy: 0.95,
         nowMs: 6000.0,
         dropEnteredMs: 6000.0,
       );
-      for (var i = 0; i < 5; i++) {
+      for (var i = 0; i < 48; i++) {
         env.step(
           state: drop,
           dtSec: 1.0 / 60.0,
           autoBrightnessEnabled: true,
         );
+        expect((env.brightness - prev).abs(), lessThanOrEqualTo(0.02));
+        prev = env.brightness;
       }
-      expect(env.brightness, greaterThanOrEqualTo(0.90));
+      expect(env.brightness, greaterThanOrEqualTo(0.85));
     });
 
     test('Respects Brightness follows the music OFF toggle and ThermalGuard L0-L3', () {
