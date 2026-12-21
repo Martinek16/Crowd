@@ -182,5 +182,177 @@ void main() {
         }
       }
     });
+
+    test('pe_cr_stride_2 locks 2-beat cadence and spawns on dropEdge', () {
+      final fx = PulseEffectV2()
+        ..applyRemoteConfig({
+          'pe_clean_rings': 1,
+          'pe_cr_smooth': 1,
+          'pe_cr_stride_2': 1,
+        });
+      expect(fx.crStride2Active, isTrue);
+
+      // Even beat spawns, odd beat skips -> 2 rings across 4 beats at 128 BPM.
+      for (int b = 0; b < 4; b++) {
+        fx.onMusicalFrame(
+            _f(1000 + b * 470, bpm: 128, beatIdx: b, beat: true), _pulse);
+      }
+      expect(fx.debugCleanRingCount, 2);
+
+      // Guaranteed spawn on dropEdge even on an odd beat index.
+      fx.onMusicalFrame(
+        const MusicalFrame(
+          nowMs: 3100,
+          isSilent: false,
+          isConfidentPulse: true,
+          beatEdge: false,
+          downbeatEdge: false,
+          dropEdge: true,
+          bpm: 128,
+          barPhase: 0,
+          energy: 0.9,
+          subBass: 0.8,
+          spectralCentroid: 0.5,
+          brightnessEnv: 1.0,
+          beatIdx: 5,
+          clockBeat: false,
+          clockLeading: true,
+        ),
+        _pulse,
+      );
+      expect(fx.debugCleanRingCount, 3);
+    });
+  });
+
+  group('Flash fe_bc_drop_on (issue-143)', () {
+    test('pre-drop breath dips dark and dropEdge guarantees torch ON', () {
+      final fx = FlashEffect()
+        ..applyRemoteConfig({
+          'fe_basic_cadence': 1,
+          'fe_bc_drop_on': 1,
+          'fe_bc_min_gap_ms': 600,
+        });
+      final settings = VisualizerSettings(
+          palette: ColorPalette.nature, style: EffectStyle.flash);
+
+      // Turn torch ON on normal stride edge at t=1000.
+      fx.onMusicalFrame(
+        const MusicalFrame(
+          nowMs: 1000,
+          isSilent: false,
+          isConfidentPulse: true,
+          beatEdge: true,
+          downbeatEdge: true,
+          dropEdge: false,
+          bpm: 128,
+          barPhase: 0,
+          energy: 0.7,
+          subBass: 0.5,
+          spectralCentroid: 0.5,
+          brightnessEnv: 0.8,
+          clockBeat: true,
+          clockStrideEdge: true,
+          clockLeading: true,
+        ),
+        settings,
+      );
+      expect(fx.torchOn, isTrue);
+
+      // Pre-drop breath at t=1400 (>= 334 ms WCAG floor) dips torch OFF.
+      fx.onMusicalFrame(
+        const MusicalFrame(
+          nowMs: 1400,
+          isSilent: false,
+          isConfidentPulse: true,
+          beatEdge: false,
+          downbeatEdge: false,
+          dropEdge: false,
+          bpm: 128,
+          barPhase: 0,
+          energy: 0.2,
+          subBass: 0.05,
+          spectralCentroid: 0.3,
+          brightnessEnv: 0.4,
+          clockBeat: false,
+          clockStrideEdge: false,
+          clockLeading: true,
+          isPreDropBreath: true,
+        ),
+        settings,
+      );
+      expect(fx.torchOn, isFalse);
+
+      // Coasting clockStrideEdge during the same pre-drop breath at t=1700
+      // MUST NOT flip the torch back ON before the drop!
+      fx.onMusicalFrame(
+        const MusicalFrame(
+          nowMs: 1700,
+          isSilent: false,
+          isConfidentPulse: true,
+          beatEdge: true,
+          downbeatEdge: false,
+          dropEdge: false,
+          bpm: 128,
+          barPhase: 0,
+          energy: 0.2,
+          subBass: 0.05,
+          spectralCentroid: 0.3,
+          brightnessEnv: 0.4,
+          clockBeat: true,
+          clockStrideEdge: true,
+          clockLeading: true,
+          isPreDropBreath: true,
+        ),
+        settings,
+      );
+      expect(fx.torchOn, isFalse);
+
+      // Drop hits at t=1800 (400 ms after dip: < 600 ms groove floor, >= 334 ms WCAG!)
+      // -> MUST explode ON!
+      fx.onMusicalFrame(
+        const MusicalFrame(
+          nowMs: 1800,
+          isSilent: false,
+          isConfidentPulse: true,
+          beatEdge: false,
+          downbeatEdge: false,
+          dropEdge: true,
+          bpm: 128,
+          barPhase: 0,
+          energy: 0.95,
+          subBass: 0.9,
+          spectralCentroid: 0.5,
+          brightnessEnv: 1.0,
+          clockBeat: false,
+          clockStrideEdge: false,
+          clockLeading: true,
+        ),
+        settings,
+      );
+      expect(fx.torchOn, isTrue);
+
+      // Another dropEdge while already ON must KEEP torch ON (never flip OFF).
+      fx.onMusicalFrame(
+        const MusicalFrame(
+          nowMs: 2500,
+          isSilent: false,
+          isConfidentPulse: true,
+          beatEdge: false,
+          downbeatEdge: false,
+          dropEdge: true,
+          bpm: 128,
+          barPhase: 0,
+          energy: 0.95,
+          subBass: 0.9,
+          spectralCentroid: 0.5,
+          brightnessEnv: 1.0,
+          clockBeat: true,
+          clockStrideEdge: true,
+          clockLeading: true,
+        ),
+        settings,
+      );
+      expect(fx.torchOn, isTrue);
+    });
   });
 }

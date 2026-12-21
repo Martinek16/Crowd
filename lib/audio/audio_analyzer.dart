@@ -18,6 +18,7 @@ import 'half_tempo_guard.dart';
 import 'attack_detector.dart';
 import 'beat_explanation.dart';
 import 'beat_this_live_tracker.dart';
+import 'buildup_drop_detector.dart';
 import 'pulse_periodicity.dart';
 import 'tempo_consensus.dart';
 import 'tempo_support_gate.dart';
@@ -339,6 +340,10 @@ class AnalyzedAudio {
   /// True when on-device Beat This! Live is active and driving tempo/phase.
   final bool btlActive;
 
+  /// True during a short pre-drop breath / micro-silence detected by
+  /// [BuildupDropDetector] (`bdd_enabled`). Always false when dark-launched off.
+  final bool isPreDropBreath;
+
   const AnalyzedAudio({
     required this.raw,
     required this.normalizedEnv,
@@ -398,6 +403,7 @@ class AnalyzedAudio {
     this.accentPhase = -1,
     this.accentContrast = 0.0,
     this.btlActive = false,
+    this.isPreDropBreath = false,
   });
 
   AnalyzedAudio copyWith({
@@ -459,6 +465,7 @@ class AnalyzedAudio {
     double? accentContrast,
     double? gatedOsf,
     bool? btlActive,
+    bool? isPreDropBreath,
   }) => AnalyzedAudio(
     raw: raw ?? this.raw,
     normalizedEnv: normalizedEnv ?? this.normalizedEnv,
@@ -518,6 +525,7 @@ class AnalyzedAudio {
     accentContrast: accentContrast ?? this.accentContrast,
     gatedOsf: gatedOsf ?? this.gatedOsf,
     btlActive: btlActive ?? this.btlActive,
+    isPreDropBreath: isPreDropBreath ?? this.isPreDropBreath,
   );
 
   /// Silent/zero analyzed audio for initialization.
@@ -620,6 +628,7 @@ class AudioAnalyzer {
   final MuffledMicCompensator _muffledMic = MuffledMicCompensator();
   final VocalScreamGate _vocalScreamGate = VocalScreamGate();
   final DropRecoveryController _dropRecovery = DropRecoveryController();
+  final BuildupDropDetector buildupDrop = BuildupDropDetector();
 
   AcousticClippingReconstructor get clippingReconstructor => _clippingReconstructor;
   MuffledMicCompensator get muffledMic => _muffledMic;
@@ -2252,7 +2261,25 @@ class AudioAnalyzer {
     _sectionDetector.process(energyLevel: _smoothEnergy, rawRms: features.rms,
         subBass: dropSubBass,
         barIndex: _beatClock.barIndex, nowMs: features.timestamp);
-    final isDrop = _sectionDetector.consumeDropEdge() || dropRes.triggered;
+    final highEnergy = bands.length >= 6 ? (bands[4] + bands[5]) * 0.5 : 0.0;
+    final bddRes = buildupDrop.process(
+      nowMs: features.timestamp.toDouble(),
+      rawRms: features.rms,
+      subBass: dropSubBass,
+      highEnergy: highEnergy,
+      spectralCentroid: centroid.clamp(0.0, 1.0),
+    );
+    final resolvedSection = buildupDrop.enabled
+        ? switch (bddRes.state) {
+            BddState.buildup || BddState.preDropBreath => MusicalSection.buildup,
+            BddState.drop => MusicalSection.drop,
+            BddState.steady => _sectionDetector.state == MusicalSection.breakSection
+                ? MusicalSection.breakSection
+                : MusicalSection.steady,
+          }
+        : _sectionDetector.state;
+    final isDrop =
+        _sectionDetector.consumeDropEdge() || dropRes.triggered || bddRes.dropEdge;
 
     // Half-tempo guard evidence step: judged on the FINAL fused values of this
     // frame (folded bpm, flywheel phase, gated onset). The decision feeds the
@@ -2331,7 +2358,7 @@ class AudioAnalyzer {
       nativeOctaveReason: _nativeOctaveGuard.suspectReason,
       nativeBpmRaw: _nativeBpmSeen,
       beatSerial: _beatSerial,
-      musicalSection: _sectionDetector.state,
+      musicalSection: resolvedSection,
       isDropEdge: isDrop,
       visualRotateHint: boredomVerdict.urgency,
       liveConf: effectiveConf,
@@ -2340,6 +2367,7 @@ class AudioAnalyzer {
       accentPhase: _beatClock.accentProfile.phase,
       accentContrast: _beatClock.accentProfile.contrast,
       btlActive: btlTracker.active,
+      isPreDropBreath: bddRes.isPreDropBreath,
     );
   }
 
@@ -2576,6 +2604,7 @@ class AudioAnalyzer {
     _muffledMic.applyRemoteConfig(cfg);
     _vocalScreamGate.applyRemoteConfig(cfg);
     _dropRecovery.applyRemoteConfig(cfg);
+    buildupDrop.applyRemoteConfig(cfg);
   }
 
   void _applyCalibration(CalibrationSettings s) {
@@ -2593,6 +2622,7 @@ class AudioAnalyzer {
     _muffledMic.reset();
     _vocalScreamGate.reset();
     _dropRecovery.reset();
+    buildupDrop.reset();
     _pulseDetector.reset();
     _venueCalibrator.reset();
     _nfTracker.reset();

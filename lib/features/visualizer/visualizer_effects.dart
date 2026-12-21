@@ -4128,8 +4128,10 @@ class PulseEffectV2 extends VisualizerEffect {
   // center (no solid dot / bubble-pop at r=0) advancing at one shared speed
   // `_cleanCurrentLifeMs` so faster tempo rings can never overtake older rings.
   bool _crSmooth = false;
+  bool _crStride2 = false;
   double _cleanCurrentLifeMs = 1500.0;
   bool get crSmoothActive => _clean && _crSmooth;
+  bool get crStride2Active => _clean && _crStride2;
   @visibleForTesting
   List<double> get debugCleanRingProgress =>
       [for (final r in _cleanRings) r.p];
@@ -4251,6 +4253,16 @@ class PulseEffectV2 extends VisualizerEffect {
       final on = crSmooth >= 0.5;
       if (on != _crSmooth) _cleanRings.clear();
       _crSmooth = on;
+    }
+    final crStride2 = cfg['pe_cr_stride_2'];
+    if (crStride2 is num && crStride2.isFinite) {
+      final on = crStride2 >= 0.5;
+      if (on != _crStride2) {
+        _cleanRings.clear();
+        _cleanStride = 0;
+        _cleanN = 0;
+      }
+      _crStride2 = on;
     }
     final crShare = cfg['pe_cr_b_share'];
     if (crShare is num && crShare.isFinite) {
@@ -4388,27 +4400,38 @@ class PulseEffectV2 extends VisualizerEffect {
 
   /// `pe_clean_rings` (issue-134): spawn on the ShowClock beat only.
   void _cleanFrame(MusicalFrame frame) {
-    if (frame.isSilent || !frame.clockBeat) return;
+    if (frame.isSilent || (!frame.clockBeat && !(_crStride2 && frame.dropEdge))) {
+      return;
+    }
     final bpm = frame.bpm;
     if (!bpm.isFinite || bpm <= 0) return;
-    // Stride 1 / 2 around 145 BPM with ±5 hysteresis; n 2 / 3 around 100.
-    if (_cleanStride == 0) {
-      _cleanStride = bpm > 145 ? 2 : 1;
-    } else if (_cleanStride == 1 && bpm > 150) {
+    if (_crStride2) {
+      // Minimalist 2-beat cadence (same ~55-65/min feel as Basic/Flash, max 2
+      // rings on screen at once) + guaranteed ring spawn on dropEdge.
       _cleanStride = 2;
-    } else if (_cleanStride == 2 && bpm < 140) {
-      _cleanStride = 1;
-    }
-    if (_cleanN == 0) {
-      _cleanN = bpm >= 100 ? 3 : 2;
-    } else if (_cleanN == 2 && bpm > 105) {
-      _cleanN = 3;
-    } else if (_cleanN == 3 && bpm < 95) {
       _cleanN = 2;
+    } else {
+      // Stride 1 / 2 around 145 BPM with ±5 hysteresis; n 2 / 3 around 100.
+      if (_cleanStride == 0) {
+        _cleanStride = bpm > 145 ? 2 : 1;
+      } else if (_cleanStride == 1 && bpm > 150) {
+        _cleanStride = 2;
+      } else if (_cleanStride == 2 && bpm < 140) {
+        _cleanStride = 1;
+      }
+      if (_cleanN == 0) {
+        _cleanN = bpm >= 100 ? 3 : 2;
+      } else if (_cleanN == 2 && bpm > 105) {
+        _cleanN = 3;
+      } else if (_cleanN == 3 && bpm < 95) {
+        _cleanN = 2;
+      }
     }
     final idx = frame.beatIdx >= 0 ? frame.beatIdx : _cleanBeatCount;
-    _cleanBeatCount++;
-    if (_cleanStride == 2 && idx.isOdd) return;
+    if (frame.clockBeat) _cleanBeatCount++;
+    if (_cleanStride == 2 && idx.isOdd && !(_crStride2 && frame.dropEdge)) {
+      return;
+    }
     if (_cleanRings.length >= cleanMaxRings) return;
     final intervalMs = 60000.0 / bpm * _cleanStride;
     // Area mode travels 1 + 2h in u at 1/n per interval: (1 + 2h) · n.
@@ -5697,6 +5720,11 @@ class FlashEffect extends VisualizerEffect {
   double _bcMinBeats = 0;
   bool _bcDefer = false;
   bool _bcPending = false;
+  // issue-143 (dark `fe_bc_drop_on`): guarantee the torch hits ON on a drop
+  // (using the 334 ms WCAG floor instead of the 600 ms groove floor) and dip
+  // dark during a pre-drop breath so drops always explode from dark -> ON.
+  bool _bcDropOn = false;
+  bool get basicCadenceDropOn => _bcDropOn;
   // The last toggle was a kept edge fired late. The next stride edge then
   // comes a beat early relative to it; deferring that one too would keep
   // Flash a beat behind Basic for good, so it is dropped and the phase
@@ -6024,6 +6052,10 @@ class FlashEffect extends VisualizerEffect {
       _bcDefer = bcDefer >= 0.5;
       if (!_bcDefer) _bcPending = false;
     }
+    final bcDropOn = cfg['fe_bc_drop_on'];
+    if (bcDropOn is num && bcDropOn.isFinite) {
+      _bcDropOn = bcDropOn >= 0.5;
+    }
     _anticipator.applyRemoteConfig(cfg);
     _stride.applyRemoteConfig(cfg);
     _fade.applyRemoteConfig(cfg);
@@ -6182,6 +6214,53 @@ class FlashEffect extends VisualizerEffect {
     _silentMs = 0;
     _dropFlash = false;
     _togglePending = false;
+    if (_bcDropOn) {
+      // Pre-drop breath: dip dark (respecting WCAG 334 ms floor) and HOLD dark
+      // for the entire breath so coasting stride edges cannot flip the torch
+      // back ON before the drop explodes from dark -> full torch ON.
+      if (frame.isPreDropBreath && !frame.dropEdge) {
+        if (_screenOn &&
+            nowMs - _lastToggleMs >= VisualSafetySeam.hardMinTorchGapMs &&
+            safetySeam.admitTorchToggle(
+              nowMs,
+              minGapMs: VisualSafetySeam.hardMinTorchGapMs,
+            )) {
+          _screenOn = false;
+          _lastToggleMs = nowMs;
+          _bcPending = false;
+          _bcLastDeferred = false;
+          BetaTelemetryService.onColorSwap();
+          emitVisualEvent('fx', frame.leadMs);
+        }
+        active = _screenOn;
+        return;
+      }
+      // Drop impact: guarantee torch lands ON (never turns OFF on a drop!).
+      if (frame.dropEdge) {
+        if (!_screenOn &&
+            nowMs - _lastToggleMs >= VisualSafetySeam.hardMinTorchGapMs &&
+            safetySeam.admitTorchToggle(
+              nowMs,
+              minGapMs: VisualSafetySeam.hardMinTorchGapMs,
+            )) {
+          _screenOn = true;
+          _dropFlash = true;
+          _lastToggleMs = nowMs;
+          _bcPending = false;
+          _bcLastDeferred = false;
+          BetaTelemetryService.onColorSwap();
+          emitVisualEvent('fx', frame.leadMs);
+        } else if (_screenOn) {
+          // Already ON: hold ON through the drop impact instead of flipping OFF.
+          _dropFlash = true;
+          _lastToggleMs = nowMs;
+          _bcPending = false;
+          _bcLastDeferred = false;
+        }
+        active = _screenOn;
+        return;
+      }
+    }
     final floorMs = bcFloorMs(_bcMinGapMs, _bcMinBeats, frame.bpm);
     if (frame.clockStrideEdge || (_bcPending && frame.clockBeat)) {
       final deferredFire = !frame.clockStrideEdge;
