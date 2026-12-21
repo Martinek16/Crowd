@@ -18,6 +18,7 @@ import '../../core/analytics.dart';
 import '../../core/app_health_diagnostics.dart';
 import '../../core/local_notifications_service.dart';
 import '../../core/app_info.dart';
+import '../../core/consent_record.dart';
 import '../../core/beta_telemetry_service.dart';
 import '../../core/connectivity_checker.dart';
 import '../../core/crash_reporter.dart';
@@ -572,6 +573,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (accepted == true && mounted) {
       final p = ref.read(sharedPreferencesProvider);
       await p.setBool('analytics_opt_in', true);
+      await ConsentRecord.record(
+        p,
+        granted: true,
+        appVersion: '${AppInfo.version}+${AppInfo.buildNumber}',
+        nowUtc: DateTime.now().toUtc(),
+      );
       ref.read(analyticsOptInProvider.notifier).state = true;
       Analytics.setOptIn(true);
       Analytics.betaPromptAccepted();

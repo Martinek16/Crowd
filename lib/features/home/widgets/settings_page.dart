@@ -11,6 +11,7 @@ import '../../../common/models.dart';
 import '../../../core/analytics.dart';
 import '../../../core/app_info.dart';
 import '../../../core/beta_telemetry_service.dart';
+import '../../../core/consent_record.dart';
 import '../../../core/crash_reporter.dart';
 import '../../../core/supabase_service.dart';
 import 'home_pages.dart';
@@ -65,6 +66,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     await ref
         .read(sharedPreferencesProvider)
         .setBool('analytics_opt_in', enabled);
+    await ConsentRecord.record(
+      ref.read(sharedPreferencesProvider),
+      granted: enabled,
+      appVersion: '${AppInfo.version}+${AppInfo.buildNumber}',
+      nowUtc: DateTime.now().toUtc(),
+    );
     if (!mounted) return;
     ref.read(analyticsOptInProvider.notifier).state = enabled;
     Analytics.setOptIn(enabled);
