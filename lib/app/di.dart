@@ -64,12 +64,12 @@ final musicBrightnessProvider = StateProvider<bool>(
       ref.watch(sharedPreferencesProvider).getBool(musicBrightnessKey) ?? true,
 );
 
-// Off: the camera flashlight never lights, whatever the effect — including a
-// host that switches its guests to Flash.
-const torchAllowedKey = 'settings_torch_allowed';
-final torchAllowedProvider = StateProvider<bool>(
-  (ref) =>
-      ref.watch(sharedPreferencesProvider).getBool(torchAllowedKey) ?? true,
+// Careful mode (epilepsy): no Flash effect or flashlight and a calmer colour
+// limiter on this phone, and the show's other phones are told it is on. One
+// switch; off by default.
+const carefulModeKey = 'settings_careful_mode';
+final carefulModeProvider = StateProvider<bool>(
+  (ref) => ref.watch(sharedPreferencesProvider).getBool(carefulModeKey) ?? false,
 );
 
 /// Android-only: automatically enable Do Not Disturb during Stage Mode

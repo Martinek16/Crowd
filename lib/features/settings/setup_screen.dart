@@ -607,9 +607,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final activeStyle = _pendingInitialEffect ?? settings.style;
     _migrateRetiredPalette(settings.palette);
 
-    final torchAllowed = ref.watch(torchAllowedProvider);
     final hasTorch = ref.watch(hasTorchProvider).valueOrNull ?? true;
-    final torchUnavailable = !hasTorch || !torchAllowed;
+    final torchUnavailable = !hasTorch;
     final isFlashBlocked = activeStyle == EffectStyle.flash && torchUnavailable;
 
     final groupState = ref.watch(groupControllerProvider);
@@ -662,7 +661,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                           torchUnavailable: torchUnavailable,
                         ),
                         if (isFlashBlocked)
-                          _flashGuardNotice(hasTorch: hasTorch),
+                          _flashGuardNotice(),
                       ],
                     ),
                   ),
@@ -705,7 +704,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 activeStyle: activeStyle,
                 torchUnavailable: torchUnavailable,
               ),
-              if (isFlashBlocked) _flashGuardNotice(hasTorch: hasTorch),
+              if (isFlashBlocked) _flashGuardNotice(),
               const SizedBox(height: CrowdTokens.s16),
               SubpageSection(l10n.settingsGroupMode, rule: false, dense: true),
               _sharingBlock(online: online, joined: joined),
@@ -728,81 +727,33 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     );
   }
 
-  Future<void> _enableTorchFromSetup() async {
-    unawaited(HapticFeedback.selectionClick());
-    ref.read(torchAllowedProvider.notifier).state = true;
-    try {
-      await ref.read(sharedPreferencesProvider).setBool(torchAllowedKey, true);
-    } catch (_) {}
-  }
-
-  Widget _flashGuardNotice({required bool hasTorch}) {
+  /// Shown under the effects when Flash is picked on a phone with no
+  /// flashlight: Flash needs one, so Start waits until another effect is picked.
+  Widget _flashGuardNotice() {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final stackAction =
-        hasTorch &&
-        (textScale >= 1.35 ||
-            CrowdTokens.sizeClassOf(context) == CrowdSizeClass.compact);
-
-    final messageRow = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Icon(
-            Icons.flashlight_off_rounded,
-            size: 18,
-            color: t.statusWarn,
-          ),
-        ),
-        const SizedBox(width: CrowdTokens.s8),
-        Expanded(
-          child: Text(
-            hasTorch
-                ? l10n.settingsFlashDisabled
-                : l10n.settingsFlashNoHardware,
-            style: CrowdTokens.intro.copyWith(color: t.text),
-          ),
-        ),
-      ],
-    );
-
-    final enableButton = hasTorch
-        ? TextButton(
-            onPressed: _enableTorchFromSetup,
-            style: TextButton.styleFrom(
-              foregroundColor: t.text,
-              minimumSize: const Size(0, CrowdTokens.minTarget),
-              padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s12),
-            ),
-            child: Text(
-              l10n.settingsFlashEnable,
-              // Page ink, not amber: amber text on the light ground fell
-              // under 4.5:1. The icon beside the message carries the warning.
-              style: CrowdTokens.body.copyWith(color: t.text),
-            ),
-          )
-        : null;
-
-    // On the page, under the effects: the icon carries the warning colour, so
-    // the line needs no tinted box around it.
     return Padding(
       padding: const EdgeInsets.only(top: CrowdTokens.s12),
-      child: stackAction
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [messageRow, ?enableButton],
-            )
-          : Row(
-              children: [
-                Expanded(child: messageRow),
-                if (enableButton != null) ...[
-                  const SizedBox(width: CrowdTokens.s8),
-                  enableButton,
-                ],
-              ],
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(
+              Icons.flashlight_off_rounded,
+              size: 18,
+              color: t.statusWarn,
             ),
+          ),
+          const SizedBox(width: CrowdTokens.s8),
+          Expanded(
+            child: Text(
+              l10n.settingsFlashNoHardware,
+              style: CrowdTokens.intro.copyWith(color: t.text),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

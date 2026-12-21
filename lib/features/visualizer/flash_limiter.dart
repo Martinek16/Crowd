@@ -68,9 +68,31 @@ class FlashLimiter {
   double? _refV;
   bool _refSatRed = false;
 
-  int get maxFlashesPerSecond => _maxFlashesPerSecond;
-  double get deltaLThreshold => _deltaLThreshold;
-  int get minOppositeCycleGapMs => _minOppositeCycleGapMs;
+  /// Careful mode (the epilepsy switch): a calmer floor on top of whatever the
+  /// local or remote limits are. It only ever tightens: at most
+  /// [carefulMaxFlashesPerSecond] flashes a second, at least
+  /// [carefulMinCycleGapMs] between them, and smaller luminance steps already
+  /// count as flashes. 2/s sits under the 3/s ceiling of WCAG 2.2 SC 2.3.1 /
+  /// ITU-R BT.1702; this margin is Crowd's own choice, not a standard.
+  static const int carefulMaxFlashesPerSecond = 2;
+  static const int carefulMinCycleGapMs = 500;
+  static const double carefulDeltaL = 0.05;
+
+  bool carefulMode = false;
+
+  int get maxFlashesPerSecond => carefulMode
+      ? (_maxFlashesPerSecond < carefulMaxFlashesPerSecond
+            ? _maxFlashesPerSecond
+            : carefulMaxFlashesPerSecond)
+      : _maxFlashesPerSecond;
+  double get deltaLThreshold => carefulMode
+      ? (_deltaLThreshold < carefulDeltaL ? _deltaLThreshold : carefulDeltaL)
+      : _deltaLThreshold;
+  int get minOppositeCycleGapMs => carefulMode
+      ? (_minOppositeCycleGapMs > carefulMinCycleGapMs
+            ? _minOppositeCycleGapMs
+            : carefulMinCycleGapMs)
+      : _minOppositeCycleGapMs;
 
   /// Always armed locally; remote config cannot disable photosensitivity
   /// protection.
@@ -105,7 +127,7 @@ class FlashLimiter {
     final l = relativeLuminance(wanted);
     final d = (l - ref).abs();
     final darker = l < ref ? l : ref;
-    final isGeneralFlash = d >= _deltaLThreshold && darker < 0.80;
+    final isGeneralFlash = d >= deltaLThreshold && darker < 0.80;
 
     final wantedSatRed = isSaturatedRed(wanted);
     var isRedFlash = false;
@@ -134,10 +156,10 @@ class FlashLimiter {
     }
 
     _prune(nowMs);
-    if (_flashesMs.length >= _maxFlashesPerSecond ||
-        (_minOppositeCycleGapMs > 0 &&
+    if (_flashesMs.length >= maxFlashesPerSecond ||
+        (minOppositeCycleGapMs > 0 &&
             _flashesMs.isNotEmpty &&
-            (nowMs - _flashesMs.last) < _minOppositeCycleGapMs)) {
+            (nowMs - _flashesMs.last) < minOppositeCycleGapMs)) {
       onBlocked?.call();
       return prev;
     }
@@ -161,7 +183,7 @@ class FlashLimiter {
     final l = relativeLuminance(wanted);
     final d = (l - ref).abs();
     final darker = l < ref ? l : ref;
-    if (d >= _deltaLThreshold && darker < 0.80) return true;
+    if (d >= deltaLThreshold && darker < 0.80) return true;
 
     final wantedSatRed = isSaturatedRed(wanted);
     if (_refSatRed || wantedSatRed) {
@@ -180,10 +202,10 @@ class FlashLimiter {
     for (final t in _flashesMs) {
       if (nowMs - t < _windowMs) live++;
     }
-    if (live >= _maxFlashesPerSecond) return true;
-    if (_minOppositeCycleGapMs > 0 &&
+    if (live >= maxFlashesPerSecond) return true;
+    if (minOppositeCycleGapMs > 0 &&
         _flashesMs.isNotEmpty &&
-        (nowMs - _flashesMs.last) < _minOppositeCycleGapMs) {
+        (nowMs - _flashesMs.last) < minOppositeCycleGapMs) {
       return true;
     }
     return false;
@@ -288,7 +310,7 @@ class FlashLimiter {
     final la = relativeLuminance(a);
     final lb = relativeLuminance(b);
     final darker = la < lb ? la : lb;
-    if (darker < 0.80 && (la - lb).abs() >= _deltaLThreshold) return true;
+    if (darker < 0.80 && (la - lb).abs() >= deltaLThreshold) return true;
     return isRedFlashBetween(a, b);
   }
 }

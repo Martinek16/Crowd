@@ -520,7 +520,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Depois de cada show, o teu telemóvel envia-nos um relatório curto e anónimo sobre como as luzes funcionaram.';
+      'Os dados anónimos dos teus shows ajudam-nos a melhorar o Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -582,9 +582,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get settingsMusicBrightness => 'O brilho segue a música';
-
-  @override
-  String get settingsTorch => 'Permitir lanterna';
 
   @override
   String get feedbackErrorNetwork =>
@@ -769,13 +766,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get actionOpenSettings => 'Abrir definições';
 
   @override
-  String get settingsFlashDisabled =>
-      'A lanterna está desativada nas definições';
-
-  @override
-  String get settingsFlashEnable => 'Ativar';
-
-  @override
   String get settingsFlashNoHardware => 'Este dispositivo não tem lanterna';
 
   @override
@@ -909,4 +899,42 @@ class AppLocalizationsPt extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Festa $code';
   }
+
+  @override
+  String get settingsSafety => 'Luzes intermitentes e segurança';
+
+  @override
+  String get settingsTorch => 'Permitir lanterna';
+
+  @override
+  String get settingsBetaPoint1 => 'Melhor deteção do ritmo';
+
+  @override
+  String get settingsBetaPoint2 => 'Luzes mais fluidas em cada telemóvel';
+
+  @override
+  String get settingsBetaPoint3 => 'Menos falhas';
+
+  @override
+  String get settingsBetaNever =>
+      '* Nunca é enviado: som, dados pessoais ou localização.';
+
+  @override
+  String get safetyIntro =>
+      'O Crowd é uma app móvel que encena a música com cores e luz em mudança. Mudanças de luz rápidas ou intensas podem afetar pessoas com epilepsia fotossensível. O Crowd limita a rapidez com que a luz pode mudar, segundo as diretrizes WCAG 2.2, mas isso não elimina todo o risco.';
+
+  @override
+  String get carefulTitle => 'Modo cuidadoso';
+
+  @override
+  String get carefulBody =>
+      'As cores mudam com mais suavidade, sem saltos bruscos, e o efeito Flash e a lanterna ficam desligados. Aplica-se só a este telemóvel.';
+
+  @override
+  String get safetyNotSafe =>
+      'Reduz o risco, mas não torna um show seguro se tiveres epilepsia fotossensível.';
+
+  @override
+  String get safetyUnwell =>
+      'Se te sentires mal, pára de usar a app e consulta um médico.';
 }

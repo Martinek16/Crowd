@@ -519,7 +519,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Setelah setiap show, ponselmu mengirim laporan singkat dan anonim tentang cara kerja lampu.';
+      'Data anonim dari pertunjukanmu membantu kami memperbaiki Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -581,9 +581,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsMusicBrightness => 'Kecerahan mengikuti musik';
-
-  @override
-  String get settingsTorch => 'Izinkan senter';
 
   @override
   String get feedbackErrorNetwork =>
@@ -769,12 +766,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get actionOpenSettings => 'Buka Pengaturan';
 
   @override
-  String get settingsFlashDisabled => 'Senter dimatikan di Pengaturan';
-
-  @override
-  String get settingsFlashEnable => 'Aktifkan';
-
-  @override
   String get settingsFlashNoHardware => 'Perangkat ini tidak memiliki senter';
 
   @override
@@ -908,4 +899,42 @@ class AppLocalizationsId extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Pesta $code';
   }
+
+  @override
+  String get settingsSafety => 'Lampu berkedip dan keamanan';
+
+  @override
+  String get settingsTorch => 'Izinkan senter';
+
+  @override
+  String get settingsBetaPoint1 => 'Deteksi ketukan lebih baik';
+
+  @override
+  String get settingsBetaPoint2 => 'Lampu lebih mulus di setiap ponsel';
+
+  @override
+  String get settingsBetaPoint3 => 'Lebih sedikit error';
+
+  @override
+  String get settingsBetaNever =>
+      '* Tidak pernah dikirim: suara, data pribadi, atau lokasi.';
+
+  @override
+  String get safetyIntro =>
+      'Crowd adalah aplikasi seluler yang memeriahkan musik dengan warna dan cahaya yang berubah. Perubahan cahaya yang cepat atau terang dapat memengaruhi penderita epilepsi fotosensitif. Crowd membatasi seberapa cepat cahaya berubah sesuai pedoman WCAG 2.2, tetapi ini tidak menghilangkan semua risiko.';
+
+  @override
+  String get carefulTitle => 'Mode hati-hati';
+
+  @override
+  String get carefulBody =>
+      'Warna berubah lebih lembut, tanpa lompatan mendadak, dan efek Flash serta senter dimatikan. Hanya berlaku untuk ponsel ini.';
+
+  @override
+  String get safetyNotSafe =>
+      'Ini mengurangi risiko tetapi tidak membuat pertunjukan aman jika kamu memiliki epilepsi fotosensitif.';
+
+  @override
+  String get safetyUnwell =>
+      'Jika kamu merasa tidak enak badan, berhenti memakai aplikasi dan temui dokter.';
 }

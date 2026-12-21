@@ -410,6 +410,35 @@ void main() {
     }
   });
 
+  group('SafetyPage', () {
+    testWidgets('one switch: off by default, saved when tapped', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: const MaterialApp(
+            locale: Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: SafetyPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Careful mode'), findsOneWidget);
+      // Never claims to make a show safe.
+      expect(find.textContaining('does not make a show safe'), findsOneWidget);
+      expect(prefs.getBool(carefulModeKey), isNull);
+      await tester.tap(find.text('Careful mode'));
+      await tester.pumpAndSettle();
+      expect(prefs.getBool(carefulModeKey), isTrue);
+      await tester.tap(find.text('Careful mode'));
+      await tester.pumpAndSettle();
+      expect(prefs.getBool(carefulModeKey), isFalse);
+    });
+  });
+
   group('SettingsPage', () {
     for (final scale in [1.0, 1.6]) {
       testWidgets(
@@ -442,7 +471,9 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('Brightness follows the music'), findsOneWidget);
-          expect(find.text('Allow flashlight'), findsOneWidget);
+          expect(find.text('Allow flashlight'), findsNothing);
+          expect(find.text('Flashing lights and safety'), findsOneWidget);
+          expect(find.text('Delete my data'), findsOneWidget);
           expect(find.text('Language'), findsOneWidget);
           expect(find.text('Dark mode'), findsNothing);
           expect(find.text('About'), findsOneWidget);
@@ -454,7 +485,7 @@ void main() {
       );
     }
 
-    testWidgets('a switch row is kept; tapping again undoes it', (
+    testWidgets('the brightness switch is kept; tapping again undoes it', (
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
@@ -471,15 +502,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final torch = find.text('Allow flashlight');
+      final row = find.text('Brightness follows the music');
       bool value() => ProviderScope.containerOf(
-        tester.element(torch),
-      ).read(torchAllowedProvider);
+        tester.element(row),
+      ).read(musicBrightnessProvider);
       // One node, one name, and it says it is a switch.
       expect(
-        tester.getSemantics(torch),
+        tester.getSemantics(row),
         isSemantics(
-          label: 'Allow flashlight',
+          label: 'Brightness follows the music',
           isButton: true,
           hasToggledState: true,
           isToggled: value(),
@@ -487,15 +518,15 @@ void main() {
       );
       final before = value();
       for (final expected in [!before, before]) {
-        await tester.tap(torch);
+        await tester.tap(row);
         await tester.pumpAndSettle();
         expect(value(), expected);
-        expect(prefs.getBool(torchAllowedKey), expected);
+        expect(prefs.getBool(musicBrightnessKey), expected);
       }
     });
 
     testWidgets(
-      'BetaTile only opens Stop sharing confirmation when tapping the button, not the card body',
+      'BetaTile only opens Stop sharing confirmation when tapping the switch, not the card body',
       (tester) async {
         SharedPreferences.setMockInitialValues({'analytics_opt_in': true});
         final prefs = await SharedPreferences.getInstance();
@@ -525,10 +556,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Stop sharing?'), findsNothing);
 
-        // Tapping specifically on the BetaTile button opens the confirmation sheet.
+        // Tapping specifically on the BetaTile switch opens the confirmation sheet.
         final turnOff = find.descendant(
           of: find.byType(BetaTile),
-          matching: find.text('Turn off'),
+          matching: find.byType(CrowdToggle),
         );
         await tester.ensureVisible(turnOff);
         await tester.pumpAndSettle();

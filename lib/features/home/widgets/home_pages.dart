@@ -4,9 +4,11 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show LicenseRegistry, kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:crowd/l10n/app_localizations.dart';
+import '../../../app/di.dart';
 import '../../../audio/latency_calibration.dart';
 import '../../../common/app_router.dart';
 import '../../../common/crowd_button.dart';
@@ -20,8 +22,8 @@ import '../../../core/device_param_store.dart';
 import '../../../core/dsp_params.dart';
 import '../../../core/logger.dart';
 import '../../../core/permissions_service.dart';
-import '../../startup/startup_screen.dart' show CrowdMarkPainter;
 import 'feedback_sheet.dart';
+import 'home_tiles.dart' show CrowdToggle;
 import 'settings_page.dart';
 
 export 'settings_page.dart';
@@ -32,7 +34,7 @@ export 'settings_page.dart';
 /// straight on the thing that was tapped. What used to be two separate audio
 /// pages — the learner and the speaker-timing measurement — is one page now: the
 /// user has no way to know which of the two a symptom belongs to.
-enum HomePage { feedback, audio, settings, about, licences }
+enum HomePage { feedback, audio, settings, about, licences, safety }
 
 /// Opens [page] on the app's one route, growing out of the card in [from].
 Future<void> openHomePage(
@@ -48,6 +50,7 @@ Future<void> openHomePage(
       HomePage.settings => const SettingsPage(),
       HomePage.about => const AboutPage(),
       HomePage.licences => const LicencesPage(),
+      HomePage.safety => const SafetyPage(),
     }, from: from),
   );
 }
@@ -631,25 +634,34 @@ class _SettingRow extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s8),
               alignment: AlignmentDirectional.centerStart,
               // The detail drops under the label when both do not fit.
-              child: SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  spacing: CrowdTokens.s16,
-                  runSpacing: 2,
-                  children: [
-                    Text(label, style: style),
-                    if (detail case final d?)
-                      Text(
-                        d,
-                        style: style.copyWith(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w400,
-                          color: t.textMuted,
-                        ),
-                      ),
-                  ],
-                ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: CrowdTokens.s16,
+                      runSpacing: 2,
+                      children: [
+                        Text(label, style: style),
+                        if (detail case final d?)
+                          Text(
+                            d,
+                            style: style.copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w400,
+                              color: t.textMuted,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: CrowdTokens.s8),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 22,
+                    color: t.textMuted,
+                  ),
+                ],
               ),
             ),
           ),
@@ -659,8 +671,9 @@ class _SettingRow extends StatelessWidget {
   }
 }
 
-/// About: the app's name, version and one line on what it does, then its
-/// legal pages, the open-source licences and how to reach us.
+/// About: the app's name and one line on what it does, then its legal pages,
+/// the open-source licences and how to reach us. The version sits pinned at
+/// the foot of the page.
 ///
 /// Privacy and terms live on the website, not in the app: the stores want a
 /// public URL anyway, and the text can change without a release.
@@ -690,39 +703,43 @@ class AboutPage extends StatelessWidget {
     void web(String path) =>
         unawaited(openWebPage(Uri.parse('https://crowdapp.live/$path')));
 
+    // The wordmark exactly as on Home, centred.
+    final wordmark = CrowdTokens.wordmark.copyWith(
+      fontWeight: FontWeight.w800,
+      letterSpacing: -2.5,
+    );
+
     return CrowdSubpage(
       title: l10n.settingsAbout,
+      bottomActions: Center(
+        child: Text(
+          '${AppInfo.versionLabel} (${AppInfo.buildNumber})',
+          style: CrowdTokens.tileMeta.copyWith(color: t.textMuted),
+        ),
+      ),
+      bottomActionGap: CrowdTokens.s24,
       children: [
+        const SizedBox(height: 56),
         Center(
           child: Column(
             children: [
-              const CustomPaint(
-                size: Size(56, 56 * CrowdMarkPainter.aspect),
-                painter: CrowdMarkPainter(),
-              ),
-              const SizedBox(height: CrowdTokens.s12),
-              Text.rich(
-                TextSpan(
-                  style: CrowdTokens.wordmark.copyWith(
-                    color: t.text,
-                    fontSize: 32,
-                    height: 36 / 32,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text.rich(
+                  TextSpan(
+                    style: wordmark.copyWith(color: t.text),
+                    children: [
+                      const TextSpan(text: 'Crowd'),
+                      TextSpan(
+                        text: '.',
+                        style: wordmark.copyWith(color: t.accentStart),
+                      ),
+                    ],
                   ),
-                  children: [
-                    const TextSpan(text: 'Crowd'),
-                    TextSpan(
-                      text: '.',
-                      style: TextStyle(color: t.accentStart),
-                    ),
-                  ],
+                  maxLines: 1,
                 ),
               ),
-              const SizedBox(height: CrowdTokens.s4),
-              Text(
-                '${AppInfo.versionLabel} (${AppInfo.buildNumber})',
-                style: CrowdTokens.tileMeta.copyWith(color: t.textMuted),
-              ),
-              const SizedBox(height: CrowdTokens.s16),
+              const SizedBox(height: CrowdTokens.s24),
               Text(
                 l10n.aboutTagline,
                 textAlign: TextAlign.center,
@@ -735,7 +752,7 @@ class AboutPage extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: CrowdTokens.s24),
+        const SizedBox(height: 64.0),
         SubpageGroup(
           children: [
             _SettingRow(label: l10n.aboutPrivacy, onTap: () => web('privacy')),
@@ -751,6 +768,88 @@ class AboutPage extends StatelessWidget {
             ),
           ],
         ),
+      ],
+    );
+  }
+}
+
+/// Flashing lights and safety: what Crowd always does, and the one switch.
+///
+/// Careful mode is for people sensitive to flashing. It turns Flash off,
+/// slows colour changes and tells the other phones in the show to do the same
+/// (without saying whose phone it was). It lowers the risk and says so; it
+/// never claims to make a show safe.
+class SafetyPage extends ConsumerWidget {
+  const SafetyPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final t = CrowdTokens.of(context);
+    final on = ref.watch(carefulModeProvider);
+    final body = CrowdTokens.body.copyWith(
+      fontSize: 14,
+      height: 20 / 14,
+      color: t.text,
+    );
+    final muted = body.copyWith(fontSize: 13, color: t.textMuted);
+    return CrowdSubpage(
+      title: l10n.settingsSafety,
+      children: [
+        Text(l10n.safetyIntro, style: body),
+        const SizedBox(height: CrowdTokens.s24),
+        MergeSemantics(
+          child: Semantics(
+            toggled: on,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                unawaited(
+                  ref.read(sharedPreferencesProvider).setBool(
+                    carefulModeKey,
+                    !on,
+                  ),
+                );
+                ref.read(carefulModeProvider.notifier).state = !on;
+              },
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.carefulTitle,
+                          style: body.copyWith(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: CrowdTokens.s4),
+                        Text(l10n.carefulBody, style: muted),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: CrowdTokens.s16),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: CrowdToggle(
+                      value: on,
+                      foreground: on ? t.accentStart : t.text,
+                      knob: t.bg,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: CrowdTokens.s24),
+        Text(l10n.safetyNotSafe, style: muted),
+        const SizedBox(height: CrowdTokens.s8),
+        Text(l10n.safetyUnwell, style: muted),
       ],
     );
   }

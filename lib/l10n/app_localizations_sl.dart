@@ -516,7 +516,7 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Po vsakem šovu nam telefon pošlje kratko, anonimno poročilo o tem, kako so delovale luči.';
+      'Anonimni podatki iz tvojih šovov nam pomagajo izboljšati Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -577,9 +577,6 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get settingsMusicBrightness => 'Svetlost sledi glasbi';
-
-  @override
-  String get settingsTorch => 'Dovoli svetilko';
 
   @override
   String get feedbackErrorNetwork =>
@@ -766,12 +763,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get actionOpenSettings => 'Odpri nastavitve';
 
   @override
-  String get settingsFlashDisabled => 'Svetilka je izklopljena v nastavitvah';
-
-  @override
-  String get settingsFlashEnable => 'Vklopi';
-
-  @override
   String get settingsFlashNoHardware => 'Ta naprava nima svetilke';
 
   @override
@@ -906,4 +897,42 @@ class AppLocalizationsSl extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Zabava $code';
   }
+
+  @override
+  String get settingsSafety => 'Utripajoče luči in varnost';
+
+  @override
+  String get settingsTorch => 'Dovoli svetilko';
+
+  @override
+  String get settingsBetaPoint1 => 'Boljša zaznava ritma';
+
+  @override
+  String get settingsBetaPoint2 => 'Bolj gladke luči na vsakem telefonu';
+
+  @override
+  String get settingsBetaPoint3 => 'Manj zrušitev';
+
+  @override
+  String get settingsBetaNever =>
+      '* Nikoli se ne pošlje: zvok, osebni podatki ali lokacija.';
+
+  @override
+  String get safetyIntro =>
+      'Crowd je mobilna aplikacija, ki glasbo uprizarja s spreminjanjem barv in svetlobe. Hitre ali močne spremembe svetlobe lahko vplivajo na ljudi s fotosenzitivno epilepsijo. Crowd omejuje, kako hitro se lahko svetloba spreminja, po smernicah WCAG 2.2, vendar to ne odpravi vsega tveganja.';
+
+  @override
+  String get carefulTitle => 'Previdni način';
+
+  @override
+  String get carefulBody =>
+      'Barve se menjajo nežneje, brez nenadnih skokov, učinek Flash in svetilka sta izklopljena. Velja samo za ta telefon.';
+
+  @override
+  String get safetyNotSafe =>
+      'To zmanjša tveganje, vendar šova ne naredi varnega, če imaš fotosenzitivno epilepsijo.';
+
+  @override
+  String get safetyUnwell =>
+      'Če se počutiš slabo, prenehaj z uporabo aplikacije in obišči zdravnika.';
 }

@@ -515,7 +515,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'After each show your phone sends us a short, anonymous report on how the lights worked.';
+      'Anonymous data from your shows helps us improve Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -576,9 +576,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsMusicBrightness => 'Brightness follows the music';
-
-  @override
-  String get settingsTorch => 'Allow flashlight';
 
   @override
   String get feedbackErrorNetwork =>
@@ -762,12 +759,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actionOpenSettings => 'Open Settings';
 
   @override
-  String get settingsFlashDisabled => 'Flashlight is turned off in Settings';
-
-  @override
-  String get settingsFlashEnable => 'Turn on';
-
-  @override
   String get settingsFlashNoHardware => 'No flashlight on this device';
 
   @override
@@ -900,4 +891,42 @@ class AppLocalizationsEn extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Party $code';
   }
+
+  @override
+  String get settingsSafety => 'Flashing lights and safety';
+
+  @override
+  String get settingsTorch => 'Allow flashlight';
+
+  @override
+  String get settingsBetaPoint1 => 'Better beat detection';
+
+  @override
+  String get settingsBetaPoint2 => 'Smoother lights on every phone';
+
+  @override
+  String get settingsBetaPoint3 => 'Fewer crashes';
+
+  @override
+  String get settingsBetaNever =>
+      '* Never sent: sound, personal data or location.';
+
+  @override
+  String get safetyIntro =>
+      'Crowd is a mobile app that stages music with changing colours and light. Fast or bright changes in light can affect people with photosensitive epilepsy. Crowd limits how fast the light can change, following the WCAG 2.2 guidelines, but this does not remove all risk.';
+
+  @override
+  String get carefulTitle => 'Careful mode';
+
+  @override
+  String get carefulBody =>
+      'Colours change more gently, with no sudden jumps, and the Flash effect and flashlight are off. It applies to this phone only.';
+
+  @override
+  String get safetyNotSafe =>
+      'This lowers the risk but does not make a show safe if you have photosensitive epilepsy.';
+
+  @override
+  String get safetyUnwell =>
+      'If you feel unwell, stop using the app and see a doctor.';
 }

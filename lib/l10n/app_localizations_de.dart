@@ -525,7 +525,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Nach jeder Show schickt uns dein Handy einen kurzen, anonymen Bericht, wie die Lichter liefen.';
+      'Anonyme Daten aus deinen Shows helfen uns, Crowd zu verbessern.';
 
   @override
   String get settingsBetaNote =>
@@ -586,9 +586,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get settingsMusicBrightness => 'Helligkeit folgt der Musik';
-
-  @override
-  String get settingsTorch => 'Taschenlampe erlauben';
 
   @override
   String get feedbackErrorNetwork =>
@@ -776,13 +773,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get actionOpenSettings => 'Einstellungen öffnen';
 
   @override
-  String get settingsFlashDisabled =>
-      'Taschenlampe ist in den Einstellungen deaktiviert';
-
-  @override
-  String get settingsFlashEnable => 'Einschalten';
-
-  @override
   String get settingsFlashNoHardware => 'Dieses Gerät hat keine Taschenlampe';
 
   @override
@@ -916,4 +906,42 @@ class AppLocalizationsDe extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Party $code';
   }
+
+  @override
+  String get settingsSafety => 'Blinklichter und Sicherheit';
+
+  @override
+  String get settingsTorch => 'Taschenlampe erlauben';
+
+  @override
+  String get settingsBetaPoint1 => 'Bessere Beat-Erkennung';
+
+  @override
+  String get settingsBetaPoint2 => 'Flüssigere Lichter auf jedem Handy';
+
+  @override
+  String get settingsBetaPoint3 => 'Weniger Abstürze';
+
+  @override
+  String get settingsBetaNever =>
+      '* Nie gesendet: Ton, persönliche Daten oder Standort.';
+
+  @override
+  String get safetyIntro =>
+      'Crowd ist eine mobile App, die Musik mit wechselnden Farben und Licht inszeniert. Schnelle oder helle Lichtwechsel können Menschen mit photosensibler Epilepsie beeinträchtigen. Crowd begrenzt, wie schnell sich das Licht ändern kann (nach den WCAG-2.2-Richtlinien), beseitigt aber nicht jedes Risiko.';
+
+  @override
+  String get carefulTitle => 'Vorsichtsmodus';
+
+  @override
+  String get carefulBody =>
+      'Farben wechseln sanfter, ohne plötzliche Sprünge, und der Flash-Effekt sowie die Taschenlampe sind aus. Gilt nur für dieses Handy.';
+
+  @override
+  String get safetyNotSafe =>
+      'Das senkt das Risiko, macht eine Show aber nicht sicher, wenn du photosensible Epilepsie hast.';
+
+  @override
+  String get safetyUnwell =>
+      'Wenn dir unwohl ist, beende die App und suche ärztlichen Rat.';
 }

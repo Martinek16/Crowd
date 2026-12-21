@@ -523,7 +523,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Après chaque show, ton téléphone nous envoie un court rapport anonyme sur le fonctionnement des lumières.';
+      'Les données anonymes de vos shows nous aident à améliorer Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -585,9 +585,6 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsMusicBrightness => 'La luminosité suit la musique';
-
-  @override
-  String get settingsTorch => 'Autoriser la lampe torche';
 
   @override
   String get feedbackErrorNetwork =>
@@ -776,13 +773,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get actionOpenSettings => 'Ouvrir les réglages';
 
   @override
-  String get settingsFlashDisabled =>
-      'La lampe torche est désactivée dans les réglages';
-
-  @override
-  String get settingsFlashEnable => 'Activer';
-
-  @override
   String get settingsFlashNoHardware => 'Aucun flash sur cet appareil';
 
   @override
@@ -916,4 +906,42 @@ class AppLocalizationsFr extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Soirée $code';
   }
+
+  @override
+  String get settingsSafety => 'Lumières clignotantes et sécurité';
+
+  @override
+  String get settingsTorch => 'Autoriser la lampe torche';
+
+  @override
+  String get settingsBetaPoint1 => 'Meilleure détection du rythme';
+
+  @override
+  String get settingsBetaPoint2 => 'Lumières plus fluides sur chaque téléphone';
+
+  @override
+  String get settingsBetaPoint3 => 'Moins de plantages';
+
+  @override
+  String get settingsBetaNever =>
+      '* Jamais envoyé : son, données personnelles ni position.';
+
+  @override
+  String get safetyIntro =>
+      'Crowd est une application mobile qui met en scène la musique avec des couleurs et une lumière changeantes. Des changements de lumière rapides ou intenses peuvent affecter les personnes atteintes d’épilepsie photosensible. Crowd limite la vitesse des changements de lumière selon les règles WCAG 2.2, mais cela n’élimine pas tout risque.';
+
+  @override
+  String get carefulTitle => 'Mode prudent';
+
+  @override
+  String get carefulBody =>
+      'Les couleurs changent plus doucement, sans sauts brusques, et l’effet Flash et la lampe torche sont désactivés. Ne s’applique qu’à ce téléphone.';
+
+  @override
+  String get safetyNotSafe =>
+      'Cela réduit le risque mais ne rend pas un show sûr si vous avez une épilepsie photosensible.';
+
+  @override
+  String get safetyUnwell =>
+      'Si vous vous sentez mal, arrêtez l’app et consultez un médecin.';
 }

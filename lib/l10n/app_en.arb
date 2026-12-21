@@ -223,7 +223,7 @@
   "homeTileFollow": "Follow us",
   "settingsDeleteData": "Delete my data",
   "settingsBetaTitle": "Help make Crowd better",
-  "settingsBetaBody": "After each show your phone sends us a short, anonymous report on how the lights worked.",
+  "settingsBetaBody": "Anonymous data from your shows helps us improve Crowd.",
   "settingsBetaNote": "Sound is never recorded. The data is stored under a random ID, not your name. You can turn this off at any time.",
   "settingsSectionShow": "Light show",
   "settingsSectionGeneral": "General",
@@ -246,7 +246,6 @@
   },
   "aboutEmailCopied": "Email address copied",
   "settingsMusicBrightness": "Brightness follows the music",
-  "settingsTorch": "Allow flashlight",
   "@aboutTagline": {
     "description": "One line under the app name on the About page: what Crowd does."
   },
@@ -339,14 +338,6 @@
   "permissionNearbyTitle": "Nearby devices needed",
   "permissionNearbyBody": "Crowd uses Nearby devices and Bluetooth to find and sync with phones around you. Enable it in Settings.",
   "actionOpenSettings": "Open Settings",
-  "settingsFlashDisabled": "Flashlight is turned off in Settings",
-  "@settingsFlashDisabled": {
-    "description": "Inline Setup notice shown when Flash effect is selected while flashlight permission toggle in Settings is off"
-  },
-  "settingsFlashEnable": "Turn on",
-  "@settingsFlashEnable": {
-    "description": "Inline Setup action button to enable flashlight in Settings"
-  },
   "settingsFlashNoHardware": "No flashlight on this device",
   "@settingsFlashNoHardware": {
     "description": "Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware"
@@ -464,5 +455,16 @@
         "type": "String"
       }
     }
-  }
+  },
+  "settingsSafety": "Flashing lights and safety",
+  "settingsTorch": "Allow flashlight",
+  "settingsBetaPoint1": "Better beat detection",
+  "settingsBetaPoint2": "Smoother lights on every phone",
+  "settingsBetaPoint3": "Fewer crashes",
+  "settingsBetaNever": "* Never sent: sound, personal data or location.",
+  "safetyIntro": "Crowd is a mobile app that stages music with changing colours and light. Fast or bright changes in light can affect people with photosensitive epilepsy. Crowd limits how fast the light can change, following the WCAG 2.2 guidelines, but this does not remove all risk.",
+  "carefulTitle": "Careful mode",
+  "carefulBody": "Colours change more gently, with no sudden jumps, and the Flash effect and flashlight are off. It applies to this phone only.",
+  "safetyNotSafe": "This lowers the risk but does not make a show safe if you have photosensitive epilepsy.",
+  "safetyUnwell": "If you feel unwell, stop using the app and see a doctor."
 }

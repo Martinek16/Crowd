@@ -112,10 +112,8 @@ void main() {
       WidgetTester tester, {
       required SharedPreferences prefs,
       required bool hasTorch,
-      bool torchAllowed = true,
       EffectStyle? initialEffect,
     }) async {
-      await prefs.setBool(torchAllowedKey, torchAllowed);
       final repo = GroupRepository(
         UdpTransport(),
         WifiAwareChannel(),
@@ -160,40 +158,6 @@ void main() {
       );
     });
 
-    testWidgets('Flash warns & blocks Start when torchAllowed is false, and Turn on unlocks it', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      await pumpSetup(
-        tester,
-        prefs: prefs,
-        hasTorch: true,
-        torchAllowed: false,
-        initialEffect: EffectStyle.flash,
-      );
-
-      expect(
-        find.text('Flashlight is turned off in Settings'),
-        findsOneWidget,
-      );
-      expect(find.text('Turn on'), findsOneWidget);
-      final disabledStart = tester.widget<CrowdButton>(
-        find.widgetWithText(CrowdButton, 'Start Light Show'),
-      );
-      expect(disabledStart.onTap, isNull);
-
-      await tester.tap(find.text('Turn on'));
-      await tester.pump();
-
-      expect(find.text('Flashlight is turned off in Settings'), findsNothing);
-      final enabledStart = tester.widget<CrowdButton>(
-        find.widgetWithText(CrowdButton, 'Start Light Show'),
-      );
-      expect(enabledStart.onTap, isNotNull);
-      expect(prefs.getBool(torchAllowedKey), isTrue);
-    });
-
     testWidgets('Flash warns & blocks Start when device has no torch hardware', (
       tester,
     ) async {
@@ -203,12 +167,10 @@ void main() {
         tester,
         prefs: prefs,
         hasTorch: false,
-        torchAllowed: true,
         initialEffect: EffectStyle.flash,
       );
 
       expect(find.text('No flashlight on this device'), findsOneWidget);
-      expect(find.text('Turn on'), findsNothing);
       final disabledStart = tester.widget<CrowdButton>(
         find.widgetWithText(CrowdButton, 'Start Light Show'),
       );

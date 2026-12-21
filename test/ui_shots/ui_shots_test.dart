@@ -130,6 +130,7 @@ final _screens = <String, _Builder>{
   'home': () => const HomeScreen(),
   'settings': () => const SettingsPage(),
   'about': () => const AboutPage(),
+  'safety': () => const SafetyPage(),
   'audio': () => const AudioPage(),
   'feedback': () => const FeedbackPage(),
   'setup': () => const SetupScreen(),

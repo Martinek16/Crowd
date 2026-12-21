@@ -330,4 +330,66 @@ void main() {
     expect(fl.admit(mono.a, 400), mono.a);
     expect(fl.enabled, isTrue, reason: 'reset must not undo remote config');
   });
+
+  group('careful mode', () {
+    test('only ever tightens: never looser than the plain limiter', () {
+      final plain = live();
+      final careful = live()..carefulMode = true;
+      expect(careful.maxFlashesPerSecond,
+          lessThanOrEqualTo(plain.maxFlashesPerSecond));
+      expect(careful.deltaLThreshold, lessThanOrEqualTo(plain.deltaLThreshold));
+      expect(careful.minOppositeCycleGapMs,
+          greaterThanOrEqualTo(plain.minOppositeCycleGapMs));
+      expect(careful.maxFlashesPerSecond, FlashLimiter.carefulMaxFlashesPerSecond);
+    });
+
+    test('an already stricter limiter is not loosened by it', () {
+      final l = live(maxPerS: 1, dL: 0.03)..carefulMode = true;
+      expect(l.maxFlashesPerSecond, 1);
+      expect(l.deltaLThreshold, 0.03);
+    });
+
+    test('remote config cannot loosen it while it is on', () {
+      final l = live()..carefulMode = true;
+      l.applyRemoteConfig(<String, dynamic>{
+        'fl_max_per_s': 3,
+        'fl_delta_l': 0.10,
+        'fl_min_cycle_gap_ms': 0,
+      });
+      expect(l.maxFlashesPerSecond, 2);
+      expect(l.deltaLThreshold, 0.05);
+      expect(l.minOppositeCycleGapMs, 500);
+    });
+
+    test('turning it off gives the plain limits back', () {
+      final l = live()..carefulMode = true;
+      l.carefulMode = false;
+      expect(l.maxFlashesPerSecond, 3);
+      expect(l.deltaLThreshold, 0.10);
+      expect(l.minOppositeCycleGapMs, 0);
+    });
+
+    test('a hard flash train gets through less often than the plain one', () {
+      int admitted(bool careful) {
+        final l = live()..carefulMode = careful;
+        var n = 0;
+        var wantedColor = mono.b;
+        l.admit(mono.a, 0);
+        for (var t = 50; t <= 4000; t += 50) {
+          final out = l.admit(wantedColor, t);
+          if (out == wantedColor) {
+            n++;
+            wantedColor = wantedColor == mono.b ? mono.a : mono.b;
+          }
+        }
+        return n;
+      }
+
+      final plain = admitted(false);
+      final calm = admitted(true);
+      expect(calm, lessThan(plain));
+      // Never more than 2 per second: 4 s window, small edge allowance.
+      expect(calm, lessThanOrEqualTo(2 * 4 + 1));
+    });
+  });
 }

@@ -522,7 +522,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Dopo ogni show il tuo telefono ci invia un breve rapporto anonimo su come hanno funzionato le luci.';
+      'I dati anonimi dei tuoi show ci aiutano a migliorare Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -584,9 +584,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsMusicBrightness => 'La luminosità segue la musica';
-
-  @override
-  String get settingsTorch => 'Consenti la torcia';
 
   @override
   String get feedbackErrorNetwork =>
@@ -771,13 +768,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get actionOpenSettings => 'Apri impostazioni';
 
   @override
-  String get settingsFlashDisabled =>
-      'La torcia è disattivata nelle impostazioni';
-
-  @override
-  String get settingsFlashEnable => 'Attiva';
-
-  @override
   String get settingsFlashNoHardware => 'Nessuna torcia su questo dispositivo';
 
   @override
@@ -911,4 +901,42 @@ class AppLocalizationsIt extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Festa $code';
   }
+
+  @override
+  String get settingsSafety => 'Luci lampeggianti e sicurezza';
+
+  @override
+  String get settingsTorch => 'Consenti la torcia';
+
+  @override
+  String get settingsBetaPoint1 => 'Rilevamento del ritmo migliore';
+
+  @override
+  String get settingsBetaPoint2 => 'Luci più fluide su ogni telefono';
+
+  @override
+  String get settingsBetaPoint3 => 'Meno arresti anomali';
+
+  @override
+  String get settingsBetaNever =>
+      '* Non viene mai inviato: audio, dati personali o posizione.';
+
+  @override
+  String get safetyIntro =>
+      'Crowd è un’app mobile che mette in scena la musica con colori e luce che cambiano. Cambi di luce rapidi o intensi possono influire sulle persone con epilessia fotosensibile. Crowd limita la rapidità con cui la luce può cambiare, secondo le linee guida WCAG 2.2, ma questo non elimina ogni rischio.';
+
+  @override
+  String get carefulTitle => 'Modalità prudente';
+
+  @override
+  String get carefulBody =>
+      'I colori cambiano in modo più dolce, senza salti improvvisi, e l’effetto Flash e la torcia sono disattivati. Vale solo per questo telefono.';
+
+  @override
+  String get safetyNotSafe =>
+      'Riduce il rischio ma non rende uno show sicuro se hai un’epilessia fotosensibile.';
+
+  @override
+  String get safetyUnwell =>
+      'Se ti senti male, smetti di usare l’app e rivolgiti a un medico.';
 }

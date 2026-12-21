@@ -1069,7 +1069,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsBetaBody.
   ///
   /// In en, this message translates to:
-  /// **'After each show your phone sends us a short, anonymous report on how the lights worked.'**
+  /// **'Anonymous data from your shows helps us improve Crowd.'**
   String get settingsBetaBody;
 
   /// No description provided for @settingsBetaNote.
@@ -1185,12 +1185,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Brightness follows the music'**
   String get settingsMusicBrightness;
-
-  /// No description provided for @settingsTorch.
-  ///
-  /// In en, this message translates to:
-  /// **'Allow flashlight'**
-  String get settingsTorch;
 
   /// No description provided for @feedbackErrorNetwork.
   ///
@@ -1498,18 +1492,6 @@ abstract class AppLocalizations {
   /// **'Open Settings'**
   String get actionOpenSettings;
 
-  /// Inline Setup notice shown when Flash effect is selected while flashlight permission toggle in Settings is off
-  ///
-  /// In en, this message translates to:
-  /// **'Flashlight is turned off in Settings'**
-  String get settingsFlashDisabled;
-
-  /// Inline Setup action button to enable flashlight in Settings
-  ///
-  /// In en, this message translates to:
-  /// **'Turn on'**
-  String get settingsFlashEnable;
-
   /// Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware
   ///
   /// In en, this message translates to:
@@ -1731,6 +1713,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Party {code}'**
   String defaultEventName(String code);
+
+  /// No description provided for @settingsSafety.
+  ///
+  /// In en, this message translates to:
+  /// **'Flashing lights and safety'**
+  String get settingsSafety;
+
+  /// No description provided for @settingsTorch.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow flashlight'**
+  String get settingsTorch;
+
+  /// No description provided for @settingsBetaPoint1.
+  ///
+  /// In en, this message translates to:
+  /// **'Better beat detection'**
+  String get settingsBetaPoint1;
+
+  /// No description provided for @settingsBetaPoint2.
+  ///
+  /// In en, this message translates to:
+  /// **'Smoother lights on every phone'**
+  String get settingsBetaPoint2;
+
+  /// No description provided for @settingsBetaPoint3.
+  ///
+  /// In en, this message translates to:
+  /// **'Fewer crashes'**
+  String get settingsBetaPoint3;
+
+  /// No description provided for @settingsBetaNever.
+  ///
+  /// In en, this message translates to:
+  /// **'* Never sent: sound, personal data or location.'**
+  String get settingsBetaNever;
+
+  /// No description provided for @safetyIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Crowd is a mobile app that stages music with changing colours and light. Fast or bright changes in light can affect people with photosensitive epilepsy. Crowd limits how fast the light can change, following the WCAG 2.2 guidelines, but this does not remove all risk.'**
+  String get safetyIntro;
+
+  /// No description provided for @carefulTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Careful mode'**
+  String get carefulTitle;
+
+  /// No description provided for @carefulBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Colours change more gently, with no sudden jumps, and the Flash effect and flashlight are off. It applies to this phone only.'**
+  String get carefulBody;
+
+  /// No description provided for @safetyNotSafe.
+  ///
+  /// In en, this message translates to:
+  /// **'This lowers the risk but does not make a show safe if you have photosensitive epilepsy.'**
+  String get safetyNotSafe;
+
+  /// No description provided for @safetyUnwell.
+  ///
+  /// In en, this message translates to:
+  /// **'If you feel unwell, stop using the app and see a doctor.'**
+  String get safetyUnwell;
 }
 
 class _AppLocalizationsDelegate
