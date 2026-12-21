@@ -314,15 +314,36 @@
       }
     }
   },
-  "netExplainExcellent": "Phones on the same network find each other.",
-  "netDoExcellent": "Put everyone on the same network, as close to the router as you can.",
-  "netExplainGood": "Nearby Android phones connect directly.",
-  "netExplainPoor": "Nearby Android phones connect directly, but slowly.",
-  "netDoLink": "Turn on Wi-Fi. You don't need to be connected. Keep the phones close together.",
-  "netExplainOfflineIos": "Other phones can't find you yet.",
-  "netDoOfflineIos": "Join the same network as the other phones.",
-  "netExplainOfflineAndroid": "Other phones can't find you yet.",
-  "netDoOfflineAndroid": "Turn on Wi-Fi. You don't need to be connected.",
+  "netExplainExcellent": "The connection is good: phones on the same network find each other, so up to {max} guests can join.",
+  "@netExplainExcellent": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "netDoExcellent": "Put everyone on the same network and as close to the router as you can. The closer the phones, the steadier it is.",
+  "netExplainGood": "The connection is good: nearby Android phones link up directly, without a network. A phone holds only so many direct links, so up to {max} guests can join.",
+  "@netExplainGood": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "netExplainPoor": "The connection is weak: nearby Android phones link up directly, but slowly, and every extra phone slows it more. So up to {max} guests can join.",
+  "@netExplainPoor": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "netDoLink": "For more guests, put all phones on the same network. Keep the phones as close together as you can.",
+  "netExplainOfflineIos": "This iPhone can't find other phones right now, so nobody can join. The show on this phone still works.",
+  "netDoOfflineIos": "Put all phones on the same network: at home, at the venue or on one phone's hotspot.",
+  "netExplainOfflineAndroid": "This phone can't find other phones right now, so nobody can join. The show on this phone still works.",
+  "netDoOfflineAndroid": "If you see a Turn on button, tap it and flip the switch; you don't need to connect to anything. Otherwise put all phones on the same network.",
   "netImproveTitle": "Make it better",
   "netHeadChecking": "Checking connection…",
   "netHeadExcellent": "Excellent connection",

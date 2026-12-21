@@ -1351,55 +1351,55 @@ abstract class AppLocalizations {
   /// No description provided for @netExplainExcellent.
   ///
   /// In en, this message translates to:
-  /// **'Phones on the same network find each other.'**
-  String get netExplainExcellent;
+  /// **'The connection is good: phones on the same network find each other, so up to {max} guests can join.'**
+  String netExplainExcellent(int max);
 
   /// No description provided for @netDoExcellent.
   ///
   /// In en, this message translates to:
-  /// **'Put everyone on the same network, as close to the router as you can.'**
+  /// **'Put everyone on the same network and as close to the router as you can. The closer the phones, the steadier it is.'**
   String get netDoExcellent;
 
   /// No description provided for @netExplainGood.
   ///
   /// In en, this message translates to:
-  /// **'Nearby Android phones connect directly.'**
-  String get netExplainGood;
+  /// **'The connection is good: nearby Android phones link up directly, without a network. A phone holds only so many direct links, so up to {max} guests can join.'**
+  String netExplainGood(int max);
 
   /// No description provided for @netExplainPoor.
   ///
   /// In en, this message translates to:
-  /// **'Nearby Android phones connect directly, but slowly.'**
-  String get netExplainPoor;
+  /// **'The connection is weak: nearby Android phones link up directly, but slowly, and every extra phone slows it more. So up to {max} guests can join.'**
+  String netExplainPoor(int max);
 
   /// No description provided for @netDoLink.
   ///
   /// In en, this message translates to:
-  /// **'Turn on Wi-Fi. You don\'t need to be connected. Keep the phones close together.'**
+  /// **'For more guests, put all phones on the same network. Keep the phones as close together as you can.'**
   String get netDoLink;
 
   /// No description provided for @netExplainOfflineIos.
   ///
   /// In en, this message translates to:
-  /// **'Other phones can\'t find you yet.'**
+  /// **'This iPhone can\'t find other phones right now, so nobody can join. The show on this phone still works.'**
   String get netExplainOfflineIos;
 
   /// No description provided for @netDoOfflineIos.
   ///
   /// In en, this message translates to:
-  /// **'Join the same network as the other phones.'**
+  /// **'Put all phones on the same network: at home, at the venue or on one phone\'s hotspot.'**
   String get netDoOfflineIos;
 
   /// No description provided for @netExplainOfflineAndroid.
   ///
   /// In en, this message translates to:
-  /// **'Other phones can\'t find you yet.'**
+  /// **'This phone can\'t find other phones right now, so nobody can join. The show on this phone still works.'**
   String get netExplainOfflineAndroid;
 
   /// No description provided for @netDoOfflineAndroid.
   ///
   /// In en, this message translates to:
-  /// **'Turn on Wi-Fi. You don\'t need to be connected.'**
+  /// **'If you see a Turn on button, tap it and flip the switch; you don\'t need to connect to anything. Otherwise put all phones on the same network.'**
   String get netDoOfflineAndroid;
 
   /// No description provided for @netImproveTitle.

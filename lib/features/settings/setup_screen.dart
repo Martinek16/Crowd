@@ -1205,9 +1205,12 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final isIos = Platform.isIOS;
     final (body, tips) = switch (_tier) {
       LinkTier.checking => (l10n.netConnectingBest, null),
-      LinkTier.excellent => (l10n.netExplainExcellent, l10n.netDoExcellent),
-      LinkTier.good => (l10n.netExplainGood, l10n.netDoLink),
-      LinkTier.poor => (l10n.netExplainPoor, l10n.netDoLink),
+      LinkTier.excellent => (
+        l10n.netExplainExcellent(_shownCap),
+        l10n.netDoExcellent,
+      ),
+      LinkTier.good => (l10n.netExplainGood(_shownCap), l10n.netDoLink),
+      LinkTier.poor => (l10n.netExplainPoor(_shownCap), l10n.netDoLink),
       LinkTier.offline when isIos => (
         l10n.netExplainOfflineIos,
         l10n.netDoOfflineIos,

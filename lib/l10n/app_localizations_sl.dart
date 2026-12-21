@@ -681,37 +681,43 @@ class AppLocalizationsSl extends AppLocalizations {
   }
 
   @override
-  String get netExplainExcellent =>
-      'Telefoni na istem omrežju se najdejo sami.';
+  String netExplainExcellent(int max) {
+    return 'Povezava je dobra: telefoni na istem omrežju se najdejo sami, zato se lahko pridruži do $max gostov.';
+  }
 
   @override
   String get netDoExcellent =>
-      'Vsi naj bodo na istem omrežju, čim bližje usmerjevalniku.';
+      'Vsi naj bodo na istem omrežju, čim bližje usmerjevalniku. Bližje ko so telefoni, bolj stabilno je.';
 
   @override
-  String get netExplainGood =>
-      'Telefoni Android v bližini se povežejo neposredno.';
+  String netExplainGood(int max) {
+    return 'Povezava je dobra: telefoni Android v bližini se povežejo neposredno, brez omrežja. Telefon drži le omejeno število neposrednih povezav, zato se lahko pridruži do $max gostov.';
+  }
 
   @override
-  String get netExplainPoor =>
-      'Telefoni Android v bližini se povežejo, a počasi.';
+  String netExplainPoor(int max) {
+    return 'Povezava je šibka: telefoni Android v bližini se povežejo neposredno, a počasi, z vsakim dodatnim telefonom pa še počasneje. Zato se lahko pridruži do $max gostov.';
+  }
 
   @override
   String get netDoLink =>
-      'Prižgi Wi-Fi, povezan ni treba biti. Telefoni naj bodo blizu skupaj.';
+      'Za več gostov naj bodo vsi telefoni na istem omrežju. Telefoni naj bodo čim bližje skupaj.';
 
   @override
-  String get netExplainOfflineIos => 'Drugi telefoni te še ne najdejo.';
+  String get netExplainOfflineIos =>
+      'Ta iPhone zdaj ne najde drugih telefonov, zato se nihče ne more pridružiti. Šov na tem telefonu vseeno deluje.';
 
   @override
   String get netDoOfflineIos =>
-      'Poveži se na isto omrežje kot ostali telefoni.';
+      'Vse telefone poveži na isto omrežje: doma, v lokalu ali na dostopni točki enega telefona.';
 
   @override
-  String get netExplainOfflineAndroid => 'Drugi telefoni te še ne najdejo.';
+  String get netExplainOfflineAndroid =>
+      'Ta telefon zdaj ne najde drugih telefonov, zato se nihče ne more pridružiti. Šov na tem telefonu vseeno deluje.';
 
   @override
-  String get netDoOfflineAndroid => 'Prižgi Wi-Fi, povezan ni treba biti.';
+  String get netDoOfflineAndroid =>
+      'Če vidiš gumb Vklopi, ga tapni in prižgi stikalo; z ničemer se ti ni treba povezati. Sicer naj bodo vsi telefoni na istem omrežju.';
 
   @override
   String get netImproveTitle => 'Kako izboljšati';

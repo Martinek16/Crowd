@@ -689,40 +689,43 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get netExplainExcellent =>
-      'Les téléphones du même réseau se trouvent seuls.';
+  String netExplainExcellent(int max) {
+    return 'La connexion est bonne : les téléphones du même réseau se trouvent seuls, donc jusqu\'à $max invités peuvent se joindre.';
+  }
 
   @override
   String get netDoExcellent =>
-      'Tous sur le même réseau, au plus près du routeur.';
+      'Tous sur le même réseau et au plus près du routeur. Plus les téléphones sont proches, plus c\'est stable.';
 
   @override
-  String get netExplainGood =>
-      'Les téléphones Android proches se connectent directement.';
+  String netExplainGood(int max) {
+    return 'La connexion est bonne : les téléphones Android proches se relient directement, sans réseau. Un téléphone ne tient qu\'un nombre limité de liaisons directes, donc jusqu\'à $max invités peuvent se joindre.';
+  }
 
   @override
-  String get netExplainPoor =>
-      'Les téléphones Android proches se connectent directement, mais lentement.';
+  String netExplainPoor(int max) {
+    return 'La connexion est faible : les téléphones Android proches se relient directement, mais lentement, et chaque téléphone en plus la ralentit. Donc jusqu\'à $max invités peuvent se joindre.';
+  }
 
   @override
   String get netDoLink =>
-      'Active le Wi-Fi, pas besoin d\'être connecté. Garde les téléphones proches.';
+      'Pour plus d\'invités, mettez tous les téléphones sur le même réseau. Gardez-les le plus près possible.';
 
   @override
   String get netExplainOfflineIos =>
-      'Les autres téléphones ne te trouvent pas encore.';
+      'Cet iPhone ne trouve pas d\'autres téléphones pour l\'instant, donc personne ne peut se joindre. Le show sur ce téléphone fonctionne quand même.';
 
   @override
   String get netDoOfflineIos =>
-      'Rejoins le même réseau que les autres téléphones.';
+      'Mettez tous les téléphones sur le même réseau : à la maison, sur place ou sur le point d\'accès d\'un téléphone.';
 
   @override
   String get netExplainOfflineAndroid =>
-      'Les autres téléphones ne te trouvent pas encore.';
+      'Ce téléphone ne trouve pas d\'autres téléphones pour l\'instant, donc personne ne peut se joindre. Le show sur ce téléphone fonctionne quand même.';
 
   @override
   String get netDoOfflineAndroid =>
-      'Active le Wi-Fi, pas besoin d\'être connecté.';
+      'Si tu vois le bouton Activer, appuie dessus et bascule l\'interrupteur ; pas besoin de te connecter à quoi que ce soit. Sinon, mettez tous les téléphones sur le même réseau.';
 
   @override
   String get netImproveTitle => 'Pour l’améliorer';
