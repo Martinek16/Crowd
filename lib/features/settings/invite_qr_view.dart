@@ -4,19 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 
 /// The invite code in the sheet: light modules on the page ground, soft finder
-/// markers, and a module-aligned clear area exactly centred on the code with
-/// the "C." mark in it.
+/// markers, and the "C." mark in the middle.
 ///
 /// Drawn here rather than through `PrettyQrDecorationImage`, whose clear area
 /// is a square snapped down to the module grid: it sat half a module off
 /// centre and left empty modules beside a mark that is wider than tall. Here
-/// the area is [clearCols] x [clearRows] modules (both odd, so the centre
-/// module is the centre of the code), cut from the data, and the mark is
-/// centred in it by what is visible.
+/// the cleared modules follow the mark's own outline (grown by ~1.3 modules),
+/// so the code comes up around it differently on every side, and the mark is
+/// centred on the code by what is visible.
 ///
-/// Error correction H repairs up to ~30 % of the modules; the clear area is
-/// ~5 % of them. Both sizes are checked by decoding the render, not by
-/// trust: see `test/features/settings/invite_qr_view_test.dart`.
+/// Error correction H repairs up to ~30 % of the modules; the cleared area is
+/// ~5 % of them. The sizes were checked by decoding renders, not by trust.
 class InviteQrView extends StatefulWidget {
   const InviteQrView({
     super.key,
@@ -24,8 +22,7 @@ class InviteQrView extends StatefulWidget {
     required this.ink,
     required this.background,
     required this.dot,
-    this.clearCols = 11,
-    this.clearRows = 9,
+    this.markModules = 7.5,
   });
 
   final String data;
@@ -37,9 +34,8 @@ class InviteQrView extends StatefulWidget {
   /// The dot of "C.", the theme's main colour.
   final Color dot;
 
-  /// Clear area in modules; odd so it is symmetric about the centre module.
-  final int clearCols;
-  final int clearRows;
+  /// Width of the "C." mark in modules. The cleared area follows its shape.
+  final double markModules;
 
   @override
   State<InviteQrView> createState() => _InviteQrViewState();
@@ -75,8 +71,7 @@ class _InviteQrViewState extends State<InviteQrView> {
       ink: widget.ink,
       background: widget.background,
       dot: widget.dot,
-      clearCols: widget.clearCols | 1,
-      clearRows: widget.clearRows | 1,
+      markModules: widget.markModules,
     ),
     size: Size.infinite,
   );
@@ -88,16 +83,14 @@ class _InviteQrPainter extends CustomPainter {
     required this.ink,
     required this.background,
     required this.dot,
-    required this.clearCols,
-    required this.clearRows,
+    required this.markModules,
   });
 
   final PrettyQrMatrix matrix;
   final Color ink;
   final Color background;
   final Color dot;
-  final int clearCols;
-  final int clearRows;
+  final double markModules;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -107,15 +100,49 @@ class _InviteQrPainter extends CustomPainter {
 
     final d = matrix.dimension;
     final m = side / d;
-    final c0 = (d - clearCols) ~/ 2;
-    final r0 = (d - clearRows) ~/ 2;
+    final centre = bounds.center;
 
-    // Data modules, without the finder markers and without the clear area.
+    // The mark: measured ink of the two glyphs at size 100 (Geist 800,
+    // tracking -2). C spans x 3..69, the dot starts 2 px into its own advance
+    // (72.5 px after the C's origin) and ends at 92.5; y runs 5..78 (dot
+    // 60..76). The visible mark is 89.5 x 73, centred at (47.75, 41.5) from
+    // the line origin.
+    const inkW = 89.5;
+    const origin = Offset(47.75, 41.5);
+    final k = markModules * m / inkW;
+    // Ink boxes in canvas pixels, centred on the code.
+    Rect box(double x0, double y0, double x1, double y1) => Rect.fromLTRB(
+      centre.dx + (x0 - origin.dx) * k,
+      centre.dy + (y0 - origin.dy) * k,
+      centre.dx + (x1 - origin.dx) * k,
+      centre.dy + (y1 - origin.dy) * k,
+    );
+    final cBox = box(3, 5, 69, 78);
+    final dotBox = box(74.5, 60, 92.5, 76);
+
+    // The clear area is the mark's own shape grown by a margin of ~1.3
+    // modules: an oval around the C and a soft square around the dot. A module
+    // is cut when its centre is inside, so the edge is different on every side
+    // and the code's modules come up around the mark.
+    final grow = 1.3 * m;
+    final cShape = cBox.inflate(grow);
+    final dShape = dotBox.inflate(grow);
+    final dRadius = Radius.circular(grow + dotBox.shortestSide / 2);
+    bool inside(Offset o) {
+      final c = cShape.center;
+      final nx = (o.dx - c.dx) / (cShape.width / 2);
+      final ny = (o.dy - c.dy) / (cShape.height / 2);
+      if (nx * nx + ny * ny <= 1) return true;
+      return RRect.fromRectAndRadius(dShape, dRadius).contains(o);
+    }
+
     final excluded = <Point<int>>{
-      for (var r = r0; r < r0 + clearRows; r++)
-        for (var c = c0; c < c0 + clearCols; c++) Point(c, r),
+      for (var r = 0; r < d; r++)
+        for (var c = 0; c < d; c++)
+          if (inside(Offset((c + 0.5) * m, (r + 0.5) * m))) Point(c, r),
     };
-    // Pinned in pubspec.lock; the masked matrix is this package's own clear-area tool.
+    // Pinned in pubspec.lock; the masked matrix is this package's own
+    // clear-area tool.
     // ignore: invalid_use_of_internal_member, experimental_member_use
     final masked = PrettyQrMatrix.masked(
       matrix,
@@ -149,9 +176,7 @@ class _InviteQrPainter extends CustomPainter {
       );
     }
 
-    // "C." centred in the clear area (a margin of one and a half modules all round).
-    final area = Rect.fromLTWH(c0 * m, r0 * m, clearCols * m, clearRows * m);
-    final target = area.deflate(1.5 * m);
+    // The "C." itself, at the same scale and centre as the clear area.
     const style = TextStyle(
       fontFamily: 'Geist',
       fontWeight: FontWeight.w800,
@@ -173,19 +198,11 @@ class _InviteQrPainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    // Measured ink of the two glyphs at size 100 (Geist 800, tracking -2):
-    // C spans x 3..69, the dot starts 2 px into its own advance (72.5 px
-    // after the C's origin) and ends at 92.5; y runs 5..78 for both. So the
-    // visible mark is 89.5 x 73, centred at (47.75, 41.5) from the line origin.
-    const inkW = 89.5;
-    const inkH = 73.0;
-    const centre = Offset(47.75, 41.5);
-    final k = min(target.width / inkW, target.height / inkH);
     canvas.save();
-    canvas.translate(target.center.dx, target.center.dy);
+    canvas.translate(centre.dx, centre.dy);
     canvas.scale(k);
-    cPainter.paint(canvas, -centre);
-    dPainter.paint(canvas, Offset(cPainter.width, 0) - centre);
+    cPainter.paint(canvas, -origin);
+    dPainter.paint(canvas, Offset(cPainter.width, 0) - origin);
     canvas.restore();
   }
 
@@ -195,6 +212,5 @@ class _InviteQrPainter extends CustomPainter {
       old.ink != ink ||
       old.background != background ||
       old.dot != dot ||
-      old.clearCols != clearCols ||
-      old.clearRows != clearRows;
+      old.markModules != markModules;
 }
