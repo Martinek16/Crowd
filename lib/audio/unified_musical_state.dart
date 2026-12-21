@@ -461,7 +461,7 @@ class MusicalStateEngine {
                 sharpSubCut) {
               next = UnifiedSection.preDropBreath;
               _breathElapsedSec = 0.0;
-            } else if (sharpSubCut && _tensionMemory > 0.45) {
+            } else if (sharpSubCut && _tensionMemory > 0.55) {
               next = UnifiedSection.preDropBreath;
               _breathElapsedSec = 0.0;
             } else if (_tension > 0.42) {
@@ -484,8 +484,10 @@ class MusicalStateEngine {
                 }
               } else {
                 _outroAccumSec = math.max(0.0, _outroAccumSec - dtSec);
-                if (!_isRhythmic ||
-                    (_energy < 0.35 && _tensionMemory < 0.30)) {
+                final dwellSec = (nowMs - _sectionEnteredMs) / 1000.0;
+                if (dwellSec >= 3.0 &&
+                    (!_isRhythmic ||
+                        (_energy < 0.30 && _tensionMemory < 0.30))) {
                   next = UnifiedSection.introCalm;
                 }
               }

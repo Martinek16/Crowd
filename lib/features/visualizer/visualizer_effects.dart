@@ -518,8 +518,10 @@ class SwapEffect extends VisualizerEffect {
   bool get basicActive => groupBasicShow != null || (!followerMode && basicShow.enabled);
 
   bool _showingA = true;
-  // issue-145: UnifiedMusicalState calm flag & beat counter.
+  // issue-145: UnifiedMusicalState smooth slow-music crossfade & beat counter.
   bool _umsCalmActive = false;
+  double _umsCalmMix = 0.0; // linear progress 0=A, 1=B (eased with cosine in paint)
+  int _umsLastCalmGlideMs = -10000;
   int _umsBeatCounter = 0;
 
   /// Single write path for the shown colour — every visible flip goes through
@@ -2939,11 +2941,24 @@ class SwapEffect extends VisualizerEffect {
         return;
       }
       if (_umsCalmActive) {
-        // In introCalm, transition cleanly ONLY on verified HCDF chord changes
-        // (HarmonicChangeGate: xi > max(0.28, mu+1.8*sigma) & H_chroma <= 0.88).
-        if (a.isHarmonicChangeEdge &&
-            ums.section == UnifiedSection.introCalm) {
-          _commitUnifiedSwap(nowMs, a, path: 'ums_bl');
+        // Slow / melodic / classical music: consistent, organic 1.8 s cosine
+        // crossfade routed through washGate (admitAmbientWash -> zero false
+        // 'fl' blocks). Triggers on verified HCDF chord change (>= 3.5 s hold)
+        // OR gentle musical phrase cadence (6.5 s max hold while audible and
+        // non-speech) so slow music never feels erratic or frozen.
+        if (ums.section == UnifiedSection.introCalm) {
+          final sinceGlide = nowMs - _umsLastCalmGlideMs;
+          final notSpeech = ums.chromaEntropy <= 0.88;
+          final chordDue = a.isHarmonicChangeEdge && sinceGlide >= 3500;
+          final phraseDue =
+              notSpeech && ums.energy >= 0.12 && sinceGlide >= 6500;
+          if (chordDue || phraseDue) {
+            _umsLastCalmGlideMs = nowMs;
+            _showing = !_showingA;
+            _lastColorSwapMs = nowMs;
+            _lastVisualEventMs = nowMs;
+            _logPath('ums_bl');
+          }
         }
         return;
       }
@@ -3863,8 +3878,18 @@ class SwapEffect extends VisualizerEffect {
   /// several drawing paths is not a guard.
   Color Function(Color colour, String source)? drawGate;
 
+  /// Smooth monotonic crossfade seam for slow/melodic music (`introCalm`/`outro`),
+  /// wired to `VisualSafetySeam.admitAmbientWash` so 1.8 s cosine glides pass
+  /// with zero false `'fl'` blocks even on saturated-red palettes.
+  Color Function(Color colour, String source)? washGate;
+
   void _fill(Canvas c, Size s, Color colour, String source) {
     _fillPaint.color = drawGate?.call(colour, source) ?? colour;
+    c.drawRect(Offset.zero & s, _fillPaint);
+  }
+
+  void _fillWash(Canvas c, Size s, Color colour, String source) {
+    _fillPaint.color = washGate?.call(colour, source) ?? colour;
     c.drawRect(Offset.zero & s, _fillPaint);
   }
 
@@ -3902,6 +3927,16 @@ class SwapEffect extends VisualizerEffect {
     // all (previously the intensity was advanced but discarded, so brightness
     // pulses did nothing on screen).
     final pulse = _vsm.advance(deltaTimeMs);
+    if (_umsCalmActive) {
+      final targetMix = _showingA ? 0.0 : 1.0;
+      final step = (deltaTimeMs / 1800.0).clamp(0.0, 1.0);
+      _umsCalmMix += (targetMix - _umsCalmMix).clamp(-step, step);
+      final eased = 0.5 - 0.5 * cos(pi * _umsCalmMix.clamp(0.0, 1.0));
+      final calmColor = Color.lerp(a, b, eased) ?? (_showingA ? a : b);
+      _fillWash(c, s, calmColor, 'calm_wash');
+      return;
+    }
+    _umsCalmMix = _showingA ? 0.0 : 1.0;
     final base = _jumpBase(a, b, deltaTimeMs);
     final gain = pulseGainAt(_bpmConfidence);
     if (pulse > 0.01 && gain > 0) {
