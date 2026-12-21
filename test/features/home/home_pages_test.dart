@@ -247,7 +247,7 @@ void main() {
       expect(find.text('Not yet'), findsOneWidget);
       // Three rows, three subjects — and the delay figure appears under
       // Advanced, not on the summary.
-      expect(find.byType(Divider), findsNWidgets(2));
+      expect(find.byType(SubpageDivider), findsNWidgets(2));
       expect(find.textContaining('Measured delay'), findsNothing);
     });
 
@@ -304,7 +304,8 @@ void main() {
       expect(find.textContaining('settings tuned'), findsNothing);
       await tester.tap(find.text('Advanced'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('SETTINGS TUNED'), findsOneWidget);
+      // A sentence-case heading, like every section heading.
+      expect(find.textContaining('settings tuned'), findsOneWidget);
       expect(find.text('native_osf_beat_thresh'), findsOneWidget);
     });
 

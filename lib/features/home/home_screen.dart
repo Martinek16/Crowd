@@ -1181,21 +1181,21 @@ class _DemoPromptSheet extends StatelessWidget {
           children: [
             Text(
               l10n.betaConfirmEnableTitle,
-              style: CrowdTokens.tileTitle.copyWith(color: t.text),
+              style: CrowdTokens.pageTitle.copyWith(color: t.text),
             ),
             const SizedBox(height: CrowdTokens.s12),
+            // The Settings card's own two texts, word for word: what is
+            // shared, then the privacy note. No icon list under them — it
+            // repeated the paragraph in four other words.
             Text(
-              l10n.betaConfirmEnableBody,
-              style: CrowdTokens.body.copyWith(color: t.textMuted),
+              l10n.settingsBetaBody,
+              style: CrowdTokens.intro.copyWith(color: t.text),
             ),
-            const SizedBox(height: CrowdTokens.s16),
-            _BetaPoint(icon: Icons.bug_report_rounded, text: l10n.betaPointFix),
-            _BetaPoint(
-              icon: Icons.graphic_eq_rounded,
-              text: l10n.betaPointData,
+            const SizedBox(height: CrowdTokens.s8),
+            Text(
+              l10n.settingsBetaNote,
+              style: CrowdTokens.note.copyWith(color: t.textMuted),
             ),
-            _BetaPoint(icon: Icons.lock_rounded, text: l10n.betaPointPrivate),
-            _BetaPoint(icon: Icons.toggle_off_rounded, text: l10n.betaPointOff),
             const SizedBox(height: CrowdTokens.s24),
             Row(
               children: [
@@ -1222,30 +1222,6 @@ class _DemoPromptSheet extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _BetaPoint extends StatelessWidget {
-  const _BetaPoint({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = CrowdTokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s4),
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: t.text),
-          const SizedBox(width: CrowdTokens.s12),
-          Expanded(
-            child: Text(text, style: CrowdTokens.body.copyWith(color: t.text)),
-          ),
-        ],
       ),
     );
   }

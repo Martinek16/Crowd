@@ -135,12 +135,8 @@ class _FeedbackFormState extends State<FeedbackForm> {
           // form to come back to (issue-135).
           onTap: _sending ? null : _done,
         ),
-        children: [
-          Text(
-            l10n.reportSentBody,
-            style: CrowdTokens.body.copyWith(color: t.text),
-          ),
-        ],
+        intro: l10n.reportSentBody,
+        children: const [],
       );
     }
 
@@ -174,7 +170,7 @@ class _FeedbackFormState extends State<FeedbackForm> {
             padding: const EdgeInsets.only(top: CrowdTokens.s12),
             child: Text(
               _errorText!,
-              style: CrowdTokens.body.copyWith(color: t.error),
+              style: CrowdTokens.tileMeta.copyWith(color: t.error),
             ),
           ),
       ],

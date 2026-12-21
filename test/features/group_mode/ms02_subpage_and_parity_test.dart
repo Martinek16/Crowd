@@ -82,7 +82,9 @@ void main() {
         );
         await tester.pump();
         expect(find.byType(CrowdSubpage), findsOneWidget);
-        expect(find.byType(ShowCard), findsOneWidget);
+        // A typed code has no host card yet: the code is the title.
+        expect(find.byType(ShowCard), findsNothing);
+        expect(find.text('ABC234'), findsOneWidget);
         expect(find.byType(CrowdButton), findsNWidgets(2));
         expect(find.text('Cancel'), findsOneWidget);
         expect(tester.takeException(), isNull);

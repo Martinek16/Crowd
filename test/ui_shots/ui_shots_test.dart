@@ -20,6 +20,8 @@ import 'package:crowd/app/app.dart';
 import 'package:crowd/app/di.dart';
 import 'package:crowd/common/app_state.dart';
 import 'package:crowd/common/crowd_tokens.dart';
+import 'package:crowd/common/models.dart';
+import 'package:crowd/features/home/widgets/home_palette.dart';
 import 'package:crowd/features/group_mode/event_info_screen.dart';
 import 'package:crowd/features/home/home_screen.dart';
 import 'package:crowd/features/home/widgets/hero_background.dart';
@@ -270,25 +272,35 @@ void main() {
                 overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
                 child: RepaintBoundary(
                   key: key,
-                  child: MaterialApp(
-                    debugShowCheckedModeBanner: false,
-                    locale: Locale(loc),
-                    localizationsDelegates:
-                        AppLocalizations.localizationsDelegates,
-                    supportedLocales: AppLocalizations.supportedLocales,
-                    theme: buildCrowdTheme(tokens),
-                    builder: (context, child) {
-                      final media = MediaQuery.of(context);
-                      return MediaQuery(
-                        data: media.copyWith(
-                          textScaler: media.textScaler.clamp(
-                            maxScaleFactor: CrowdTokens.maxTextScale,
+                  child: Consumer(
+                    builder: (context, ref, _) => MaterialApp(
+                      debugShowCheckedModeBanner: false,
+                      locale: Locale(loc),
+                      localizationsDelegates:
+                          AppLocalizations.localizationsDelegates,
+                      supportedLocales: AppLocalizations.supportedLocales,
+                      theme: buildCrowdTheme(
+                        _dark
+                            ? tokens
+                            : HomePalette.of(
+                                resolveColors(
+                                  ref.watch(appStateProvider).settings,
+                                ),
+                              ).tokens(),
+                      ),
+                      builder: (context, child) {
+                        final media = MediaQuery.of(context);
+                        return MediaQuery(
+                          data: media.copyWith(
+                            textScaler: media.textScaler.clamp(
+                              maxScaleFactor: CrowdTokens.maxTextScale,
+                            ),
                           ),
-                        ),
-                        child: child!,
-                      );
-                    },
-                    home: screen.value(),
+                          child: child!,
+                        );
+                      },
+                      home: screen.value(),
+                    ),
                   ),
                 ),
               ),

@@ -181,7 +181,8 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
   static const double maxExpandedWidth = 840;
   static const double shortViewportHeight = 520;
 
-  static CrowdSizeClass sizeClassForWidth(double width) => width < compactMaxWidth
+  static CrowdSizeClass sizeClassForWidth(double width) =>
+      width < compactMaxWidth
       ? CrowdSizeClass.compact
       : width >= expandedMinWidth
       ? CrowdSizeClass.expanded
@@ -353,6 +354,24 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
     fontWeight: FontWeight.w500,
   );
 
+  /// The paragraph under a page or sheet title, in the muted ink: one step
+  /// under [body], so a title, its explanation and the rows below it read as
+  /// three sizes rather than one (owner, 2026-12-20).
+  static const TextStyle intro = TextStyle(
+    fontFamily: _family,
+    fontSize: 13.5,
+    height: 19 / 13.5,
+    fontWeight: FontWeight.w500,
+  );
+
+  /// The smallest step: a note under a paragraph (privacy, fine print).
+  static const TextStyle note = TextStyle(
+    fontFamily: _family,
+    fontSize: 12,
+    height: 16 / 12,
+    fontWeight: FontWeight.w500,
+  );
+
   /// The hero headline. Under [wordmark]'s weight and close to its size: at
   /// 52 it outsized the brand and the two read as rival titles (2026-10-02).
   static const TextStyle display = TextStyle(
@@ -489,11 +508,17 @@ class CrowdTokens extends ThemeExtension<CrowdTokens> {
       surface2Top: Color.lerp(surface2Top, other.surface2Top, t)!,
       surface2Bottom: Color.lerp(surface2Bottom, other.surface2Bottom, t)!,
       nearbyActiveTop: Color.lerp(nearbyActiveTop, other.nearbyActiveTop, t)!,
-      nearbyActiveBottom:
-          Color.lerp(nearbyActiveBottom, other.nearbyActiveBottom, t)!,
+      nearbyActiveBottom: Color.lerp(
+        nearbyActiveBottom,
+        other.nearbyActiveBottom,
+        t,
+      )!,
       accentStartTop: Color.lerp(accentStartTop, other.accentStartTop, t)!,
-      accentStartBottom:
-          Color.lerp(accentStartBottom, other.accentStartBottom, t)!,
+      accentStartBottom: Color.lerp(
+        accentStartBottom,
+        other.accentStartBottom,
+        t,
+      )!,
       heroBg: Color.lerp(heroBg, other.heroBg, t)!,
       onHero: Color.lerp(onHero, other.onHero, t)!,
       brandTeal: Color.lerp(brandTeal, other.brandTeal, t)!,

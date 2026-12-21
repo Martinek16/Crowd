@@ -195,10 +195,10 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     if (!isNanJoin) {
       String? targetSsid =
           (widget.hotspotSsid != null &&
-                  widget.hotspotSsid!.isNotEmpty &&
-                  AppHealthDiagnostics.instance.qrHotspotEnabled)
-              ? widget.hotspotSsid
-              : null;
+              widget.hotspotSsid!.isNotEmpty &&
+              AppHealthDiagnostics.instance.qrHotspotEnabled)
+          ? widget.hotspotSsid
+          : null;
       String? targetPass = widget.hotspotPassphrase;
       if (targetSsid == null &&
           AppHealthDiagnostics.instance.androidHotspotJoinEnabled) {
@@ -260,8 +260,9 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
         // an ACK for a different room so a guest joining room A is never pulled
         // into room B. Keep listening (don't cancel) until our own ACK arrives.
         final ackRoomId = parsed.roomId;
-        final ackCode =
-            ackRoomId.startsWith('room_') ? ackRoomId.substring(5) : ackRoomId;
+        final ackCode = ackRoomId.startsWith('room_')
+            ? ackRoomId.substring(5)
+            : ackRoomId;
         if (ackCode.toUpperCase() != _eventCode.toUpperCase()) return;
 
         // This ACK is for us — stop listening and proceed.
@@ -462,8 +463,10 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     final description = widget.room?.txtData['description'];
     final needsPin = _isLocked || _requiresPin;
 
+    // As in 1.6 (owner, 2026-12-20): the show's own name on top, not a generic
+    // "Shows nearby" over a boxed copy of it.
     return CrowdSubpage(
-      title: l10n.nearbySheetTitle,
+      title: _eventName,
       bottomAction: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -497,16 +500,18 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
       children: [
         // The host, as the guest saw them in the list (single identity block,
         // avoiding duplicate room name & member count header chrome).
-        ShowCard(
-          name: _eventName,
-          avatarSeed: widget.room?.txtData['avatar'],
-          style: ShowCardStyle.expanded,
-          phonesLabel: members > 0 ? l10n.homeNearbyPhones(members) : null,
-          phonesLocked: needsPin,
-          filled: true,
-          chevron: false,
-        ),
-        const SizedBox(height: CrowdTokens.s16),
+        // A typed code has no host to show yet: the title already says it.
+        if (widget.room != null) ...[
+          ShowCard(
+            name: _eventName,
+            avatarSeed: widget.room?.txtData['avatar'],
+            style: ShowCardStyle.expanded,
+            phonesLabel: members > 0 ? l10n.homeNearbyPhones(members) : null,
+            phonesLocked: needsPin,
+            chevron: false,
+          ),
+          const SizedBox(height: CrowdTokens.s16),
+        ],
         if (description != null)
           Text(description, style: CrowdTokens.body.copyWith(color: t.text)),
         if (needsPin) ...[
