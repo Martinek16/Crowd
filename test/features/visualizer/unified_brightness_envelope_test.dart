@@ -100,6 +100,65 @@ void main() {
       expect(ThermalGuardLevel.l2Serious.allowRearTorch, isFalse);
       expect(ThermalGuardLevel.l1Fair.allowRearTorch, isTrue);
     });
+
+    test('Buildup lifts gradually, outro/silence glide down smoothly, and isSettlingFor tracks convergence', () {
+      final env = UnifiedBrightnessEnvelope()..reset(initialBrightness: 0.50);
+      env.applyRemoteConfig({'ube_enabled': 1});
+
+      // Buildup: tension and phraseProgress climb -> brightness rises smoothly without spikes.
+      var prev = env.brightness;
+      for (var i = 0; i < 90; i++) {
+        final frac = i / 90.0;
+        final buildState = UnifiedMusicalState(
+          section: UnifiedSection.buildup,
+          previousSection: UnifiedSection.groove,
+          nowMs: 1000.0 + i * 16.67,
+          sectionEnteredMs: 1000.0,
+          dropEnteredMs: -1.0,
+          isDropEdge: false,
+          isSectionChange: false,
+          energy: 0.75,
+          subBass: 0.25,
+          tension: 0.35 + 0.60 * frac,
+          tensionMemory: 0.35 + 0.60 * frac,
+          pulseConfidence: 0.90,
+          isRhythmic: true,
+          bpm: 128.0,
+          beatPeriodSec: 60.0 / 128.0,
+          phraseProgress: frac,
+          phraseConfidence: 0.85,
+        );
+        env.step(
+          state: buildState,
+          dtSec: 1.0 / 60.0,
+          autoBrightnessEnabled: true,
+        );
+        expect((env.brightness - prev).abs(), lessThanOrEqualTo(0.01));
+        prev = env.brightness;
+      }
+      expect(env.brightness, greaterThan(0.65));
+      expect(env.brightness, lessThan(0.95));
+
+      // Outro -> smooth gradual descent without sharp drops.
+      final peakBeforeOutro = env.brightness;
+      final outro = makeState(UnifiedSection.outro, energy: 0.25);
+      expect(env.isSettlingFor(outro), isTrue);
+      for (var i = 0; i < 120; i++) {
+        env.step(state: outro, dtSec: 1.0 / 60.0, autoBrightnessEnabled: true);
+        expect((env.brightness - prev).abs(), lessThanOrEqualTo(0.005));
+        prev = env.brightness;
+      }
+      expect(env.brightness, lessThan(peakBeforeOutro - 0.08));
+
+      // Silence eventually settles so render ticker can enter idle.
+      final silence = makeState(UnifiedSection.silence, energy: 0.0);
+      expect(env.isSettlingFor(silence), isTrue);
+      for (var i = 0; i < 1200; i++) {
+        env.step(state: silence, dtSec: 1.0 / 60.0, autoBrightnessEnabled: true);
+      }
+      expect(env.isSettlingFor(silence), isFalse);
+      expect(env.brightness, closeTo(0.16, 0.01));
+    });
   });
 
   group('FlashLimiter & VisualSafetySeam (WCAG 2.2 SC 2.3.1)', () {

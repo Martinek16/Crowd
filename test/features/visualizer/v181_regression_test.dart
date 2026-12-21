@@ -187,12 +187,12 @@ void main() {
       expect(flBlocks, equals(0));
     });
 
-    test('Flash dips to 12% in preDropBreath (dimmable) and ALWAYS lands 100% HIGH on drop', () {
+    test('Flash goes OFF in preDropBreath and ALWAYS lands 100% HIGH on drop', () {
       final flash = FlashEffect();
       flash.setTorchLevelSteps(100); // iOS / Android 13+ dimmable
       final conductor = MusicalConductor()..applyRemoteConfig({'mc_enabled': 1});
 
-      // 1. Pre-drop breath -> dimmable torch dims to 12%
+      // 1. Pre-drop breath -> torch goes cleanly OFF for maximum drop contrast
       final breathAudio = makeFrame(
         nowMs: 5000,
         section: UnifiedSection.preDropBreath,
@@ -200,7 +200,8 @@ void main() {
       );
       final breathFrame = conductor.update(breathAudio, 5000)!;
       flash.onMusicalFrame(breathFrame, settings);
-      expect(flash.unifiedTorchLevel, closeTo(0.12, 0.03));
+      expect(flash.unifiedTorchLevel, equals(0.0));
+      expect(flash.active, isFalse);
 
       // 2. Drop impact -> ALWAYS forces 100% HIGH (never flips OFF!)
       final dropAudio = makeFrame(

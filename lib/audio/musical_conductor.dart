@@ -391,7 +391,9 @@ class MusicalConductor {
     }
 
     final double beatPhase;
-    if (useClock) {
+    if (a.smcActive && !hostBeats) {
+      beatPhase = a.beatPhase.clamp(0.0, 1.0);
+    } else if (useClock) {
       final shcPhase = clock.beatPhaseAt(nowMs);
       beatPhase = shcPhase >= 0 ? shcPhase : a.beatPhase.clamp(0.0, 1.0);
     } else if (hostBeats) {
@@ -503,11 +505,13 @@ class MusicalConductor {
       // With the grid on, the flywheel's smoothed tempo: the effects pick
       // their stride from it (Pulse sharp 1/2 at 140, Flash 1/2/4), and the
       // raw published bpm wobbling across a threshold flips the stride.
-      bpm: useClock && clock.bpm > 0
-          ? clock.bpm.clamp(0.0, 300.0)
-          : (_grid.enabled && _grid.bpm > 0
-                ? _grid.bpm.clamp(0.0, 300.0)
-                : (a.bpm.isFinite ? a.bpm.clamp(0.0, 300.0) : 0.0)),
+      bpm: a.smcActive && !hostBeats && a.bpm.isFinite && a.bpm > 0
+          ? a.bpm.clamp(0.0, 300.0)
+          : (useClock && clock.bpm > 0
+              ? clock.bpm.clamp(0.0, 300.0)
+              : (_grid.enabled && _grid.bpm > 0
+                  ? _grid.bpm.clamp(0.0, 300.0)
+                  : (a.bpm.isFinite ? a.bpm.clamp(0.0, 300.0) : 0.0))),
       barPhase: barPhase,
       energy: energy,
       subBass: subBass,
@@ -543,7 +547,7 @@ class MusicalConductor {
       isPreDropBreath: !isSilent && a.isPreDropBreath,
       unifiedState: ums,
       smcActive: a.smcActive,
-      torchBeatEdge: !isSilent &&
+      torchBeatEdge: isConfidentPulse &&
           (a.smcActive ? a.smcTorchBeatEdge : beatEdge),
       torchPhase: a.smcActive ? a.smcTorchPhase : beatPhase,
     );

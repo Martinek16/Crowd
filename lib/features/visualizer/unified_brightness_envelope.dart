@@ -57,6 +57,8 @@ enum ThermalGuardLevel {
 class UnifiedBrightnessEnvelope {
   bool _enabled = false;
   double _bEnv = 0.55;
+  double _smoothEnergy = 0.45;
+  bool _energySeeded = false;
   double _lastNowMs = -1.0;
 
   static const double minBrightness = 0.14;
@@ -81,84 +83,98 @@ class UnifiedBrightnessEnvelope {
 
   void reset({double initialBrightness = 0.55}) {
     _bEnv = initialBrightness.clamp(minBrightness, maxBrightness);
+    _smoothEnergy = 0.45;
+    _energySeeded = false;
     _lastNowMs = -1.0;
+  }
+
+  /// True while the brightness envelope is still gliding toward its target
+  /// (keeps the render ticker smooth during silence/outro fade-outs).
+  bool isSettlingFor(UnifiedMusicalState state) {
+    final p = profileFor(state, smoothedEnergy: _energySeeded ? _smoothEnergy : state.energy);
+    return (p.target - _bEnv).abs() > 0.004;
   }
 
   /// Compute the continuous, cliff-free target brightness, organic time
   /// constants, and per-second slew-rate caps for a given [UnifiedMusicalState].
   ///
-  /// Design (field feedback v180): brightness must breathe invisibly with the
-  /// music — zero jarring section-boundary jumps or 25 ms strobe steps.
+  /// Design (field feedback v180): brightness must breathe smoothly with the
+  /// music — gradual rise on buildups, slow glide down on outro/silence,
+  /// controlled inhale on pre-drop breath, and a clean punch to peak only on
+  /// confirmed drops.
   static ({
     double target,
     double tauUpSec,
     double tauDownSec,
     double maxSlewUpPerSec,
     double maxSlewDownPerSec,
-  }) profileFor(UnifiedMusicalState s) {
-    final e = s.energy.clamp(0.0, 1.0);
+  }) profileFor(UnifiedMusicalState s, {double? smoothedEnergy}) {
+    final e = (smoothedEnergy ?? s.energy).clamp(0.0, 1.0);
     final r = s.pulseConfidence.clamp(0.0, 1.0);
-    final t = s.tension.clamp(0.0, 1.0);
+    final t = math.max(s.tension, s.tensionMemory).clamp(0.0, 1.0);
     final tMem = s.tensionMemory.clamp(0.0, 1.0);
+    final phraseLift = (s.phraseProgress * s.phraseConfidence).clamp(0.0, 1.0);
     final tBeat = s.beatPeriodSec.clamp(0.30, 1.20);
 
     // Continuous cliff-free musical base across introCalm / groove / buildup:
-    // no sudden step when pulseConfidence crosses the rhythmic threshold.
-    final continuousBase = (0.22 + 0.46 * e + 0.14 * r).clamp(0.18, 0.84);
+    // stays off the 0% and 100% rails so headroom is preserved for drops.
+    final continuousBase = (0.24 + 0.44 * e + 0.12 * r).clamp(0.20, 0.80);
 
     return switch (s.section) {
       UnifiedSection.silence => (
         target: 0.16,
-        tauUpSec: 1.50,
-        tauDownSec: 3.50,
-        maxSlewUpPerSec: 0.16,
-        maxSlewDownPerSec: 0.12,
+        tauUpSec: 1.80,
+        tauDownSec: 3.60,
+        maxSlewUpPerSec: 0.14,
+        maxSlewDownPerSec: 0.11,
       ),
       UnifiedSection.introCalm => (
         target: continuousBase,
-        tauUpSec: (3.0 * tBeat).clamp(1.20, 2.20),
+        tauUpSec: (3.2 * tBeat).clamp(1.30, 2.40),
         tauDownSec: (6.0 * tBeat).clamp(2.60, 4.20),
-        maxSlewUpPerSec: 0.16,
-        maxSlewDownPerSec: 0.12,
+        maxSlewUpPerSec: 0.15,
+        maxSlewDownPerSec: 0.11,
       ),
       UnifiedSection.groove => (
         target: continuousBase,
         tauUpSec: (2.4 * tBeat).clamp(1.00, 1.80),
         tauDownSec: (5.0 * tBeat).clamp(2.20, 3.60),
         maxSlewUpPerSec: 0.18,
-        maxSlewDownPerSec: 0.14,
+        maxSlewDownPerSec: 0.13,
       ),
       UnifiedSection.buildup => (
-        target: (continuousBase + 0.08 * t).clamp(0.22, 0.88),
-        tauUpSec: (2.0 * tBeat).clamp(0.90, 1.60),
+        // Progressive, continuous lift as tension & phrase progress build.
+        target: (continuousBase + 0.14 * t + 0.06 * phraseLift).clamp(0.26, 0.90),
+        tauUpSec: (1.8 * tBeat).clamp(0.80, 1.40),
         tauDownSec: (4.5 * tBeat).clamp(2.00, 3.20),
-        maxSlewUpPerSec: 0.20,
-        maxSlewDownPerSec: 0.14,
+        maxSlewUpPerSec: 0.24,
+        maxSlewDownPerSec: 0.12,
       ),
       UnifiedSection.preDropBreath => (
-        // Smooth collective inhale (never a jarring snap).
-        target: (0.36 * (1.0 - 0.35 * tMem)).clamp(0.20, 0.36),
+        // Controlled, short inhale ("vdih") to maximize drop impact.
+        target: (0.34 * (1.0 - 0.32 * tMem)).clamp(0.22, 0.34),
         tauUpSec: 0.60,
-        tauDownSec: 0.70,
-        maxSlewUpPerSec: 0.30,
-        maxSlewDownPerSec: 0.45,
+        tauDownSec: 0.75,
+        maxSlewUpPerSec: 0.25,
+        maxSlewDownPerSec: 0.42,
       ),
       UnifiedSection.drop => (
-        // Smooth, powerful lift on genuine drop (never a harsh 25 ms strobe).
-        target: (0.86 +
-                0.14 * e +
-                0.10 * math.exp(-s.timeSinceDropSec / (6.0 * tBeat)))
-            .clamp(0.20, 1.0),
-        tauUpSec: 0.25,
-        tauDownSec: (3.5 * tBeat).clamp(1.60, 2.80),
-        maxSlewUpPerSec: 0.85,
-        maxSlewDownPerSec: 0.18,
+        // Clean, strong lift to peak on a confirmed drop.
+        target: (0.90 +
+                0.10 * e +
+                0.08 * math.exp(-s.timeSinceDropSec / (6.0 * tBeat)))
+            .clamp(0.24, 1.0),
+        tauUpSec: 0.16,
+        tauDownSec: (3.8 * tBeat).clamp(1.80, 3.00),
+        maxSlewUpPerSec: 1.15,
+        maxSlewDownPerSec: 0.16,
       ),
       UnifiedSection.outro => (
-        target: (0.16 + 0.42 * e).clamp(0.16, 0.72),
-        tauUpSec: 1.50,
-        tauDownSec: (7.0 * tBeat).clamp(3.00, 4.80),
-        maxSlewUpPerSec: 0.14,
+        // Slow, smooth descent as music calms down.
+        target: (0.18 + 0.36 * e).clamp(0.18, 0.64),
+        tauUpSec: 1.80,
+        tauDownSec: (7.5 * tBeat).clamp(3.20, 5.00),
+        maxSlewUpPerSec: 0.12,
         maxSlewDownPerSec: 0.10,
       ),
     };
@@ -180,7 +196,19 @@ class UnifiedBrightnessEnvelope {
       return math.min(1.0, thermal.maxPaintGain);
     }
 
-    final p = profileFor(state);
+    // Smooth raw musical energy so brightness tracks the phrase loudness arc
+    // rather than pumping on individual notes.
+    final rawE = state.energy.clamp(0.0, 1.0);
+    if (!_energySeeded) {
+      _smoothEnergy = rawE;
+      _energySeeded = true;
+    } else {
+      final eTau = rawE >= _smoothEnergy ? 0.65 : 1.40;
+      final eAlpha = 1.0 - math.exp(-dt / eTau);
+      _smoothEnergy += eAlpha * (rawE - _smoothEnergy);
+    }
+
+    final p = profileFor(state, smoothedEnergy: _smoothEnergy);
     final rising = p.target >= _bEnv;
     final tau = rising ? p.tauUpSec : p.tauDownSec;
     final alpha = tau <= 1e-6 ? 1.0 : 1.0 - math.exp(-dt / tau);

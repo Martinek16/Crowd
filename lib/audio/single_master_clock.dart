@@ -55,6 +55,8 @@ class SingleMasterClock {
   // Continuous screen/torch beat-crossing edge trackers.
   int _lastScreenBeatFloor = -1;
   int _lastTorchBeatFloor = -1;
+  double _lastScreenEdgeMs = -10000.0;
+  double _lastTorchEdgeMs = -10000.0;
   bool _screenBeatEdge = false;
   bool _torchBeatEdge = false;
   int _beatIndex = 0;
@@ -143,6 +145,8 @@ class SingleMasterClock {
     _torchWarmupSamples = 0;
     _lastScreenBeatFloor = -1;
     _lastTorchBeatFloor = -1;
+    _lastScreenEdgeMs = -10000.0;
+    _lastTorchEdgeMs = -10000.0;
     _screenBeatEdge = false;
     _torchBeatEdge = false;
     _beatIndex = 0;
@@ -182,13 +186,24 @@ class SingleMasterClock {
     _p01 = np01.clamp(-2.0, 2.0);
     _p11 = np11.clamp(1e-6, 4.0);
 
-    // Detect integer crossings on modality-specific predicted phases.
+    // Detect integer crossings on modality-specific predicted phases with a
+    // sub-beat refractory guard so Kalman phase nudges never double-trigger
+    // two edges inside the same beat interval.
+    final minEdgeGapMs = 0.45 * beatPeriodMs;
+    final edgeNowMs = (nowMs != null && nowMs.isFinite) ? nowMs : _lastNowMs;
     final scrFloor = screenPhase.floor();
     if (_lastScreenBeatFloor < 0) {
       _lastScreenBeatFloor = scrFloor;
     } else if (scrFloor > _lastScreenBeatFloor) {
-      _screenBeatEdge = true;
-      _beatIndex += (scrFloor - _lastScreenBeatFloor);
+      final gapOk = edgeNowMs < 0.0 || (edgeNowMs - _lastScreenEdgeMs) >= minEdgeGapMs;
+      if (gapOk) {
+        _screenBeatEdge = true;
+        _beatIndex += (scrFloor - _lastScreenBeatFloor);
+        if (edgeNowMs >= 0.0) _lastScreenEdgeMs = edgeNowMs;
+      }
+      _lastScreenBeatFloor = scrFloor;
+    } else if (_lastScreenBeatFloor - scrFloor > 1) {
+      // Large backward covariance-inflated jump: re-anchor without stalling.
       _lastScreenBeatFloor = scrFloor;
     }
 
@@ -196,7 +211,13 @@ class SingleMasterClock {
     if (_lastTorchBeatFloor < 0) {
       _lastTorchBeatFloor = torchFloor;
     } else if (torchFloor > _lastTorchBeatFloor) {
-      _torchBeatEdge = true;
+      final gapOk = edgeNowMs < 0.0 || (edgeNowMs - _lastTorchEdgeMs) >= minEdgeGapMs;
+      if (gapOk) {
+        _torchBeatEdge = true;
+        if (edgeNowMs >= 0.0) _lastTorchEdgeMs = edgeNowMs;
+      }
+      _lastTorchBeatFloor = torchFloor;
+    } else if (_lastTorchBeatFloor - torchFloor > 1) {
       _lastTorchBeatFloor = torchFloor;
     }
   }

@@ -1179,7 +1179,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // The hidden-brand overlay needs every vsync: its complementary +A/+B
       // chroma pair only averages to neutral if both phases render at full rate.
       // A throttled (idle) frame would paint +A twice and flash visibly.
-      if (_brandActive || (_unifiedBrightness.enabled && !_isSilent)) {
+      // Also keep full render rate while UnifiedBrightnessEnvelope is still
+      // gliding down into silence so fade-outs never step at 4 FPS.
+      final umsForIdle = _lastAnalyzed?.unifiedState;
+      final ubeAnimating = _unifiedBrightness.enabled &&
+          (!_isSilent ||
+              (umsForIdle != null &&
+                  _unifiedBrightness.isSettlingFor(umsForIdle)));
+      if (_brandActive || ubeAnimating) {
         idle = false;
       }
       if (idle && nowUs - _lastRepaintUs < _idleRepaintIntervalUs) return;
