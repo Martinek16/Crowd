@@ -46,7 +46,9 @@ void main() {
       return sum;
     }
 
+    // Past the photo's short fade-in.
     await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 500));
     final initial = await brightness();
     await tester.pump(const Duration(seconds: 10));
     final later = await brightness();
