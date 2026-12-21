@@ -1288,6 +1288,12 @@ abstract class AppLocalizations {
   /// **'Phone'**
   String get audioAdvPhone;
 
+  /// No description provided for @audioAdvModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Model'**
+  String get audioAdvModel;
+
   /// No description provided for @audioAdvMic.
   ///
   /// In en, this message translates to:

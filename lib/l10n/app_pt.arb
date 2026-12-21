@@ -206,6 +206,7 @@
   "audioMeasureBody": "O telemóvel toca alguns cliques curtos e ouve-os com o microfone para descobrir o atraso da coluna, para as luzes caírem no ritmo. Precisa de uma sala silenciosa, sem auscultadores nem música. Demora alguns segundos.",
   "audioMeasureStart": "Iniciar",
   "audioAdvPhone": "Telemóvel",
+  "audioAdvModel": "Modelo",
   "audioAdvMic": "Microfone",
   "audioAdvScreen": "Ecrã",
   "audioAdvClass": "Desempenho",

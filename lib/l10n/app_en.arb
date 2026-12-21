@@ -266,6 +266,7 @@
   "audioMeasureBody": "The phone plays a few short clicks and listens with its mic to find how late its speaker sounds, so the lights land on the beat. Needs a quiet room, no headphones and no music playing. Takes a few seconds.",
   "audioMeasureStart": "Start",
   "audioAdvPhone": "Phone",
+  "audioAdvModel": "Model",
   "audioAdvMic": "Microphone",
   "audioAdvScreen": "Screen",
   "audioAdvClass": "Performance",

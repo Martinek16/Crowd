@@ -206,6 +206,7 @@
   "audioMeasureBody": "Telefon predvaja nekaj kratkih klikov in jih posluša z mikrofonom, da izmeri, kako zamuja njegov zvočnik. Tako luči zadenejo ritem. Potrebuje tiho sobo, brez slušalk in brez glasbe. Traja nekaj sekund.",
   "audioMeasureStart": "Začni",
   "audioAdvPhone": "Telefon",
+  "audioAdvModel": "Model",
   "audioAdvMic": "Mikrofon",
   "audioAdvScreen": "Zaslon",
   "audioAdvClass": "Zmogljivost",

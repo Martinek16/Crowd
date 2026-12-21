@@ -639,6 +639,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get audioAdvPhone => 'Telemóvel';
 
   @override
+  String get audioAdvModel => 'Modelo';
+
+  @override
   String get audioAdvMic => 'Microfone';
 
   @override

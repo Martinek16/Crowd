@@ -206,6 +206,7 @@
   "audioMeasureBody": "Le téléphone joue quelques clics courts et les écoute avec son micro pour trouver le retard de son haut-parleur, afin que les lumières tombent sur le rythme. Il faut une pièce calme, sans écouteurs ni musique. Quelques secondes.",
   "audioMeasureStart": "Démarrer",
   "audioAdvPhone": "Téléphone",
+  "audioAdvModel": "Modèle",
   "audioAdvMic": "Micro",
   "audioAdvScreen": "Écran",
   "audioAdvClass": "Performances",

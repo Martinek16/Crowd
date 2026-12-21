@@ -206,6 +206,7 @@
   "audioMeasureBody": "Ponsel memutar beberapa klik pendek dan mendengarnya lewat mikrofon untuk mengetahui keterlambatan speaker, agar lampu tepat di ketukan. Perlu ruangan tenang, tanpa headphone dan tanpa musik. Hanya beberapa detik.",
   "audioMeasureStart": "Mulai",
   "audioAdvPhone": "Ponsel",
+  "audioAdvModel": "Model",
   "audioAdvMic": "Mikrofon",
   "audioAdvScreen": "Layar",
   "audioAdvClass": "Performa",

@@ -206,6 +206,7 @@
   "audioMeasureBody": "Il telefono riproduce alcuni clic brevi e li ascolta con il microfono per trovare il ritardo dell'altoparlante, così le luci cadono sul ritmo. Serve una stanza silenziosa, senza cuffie né musica. Pochi secondi.",
   "audioMeasureStart": "Avvia",
   "audioAdvPhone": "Telefono",
+  "audioAdvModel": "Modello",
   "audioAdvMic": "Microfono",
   "audioAdvScreen": "Schermo",
   "audioAdvClass": "Prestazioni",

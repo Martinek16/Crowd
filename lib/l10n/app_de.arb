@@ -206,6 +206,7 @@
   "audioMeasureBody": "Das Handy spielt ein paar kurze Klicks und hört sie mit dem Mikrofon ab, um die Verzögerung des Lautsprechers zu finden. So treffen die Lichter den Beat. Nötig: ruhiger Raum, keine Kopfhörer, keine Musik. Dauert ein paar Sekunden.",
   "audioMeasureStart": "Starten",
   "audioAdvPhone": "Handy",
+  "audioAdvModel": "Modell",
   "audioAdvMic": "Mikrofon",
   "audioAdvScreen": "Display",
   "audioAdvClass": "Leistung",

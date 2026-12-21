@@ -279,7 +279,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Measure'), findsOneWidget);
       expect(find.text('Reset audio data'), findsOneWidget);
-      expect(find.textContaining('plays a few test tones'), findsOneWidget);
+      expect(find.textContaining('plays a few test tones'), findsNothing);
+      // Each action explains itself in a short sheet before it does anything.
+      await tester.tap(find.text('Measure'));
+      await tester.pumpAndSettle();
+      expect(find.text('Measure speaker delay'), findsOneWidget);
+      expect(find.textContaining('quiet room'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset audio data'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('delete it in Settings'), findsOneWidget);
       expect(
         find.textContaining('clears what this phone learned'),
         findsNothing,

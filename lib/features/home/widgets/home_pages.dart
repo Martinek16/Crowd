@@ -1249,7 +1249,6 @@ class _AudioPageState extends State<AudioPage> {
     );
     final advancedWidget = SubpageExpandable(
       label: l10n.audioAdvanced,
-      body: [if (supportsCalibration) l10n.audioWhatMeasure],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: _advancedBody(l10n),
@@ -1507,9 +1506,10 @@ class _AudioPageState extends State<AudioPage> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: Text(k, style: label)),
+                  Expanded(flex: 5, child: Text(k, style: label)),
                   const SizedBox(width: CrowdTokens.s12),
-                  Flexible(
+                  Expanded(
+                    flex: 6,
                     child: Text(v, textAlign: TextAlign.end, style: value),
                   ),
                 ],
@@ -1542,7 +1542,7 @@ class _AudioPageState extends State<AudioPage> {
     return [
       _pairBlock(l10n.audioAdvPhone, [
         (
-          l10n.audioAdvPhone,
+          l10n.audioAdvModel,
           [if (_deviceModel.isNotEmpty) _deviceModel, osName].join(' · '),
         ),
         (l10n.audioAdvMic, '48 kHz'),

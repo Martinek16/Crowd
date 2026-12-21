@@ -206,6 +206,7 @@
   "audioMeasureBody": "Telefon pusti nekoliko kratkih klikova i sluša ih mikrofonom da otkrije koliko mu zvučnik kasni, pa svjetla pogađaju ritam. Treba tiha prostorija, bez slušalica i bez glazbe. Traje nekoliko sekundi.",
   "audioMeasureStart": "Započni",
   "audioAdvPhone": "Telefon",
+  "audioAdvModel": "Model",
   "audioAdvMic": "Mikrofon",
   "audioAdvScreen": "Zaslon",
   "audioAdvClass": "Performanse",
