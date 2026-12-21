@@ -33,8 +33,8 @@ class HomePalette {
       bg: a(0.225, 0.022),
       surface: a(0.285, 0.028),
       raised: a(0.35, 0.036),
-      near: a(0.77, 0.05),
-      onNear: a(0.2, 0.03),
+      near: a(0.34, 0.04),
+      onNear: ink,
       start: startColor,
       onStart: onStartColor,
     );

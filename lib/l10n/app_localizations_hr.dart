@@ -844,7 +844,7 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'For a clean screen, swipe from top-right and tap Do Not Disturb.';
+      'Savjet: uključi Ne ometaj ili zrakoplovni način kako obavijesti ne bi ometale šou.';
 
   @override
   String get preJoinCta => 'Join show';

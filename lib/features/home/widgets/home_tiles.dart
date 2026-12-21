@@ -217,7 +217,7 @@ class StartTile extends StatelessWidget {
                 height: 32 / 28,
                 fontWeight: FontWeight.w500,
                 letterSpacing: bar ? -0.3 : -0.9,
-                color: palette.onStart,
+                color: HomePalette.ink,
               ),
             ),
           ),
@@ -225,8 +225,8 @@ class StartTile extends StatelessWidget {
           Container(
             width: disc,
             height: disc,
-            decoration: BoxDecoration(
-              color: palette.onStart,
+            decoration: const BoxDecoration(
+              color: HomePalette.ink,
               shape: BoxShape.circle,
             ),
             child: Icon(
@@ -277,7 +277,7 @@ class NearbyTile extends StatelessWidget {
             child: Icon(
               Icons.sensors_rounded,
               size: height < 96 ? 20 : 24,
-              color: palette.onNear,
+              color: HomePalette.ink,
             ),
           ),
           Expanded(
@@ -295,7 +295,7 @@ class NearbyTile extends StatelessWidget {
                 child: _TileCopy(
                   title: label,
                   meta: meta,
-                  style: _cardTitle(palette.onNear),
+                  style: _cardTitle(HomePalette.ink),
                 ),
               ),
             ),

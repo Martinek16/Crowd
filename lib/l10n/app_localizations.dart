@@ -1645,7 +1645,7 @@ abstract class AppLocalizations {
   /// No description provided for @iosShowDndTip.
   ///
   /// In en, this message translates to:
-  /// **'For a clean screen, swipe from top-right and tap Do Not Disturb.'**
+  /// **'Tip: turn on Do Not Disturb or Airplane Mode so notifications do not interrupt the show.'**
   String get iosShowDndTip;
 
   /// No description provided for @preJoinCta.

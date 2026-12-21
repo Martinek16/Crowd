@@ -26,7 +26,9 @@ class ShowCard extends StatelessWidget {
     this.style = ShowCardStyle.compact,
     this.phones,
     this.phonesLabel,
+    this.phonesIcon,
     this.phonesLocked = false,
+    this.showEditIcon = true,
     this.onTap,
     this.onRename,
     this.onPhonesTap,
@@ -54,10 +56,17 @@ class ShowCard extends StatelessWidget {
   /// this widget only places it.
   final String? phonesLabel;
 
+  /// Optional leading icon beside [phonesLabel] (e.g. a people glyph).
+  final IconData? phonesIcon;
+
   /// Draws a padlock beside [phonesLabel]: the show is running, but not just
   /// anybody can walk in. The count says how many are in, the lock says how
   /// they got in — so the two belong on the same line.
   final bool phonesLocked;
+
+  /// Whether to show the inline pencil glyph beside the name when [onRename]
+  /// is provided.
+  final bool showEditIcon;
 
   final VoidCallback? onTap;
 
@@ -112,7 +121,7 @@ class ShowCard extends StatelessWidget {
             ),
           ),
         ),
-        if (onRename != null) ...[
+        if (onRename != null && showEditIcon) ...[
           const SizedBox(width: CrowdTokens.s4),
           Icon(Icons.edit_rounded, size: 14, color: t.textMuted),
         ],
@@ -153,14 +162,9 @@ class ShowCard extends StatelessWidget {
                         onRename!();
                       },
                       borderRadius: BorderRadius.circular(CrowdTokens.r8),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minHeight: CrowdTokens.minTarget,
-                        ),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: nameLine,
-                        ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: nameLine,
                       ),
                     ),
                   )
@@ -171,12 +175,14 @@ class ShowCard extends StatelessWidget {
                     behavior: HitTestBehavior.opaque,
                     onTap: onPhonesTap,
                     child: Padding(
-                      padding: onPhonesTap != null
-                          ? const EdgeInsets.symmetric(vertical: 2)
-                          : EdgeInsets.zero,
+                      padding: const EdgeInsets.only(top: 2),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (phonesIcon != null) ...[
+                            Icon(phonesIcon, size: 14, color: t.textMuted),
+                            const SizedBox(width: CrowdTokens.s4),
+                          ],
                           Flexible(
                             child: Text(
                               phonesLabel!,
@@ -240,13 +246,12 @@ class ShowCard extends StatelessWidget {
     final padded = Container(
       constraints: BoxConstraints(minHeight: filled ? 0 : (expanded ? 0 : 64)),
       padding: filled
-          ? const EdgeInsets.all(CrowdTokens.s12)
+          ? const EdgeInsets.fromLTRB(16, 16, 16, 8)
           : const EdgeInsets.symmetric(vertical: CrowdTokens.s8),
       decoration: filled
           ? BoxDecoration(
-              color: t.cardFill,
-              borderRadius: BorderRadius.circular(CrowdTokens.r12),
-              border: Border.all(color: t.hairline),
+              color: t.surface,
+              borderRadius: BorderRadius.circular(20),
             )
           : null,
       child: content,

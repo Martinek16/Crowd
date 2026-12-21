@@ -849,7 +849,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'For a clean screen, swipe from top-right and tap Do Not Disturb.';
+      'Tips: aktifkan Jangan Ganggu atau Mode Pesawat agar notifikasi tidak mengganggu pertunjukan.';
 
   @override
   String get preJoinCta => 'Join show';

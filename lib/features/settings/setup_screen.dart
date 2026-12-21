@@ -922,27 +922,37 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             duration: CrowdTokens.medium,
             opacity: isFlash ? 1 : 0,
             child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: CrowdTokens.s8),
               padding: const EdgeInsets.symmetric(
-                horizontal: CrowdTokens.s12,
-                vertical: CrowdTokens.s8,
+                horizontal: CrowdTokens.s16,
+                vertical: CrowdTokens.s12,
               ),
               decoration: BoxDecoration(
                 color: t.surface,
-                borderRadius: BorderRadius.circular(CrowdTokens.r8),
-                border: Border.all(color: t.text.withValues(alpha: 0.08)),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: t.text.withValues(alpha: 0.10)),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.flashlight_on_rounded, size: 16, color: t.text),
-                  const SizedBox(width: CrowdTokens.s8),
+                  Icon(
+                    Icons.flashlight_on_rounded,
+                    size: 18,
+                    color: t.accentStart,
+                  ),
+                  const SizedBox(width: CrowdTokens.s12),
                   Flexible(
                     child: Text(
                       AppLocalizations.of(context).settingsFlashNote,
                       maxLines: 2,
-                      textAlign: TextAlign.center,
+                      textAlign: TextAlign.start,
                       overflow: TextOverflow.ellipsis,
-                      style: CrowdTokens.tileMeta.copyWith(color: t.text),
+                      style: CrowdTokens.body.copyWith(
+                        fontSize: 13.5,
+                        height: 19 / 13.5,
+                        fontWeight: FontWeight.w500,
+                        color: t.text,
+                      ),
                     ),
                   ),
                 ],
@@ -1015,29 +1025,19 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     return ShowCard(
       name: name,
       avatarSeed: _avatarSeed,
-      // Between the list row's 40 and the header's 56: the card is the page's
-      // one object, and the avatar is not the thing being read.
       avatarSize: 48,
-      // On the page, like the rest of it (owner, 2026-12-21): no card.
+      filled: true,
       chevron: false,
-      // The pencil, and the sheet behind it. Not while the Celebration egg is
-      // lit: that name is the egg, not a choice.
+      showEditIcon: false,
       onRename: _goldUnlocked ? null : () => unawaited(_showEditSheet()),
+      phonesIcon: Icons.group_rounded,
       phonesLabel: _tier == LinkTier.offline
-          ? l10n.groupPhonesJoined(joined)
-          : l10n.groupPhonesJoinedOf(joined, _shownCap),
-      // The Celebration egg moved off the signal corner onto the avatar
-      // (2026-09-28): the signal now opens the network sheet, and sixteen
-      // deliberate taps cannot share a target with a modal.
-      onAvatarTap: _goldUnlocked ? null : _tapEventDot,
-      onAvatarDoubleTap: _goldUnlocked ? _exitCelebration : null,
-      // Back in the corner it was in (owner, 2026-09-28): a glyph on the
-      // card's own top line, not a row taking 52 dp under the control. It
-      // still opens the network sheet, which is where the explanation went.
+          ? '$joined'
+          : '$joined / $_shownCap',
+      phonesLocked: !_isPublic,
+      onAvatarTap: _goldUnlocked ? null : () => unawaited(_showEditSheet()),
+      onAvatarDoubleTap: _goldUnlocked ? _exitCelebration : _tapEventDot,
       trailing: _signalGlyph(online: online),
-      // Under a hairline: the block above is the show, this is what the host
-      // can change about it. One card, a header and its settings — not a
-      // card and a second card under it.
       footer: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1066,24 +1066,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           ),
           if (_invertRowEnabled) const SubpageDivider(),
           if (_invertRowEnabled)
-            IgnorePointer(
-              ignoring: !_isPublic,
-              child: AnimatedOpacity(
-                duration: CrowdTokens.fast,
-                opacity: _isPublic ? 1.0 : 0.35,
-                child: _SettingRow(
-                  label: l10n.groupInvertLabel,
-                  sub: _invertHalf
-                      ? l10n.groupInvertOnSub
-                      : l10n.groupInvertOffSub,
-                  trailing: CrowdToggle(
-                    value: _invertHalf,
-                    foreground: t.text,
-                    knob: t.surface,
-                  ),
-                  onTap: () => _setInvertHalf(!_invertHalf),
-                ),
+            _SettingRow(
+              label: l10n.groupInvertLabel,
+              sub: _invertHalf
+                  ? l10n.groupInvertOnSub
+                  : l10n.groupInvertOffSub,
+              trailing: CrowdToggle(
+                value: _invertHalf,
+                foreground: t.text,
+                knob: t.surface,
               ),
+              onTap: () => _setInvertHalf(!_invertHalf),
             ),
           if (_roomErrorText(l10n) case final roomErr?)
             Padding(
@@ -1374,24 +1367,54 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       onTap: startDisabled ? null : _start,
     );
 
-    return SizedBox(
+    final t = CrowdTokens.of(context);
+    final actionRow = SizedBox(
       height: _barHeight,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_isPublic) ...[
-            Expanded(
-              flex: 1,
-              child: _InviteButton(
-                label: l10n.groupInvite,
-                onTap: () => unawaited(_showInviteSheet()),
-              ),
+          Expanded(
+            flex: 1,
+            child: _InviteButton(
+              label: l10n.groupInvite,
+              onTap: () => unawaited(_showInviteSheet()),
             ),
-            const SizedBox(width: CrowdTokens.s12),
-          ],
+          ),
+          const SizedBox(width: CrowdTokens.s12),
           Expanded(flex: 2, child: start),
         ],
       ),
+    );
+
+    if (!Platform.isIOS) return actionRow;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.do_not_disturb_on_outlined,
+                size: 14,
+                color: t.textMuted,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  l10n.iosShowDndTip,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  style: CrowdTokens.footnote.copyWith(color: t.textMuted),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actionRow,
+      ],
     );
   }
 
@@ -2134,7 +2157,8 @@ class _SettingRow extends StatelessWidget {
     return Semantics(
       button: true,
       label: '$label. $sub',
-      child: InkWell(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () {
           HapticFeedback.selectionClick();
           onTap();

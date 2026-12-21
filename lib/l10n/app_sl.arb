@@ -276,7 +276,7 @@
   "notifReminderBody3": "Greš nocoj ven? Vzemi luči s sabo.",
   "notifChannelName": "Dnevni opomnik",
   "notifChannelDesc": "Kratek večerni opomnik pred nocojšnjim šovom.",
-  "iosShowDndTip": "Za čist zaslon potegni z desnega vrha in tapni Ne moti.",
+  "iosShowDndTip": "Namig: vklopi Ne moti ali letalski način, da obvestila ne motijo šova.",
   "preJoinCta": "Pridruži se šovu",
   "hostLeaveTitle": "Šov še vedno teče",
   "hostLeaveBody": "{count, plural, =1{Povezan je 1 gost.} =2{Povezana sta 2 gosta.} few{Povezani so {count} gostje.} other{Povezanih je {count} gostov.}}",
