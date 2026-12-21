@@ -187,8 +187,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get netConnectingBest => 'Menyambung ke jaringan terbaik…';
 
   @override
-  String get groupPrivateDescOn =>
-      'Bergabung hanya melalui kode QR atau entri kode manual';
+  String get groupPrivateDescOn => 'Bergabung hanya melalui kode QR';
 
   @override
   String get groupEventName => 'Nama show';
@@ -219,10 +218,7 @@ class AppLocalizationsId extends AppLocalizations {
       'Tanpa jaringan — sambungkan ke Wi-Fi yang sama dengan host, atau jaga ponsel tetap berdekatan untuk mode offline';
 
   @override
-  String get eventErrWrongPin => 'PIN salah — coba lagi';
-
-  @override
-  String get eventErrNotFound => 'Grup tidak ditemukan — periksa kodenya';
+  String get eventErrNotFound => 'Grup tidak ditemukan — pindai QR lagi';
 
   @override
   String get eventErrFull => 'Grup ini penuh';
@@ -249,12 +245,6 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get eventFlashWarning =>
       'Pertunjukan ini mungkin berisi lampu berkedip. Tidak cocok untuk epilepsi fotosensitif.';
-
-  @override
-  String get eventPinRequired => 'PIN diperlukan';
-
-  @override
-  String get eventEnterPin => 'Masukkan PIN 4 digit';
 
   @override
   String get visSessionAutoClose =>
@@ -734,19 +724,6 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get eventErrHotspotUnavailable =>
       'Tidak dapat membuat hotspot untuk tamu tanpa Wi-Fi. Nyalakan Wi-Fi (tanpa router) lalu coba lagi.';
-
-  @override
-  String get enterCodeTitle => 'Masukkan kode';
-
-  @override
-  String get enterCodeHint => 'Kode 6 karakter';
-
-  @override
-  String get enterCodeInvalid =>
-      'Masukkan kode 6 karakter yang valid (A–Z, 2–9).';
-
-  @override
-  String get enterCodeJoinCta => 'Gabung';
 
   @override
   String get startupUpdateOpenStore => 'Perbarui sekarang';

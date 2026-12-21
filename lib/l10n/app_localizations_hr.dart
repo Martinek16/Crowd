@@ -186,8 +186,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get netConnectingBest => 'Povezivanje na najbolju mrežu…';
 
   @override
-  String get groupPrivateDescOn =>
-      'Pridruživanje samo putem QR koda ili ručnog unosa koda';
+  String get groupPrivateDescOn => 'Pridruživanje samo putem QR koda';
 
   @override
   String get groupEventName => 'Naziv nastupa';
@@ -218,10 +217,7 @@ class AppLocalizationsHr extends AppLocalizations {
       'Bez mreže — poveži se na isti Wi-Fi kao domaćin ili drži telefone blizu za rad bez interneta';
 
   @override
-  String get eventErrWrongPin => 'Netočan PIN — pokušaj ponovno';
-
-  @override
-  String get eventErrNotFound => 'Grupa nije pronađena — provjeri kôd';
+  String get eventErrNotFound => 'Grupa nije pronađena — ponovno skeniraj QR';
 
   @override
   String get eventErrFull => 'Ova grupa je puna';
@@ -248,12 +244,6 @@ class AppLocalizationsHr extends AppLocalizations {
   @override
   String get eventFlashWarning =>
       'Ova predstava može sadržavati treperava svjetla. Nije prikladna za osobe s fotoosjetljivom epilepsijom.';
-
-  @override
-  String get eventPinRequired => 'Potreban PIN';
-
-  @override
-  String get eventEnterPin => 'Unesi 4-znamenkasti PIN';
 
   @override
   String get visSessionAutoClose =>
@@ -730,18 +720,6 @@ class AppLocalizationsHr extends AppLocalizations {
   @override
   String get eventErrHotspotUnavailable =>
       'Nije moguće stvoriti točku za goste bez Wi-Fi-ja. Uključi Wi-Fi (usmjerivač nije potreban) i pokušaj ponovno.';
-
-  @override
-  String get enterCodeTitle => 'Unesi kôd';
-
-  @override
-  String get enterCodeHint => 'Kôd od 6 znakova';
-
-  @override
-  String get enterCodeInvalid => 'Unesi valjani kôd od 6 znakova (A–Z, 2–9).';
-
-  @override
-  String get enterCodeJoinCta => 'Pridruži se';
 
   @override
   String get startupUpdateOpenStore => 'Ažuriraj sada';

@@ -187,8 +187,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get netConnectingBest => 'Conectando a la mejor red…';
 
   @override
-  String get groupPrivateDescOn =>
-      'Unirse solo mediante código QR o introducción manual del código';
+  String get groupPrivateDescOn => 'Unirse solo mediante código QR';
 
   @override
   String get groupEventName => 'Nombre del show';
@@ -219,10 +218,7 @@ class AppLocalizationsEs extends AppLocalizations {
       'Sin red: conéctate a la misma Wi-Fi que el anfitrión o mantén los teléfonos cerca para el modo sin conexión';
 
   @override
-  String get eventErrWrongPin => 'PIN incorrecto: reinténtalo';
-
-  @override
-  String get eventErrNotFound => 'Grupo no encontrado: comprueba el código';
+  String get eventErrNotFound => 'Grupo no encontrado: escanea el QR de nuevo';
 
   @override
   String get eventErrFull => 'Este grupo está lleno';
@@ -250,12 +246,6 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get eventFlashWarning =>
       'Este espectáculo puede incluir luces intermitentes. No apto para epilepsia fotosensible.';
-
-  @override
-  String get eventPinRequired => 'PIN requerido';
-
-  @override
-  String get eventEnterPin => 'Introduce el PIN de 4 dígitos';
 
   @override
   String get visSessionAutoClose =>
@@ -735,19 +725,6 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get eventErrHotspotUnavailable =>
       'No se puede crear un punto de acceso para invitados sin Wi-Fi. Activa el Wi-Fi (no hace falta router) e inténtalo de nuevo.';
-
-  @override
-  String get enterCodeTitle => 'Introducir código';
-
-  @override
-  String get enterCodeHint => 'Código de 6 caracteres';
-
-  @override
-  String get enterCodeInvalid =>
-      'Introduce un código válido de 6 caracteres (A–Z, 2–9).';
-
-  @override
-  String get enterCodeJoinCta => 'Unirse';
 
   @override
   String get startupUpdateOpenStore => 'Actualizar ahora';
