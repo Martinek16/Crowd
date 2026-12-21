@@ -4,7 +4,7 @@ import 'package:crowd/audio/structure_classifier.dart';
 void main() {
   group('StructureClassifier (5 Outro vs PreDropBreath scenarios)', () {
     test('1. EDM buildup (snare roll + riser + sub-vacuum) produces high tensionRaw', () {
-      final sc = StructureClassifier();
+      final sc = StructureClassifier()..applyRemoteConfig({'stc_enabled': 1});
       var t = 0.0;
       StructureFeatures res = StructureFeatures.neutral;
 
@@ -48,7 +48,7 @@ void main() {
     });
 
     test('2. Pre-drop breath (1.0 s sub-cut after high T_mem) yields S_predrop > 0.55 > S_outro', () {
-      final sc = StructureClassifier();
+      final sc = StructureClassifier()..applyRemoteConfig({'stc_enabled': 1});
       var t = 0.0;
       StructureFeatures res = StructureFeatures.neutral;
 
@@ -91,7 +91,7 @@ void main() {
     });
 
     test('3. Extended silence breath (> 6 s) decays S_predrop cleanly', () {
-      final sc = StructureClassifier();
+      final sc = StructureClassifier()..applyRemoteConfig({'stc_enabled': 1});
       final res = sc.process(
         nowMs: 10000.0,
         rawRms: 0.05,
@@ -109,7 +109,7 @@ void main() {
     });
 
     test('4. Song outro / fade-out + ritardando yields S_outro > 0.62 and S_predrop < 0.30', () {
-      final sc = StructureClassifier();
+      final sc = StructureClassifier()..applyRemoteConfig({'stc_enabled': 1});
       var t = 0.0;
       StructureFeatures res = StructureFeatures.neutral;
 
@@ -136,7 +136,7 @@ void main() {
     });
 
     test('5. Steady groove triggers neither PreDropBreath nor Outro', () {
-      final sc = StructureClassifier();
+      final sc = StructureClassifier()..applyRemoteConfig({'stc_enabled': 1});
       var t = 0.0;
       StructureFeatures res = StructureFeatures.neutral;
 

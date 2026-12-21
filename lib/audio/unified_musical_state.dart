@@ -116,7 +116,7 @@ class UnifiedMusicalState {
 ///
 /// Pure Dart, deterministic, beat-relative timing (`T_beat = 60 / BPM`).
 class MusicalStateEngine {
-  bool _enabled = true;
+  bool _enabled = false;
 
   // Asymmetric 45 s P90 perceptual loudness normalizer (90 buckets @ 0.5 s).
   static const int _p90Buckets = 90;

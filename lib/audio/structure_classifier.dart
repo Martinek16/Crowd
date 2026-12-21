@@ -45,7 +45,7 @@ class StructureFeatures {
 /// - `S_outro = 0.30*clip(-m_rms/0.12) + 0.25*clip(-m_c/0.06)
 ///              + 0.20*(1 - T_mem) + 0.15*clip(-d_w/0.04) + 0.10*(1 - C_sub)`.
 class StructureClassifier {
-  bool _enabled = true;
+  bool _enabled = false;
 
   // Rolling 10 Hz feature history (45 samples = 4.5 s) for OLS slopes & 4 s d_omega.
   static const int _histCap = 45;

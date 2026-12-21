@@ -4,7 +4,7 @@ import 'package:crowd/audio/hypermeter_tracker.dart';
 void main() {
   group('HypermeterTracker (4/8/16-bar phrase alignment)', () {
     test('Locks onto recurring 4-bar and 8-bar structural boundaries with high confidence', () {
-      final hmt = HypermeterTracker();
+      final hmt = HypermeterTracker()..applyRemoteConfig({'hmt_enabled': 1});
       expect(hmt.enabled, isTrue);
 
       var t = 0.0;

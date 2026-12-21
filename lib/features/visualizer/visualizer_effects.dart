@@ -2972,7 +2972,9 @@ class SwapEffect extends VisualizerEffect {
             ? 2
             : (_barCadence.preferStride2 && ums.bpm >= 55.0 ? 2 : 1);
         if (stride == 1 || _umsBeatCounter % stride == 0) {
-          _commitUnifiedSwap(nowMs, a, path: 'ums_bl');
+          if (_commitUnifiedSwap(nowMs, a, path: 'ums_bl')) {
+            _noteBlSwap(nowMs, 'ums_bl', 'smc');
+          }
         }
       }
       return;
@@ -3928,7 +3930,12 @@ class SwapEffect extends VisualizerEffect {
     // all (previously the intensity was advanced but discarded, so brightness
     // pulses did nothing on screen).
     final pulse = _vsm.advance(deltaTimeMs);
-    if (_umsCalmActive) {
+    // Smooth 1.8 s cosine crossfade ONLY in slow/beatless music (never during
+    // rhythmic BarCadence cuts, which stay crisp A<->B per v173).
+    final slowBlendMode = _umsCalmActive ||
+        _calmNow ||
+        (!_clock.leading && !_fsActive && _texturalNoveltyEnabled);
+    if (slowBlendMode) {
       final targetMix = _showingA ? 0.0 : 1.0;
       final step = (deltaTimeMs / 1800.0).clamp(0.0, 1.0);
       _umsCalmMix += (targetMix - _umsCalmMix).clamp(-step, step);

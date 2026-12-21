@@ -13,7 +13,7 @@ import '../core/dsp_params.dart';
 /// and predictive drop arming `P_drop_armed` to lower drop thresholds within
 /// `±0.20` beat of the predicted phrase boundary.
 class HypermeterTracker {
-  bool _enabled = true;
+  bool _enabled = false;
   static const double _lambdaH = 0.90;
 
   final List<double> _h4 = List<double>.filled(4, 0.0);
