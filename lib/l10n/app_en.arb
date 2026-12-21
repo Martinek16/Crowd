@@ -1,21 +1,5 @@
 {
   "@@locale": "en",
-  "homeTaglinePrefix": "Turn your phone into a ",
-  "@homeTaglinePrefix": {
-    "description": "Home tagline, plain part before the highlighted words"
-  },
-  "homeTaglineHighlight": "light show",
-  "@homeTaglineHighlight": {
-    "description": "Home tagline, highlighted/colored part"
-  },
-  "homeWorksOffline": "WORKS OFFLINE",
-  "homeNoLogin": "NO LOGIN",
-  "settingsAndPrivacy": "Options",
-  "@settingsAndPrivacy": {
-    "description": "Home bottom link + settings sheet title"
-  },
-  "joinGroupTitle": "Join Group",
-  "joinGroupSubtitle": "Sync to a friend's show",
   "homeStartTitle": "Start the Show",
   "@homeStartTitle": {
     "description": "Home main CTA button title"
@@ -24,105 +8,27 @@
   "@homeStartSubtitle": {
     "description": "Home main CTA button subtitle"
   },
-  "usernameChooseTitle": "Choose a username",
-  "usernameChooseSubtitle": "Use the same username on any device to access your events.",
-  "usernameErrMin": "Min 3 characters",
-  "usernameErrMax": "Max 20 characters",
-  "usernameErrChars": "Letters, numbers and _ only",
-  "usernameErrNotFound": "Username not found. Contact support to get access.",
   "actionContinue": "Continue",
-  "betaTitle": "Join the Beta Programme",
-  "betaInfoDevice": "Device model and OS version",
-  "betaInfoNetwork": "Network type (Wi-Fi / NAN / BLE)",
-  "betaInfoPerformance": "App performance and sync quality",
-  "betaInfoNoPersonal": "No contacts, personal identifiers, or usage history",
-  "betaJoin": "Join Beta",
   "betaSkip": "Skip for now",
   "actionCancel": "Cancel",
   "actionApply": "Apply",
   "actionDone": "Done",
   "actionExit": "Exit",
   "actionGotIt": "Got it",
-  "actionTryAgain": "Try Again",
   "actionStartShow": "Start Light Show",
   "actionReconnect": "Reconnect",
   "actionConnect": "Connect",
-  "actionSkip": "Skip",
-  "actionSend": "Send",
   "actionGoBack": "Go back",
   "actionDismiss": "Dismiss",
-  "actionCopy": "Copy",
   "micAccessNeeded": "Microphone access needed",
   "micAllow": "Allow microphone",
-  "orgMyEvents": "My Events",
-  "orgNew": "New",
-  "orgNoEventsTitle": "No events yet",
-  "orgNoEventsBody": "Create your first event and take control of your light show.",
-  "orgCreateEvent": "Create event",
-  "orgNewEvent": "New event",
-  "orgRenameEvent": "Rename event",
-  "orgEnterEventName": "Enter an event name",
-  "orgEditEvent": "Edit event",
-  "orgEditEventDesc": "Change name or icon",
-  "orgDeleteEvent": "Delete event",
-  "orgDeleteEventDesc": "Permanently removes the event and all its data",
-  "orgDeleteConfirm": "Delete \"{name}\"?",
-  "@orgDeleteConfirm": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "orgDelete": "Delete",
-  "orgSave": "Save",
-  "orgLoadFailed": "Failed to load events.",
-  "orgCreateFailed": "Failed to create event. Check your internet connection.",
-  "orgSaveFailed": "Failed to save changes. Check your connection.",
-  "orgDeleteFailed": "Failed to delete event.",
-  "orgNeverOpened": "Never opened",
-  "orgToday": "Today",
-  "orgYesterday": "Yesterday",
-  "orgDaysAgo": "{n}d ago",
-  "@orgDaysAgo": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "orgWeeksAgo": "{n}w ago",
-  "@orgWeeksAgo": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "orgMonthsAgo": "{n}mo ago",
-  "@orgMonthsAgo": {
-    "placeholders": {
-      "n": {
-        "type": "int"
-      }
-    }
-  },
-  "commonLive": "LIVE",
-  "commonDemo": "DEMO",
   "startupUpdateTitle": "Update required",
   "startupUpdateBody": "Please update Crowd to the latest version to continue.",
-  "startupUpdateAction": "I updated, continue",
   "introMicNote": "We only use your microphone to detect the beat. We never record or share your audio.",
   "introFlashNotice": "Bright flashing lights — take care if you are sensitive to light.",
   "privacyResetTitle": "Reset audio learning?",
   "privacyResetDone": "Audio learning reset to defaults.",
   "audioLearningTitle": "Tuned to this phone",
-  "audioLearningWhatTitle": "What it is",
-  "audioLearningWhatBody": "Every phone's microphone hears music a little differently. Crowd learns how yours responds and adapts its beat detection to match — so the show feels tighter on your device specifically.",
-  "audioLearningHowTitle": "How it works",
-  "audioLearningHowBody": "After each show, Crowd reviews how well the lights tracked the music and gently nudges its own audio settings. This happens entirely on your phone — no audio is recorded or kept, and nothing is ever uploaded.",
-  "audioLearningWhenTitle": "When to reset",
-  "audioLearningWhenBody": "If the lights ever feel off-beat — for example after using the app in a very different room or with a new sound system — reset the tuning to clear what was learned and start fresh.",
   "audioLearningResetWarn": "This permanently clears the tuning learned on this phone. Your next few shows will re-learn from scratch.",
   "audioLearningResetCta": "Reset audio data",
   "audioLearningResetConfirm": "Yes, reset tuning",
@@ -132,21 +38,13 @@
   "latencyCalRunning": "Listening… stay quiet for a few seconds.",
   "latencyCalNoisy": "Too much background noise — not saved.",
   "latencyCalFailed": "Measurement failed — try again.",
-  "settingsVersionDate": "June 2026",
   "settingsSetup": "Your show",
   "settingsColorPalette": "Color palette",
   "settingsFlashNote": "Uses the flashlight, no colors",
   "settingsEffectStyle": "Effect style",
-  "settingsStarting": "Starting…",
   "settingsOnline": "Live",
   "settingsInviteGuests": "Invite guests",
   "settingsGroupMode": "Guests",
-  "settingsHostGroup": "Let others join",
-  "settingsJoinCode": "Join code",
-  "groupVisibleNearby": "Visible nearby",
-  "groupQrOnly": "QR only",
-  "groupSharingOff": "Off",
-  "groupLetOthersJoinSub": "Other phones can join this show",
   "groupPhonesJoined": "{count} joined",
   "@groupPhonesJoined": {
     "placeholders": {
@@ -155,55 +53,14 @@
       }
     }
   },
-  "groupOnlyYourPhone": "Only your phone",
   "paletteCustom": "Custom",
   "settingsEditShow": "Edit show",
   "settingsShowIcon": "Icon",
   "settingsShowIconHint": "Tap the icon for a new one",
-  "groupVisibleNearbyLabel": "Visible to people nearby",
-  "groupVisibleNearbySub": "Anyone nearby can join",
-  "groupQrOnlySub": "Only via QR code",
-  "groupStatusStarting": "Starting…",
-  "groupStatusLiveWifi": "Live · On Wi-Fi",
-  "groupStatusLiveWifiNamed": "Live · On Wi-Fi: {ssid}",
-  "@groupStatusLiveWifiNamed": {
-    "placeholders": {
-      "ssid": {
-        "type": "String"
-      }
-    }
-  },
-  "groupStatusLiveDirect": "Live · Direct Wi-Fi",
-  "groupStatusLiveNoNetwork": "Live · No network",
-  "groupPrivateShort": "Private",
-  "groupPrivateHiddenDesc": "Hidden from nearby · join by QR only",
-  "groupJoinedOf": "{joined}/{max} joined",
-  "@groupJoinedOf": {
-    "placeholders": {
-      "joined": {
-        "type": "int"
-      },
-      "max": {
-        "type": "int"
-      }
-    }
-  },
-  "groupUpToOnWifi": "Up to {count} on Wi-Fi",
-  "@groupUpToOnWifi": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "groupCodeCopied": "Code copied",
-  "actionShare": "Share",
-  "settingsConfigureNameGuest": "Configure name and guest settings",
   "settingsCustomColors": "Custom palette",
   "settingsColor1": "Color 1",
   "settingsColor2": "Color 2",
   "settingsSwapColors": "Swap colors",
-  "settingsColorsMustDiffer": "Pick two clearly different colors",
   "settingsLightness": "Lightness",
   "settingsAutoContrast": "Auto contrast",
   "settingsCvdWarning": "Low contrast for color blindness",
@@ -212,59 +69,10 @@
   "effectPulse": "Pulse",
   "effectFlow": "Flow",
   "effectFlash": "Flash",
-  "shareBody": "Join my Crowd light show!",
-  "shareSubject": "Crowd light show",
-  "netWifi": "Wi-Fi",
-  "netWifiBody": "Every phone syncs over your Wi-Fi, so the whole light show stays perfectly in time. Guests can join from anywhere on the same network — no internet required.",
-  "netNanTitle": "No router — direct sync",
-  "netNanBody": "No Wi-Fi router needed — phones link directly to one another. It works anywhere, though range and the number of guests are more limited.",
-  "netOfflineTitle": "No network",
-  "netOfflineBody": "No network was found, so nearby phones can't see this one yet. You can still run a solo light show on this device.",
-  "netHowLabel": "How it works",
-  "netImproveLabel": "Connect more",
-  "netNanImprove": "Put every phone on the same Wi-Fi — even one without internet — to reach the whole room and welcome more guests.",
-  "netOfflineImprove": "Turn on Wi-Fi and join a network so phones can find each other. On Android, you can also host nearby phones with Wi-Fi off.",
-  "capUpTo20": "Up to 20 guests",
-  "capUpTo8": "Up to 8 guests",
-  "capUpToGuests": "Up to {count} guests",
-  "@capUpToGuests": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "capSoloOnly": "Solo only",
-  "groupCapacity": "Capacity",
   "netConnectingBest": "Connecting to best network…",
-  "netWifiConnected": "Wi-Fi connected",
-  "netNoRouterP2p": "No router — direct sync",
-  "netNoNetworkDetected": "No network detected",
-  "groupMaxGuests": "Max guests",
-  "groupConnected": "{count} connected",
-  "@groupConnected": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "groupLimitJoin": "Limit how many can join",
-  "groupSecurity": "Security",
-  "groupPrivateEvent": "Private show",
   "groupPrivateDescOn": "Join via QR or code only",
-  "groupPrivateDescOff": "Visible to everyone nearby",
-  "groupLockPin": "Lock with PIN",
-  "groupLockPinDescOn": "Guests need a 4-digit PIN",
-  "groupLockPinDescOff": "Anyone with the code can join",
-  "groupEnterPinError": "Enter a 4-digit PIN",
-  "groupSetup": "Group Setup",
   "groupEventName": "Show name",
   "groupInvite": "Invite",
-  "groupShowQr": "Show QR code",
-  "groupShowQrDesc": "Tap to open — scan to join instantly",
-  "groupInviteFriends": "Invite friends",
-  "groupInviteFriendsDesc": "Scan to join · tap to share",
   "groupModeJoiningSsid": "Joining \"{ssid}\" — tap Join on the system prompt",
   "@groupModeJoiningSsid": {
     "placeholders": {
@@ -273,25 +81,10 @@
       }
     }
   },
-  "groupModeJoinTitle": "Join Group",
-  "groupModeSearchHint": "Enter group name or code",
-  "groupModeNoWifiSearching": "No Wi-Fi — searching nearby devices directly",
-  "groupModeLiveEvents": "Live events",
-  "groupModeNoMatching": "No matching groups",
-  "groupModeNoGroups": "No groups found",
-  "groupModeTryDifferent": "Try a different name or enter a code",
-  "groupModePullRefresh": "Pull down to refresh or enter a code above",
-  "groupModeHideSearch": "Hide search",
-  "groupModeSearchScan": "Search or scan code",
   "qrScanTitle": "Scan QR Code",
   "qrScanHint": "Point at a group QR code",
-  "qrScanChecking": "Checking…",
-  "qrScanNotFound": "This group isn't live — check the code or try again",
-  "qrScanTryAnyway": "Try anyway",
   "invalidQrTitle": "Invalid QR code",
   "invalidQrBody": "This code doesn't belong to a Crowd event.\nScan the QR code provided at the event.",
-  "groupCardRecent": "RECENT",
-  "groupCardPrivate": "PRIVATE",
   "eventNoNetworkBody": "No network — connect to the same Wi-Fi as the host, or keep the phones close for offline mode",
   "eventErrWrongPin": "Incorrect PIN — try again",
   "eventErrNotFound": "Group not found — check the code",
@@ -302,52 +95,13 @@
   "eventHostNotRespondingNearby": "Host not responding — move closer to the host's device",
   "eventHostNotRespondingWifi": "Host not responding — make sure both phones are on the same Wi-Fi, or keep them close for offline mode",
   "eventFlashWarning": "This show may include flashing lights. Not suitable for photosensitive epilepsy.",
-  "eventJoiningByCode": "Joining by code",
   "eventPinRequired": "PIN required",
   "eventEnterPin": "Enter the 4-digit PIN",
-  "eventOrganizedBadge": "ORGANIZED EVENT",
-  "eventMembersListening": "{count} listening",
-  "@eventMembersListening": {
-    "placeholders": {
-      "count": {
-        "type": "String"
-      }
-    }
-  },
-  "eventDetailConnection": "Connection",
-  "eventDetailGuests": "Guests",
-  "eventDetailAccess": "Access",
-  "eventConnManualCode": "Manual code",
-  "eventConnUnknown": "Unknown",
-  "eventConnNearbyShort": "Nearby",
-  "eventConnLimitedShort": "Limited",
-  "eventConnTypeOnJoin": "Connection type determined on join",
-  "eventConnTriesWifi": "App tries Wi-Fi first, then nearby",
-  "eventConnUseJoinScreen": "Use the Join screen to auto-discover the room for a smoother connection",
-  "eventConnNearby": "Nearby (Wi-Fi Aware)",
-  "eventConnLimitedCapacity": "Limited capacity",
-  "eventConnDirectDevice": "Direct device-to-device · no router needed",
-  "eventConnRange30": "Range up to ~30 m · same as Wi-Fi",
-  "eventConnBestGroups30": "Best for groups up to ~30 devices",
-  "eventConnJoinSameWifi": "Join the same Wi-Fi network for up to ~100 guests",
-  "eventConnKeepForeground": "Keep app in foreground during the show",
-  "eventConnWifiNetwork": "Wi-Fi network",
-  "eventConnOptimal": "Optimal",
-  "eventConnSameLocalNet": "Same local network as the host",
-  "eventConnSupports100": "Supports up to ~100 guests",
-  "eventConnBestSync": "Best sync quality and range",
-  "eventConnCurrent": "Current",
-  "eventConnBestType": "You're on the best connection type. Keep the app in the foreground during the show.",
-  "eventConnHowToImprove": "How to improve",
   "visSessionAutoClose": "Session will close automatically in 5 minutes (4 h limit).",
   "visHostNotFound": "Host not found",
   "visHostDisconnected": "Host disconnected",
-  "visSwipeToChange": "Swipe to change",
   "visTapToExit": "Tap 3× to exit",
   "visHoldToExit": "Hold to exit",
-  "visBeatSyncQuestion": "How well did the beat sync?",
-  "visBeatSyncHelp": "Helps us improve BPM detection",
-  "visFeedbackHint": "Anything else? (optional)",
   "visPaused": "Paused",
   "visUntilShowStarts": "until show starts",
   "visHostAdjusting": "The host is adjusting settings",
@@ -364,17 +118,11 @@
   "visNoAudioTapRetry": "Tap to try again",
   "visNoAudioTapAllow": "Tap to allow the microphone",
   "visNoAudioTapSettings": "Tap to open Settings",
-  "visRaffleWinner": "Winner",
-  "visIsWinner": "is the winner!",
   "betaConfirmEnableTitle": "Help improve Crowd?",
   "betaConfirmDisableTitle": "Stop sharing?",
   "betaConfirmDisableBody": "Your phone will no longer send anything. That's completely fine — you can turn it back on whenever you like.",
   "betaConfirmEnableCta": "Yes, help",
   "betaConfirmDisableCta": "Turn off",
-  "betaPointHelp": "You're testing an early version — and helping shape it",
-  "@betaPointHelp": {
-    "description": "Beta explainer bullet: what joining beta means (you help improve the app)."
-  },
   "betaPointData": "Usage stats sharpen beat detection",
   "@betaPointData": {
     "description": "Beta explainer bullet: what beta stores (anonymous crash and usage data)."
@@ -382,14 +130,6 @@
   "betaPointPrivate": "Never your audio, name or location",
   "@betaPointPrivate": {
     "description": "Beta explainer bullet: what beta never collects (your audio or identity)."
-  },
-  "netWifiImprove": "Keep every phone on the same Wi-Fi and close to the router — that's how the most guests stay perfectly in sync.",
-  "@netWifiImprove": {
-    "description": "Tip shown for the Wi-Fi tier in the connection info sheet"
-  },
-  "netKeepStrongLabel": "Keep it strong",
-  "@netKeepStrongLabel": {
-    "description": "Heading for the connection tip box on the Wi-Fi tier (best conditions)."
   },
   "introHostTitle": "You're the host",
   "@introHostTitle": {
@@ -399,10 +139,6 @@
   "@introGuestTitle": {
     "description": "Intro overlay title shown to a joining guest on first visualizer launch"
   },
-  "introSwipeEffect": "Swipe left or right to change the effect",
-  "@introSwipeEffect": {
-    "description": "Intro overlay: host gesture hint for changing effects"
-  },
   "introTapExit": "Tap the screen 3 times to exit",
   "@introTapExit": {
     "description": "Intro overlay: gesture hint for exiting the room"
@@ -410,10 +146,6 @@
   "introTapToStart": "Tap anywhere to start",
   "@introTapToStart": {
     "description": "Intro overlay: dismiss hint at the bottom"
-  },
-  "homeMisbuildNoBackend": "MISBUILD: no backend credentials. Telemetry and remote config are OFF. Rebuild with --dart-define-from-file.",
-  "@homeMisbuildNoBackend": {
-    "description": "Shown only when the APK was compiled without SUPABASE_URL/SUPABASE_KEY. Unreachable in a correctly built app; see spec osnovni-efekt.md §15.31."
   },
   "buildUnidentifiedBanner": "Build not identified — telemetry is OFF",
   "@buildUnidentifiedBanner": {
@@ -443,7 +175,6 @@
   "audioDetailQuiet": "quiet enough",
   "audioDetailLoud": "too loud",
   "audioWhatMeasure": "Measure plays a few test tones to fix speaker delay.",
-  "audioWhatReset": "Reset clears what this phone learned about hearing music. Use it only if the lights got worse.",
   "latencyCalOk": "Measurement successful.",
   "latencyCalFailHeadset": "Unplug headphones — the phone’s own speaker is needed.",
   "latencyCalFailMusic": "Stop the music playing on this phone.",
@@ -482,20 +213,14 @@
   "homeNearbyFind": "Find shows nearby",
   "homeNearbyFindMeta": "Tap to search",
   "homeNearbyNone": "No shows nearby",
-  "homeNearbyNoneMeta": "Tap to search again",
-  "homeNearbySearching": "Searching…",
-  "homeNearbyJoin": "Tap to join",
-  "homeNearbyMany": "Shows nearby",
   "homeNearbyChoose": "Tap to choose",
   "homeNearbyOffline": "No network",
   "homeNearbyOfflineMeta": "Turn on Wi-Fi to find shows",
   "nearbySheetTitle": "Shows nearby",
   "homeTileFeedback": "Feedback",
   "homeTileAudio": "Audio",
-  "homeTilePrivacy": "Privacy",
   "homeTileSettings": "Settings",
   "homeTileFollow": "Follow us",
-  "settingsDarkMode": "Dark mode",
   "settingsDeleteData": "Delete my data",
   "settingsBetaTitle": "Help make Crowd better",
   "settingsBetaBody": "After each show your phone sends us a short, anonymous report on how the lights worked.",
@@ -508,7 +233,6 @@
   "settingsDeleteFailed": "Could not delete right now. Check your connection and try again.",
   "homeTileWebsite": "Website",
   "settingsLanguage": "Language",
-  "settingsPermissions": "Permissions",
   "settingsTerms": "Terms of use",
   "settingsLicenses": "Licences",
   "settingsAbout": "About",
@@ -526,12 +250,6 @@
   "@aboutTagline": {
     "description": "One line under the app name on the About page: what Crowd does."
   },
-  "settingsLanguagePhone": "Phone language",
-  "homeTileImprove": "Improve",
-  "audioLearningLastToday": "today",
-  "audioLearningLastYesterday": "1d ago",
-  "latencyCalGood": "Measurement complete and saved automatically.",
-  "feedbackSent": "Sent",
   "feedbackErrorNetwork": "Could not send — check your connection and try again.",
   "feedbackErrorDetail": "Please add a bit more detail.",
   "betaPointFix": "Crash reports help us fix bugs faster",
@@ -542,14 +260,9 @@
   "audioIntro": "Crowd tunes itself to your phone. Check beat sync, or measure delay if lights feel late.",
   "audioStatusNone": "Not yet",
   "audioTimingNone": "Not measured",
-  "latencyCalChecking": "Getting the phone ready…",
-  "latencyCalReady": "Speaker, volume and room all checked.",
   "homeNearbyPhones": "{count, plural, =1{1 phone} other{{count} phones}}",
-  "audioLearningLastDaysAgo": "{count}d ago",
   "audioStatusLearned": "After {count} shows",
   "audioTimingMs": "{ms} ms",
-  "audioDetailLine": "Tones heard {kept} of {played} · room {db} dB, {verdict}",
-  "audioDetailDelay": "Phone reports {reported} ms, really {measured} ms",
   "@homeNearbyPhones": {
     "placeholders": {
       "count": {
@@ -576,9 +289,6 @@
   "groupInvertLabel": "Half opposite",
   "groupInvertOffSub": "All phones shine the same",
   "groupInvertOnSub": "Half the phones shine the other colour",
-  "groupGuestEffectsOffSub": "Guests show your effect",
-  "showBrightnessMusicSub": "Brighter when the music gets louder",
-  "showBrightnessSteadySub": "One steady brightness",
   "groupPhonesJoinedOf": "{count}/{max} joined",
   "@groupPhonesJoinedOf": {
     "placeholders": {
@@ -649,14 +359,6 @@
   "@errorSurfaceBody": {
     "description": "Calm matte error fallback card body when a widget fails to render"
   },
-  "settingsBrightnessLabel": "Brightness",
-  "@settingsBrightnessLabel": {
-    "description": "Accessibility label for the vertical brightness slider in custom color picker"
-  },
-  "inviteCodePrefix": "Code",
-  "@inviteCodePrefix": {
-    "description": "Short label before the 6-character join code when sharing an invite"
-  },
   "connFixRadioTitle": "Let other phones find you",
   "@connFixRadioTitle": {
     "description": "Dialog title (issue-110): Android Wi-Fi radio is off; avoid the words Wi-Fi/internet"
@@ -693,10 +395,6 @@
   "@dndPromptBody": {
     "description": "Android: grant Do Not Disturb access in the system list"
   },
-  "dndPromptBodyIos": "So nothing pops up over the lights, swipe down from the top-right corner and tap the moon (Do Not Disturb) before the show.",
-  "@dndPromptBodyIos": {
-    "description": "iOS: apps cannot set Focus; tells where Do Not Disturb is"
-  },
   "dndPromptAllow": "Allow",
   "@dndPromptAllow": {
     "description": "Button that opens the Do Not Disturb access list"
@@ -710,31 +408,13 @@
     "description": "Home nearby card subtitle: tap opens a how-to dialog"
   },
   "betaConfirmEnableBody": "Your phone will send us anonymous info when something goes wrong and which features you use — so we can fix problems and make the lights follow the music better. We never hear your audio and never know who you are.",
-  "settingsBetaGetBeat": "Whether the lights followed the beat",
-  "settingsBetaGetCrash": "Whether the app froze or closed",
-  "settingsBetaGetPhone": "Your phone model and system version",
-  "settingsBetaNever": "Never your sound, name or location",
-  "settingsBetaDeleteAsk": "Want it deleted? ",
-  "homeEventName": "Event name",
-  "@homeEventName": {
-    "description": "Home events block: placeholder title until real events exist"
-  },
-  "homeEventYours": "Your event here",
-  "@homeEventYours": {
-    "description": "Home events block: last slide, an offer to organisers"
-  },
   "notifReminderTitle": "Crowd.",
   "notifReminderBody1": "Tonight’s crowd needs a light.",
   "notifReminderBody2": "One beat. Every light.",
   "notifReminderBody3": "Going out tonight? Bring the lights.",
   "notifChannelName": "Daily reminder",
   "notifChannelDesc": "Short evening reminder before tonight’s show.",
-  "settingsTestNotification": "Test notification (10 s)",
-  "settingsTestNotificationScheduled": "Notification scheduled in 10 s. Lock your phone to preview.",
-  "settingsHideNotifications": "Hide notifications during show",
   "iosShowDndTip": "For a clean screen, swipe from top-right and tap Do Not Disturb.",
-  "settingsIosStageSilence": "Auto Do Not Disturb (Shortcuts)",
-  "settingsIosStageSilenceHint": "If alerts still appear, set Settings → Focus → Do Not Disturb → Options → Silence Notifications to Always.",
   "preJoinCta": "Join show",
   "hostLeaveTitle": "Show is still live",
   "hostLeaveBody": "{count, plural, =1{1 guest is connected.} other{{count} guests are connected.}}",
@@ -775,5 +455,14 @@
       }
     }
   },
-  "shareLink": "Share link"
+  "shareLink": "Share link",
+  "defaultEventName": "Party {code}",
+  "@defaultEventName": {
+    "description": "Fallback event name when the host leaves the name empty",
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  }
 }
