@@ -100,41 +100,31 @@ class AudioStatusBanner extends StatelessWidget {
           child: GestureDetector(
             onTap: _handleTap,
             child: Container(
-            color: VisualizerOverlayTheme.backdrop,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                math.max(pad.left, viewPad.left),
-                math.max(pad.top, viewPad.top),
-                math.max(pad.right, viewPad.right),
-                math.max(pad.bottom, viewPad.bottom),
-              ),
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: CrowdTokens.s24,
-                    vertical: CrowdTokens.s16,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: CrowdTokens.maxPageWidth,
+              color: VisualizerOverlayTheme.backdrop,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  math.max(pad.left, viewPad.left),
+                  math.max(pad.top, viewPad.top),
+                  math.max(pad.right, viewPad.right),
+                  math.max(pad.bottom, viewPad.bottom),
+                ),
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CrowdTokens.s24,
+                      vertical: CrowdTokens.s16,
                     ),
-                    child: Container(
-                      padding: const EdgeInsets.all(CrowdTokens.s24),
-                      decoration: BoxDecoration(
-                        color: VisualizerOverlayTheme.cardFill,
-                        borderRadius: BorderRadius.circular(
-                          VisualizerOverlayTheme.cardRadius,
-                        ),
-                        border: Border.all(
-                          color: VisualizerOverlayTheme.hairline,
-                        ),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: CrowdTokens.maxPageWidth,
                       ),
+                      // On the dimmed show, no card around it.
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
                             Icons.volume_off_rounded,
-                            size: 48,
+                            size: 32,
                             color: status == AudioStatusKind.silent
                                 ? VisualizerOverlayTheme.statusWarn
                                 : VisualizerOverlayTheme.statusError,
@@ -143,7 +133,7 @@ class AudioStatusBanner extends StatelessWidget {
                           Text(
                             l10n.visNoAudio,
                             textAlign: TextAlign.center,
-                            style: CrowdTokens.tileLabel.copyWith(
+                            style: CrowdTokens.pageTitle.copyWith(
                               color: VisualizerOverlayTheme.text,
                             ),
                           ),
@@ -151,7 +141,7 @@ class AudioStatusBanner extends StatelessWidget {
                           Text(
                             _reason(l10n),
                             textAlign: TextAlign.center,
-                            style: CrowdTokens.body.copyWith(
+                            style: CrowdTokens.intro.copyWith(
                               color: VisualizerOverlayTheme.textMuted,
                             ),
                           ),
@@ -159,7 +149,7 @@ class AudioStatusBanner extends StatelessWidget {
                           Text(
                             _tapHint(l10n),
                             textAlign: TextAlign.center,
-                            style: CrowdTokens.tileMeta.copyWith(
+                            style: CrowdTokens.note.copyWith(
                               color: VisualizerOverlayTheme.textMuted,
                             ),
                           ),
@@ -173,7 +163,6 @@ class AudioStatusBanner extends StatelessWidget {
           ),
         ),
       ),
-    ),
     );
   }
 }

@@ -773,13 +773,15 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         ? TextButton(
             onPressed: _enableTorchFromSetup,
             style: TextButton.styleFrom(
-              foregroundColor: t.statusWarn,
+              foregroundColor: t.text,
               minimumSize: const Size(0, CrowdTokens.minTarget),
               padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s12),
             ),
             child: Text(
               l10n.settingsFlashEnable,
-              style: CrowdTokens.body.copyWith(color: t.statusWarn),
+              // Page ink, not amber: amber text on the light ground fell
+              // under 4.5:1. The icon beside the message carries the warning.
+              style: CrowdTokens.body.copyWith(color: t.text),
             ),
           )
         : null;

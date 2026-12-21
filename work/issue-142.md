@@ -37,8 +37,13 @@ setting on its own, and "Help improve" thought through.
 - Invalid QR and "Report sent": the text as the page's intro. The error screen: no card.
 - Audio: fact labels 15/w500, values 13 muted without the old pill padding; Advanced headings
   sentence case.
-- Not changed: the join screen (kept on 1.6), the visualizer overlays (they sit on the show and
-  fall under the eval gate), the custom-colour sheet (already 22 and plain).
+- Show overlays (owner, 2026-12-21: "unify everything, leave the QR as it is"): no audio, host
+  lost and microphone access sit on the dimmed show without a card, icon 32, title 22, text 13.5;
+  the intro's icons lose their round chips; the guest hold screen's show name at 22. The tap hint
+  and the hold-to-exit label keep their backing: they sit on the live lights and must stay legible.
+- The Flash warning's "Enable" is in the page ink: amber text on the light ground was ~3.5:1.
+- Not changed: the join screen (kept on 1.6), the QR scanner (owner), the custom-colour sheet
+  (already 22 and plain).
 - The `betaPoint*` strings are now unused; left in the ARB files.
 
 **Not a flag:** static screens, no audio or show behaviour; revert = revert this change.
