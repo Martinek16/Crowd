@@ -48,8 +48,7 @@ class CrowdButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
-    final isFilled =
-        filled ?? (variant != CrowdButtonVariant.destructive);
+    final isFilled = filled ?? (variant != CrowdButtonVariant.destructive);
 
     final Color resolvedTone;
     final Color? defaultFill;
@@ -74,29 +73,26 @@ class CrowdButton extends StatelessWidget {
     }
 
     final fill = fillColor ?? defaultFill ?? resolvedTone;
-    final Color autoOnFill = fill.computeLuminance() > 0.45
-        ? CrowdTokens.darkInk
-        : t.onAccentStart;
-    final foreground = onFillColor ??
-        (fillColor != null
-            ? autoOnFill
-            : (defaultOnFill ?? (tone == null ? t.bg : autoOnFill)));
+    final foreground =
+        onFillColor ??
+        defaultOnFill ??
+        (fillColor != null ? t.text : (tone == null ? t.bg : t.onAccentStart));
     final disabled = busy || onTap == null;
-    final Color resolvedFill = disabled && isFilled ? t.optionCard : fill;
-    final Color baseLabelColor = isFilled ? foreground : resolvedTone;
-    final Color labelColor = disabled ? t.textMuted : baseLabelColor;
-    final Color borderColor = disabled
-        ? t.optionCard
+    final baseLabelColor = isFilled ? foreground : resolvedTone;
+    // Busy is working, not unavailable: it keeps its colour, only the tap goes.
+    final dimmed = onTap == null && !busy;
+    final labelColor = dimmed
+        ? baseLabelColor.withValues(alpha: 0.4)
+        : baseLabelColor;
+    final borderColor = dimmed
+        ? fill.withValues(alpha: 0.35)
         : fill.withValues(alpha: 0.85);
 
     final child = busy
         ? SizedBox(
             width: 18,
             height: 18,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: labelColor,
-            ),
+            child: CircularProgressIndicator(strokeWidth: 2, color: labelColor),
           )
         : Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -139,9 +135,13 @@ class CrowdButton extends StatelessWidget {
               onPressed: disabled ? null : onTap,
               style: FilledButton.styleFrom(
                 minimumSize: const Size(double.infinity, 52),
-                backgroundColor: resolvedFill,
-                disabledBackgroundColor: t.optionCard,
-                disabledForegroundColor: t.textMuted,
+                backgroundColor: fill,
+                disabledBackgroundColor: busy
+                    ? fill
+                    : fill.withValues(alpha: 0.4),
+                disabledForegroundColor: busy
+                    ? foreground
+                    : foreground.withValues(alpha: 0.4),
                 padding: buttonPadding,
                 shape: shape,
                 elevation: 0,

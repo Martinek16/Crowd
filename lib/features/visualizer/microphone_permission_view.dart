@@ -37,59 +37,52 @@ class MicrophonePermissionView extends StatelessWidget {
               constraints: const BoxConstraints(
                 maxWidth: CrowdTokens.maxPageWidth,
               ),
-              child: Container(
-                padding: const EdgeInsets.all(CrowdTokens.s24),
-                decoration: BoxDecoration(
-                  color: VisualizerOverlayTheme.cardFill,
-                  borderRadius: BorderRadius.circular(
-                    VisualizerOverlayTheme.cardRadius,
+              // On the overlay's own ground, no card around it.
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.mic_off_rounded,
+                    size: 32,
+                    color: VisualizerOverlayTheme.statusWarn,
                   ),
-                  border: Border.all(color: VisualizerOverlayTheme.hairline),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.mic_off_rounded,
-                      size: 48,
-                      color: VisualizerOverlayTheme.statusWarn,
+                  const SizedBox(height: CrowdTokens.s16),
+                  Text(
+                    l10n.micAccessNeeded,
+                    textAlign: TextAlign.center,
+                    style: CrowdTokens.pageTitle.copyWith(
+                      color: VisualizerOverlayTheme.text,
                     ),
-                    const SizedBox(height: CrowdTokens.s16),
-                    Text(
-                      l10n.micAccessNeeded,
-                      textAlign: TextAlign.center,
-                      style: CrowdTokens.tileLabel.copyWith(
-                        color: VisualizerOverlayTheme.text,
+                  ),
+                  const SizedBox(height: CrowdTokens.s24),
+                  CrowdButton(
+                    label: l10n.micAllow,
+                    variant: CrowdButtonVariant.primary,
+                    onTap: () async {
+                      if (await PermissionsService.ensureMic(
+                        context: context,
+                      )) {
+                        onRetry?.call();
+                      }
+                    },
+                  ),
+                  const SizedBox(height: CrowdTokens.s12),
+                  TextButton(
+                    onPressed: onExit ?? () => Navigator.of(context).pop(),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(
+                        CrowdTokens.minTarget,
+                        CrowdTokens.minTarget,
                       ),
                     ),
-                    const SizedBox(height: CrowdTokens.s24),
-                    CrowdButton(
-                      label: l10n.micAllow,
-                      variant: CrowdButtonVariant.primary,
-                      onTap: () async {
-                        if (await PermissionsService.ensureMic(context: context)) {
-                          onRetry?.call();
-                        }
-                      },
-                    ),
-                    const SizedBox(height: CrowdTokens.s12),
-                    TextButton(
-                      onPressed: onExit ?? () => Navigator.of(context).pop(),
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(
-                          CrowdTokens.minTarget,
-                          CrowdTokens.minTarget,
-                        ),
-                      ),
-                      child: Text(
-                        l10n.actionGoBack,
-                        style: CrowdTokens.body.copyWith(
-                          color: VisualizerOverlayTheme.textMuted,
-                        ),
+                    child: Text(
+                      l10n.actionGoBack,
+                      style: CrowdTokens.body.copyWith(
+                        color: VisualizerOverlayTheme.textMuted,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),

@@ -15,6 +15,8 @@ import '../features/group_mode/event_info_screen.dart';
 import '../features/group_mode/invalid_qr_screen.dart';
 import '../features/group_mode/join_code.dart';
 import '../features/home/home_screen.dart';
+import '../features/home/widgets/home_palette.dart';
+import '../common/models.dart';
 
 /// Builds a complete Material 3 [ThemeData] (Light or Dark) directly from a
 /// Warm Signal [CrowdTokens] palette so native dialogs, sheets, switches,
@@ -22,20 +24,21 @@ import '../features/home/home_screen.dart';
 ThemeData buildCrowdTheme(CrowdTokens tokens) {
   final isDark = tokens.isDark;
   final brightness = isDark ? Brightness.dark : Brightness.light;
-  final colorScheme = ColorScheme.fromSeed(
-    seedColor: tokens.brandTeal,
-    brightness: brightness,
-    surface: tokens.bg,
-  ).copyWith(
-    primary: tokens.accentStart,
-    onPrimary: tokens.onAccentStart,
-    secondary: tokens.brandTeal,
-    onSecondary: tokens.onAccentJoin,
-    surface: tokens.surface,
-    onSurface: tokens.text,
-    error: tokens.statusError,
-    onError: tokens.onAccentStart,
-  );
+  final colorScheme =
+      ColorScheme.fromSeed(
+        seedColor: tokens.brandTeal,
+        brightness: brightness,
+        surface: tokens.bg,
+      ).copyWith(
+        primary: tokens.accentStart,
+        onPrimary: tokens.onAccentStart,
+        secondary: tokens.brandTeal,
+        onSecondary: tokens.onAccentJoin,
+        surface: tokens.surface,
+        onSurface: tokens.text,
+        error: tokens.statusError,
+        onError: tokens.onAccentStart,
+      );
 
   // Geist — variable neo-grotesque typeface (assets/fonts/Geist-VF.ttf).
   const brandFont = 'Geist';
@@ -317,10 +320,8 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
     return [
       MaterialPageRoute<void>(
         settings: const RouteSettings(name: '/'),
-        builder: (_) => HomeScreen(
-          initialJoinCode: code,
-          initialInvalidJoin: invalidJoin,
-        ),
+        builder: (_) =>
+            HomeScreen(initialJoinCode: code, initialInvalidJoin: invalidJoin),
       ),
     ];
   }
@@ -340,8 +341,29 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
     );
   }
 
+  String? _themeColors;
+  ThemeData? _theme;
+
   @override
   Widget build(BuildContext context) {
+    // Keyed on the colours alone: a style or quality change must not rebuild
+    // the theme (and animate every page) in the middle of a show.
+    final colors = ref.watch(
+      appStateProvider.select(
+        (s) => resolveColors(s.settings).map((c) => c.toARGB32()).join(','),
+      ),
+    );
+    if (colors != _themeColors) {
+      _themeColors = colors;
+      final settings = ref.read(appStateProvider).settings;
+      _theme = buildCrowdTheme(
+        HomePalette.of(
+          resolveUiColors(settings),
+          accentOverride: curatedPaletteSpecs[settings.palette]?.uiAccentStart,
+        ).tokens(),
+      );
+    }
+    final theme = _theme!;
     const ink = Brightness.light;
 
     return MaterialApp(
@@ -375,8 +397,8 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
         }
         return const Locale('en');
       },
-      theme: buildCrowdTheme(CrowdTokens.dark),
-      darkTheme: buildCrowdTheme(CrowdTokens.dark),
+      theme: theme,
+      darkTheme: theme,
       themeMode: ThemeMode.dark,
       // Default system-UI overlay: status-bar icons (clock/notifications) in
       // the palette's own ink — dark over the light canvas, light over the dark

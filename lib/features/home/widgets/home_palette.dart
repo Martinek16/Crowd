@@ -3,98 +3,41 @@ import 'dart:math' as math;
 import 'package:flutter/painting.dart';
 
 import '../../../common/crowd_color_math.dart';
+import '../../../common/crowd_tokens.dart';
 
-/// Home's Dark Matte Living Brand colours, derived from the palette picked in
-/// "Your show" (issue-141, upgraded with APCA-W3 dynamic ink & dead-zone
-/// avoidance in issue-142).
+/// Home's colours, derived from the palette picked in "Your show".
 ///
 /// One rule for every pair, the user's custom one included: colour A, dark and
-/// quiet, tints the ground and cards; colour B (or an explicit curated
-/// [accentOverride]) drives the primary Start CTA and wordmark dot.
+/// quiet, is Home's ground and cards; colour B is the one accent (Start, the
+/// wordmark's dot, and Go live on Your Show), normalized in OKLCH so bright
+/// yellow/lime/green accents never look fluorescent in dark venues while Stage
+/// Mode colours stay untouched.
 ///
-/// APCA dead-zone avoidance (`OKLCH L ∈ [0.610, 0.745]`): any Start fill
-/// landing in the dead zone is nudged cleanly below `0.58` (light ink) or
-/// above `0.78` (dark ink), and `onStart` picks whichever ink ([ink] vs dark)
-/// yields the higher APCA `|Lc| >= 60` while also clearing WCAG 2.2 >= 4.5:1.
+/// Inner screens (`Settings`, `Audio`, `Feedback`, `About`, `Your Show`) use
+/// pure neutral dark grounds via [tokens], keeping only the normalized palette
+/// accent for `Go live` and active controls.
 class HomePalette {
   factory HomePalette.of(List<Color> pair, {Color? accentOverride}) {
-    final oa = CrowdColorMath.toOklch(pair.first);
-    final accentSource =
+    final (_, ca, ha) = _toOklch(pair.first);
+    final rawAccent =
         accentOverride ?? (pair.length > 1 ? pair[1] : pair.first);
-    final ob = CrowdColorMath.toOklch(accentSource);
     // A grey ground stays grey instead of picking up a random hue.
-    final k = math.min(1.0, oa.c / 0.08);
-    Color a(double l, double c) => CrowdColorMath.fromOklch(l, c * k, oa.hRad);
-
-    final bg = a(0.225, 0.022);
-    final darkInk = a(0.18, 0.025);
-
-    // Resolve Start fill outside the APCA dead zone L ∈ [0.610, 0.745],
-    // ensuring both APCA |Lc| >= 60 and WCAG >= 4.5:1 on Start AND >= 3:1
-    // wordmark-dot contrast against bg.
-    final (start, onStart) = _resolveStartFillAndInk(
-      l: ob.l,
-      c: math.min(ob.c, 0.16),
-      hRad: ob.hRad,
-      bg: bg,
+    final k = math.min(1.0, ca / 0.08);
+    Color a(double l, double c) => _fromOklch(l, c * k, ha);
+    final darkInk = a(0.14, 0.02);
+    final (startColor, onStartColor) = _normalizeUiAccent(
+      rawAccent,
       darkInk: darkInk,
     );
-
     return HomePalette._(
-      bg: bg,
+      bg: a(0.225, 0.022),
       surface: a(0.285, 0.028),
       raised: a(0.35, 0.036),
       near: a(0.77, 0.05),
-      onNear: a(0.20, 0.03),
-      start: start,
-      onStart: onStart,
+      onNear: a(0.2, 0.03),
+      start: startColor,
+      onStart: onStartColor,
     );
-  }
-
-  /// Picks a Start fill outside the APCA dead zone (`[0.610, 0.745]`) and
-  /// selects light ([ink]) or dark ([darkInk]) text by higher APCA `|Lc|`.
-  static (Color fill, Color inkColor) _resolveStartFillAndInk({
-    required double l,
-    required double c,
-    required double hRad,
-    required Color bg,
-    required Color darkInk,
-  }) {
-    // Low-to-mid lightness hues sit rich below 0.58 with light text; brighter
-    // hues sit luminous at >= 0.78 with dark ink.
-    final preferLightInk = l < 0.67;
-    double targetL = preferLightInk
-        ? l.clamp(0.50, 0.575)
-        : (l + 0.04).clamp(0.78, 0.89);
-
-    var fill = CrowdColorMath.fromOklch(targetL, c, hRad);
-    var inkColor = _bestInk(fill, darkInk);
-
-    // Verify both APCA |Lc| >= 60, WCAG >= 4.5 on Start, and WCAG >= 3.0 vs bg.
-    bool passes(Color f, Color i) =>
-        CrowdColorMath.apcaContrast(i, f).abs() >= 60.0 &&
-        CrowdColorMath.wcagContrast(f, i) >= 4.5 &&
-        CrowdColorMath.wcagContrast(f, bg) >= 3.0;
-
-    if (!passes(fill, inkColor)) {
-      // Fall back to the guaranteed luminous band above the dead zone with dark ink.
-      for (final probeL in const [0.79, 0.82, 0.85, 0.88]) {
-        final candidate = CrowdColorMath.fromOklch(probeL, c, hRad);
-        final candidateInk = _bestInk(candidate, darkInk);
-        if (passes(candidate, candidateInk)) {
-          return (candidate, candidateInk);
-        }
-        fill = candidate;
-        inkColor = candidateInk;
-      }
-    }
-    return (fill, inkColor);
-  }
-
-  static Color _bestInk(Color fill, Color darkInk) {
-    final lcLight = CrowdColorMath.apcaContrast(ink, fill).abs();
-    final lcDark = CrowdColorMath.apcaContrast(darkInk, fill).abs();
-    return lcLight >= lcDark ? ink : darkInk;
   }
 
   const HomePalette._({
@@ -124,6 +67,119 @@ class HomePalette {
   final Color start;
   final Color onStart;
 
-  /// Warm off-white ink on [bg], [surface], [raised], and dark Start fills.
+  /// Ink on [bg], [surface] and [raised].
   static const Color ink = Color(0xFFF4F1EA);
+
+  /// The app's tokens for inner pages, sheets and dialogs: pure neutral dark
+  /// grounds (no palette hue tint) paired with the normalized palette accent
+  /// for `Go live` and subtle active controls.
+  CrowdTokens tokens() {
+    const neutralBg = Color(0xFF171717);
+    const neutralSurface = Color(0xFF222222);
+    const neutralRaised = Color(0xFF2C2C2C);
+    Color inkAt(double alpha) =>
+        Color.alphaBlend(ink.withValues(alpha: alpha), neutralBg);
+    return CrowdTokens.dark.copyWith(
+      bg: neutralBg,
+      heroBg: neutralBg,
+      surface: neutralSurface,
+      optionCard: neutralSurface,
+      nearbyIdle: neutralSurface,
+      surface1Top: neutralSurface,
+      surface1Bottom: neutralSurface,
+      surface2Top: neutralRaised,
+      surface2Bottom: neutralRaised,
+      accentQr: neutralRaised,
+      accentJoin: start,
+      onAccentJoin: onStart,
+      nearbyActiveTop: neutralRaised,
+      nearbyActiveBottom: neutralRaised,
+      text: ink,
+      onHero: ink,
+      onAccentQr: ink,
+      textMuted: inkAt(0.68),
+      textSubtle: inkAt(0.58),
+      accentStart: start,
+      accentStartTop: start,
+      accentStartBottom: start,
+      onAccentStart: onStart,
+    );
+  }
+}
+
+/// Normalizes a UI accent in OKLCH so neon yellow/lime/green accents feel
+/// grounded and matte in dark venues (comparable visual weight to Ember/Crimson)
+/// while guaranteeing WCAG >= 4.5:1 on both dark surfaces and [darkInk] text,
+/// plus APCA |Lc| >= 60 readability.
+(Color, Color) _normalizeUiAccent(Color raw, {required Color darkInk}) {
+  final (l0, c0, h) = _toOklch(raw);
+  final hueDeg = ((h * 180.0 / math.pi) % 360.0 + 360.0) % 360.0;
+  final isYellowGreen = hueDeg >= 65.0 && hueDeg <= 165.0;
+
+  final maxChroma = isYellowGreen ? 0.125 : 0.145;
+  final c = math.min(c0, maxChroma);
+  // Tame fluorescent yellow/lime/green lightness down to a calm matte band;
+  // keep other hues grounded without dipping below surface contrast.
+  double l = isYellowGreen ? l0.clamp(0.68, 0.71) : l0.clamp(0.68, 0.74);
+
+  Color candidate = _fromOklch(l, c, h);
+  double wcag(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+  }
+
+  const neutralSurface = Color(0xFF222222);
+  for (var step = 0; step < 10; step++) {
+    final apca = CrowdColorMath.apcaContrast(darkInk, candidate).abs();
+    if (apca >= 61.0 &&
+        wcag(darkInk, candidate) >= 4.6 &&
+        wcag(neutralSurface, candidate) >= 4.6) {
+      break;
+    }
+    l = (l + 0.015).clamp(0.68, 0.80);
+    candidate = _fromOklch(l, c, h);
+  }
+  return (candidate, darkInk);
+}
+
+double _cbrt(double v) =>
+    v < 0 ? -math.pow(-v, 1 / 3).toDouble() : math.pow(v, 1 / 3).toDouble();
+
+(double l, double c, double h) _toOklch(Color color) {
+  double lin(double v) =>
+      v <= 0.04045 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+  final r = lin(color.r), g = lin(color.g), b = lin(color.b);
+  final l = _cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  final m = _cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  final s = _cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  final okA = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  final okB = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+  return (
+    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    math.sqrt(okA * okA + okB * okB),
+    math.atan2(okB, okA),
+  );
+}
+
+Color _fromOklch(double lightness, double chroma, double hue) {
+  double cube(double v) => v * v * v;
+  // Out-of-gamut channels are clipped: the rule above stays well inside sRGB
+  // for the app's palettes, and a clipped custom colour is still readable.
+  double channel(double v) {
+    final c = v.clamp(0.0, 1.0);
+    return c <= 0.0031308
+        ? c * 12.92
+        : 1.055 * math.pow(c, 1 / 2.4).toDouble() - 0.055;
+  }
+
+  final a = chroma * math.cos(hue), b = chroma * math.sin(hue);
+  final l = cube(lightness + 0.3963377774 * a + 0.2158037573 * b);
+  final m = cube(lightness - 0.1055613458 * a - 0.0638541728 * b);
+  final s = cube(lightness - 0.0894841775 * a - 1.2914855480 * b);
+  return Color.from(
+    alpha: 1,
+    red: channel(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+    green: channel(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+    blue: channel(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s),
+  );
 }

@@ -509,10 +509,11 @@ class BetaTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = palette.onNear;
+    final t = CrowdTokens.of(context);
+    const ink = HomePalette.ink;
     return MatteGlassSurface(
-      topColor: palette.near,
-      bottomColor: palette.near,
+      topColor: t.surface,
+      bottomColor: t.surface,
       radius: homeRadius(double.infinity),
       specularAlpha: 0,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
@@ -538,18 +539,24 @@ class BetaTile extends StatelessWidget {
             ),
           ),
           const SizedBox(height: CrowdTokens.s8),
-          Text(
-            note,
-            style: CrowdTokens.tileMeta.copyWith(
-              fontSize: 12,
-              height: 16 / 12,
-              color: ink.withValues(alpha: 0.75),
+          for (final point in note
+              .split(RegExp(r'(?<=[.!?])\s+'))
+              .where((s) => s.trim().isNotEmpty))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Text(
+                '• ${point.trim()}',
+                style: CrowdTokens.tileMeta.copyWith(
+                  fontSize: 12,
+                  height: 16 / 12,
+                  color: ink.withValues(alpha: 0.78),
+                ),
+              ),
             ),
-          ),
           const SizedBox(height: CrowdTokens.s8),
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: _button(value ? disableLabel : enableLabel),
+            child: _button(context, value ? disableLabel : enableLabel),
           ),
         ],
       ),
@@ -557,43 +564,49 @@ class BetaTile extends StatelessWidget {
   }
 
   /// Filled while it invites, an outline once there is nothing left to ask.
-  Widget _button(String label) => Semantics(
-    button: true,
-    child: CrowdPressable(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onChanged(!value);
-        },
-        // A 48 target around a 40 button.
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s4),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 40),
-            padding: const EdgeInsets.symmetric(
-              horizontal: CrowdTokens.s16,
-              vertical: CrowdTokens.s8,
-            ),
-            decoration: BoxDecoration(
-              color: value ? null : palette.onNear,
-              border: Border.all(color: palette.onNear, width: 1.5),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: CrowdTokens.body.copyWith(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: value ? palette.onNear : palette.near,
+  Widget _button(BuildContext context, String label) {
+    final t = CrowdTokens.of(context);
+    return Semantics(
+      button: true,
+      child: CrowdPressable(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onChanged(!value);
+          },
+          // A 48 target around a 40 button.
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s4),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 40),
+              padding: const EdgeInsets.symmetric(
+                horizontal: CrowdTokens.s16,
+                vertical: CrowdTokens.s8,
+              ),
+              decoration: BoxDecoration(
+                color: value ? null : HomePalette.ink,
+                border: Border.all(
+                  color: HomePalette.ink.withValues(alpha: value ? 0.45 : 1.0),
+                  width: 1.5,
+                ),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: CrowdTokens.body.copyWith(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: value ? HomePalette.ink : t.surface,
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// A toggle's state, drawn from the two colours of whatever holds it.

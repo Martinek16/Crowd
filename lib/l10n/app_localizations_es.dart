@@ -640,7 +640,7 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String get groupPublicLabel => 'Show público';
+  String get groupPublicLabel => 'Show grupal';
 
   @override
   String get groupPublicOnSub => 'Los móviles cercanos lo ven y pueden unirse';

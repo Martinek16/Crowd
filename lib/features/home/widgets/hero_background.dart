@@ -1,14 +1,13 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'home_loop.dart';
 
-/// The hero's backdrop: concert photos that cross-fade slowly and melt into the
-/// ground colour. They stand in for the looping video that ships later.
+/// The hero's backdrop: one still concert photo per app launch that melts into
+/// the ground colour.
 ///
-/// [heroHeight] is where the first card starts; the photos end a little under
+/// [heroHeight] is where the first card starts; the photo ends a little under
 /// it and the ground is solid by then. [progress] (0 at rest, 1 expanded) and
 /// [offset], how far the first card has risen, follow the scroll: the ground
-/// rises with the cards and slowly covers the photos and [child].
+/// rises with the cards and slowly covers the photo and [child].
 class HeroBackground extends StatefulWidget {
   const HeroBackground({
     super.key,
@@ -17,6 +16,7 @@ class HeroBackground extends StatefulWidget {
     this.topInset = 0,
     this.progress = 0,
     this.offset = 0,
+    this.photoIndex = 0,
     this.child,
   });
 
@@ -26,7 +26,10 @@ class HeroBackground extends StatefulWidget {
   final double progress;
   final double offset;
 
-  /// Stands still over the photos, in the hero's box (the headline).
+  /// Index into [photos] for this app launch (static, no pan/zoom or cycling).
+  final int photoIndex;
+
+  /// Stands still over the photo, in the hero's box (the headline).
   final Widget? child;
 
   /// How far the ground fades in above the first card while it rises.
@@ -42,48 +45,18 @@ class HeroBackground extends StatefulWidget {
   State<HeroBackground> createState() => _HeroBackgroundState();
 }
 
-class _HeroBackgroundState extends State<HeroBackground>
-    with SingleTickerProviderStateMixin, HomeLoop {
-  /// One photo's turn. Three turns repeat three times per loop.
-  static const double _turn = HomeLoop.period / 9;
-  static const double _fade = 1.6;
+class _HeroBackgroundState extends State<HeroBackground> {
+  int get _resolvedIndex =>
+      widget.photoIndex.abs() % HeroBackground.photos.length;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    for (final photo in HeroBackground.photos) {
-      precacheImage(photo, context);
-    }
-  }
-
-  Widget _photo(int turn, double age, double opacity) {
-    final i = turn % HeroBackground.photos.length;
-    return Positioned.fill(
-      key: ValueKey(i),
-      // Not Image.opacity: next to a colour filter it fades the photo to the
-      // ground colour instead of to what is under it.
-      child: Opacity(
-        opacity: opacity,
-        child: Transform.scale(
-          scale: 1.02 + 0.012 * age,
-          child: Image(
-            image: HeroBackground.photos[i],
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            excludeFromSemantics: true,
-            // The photo's blacks become the ground colour, so it sits in the
-            // palette instead of on top of it.
-            color: widget.color,
-            colorBlendMode: BlendMode.lighten,
-          ),
-        ),
-      ),
-    );
+    precacheImage(HeroBackground.photos[_resolvedIndex], context);
   }
 
   @override
   Widget build(BuildContext context) {
-    syncLoop();
     final bg = widget.color;
     final hero = widget.heroHeight;
     final visible = 1 - widget.progress;
@@ -103,21 +76,16 @@ class _HeroBackgroundState extends State<HeroBackground>
               child: Opacity(
                 opacity: visible,
                 child: ClipRect(
-                  child: AnimatedBuilder(
-                    animation: loop,
-                    builder: (context, _) {
-                      final turn = seconds ~/ _turn;
-                      final age = seconds - turn * _turn;
-                      final out = 1 - age / _fade;
-                      return Stack(
-                        children: [
-                          _photo(turn, age, 1),
-                          // The one before it, still fading out on top.
-                          if (loop.isAnimating && out > 0)
-                            _photo(turn + 2, _turn + age, out),
-                        ],
-                      );
-                    },
+                  child: Image(
+                    key: ValueKey(_resolvedIndex),
+                    image: HeroBackground.photos[_resolvedIndex],
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    excludeFromSemantics: true,
+                    // The photo's blacks become the ground colour, so it sits in
+                    // the palette instead of on top of it.
+                    color: widget.color,
+                    colorBlendMode: BlendMode.lighten,
                   ),
                 ),
               ),

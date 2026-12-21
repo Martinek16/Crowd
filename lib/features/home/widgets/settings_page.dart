@@ -90,14 +90,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   /// one ticked (owner, 2026-09-30: no separate "phone language" entry). The
   /// pick applies at once, app-wide, and is kept across launches.
   Future<void> _pickLanguage() async {
-    final palette = HomePalette.of(
-      resolveColors(ref.read(appStateProvider).settings),
-    );
+    final t = CrowdTokens.of(context);
     final current = Localizations.localeOf(context).languageCode;
     // Null is a dismissed sheet.
     final picked = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: palette.surface,
+      backgroundColor: t.surface,
       isScrollControlled: true,
       useSafeArea: true,
       constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
@@ -205,7 +203,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final rows = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionTitle(l10n.settingsSectionShow),
+        SubpageSection(l10n.settingsSectionShow),
         _Row(
           palette: palette,
           label: l10n.settingsMusicBrightness,
@@ -226,7 +224,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           },
         ),
         const SizedBox(height: CrowdTokens.s24),
-        _SectionTitle(l10n.settingsSectionGeneral),
+        SubpageSection(l10n.settingsSectionGeneral),
         _Row(
           palette: palette,
           label: l10n.settingsLanguage,
@@ -238,36 +236,59 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           palette: palette,
           label: l10n.settingsAbout,
           detail: AppInfo.versionLabel,
-          onTap: () => openHomePage(context, HomePage.about),
-        ),
-        _Row(
-          palette: palette,
-          label: l10n.settingsDeleteData,
           last: true,
-          onTap: _requestDeletion,
+          onTap: () => openHomePage(context, HomePage.about),
         ),
       ],
     );
 
-    final improve = BetaTile(
-      palette: palette,
-      title: l10n.settingsBetaTitle,
-      body: l10n.settingsBetaBody,
-      note: l10n.settingsBetaNote,
-      enableLabel: l10n.betaConfirmEnableCta,
-      disableLabel: l10n.betaConfirmDisableCta,
-      value: ref.watch(analyticsOptInProvider),
-      onChanged: _setOptIn,
+    final improve = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BetaTile(
+          palette: palette,
+          title: l10n.settingsBetaTitle,
+          body: l10n.settingsBetaBody,
+          note: l10n.settingsBetaNote,
+          enableLabel: l10n.betaConfirmEnableCta,
+          disableLabel: l10n.betaConfirmDisableCta,
+          value: ref.watch(analyticsOptInProvider),
+          onChanged: _setOptIn,
+        ),
+        const SizedBox(height: CrowdTokens.s8),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Semantics(
+            button: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _requestDeletion,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: CrowdTokens.s4,
+                  vertical: CrowdTokens.s12,
+                ),
+                child: Text(
+                  l10n.settingsDeleteData,
+                  style: CrowdTokens.tileMeta.copyWith(
+                    color: HomePalette.ink.withValues(alpha: 0.65),
+                    decoration: TextDecoration.underline,
+                    decorationColor: HomePalette.ink.withValues(alpha: 0.45),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
 
     return CrowdSubpage(
       title: l10n.homeTileSettings,
-      background: palette.bg,
       maxWidth: expanded
           ? CrowdTokens.maxExpandedWidth
           : CrowdTokens.maxPageWidth,
       alignFooterToGestureBar: true,
-      scrollable: true,
       children: [
         if (expanded)
           Row(
@@ -286,27 +307,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ],
     );
   }
-}
-
-/// Names the rows under it.
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Text(
-      text,
-      style: CrowdTokens.body.copyWith(
-        fontSize: 12,
-        height: 16 / 12,
-        fontWeight: FontWeight.w500,
-        color: HomePalette.ink.withValues(alpha: 0.65),
-      ),
-    ),
-  );
 }
 
 /// One setting on one line: its name, then a switch or what is picked now.
@@ -384,7 +384,7 @@ class _Row extends StatelessWidget {
                   CrowdToggle(
                     value: on,
                     foreground: on ? palette.start : HomePalette.ink,
-                    knob: palette.bg,
+                    knob: CrowdTokens.of(context).bg,
                   ),
                 ],
               ],

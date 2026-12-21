@@ -640,7 +640,7 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get groupPublicLabel => 'Show público';
+  String get groupPublicLabel => 'Show em grupo';
 
   @override
   String get groupPublicOnSub => 'Celulares por perto veem e podem entrar';

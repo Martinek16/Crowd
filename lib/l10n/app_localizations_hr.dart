@@ -635,7 +635,7 @@ class AppLocalizationsHr extends AppLocalizations {
   }
 
   @override
-  String get groupPublicLabel => 'Javna predstava';
+  String get groupPublicLabel => 'Grupni šou';
 
   @override
   String get groupPublicOnSub =>

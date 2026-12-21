@@ -6090,23 +6090,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                               constraints: const BoxConstraints(
                                 maxWidth: CrowdTokens.maxPageWidth,
                               ),
-                              child: Container(
-                                padding: const EdgeInsets.all(CrowdTokens.s24),
-                                decoration: BoxDecoration(
-                                  color: VisualizerOverlayTheme.cardFill,
-                                  borderRadius: BorderRadius.circular(
-                                    VisualizerOverlayTheme.cardRadius,
-                                  ),
-                                  border: Border.all(
-                                    color: VisualizerOverlayTheme.hairline,
-                                  ),
-                                ),
-                                child: Column(
+                              // On the dimmed show, no card around it.
+                              child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Icon(
                                       Icons.wifi_off_rounded,
-                                      size: 48,
+                                      size: 32,
                                       color: _isHostGone
                                           ? VisualizerOverlayTheme.statusError
                                           : VisualizerOverlayTheme.statusWarn,
@@ -6121,7 +6111,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                                               context,
                                             ).visHostDisconnected,
                                       textAlign: TextAlign.center,
-                                      style: CrowdTokens.tileLabel.copyWith(
+                                      style: CrowdTokens.pageTitle.copyWith(
                                         color: VisualizerOverlayTheme.text,
                                       ),
                                     ),
@@ -6135,7 +6125,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                                               context,
                                             ).visHostOffline,
                                       textAlign: TextAlign.center,
-                                      style: CrowdTokens.body.copyWith(
+                                      style: CrowdTokens.intro.copyWith(
                                         color:
                                             VisualizerOverlayTheme.textMuted,
                                       ),
@@ -6155,7 +6145,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                                               style: CrowdTokens.body.copyWith(
                                                 color: VisualizerOverlayTheme
                                                     .brandTeal,
-                                                fontWeight: FontWeight.w600,
                                               ),
                                             ),
                                           ),
@@ -6185,14 +6174,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                                           ).actionExit,
                                           style: CrowdTokens.body.copyWith(
                                             color: VisualizerOverlayTheme.text,
-                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
                                       ),
                                     ],
                                   ],
                                 ),
-                              ),
                             ),
                           ),
                         ),
@@ -6815,7 +6802,6 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
                 color: prominent
                     ? VisualizerOverlayTheme.text
                     : VisualizerOverlayTheme.textMuted,
-                fontWeight: prominent ? FontWeight.w600 : FontWeight.w500,
               ),
             ),
           ),
@@ -6846,7 +6832,6 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
                     l10n.visPaused,
                     style: CrowdTokens.body.copyWith(
                       color: VisualizerOverlayTheme.textMuted,
-                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -6882,7 +6867,7 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
                         textAlign: TextAlign.center,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
-                        style: CrowdTokens.tileLabel.copyWith(
+                        style: CrowdTokens.pageTitle.copyWith(
                           color: VisualizerOverlayTheme.text,
                         ),
                       ),
@@ -6910,7 +6895,6 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
                         l10n.visPaused,
                         style: CrowdTokens.body.copyWith(
                           color: VisualizerOverlayTheme.text,
-                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: CrowdTokens.s4),

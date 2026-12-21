@@ -40,7 +40,6 @@ class NearbyPage extends ConsumerWidget {
 
     return CrowdSubpage(
       title: l10n.nearbySheetTitle,
-      scrollable: true,
       bottomAction: CrowdButton(
         label: l10n.enterCodeTitle,
         variant: CrowdButtonVariant.connect,
@@ -68,33 +67,39 @@ class NearbyPage extends ConsumerWidget {
               child: Text(
                 l10n.homeNearbyNone,
                 textAlign: TextAlign.center,
-                style: CrowdTokens.body.copyWith(color: t.textMuted),
+                style: CrowdTokens.intro.copyWith(color: t.textMuted),
               ),
             ),
           )
         else
-          for (final room in activeRooms)
-            // Builder: the row's own context, so the show opens out of its card.
-            Builder(
-              builder: (card) => ShowCard(
-                name: room.name,
-                avatarSeed: room.txtData['avatar'],
-                phonesLabel: l10n.homeNearbyPhones(
-                  HomeNearbyController.phonesIn(room),
+          // Plain rows with a hairline between them, like Settings.
+          SubpageGroup(
+            children: [
+              for (final room in activeRooms)
+                // Builder: the row's own context, so the show opens out of
+                // its row.
+                Builder(
+                  builder: (card) => ShowCard(
+                    name: room.name,
+                    avatarSeed: room.txtData['avatar'],
+                    phonesLabel: l10n.homeNearbyPhones(
+                      HomeNearbyController.phonesIn(room),
+                    ),
+                    onTap: () async {
+                      final confirmed = await PreJoinSheet.show(
+                        context,
+                        room: room,
+                      );
+                      if (!confirmed || !context.mounted) return;
+                      await Navigator.push(
+                        context,
+                        appRoute(EventInfoScreen(room: room), from: card),
+                      );
+                    },
+                  ),
                 ),
-                onTap: () async {
-                  final confirmed = await PreJoinSheet.show(
-                    context,
-                    room: room,
-                  );
-                  if (!confirmed || !context.mounted) return;
-                  await Navigator.push(
-                    context,
-                    appRoute(EventInfoScreen(room: room), from: card),
-                  );
-                },
-              ),
-            ),
+            ],
+          ),
       ],
     );
   }

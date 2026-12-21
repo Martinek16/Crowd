@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:share_plus/share_plus.dart';
@@ -12,11 +13,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../../app/di.dart';
 import '../../common/app_router.dart';
-import '../../common/custom_palette_guardrails.dart';
+import '../../common/color_safety.dart';
 import '../../common/crowd_avatar.dart';
 import '../../common/crowd_button.dart';
-import '../../common/crowd_confirm.dart';
-import '../../common/crowd_sheet.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/show_card.dart';
 import '../../common/models.dart';
@@ -243,10 +242,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   bool _isPublic = false;
   bool _invertHalf = false;
   String? _hostGroupSessionId;
-  bool _iosDndTipDismissed = true;
-  int? _customMaxGuests;
-  bool _keepAliveOnExit = false;
-  bool _stoppedOnExit = false;
 
   @override
   void initState() {
@@ -276,21 +271,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     }
 
     _loadOrCreateCode();
-    if (Platform.isIOS) {
-      _iosDndTipDismissed =
-          ref.read(sharedPreferencesProvider).getBool(iosShowDndTipDismissedKey) ??
-          false;
-    }
     _checkSignal();
-    _networkWarningSub = ref.read(groupRepositoryProvider).networkWarnings.listen((
-      warning,
-    ) {
-      if (!mounted) return;
-      if (_networkWarningKey != warning) {
-        setState(() => _networkWarningKey = warning);
-      }
-      unawaited(_checkSignal());
-    });
+    _networkWarningSub = ref
+        .read(groupRepositoryProvider)
+        .networkWarnings
+        .listen((warning) {
+          if (!mounted) return;
+          if (_networkWarningKey != warning) {
+            setState(() => _networkWarningKey = warning);
+          }
+          unawaited(_checkSignal());
+        });
     if (_avatarSeed == null) {
       DeviceAvatar.seed().then((seed) {
         if (mounted) setState(() => _avatarSeed = seed);
@@ -307,17 +298,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _checkSignal();
-      if (_qrOpen) {
-        unawaited(
-          ScreenBrightness().setApplicationScreenBrightness(1.0).catchError((_) {}),
-        );
-      }
-    } else if (_qrOpen &&
-        (state == AppLifecycleState.paused ||
-            state == AppLifecycleState.inactive)) {
-      unawaited(
-        ScreenBrightness().resetApplicationScreenBrightness().catchError((_) {}),
-      );
     }
   }
 
@@ -339,8 +319,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           !isIos &&
           await ref.read(wifiAwareChannelProvider).isAvailable();
       // Only an iPhone can lack broadcast; probing costs one datagram.
-      final broadcast = !(isIos && hasWifi) ||
-          await ConnectivityChecker.maySendBroadcast();
+      final broadcast =
+          !(isIos && hasWifi) || await ConnectivityChecker.maySendBroadcast();
       if (!mounted) return;
       final plan = planConnection(
         ConnectionProbe(
@@ -396,11 +376,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     if (_qrOpen) {
       unawaited(ScreenBrightness().resetApplicationScreenBrightness());
     }
-    if (!_isStarting && !_keepAliveOnExit && !_stoppedOnExit) {
+    if (!_isStarting) {
       final ctrl = _groupController;
-      unawaited(Future.microtask(() async {
-        if (ctrl.mounted) await ctrl.stop();
-      }));
+      unawaited(
+        Future.microtask(() async {
+          if (ctrl.mounted) await ctrl.stop();
+        }),
+      );
     }
     super.dispose();
   }
@@ -449,7 +431,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       role: VisualizerRole.host,
       eventCode: _eventCode,
       eventName: _showName.trim().isEmpty
-          ? AppLocalizations.of(context).defaultEventName(_eventCode)
+          ? 'Party $_eventCode'
           : _showName.trim(),
       isPublic: _isPublic,
       // Guests always follow the host (2026-10-02); the field stays on the wire
@@ -460,9 +442,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       // beacon from this one.
       isLocked: false,
       lockPin: null,
-      // The effective ceiling (tier safe cap, optionally lowered by host);
-      // the card shows the session's own number so it never lies.
-      maxGuests: _effectiveCap,
+      // The tier's ceiling as it reads when hosting starts; the card shows the
+      // session's own number, so it never claims a ceiling it does not enforce.
+      maxGuests: _tierCap,
       groupSessionId: _hostGroupSessionId,
       invertHalf: _invertHalf,
     );
@@ -471,11 +453,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// "Half opposite" row is dark-launched: shown only when the cached remote
   /// config carries `grp_invert_enabled` >= 0.5 (issue-104).
   bool get _invertRowEnabled => GroupRepository.parseFlag(
-        cachedRemoteConfigValue(
-          ref.read(sharedPreferencesProvider),
-          'grp_invert_enabled',
-        ),
-      );
+    cachedRemoteConfigValue(
+      ref.read(sharedPreferencesProvider),
+      'grp_invert_enabled',
+    ),
+  );
 
   /// Not on the beacon, so no hosting restart: the next Start builds the
   /// session with it (`_session()`); the pending session is kept in step so a
@@ -568,11 +550,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       paletteColors: colors.map(colorToHex).join(','),
       role: role.name,
     );
-    unawaited(HapticFeedback.heavyImpact());
     unawaited(
       Navigator.push(
         context,
-        goLiveRoute(VisualizerScreen(role: role, session: session)),
+        appRoute(VisualizerScreen(role: role, session: session)),
       ),
     );
   }
@@ -593,13 +574,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// by [_migrateRetiredPalette] rather than shown a grid with nothing
   /// selected.
   static const _paletteOrder = [
-    ColorPalette.nature, // 1. Ember & Champagne — Crowd Signature, default
-    ColorPalette.opulence, // 2. Sunset Arena — Golden Amber + Royal Blue
-    ColorPalette.tenderness, // 3. Neon Club — Laser Cyan + Hot Magenta
-    ColorPalette.prestige, // 4. Festival Pulse — Solar Yellow + Ultraviolet
-    ColorPalette.monochrome, // 5. Acid Rave — Acid Lime + Electric Lavender
-    ColorPalette.coral, // 6. Crimson Voltage — Crimson Red + Arctic Ice
-    ColorPalette.lagoon, // 7. Aurora Bloom — Emerald Mint + Deep Berry
+    ColorPalette.nature, // Fire & Ice — teal + orange, the default
+    ColorPalette.opulence, // Barça — blue + garnet
+    ColorPalette.prestige, // Electric — violet + yellow
+    ColorPalette.tenderness, // Berry — magenta + lime
+    ColorPalette.coral, // Coral — indigo + coral
+    ColorPalette.lagoon, // Lagoon — emerald + pink
+    ColorPalette.monochrome, // Mono — near-black + cream
   ];
 
   void _migrateRetiredPalette(ColorPalette current) {
@@ -629,8 +610,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final torchAllowed = ref.watch(torchAllowedProvider);
     final hasTorch = ref.watch(hasTorchProvider).valueOrNull ?? true;
     final torchUnavailable = !hasTorch || !torchAllowed;
-    final isFlashBlocked =
-        activeStyle == EffectStyle.flash && torchUnavailable;
+    final isFlashBlocked = activeStyle == EffectStyle.flash && torchUnavailable;
 
     final groupState = ref.watch(groupControllerProvider);
     final online =
@@ -639,232 +619,112 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         groupState.session != null;
     final joined = online ? (groupState.memberCount - 1).clamp(0, 999) : 0;
 
-    final t = CrowdTokens.of(context);
     final expanded =
         CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
 
-    return PopScope(
-      canPop: joined == 0,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) {
-          if (!_isStarting && !_keepAliveOnExit && !_stoppedOnExit) {
-            _stoppedOnExit = true;
-            ref.read(pendingGroupSessionProvider.notifier).state = null;
-            unawaited(_groupController.stop());
-          }
-          return;
-        }
-        unawaited(_confirmLeaveActiveShow(joined));
-      },
-      child: Stack(
-        children: [
-          Scaffold(
-            backgroundColor: t.bg,
-            resizeToAvoidBottomInset: false,
-            body: SafeArea(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: expanded
-                        ? CrowdTokens.maxExpandedWidth
-                        : CrowdTokens.maxPageWidth,
+    return Stack(
+      children: [
+        CrowdSubpage(
+          title: l10n.settingsSetup,
+          maxWidth: expanded
+              ? CrowdTokens.maxExpandedWidth
+              : CrowdTokens.maxPageWidth,
+          contentGap: CrowdTokens.s4,
+          bottomAction: _bottomBar(
+            joined: joined,
+            startDisabled: isFlashBlocked,
+          ),
+          children: [
+            if (expanded)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 11,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SubpageSection(
+                          l10n.settingsColorPalette,
+                          rule: false,
+                          dense: true,
+                        ),
+                        _paletteGrid(settings, activeStyle: activeStyle),
+                        const SizedBox(height: CrowdTokens.s16),
+                        SubpageSection(
+                          l10n.settingsEffectStyle,
+                          rule: false,
+                          dense: true,
+                        ),
+                        _effectRow(
+                          settings,
+                          activeStyle: activeStyle,
+                          torchUnavailable: torchUnavailable,
+                        ),
+                        if (isFlashBlocked)
+                          _flashGuardNotice(hasTorch: hasTorch),
+                      ],
+                    ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          CrowdTokens.gutter,
-                          CrowdTokens.s4,
-                          CrowdTokens.gutter,
-                          CrowdTokens.s4,
+                  const SizedBox(width: CrowdTokens.s24),
+                  Expanded(
+                    flex: 9,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SubpageSection(
+                          l10n.settingsGroupMode,
+                          rule: false,
+                          dense: true,
                         ),
-                        child: CrowdPageHeader(title: l10n.settingsSetup),
-                      ),
-                      Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            final availH = constraints.maxHeight;
-                            final allowScroll =
-                                MediaQuery.textScalerOf(context).scale(1.0) >
-                                    1.25 ||
-                                availH < 400;
-                            final compact = availH < 560;
-                            final sectionGap = compact
-                                ? CrowdTokens.s8
-                                : CrowdTokens.s16;
-                            final circleSize = compact
-                                ? (availH * 0.085).clamp(40.0, 48.0)
-                                : (availH * 0.088).clamp(48.0, 58.0);
-                            final effectPreviewH = compact
-                                ? (availH * 0.125).clamp(56.0, 74.0)
-                                : (availH * 0.135).clamp(72.0, 92.0);
-                            final body = expanded
-                                ? Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Expanded(
-                                        flex: 11,
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            SubpageSection(
-                                              l10n.settingsColorPalette,
-                                              rule: false,
-                                              dense: true,
-                                            ),
-                                            _paletteGrid(
-                                              settings,
-                                              activeStyle: activeStyle,
-                                              circleSize: circleSize,
-                                            ),
-                                            SizedBox(height: sectionGap),
-                                            SubpageSection(
-                                              l10n.settingsEffectStyle,
-                                              rule: false,
-                                              dense: true,
-                                            ),
-                                            _effectRow(
-                                              settings,
-                                              activeStyle: activeStyle,
-                                              torchUnavailable:
-                                                  torchUnavailable,
-                                              maxPreviewSide: effectPreviewH,
-                                            ),
-                                            if (isFlashBlocked)
-                                              _flashGuardNotice(
-                                                hasTorch: hasTorch,
-                                              ),
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(width: CrowdTokens.s24),
-                                      Expanded(
-                                        flex: 9,
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            SubpageSection(
-                                              l10n.settingsGroupMode,
-                                              rule: false,
-                                              dense: true,
-                                            ),
-                                            _sharingBlock(
-                                              online: online,
-                                              joined: joined,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  )
-                                : Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      SubpageSection(
-                                        l10n.settingsColorPalette,
-                                        rule: false,
-                                        dense: true,
-                                      ),
-                                      _paletteGrid(
-                                        settings,
-                                        activeStyle: activeStyle,
-                                        circleSize: circleSize,
-                                      ),
-                                      SizedBox(height: sectionGap),
-                                      SubpageSection(
-                                        l10n.settingsEffectStyle,
-                                        rule: false,
-                                        dense: true,
-                                      ),
-                                      _effectRow(
-                                        settings,
-                                        activeStyle: activeStyle,
-                                        torchUnavailable: torchUnavailable,
-                                        maxPreviewSide: effectPreviewH,
-                                      ),
-                                      if (isFlashBlocked)
-                                        _flashGuardNotice(hasTorch: hasTorch),
-                                      SizedBox(height: sectionGap),
-                                      SubpageSection(
-                                        l10n.settingsGroupMode,
-                                        rule: false,
-                                        dense: true,
-                                      ),
-                                      if (allowScroll)
-                                        _sharingBlock(
-                                          online: online,
-                                          joined: joined,
-                                        )
-                                      else
-                                        Flexible(
-                                          child: FittedBox(
-                                            fit: BoxFit.scaleDown,
-                                            alignment: Alignment.topCenter,
-                                            child: SizedBox(
-                                              width: constraints.maxWidth -
-                                                  2 * CrowdTokens.gutter,
-                                              child: _sharingBlock(
-                                                online: online,
-                                                joined: joined,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  );
-                            final padded = Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: CrowdTokens.gutter,
-                              ),
-                              child: body,
-                            );
-                            return allowScroll
-                                ? SingleChildScrollView(
-                                    physics: const ClampingScrollPhysics(),
-                                    child: padded,
-                                  )
-                                : padded;
-                          },
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          CrowdTokens.s16,
-                          CrowdTokens.s8,
-                          CrowdTokens.s16,
-                          CrowdTokens.s16,
-                        ),
-                        child: _bottomBar(
-                          joined: joined,
-                          startDisabled: isFlashBlocked,
-                        ),
-                      ),
-                    ],
+                        _sharingBlock(online: online, joined: joined),
+                      ],
+                    ),
                   ),
-                ),
+                ],
+              )
+            else ...[
+              // Colour first, effect second: the effect previews are drawn in
+              // the palette, so choosing the palette afterwards changes four
+              // illustrations the host has just compared. This way each choice
+              // only ever changes what is below it.
+              SubpageSection(
+                l10n.settingsColorPalette,
+                rule: false,
+                dense: true,
+              ),
+              _paletteGrid(settings, activeStyle: activeStyle),
+              const SizedBox(height: CrowdTokens.s16),
+              SubpageSection(
+                l10n.settingsEffectStyle,
+                rule: false,
+                dense: true,
+              ),
+              _effectRow(
+                settings,
+                activeStyle: activeStyle,
+                torchUnavailable: torchUnavailable,
+              ),
+              if (isFlashBlocked) _flashGuardNotice(hasTorch: hasTorch),
+              const SizedBox(height: CrowdTokens.s16),
+              SubpageSection(l10n.settingsGroupMode, rule: false, dense: true),
+              _sharingBlock(online: online, joined: joined),
+            ],
+          ],
+        ),
+        // The unlock burst, over the whole page and past its own pointer region.
+        if (_showConfetti)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ConfettiOverlay(
+                key: ValueKey(_confettiRun),
+                onComplete: () {
+                  if (mounted) setState(() => _showConfetti = false);
+                },
               ),
             ),
           ),
-          // The unlock burst, over the whole page and past its own pointer region.
-          if (_showConfetti)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: ConfettiOverlay(
-                  key: ValueKey(_confettiRun),
-                  onComplete: () {
-                    if (mounted) setState(() => _showConfetti = false);
-                  },
-                ),
-              ),
-            ),
-        ],
-      ),
+      ],
     );
   }
 
@@ -872,9 +732,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     unawaited(HapticFeedback.selectionClick());
     ref.read(torchAllowedProvider.notifier).state = true;
     try {
-      await ref
-          .read(sharedPreferencesProvider)
-          .setBool(torchAllowedKey, true);
+      await ref.read(sharedPreferencesProvider).setBool(torchAllowedKey, true);
     } catch (_) {}
   }
 
@@ -904,7 +762,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             hasTorch
                 ? l10n.settingsFlashDisabled
                 : l10n.settingsFlashNoHardware,
-            style: CrowdTokens.body.copyWith(color: t.text),
+            style: CrowdTokens.intro.copyWith(color: t.text),
           ),
         ),
       ],
@@ -914,39 +772,27 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         ? TextButton(
             onPressed: _enableTorchFromSetup,
             style: TextButton.styleFrom(
-              foregroundColor: t.statusWarn,
+              foregroundColor: t.text,
               minimumSize: const Size(0, CrowdTokens.minTarget),
-              padding: const EdgeInsets.symmetric(
-                horizontal: CrowdTokens.s12,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s12),
             ),
             child: Text(
               l10n.settingsFlashEnable,
-              style: CrowdTokens.tileMeta.copyWith(
-                color: t.statusWarn,
-                fontWeight: FontWeight.w700,
-              ),
+              // Page ink, not amber: amber text on the light ground fell
+              // under 4.5:1. The icon beside the message carries the warning.
+              style: CrowdTokens.body.copyWith(color: t.text),
             ),
           )
         : null;
 
-    return Container(
-      margin: const EdgeInsets.only(top: CrowdTokens.s12),
-      padding: const EdgeInsets.symmetric(
-        horizontal: CrowdTokens.s12,
-        vertical: CrowdTokens.s8,
-      ),
-      decoration: BoxDecoration(
-        color: t.statusWarn.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(CrowdTokens.r12),
-      ),
+    // On the page, under the effects: the icon carries the warning colour, so
+    // the line needs no tinted box around it.
+    return Padding(
+      padding: const EdgeInsets.only(top: CrowdTokens.s12),
       child: stackAction
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                messageRow,
-                ?enableButton,
-              ],
+              children: [messageRow, ?enableButton],
             )
           : Row(
               children: [
@@ -970,17 +816,15 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     VisualizerSettings settings, {
     required EffectStyle activeStyle,
     required bool torchUnavailable,
-    required double maxPreviewSide,
   }) {
-    final colors = resolveUiColors(settings);
+    final colors = ColorSafety.toSafeGamutList(resolveColors(settings));
     final labelHeight =
         MediaQuery.textScalerOf(context).scale(18) + CrowdTokens.s4;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final byWidth =
+        final side =
             (constraints.maxWidth - 3 * CrowdTokens.gap) /
             EffectStyle.values.length;
-        final side = min(byWidth, maxPreviewSide);
         return SizedBox(
           height: side + labelHeight,
           child: Row(
@@ -1028,11 +872,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   Widget _paletteGrid(
     VisualizerSettings settings, {
     required EffectStyle activeStyle,
-    required double circleSize,
   }) {
     final t = CrowdTokens.of(context);
     final isFlash = activeStyle == EffectStyle.flash;
-    // Row by row, four circular swatches each.
+    // Row by row, four cells each.
     final cells = [..._paletteOrder, ColorPalette.custom];
     final grid = IgnorePointer(
       ignoring: isFlash,
@@ -1041,15 +884,18 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         opacity: isFlash ? 0.25 : 1,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final cellWidth = (constraints.maxWidth - 3 * CrowdTokens.gap) / 4;
-            final diameter = min(cellWidth, circleSize);
+            // A quarter of the row, at the 1.35 aspect the owner picked on
+            // 2026-09-28.
+            final side = (constraints.maxWidth - 3 * CrowdTokens.gap) / 4;
+            final height = side / 1.35;
             Widget row(int from) => SizedBox(
-              height: diameter,
+              height: height,
               child: Row(
                 children: [
                   for (var i = from; i < from + 4; i++) ...[
                     if (i > from) const SizedBox(width: CrowdTokens.gap),
-                    Expanded(
+                    SizedBox(
+                      width: side,
                       child: _paletteTile(settings, cells[i]),
                     ),
                   ],
@@ -1059,7 +905,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             return Column(
               children: [
                 row(0),
-                const SizedBox(height: CrowdTokens.s8),
+                const SizedBox(height: CrowdTokens.gap),
                 row(4),
               ],
             );
@@ -1082,7 +928,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               ),
               decoration: BoxDecoration(
                 color: t.surface,
-                borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                border: Border.all(color: t.text.withValues(alpha: 0.08)),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1095,10 +942,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                       maxLines: 2,
                       textAlign: TextAlign.center,
                       overflow: TextOverflow.ellipsis,
-                      style: CrowdTokens.tileMeta.copyWith(
-                        color: t.text,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: CrowdTokens.tileMeta.copyWith(color: t.text),
                     ),
                   ),
                 ],
@@ -1117,10 +961,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       final c2 = settings.customColor2 ?? const Color(0xFFFFFFFF);
       // Keep exact saved [c1, c2] order so Pulse's background/ring match the
       // swatch and CustomColorPickerSheet swap state.
-      final pair = [
-        CustomPaletteGuardrails.offPrimaryCalibrate(c1),
-        CustomPaletteGuardrails.offPrimaryCalibrate(c2),
-      ];
+      final pair = ColorSafety.toSafeGamutList([c1, c2]);
       return PaletteCard(
         // The custom palette really does render the user's own colours, so
         // gamut-softening them matches the real output exactly.
@@ -1135,7 +976,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             context,
             color1: settings.customColor1,
             color2: settings.customColor2,
-            effectStyle: settings.style,
             onConfirm: (a, b) =>
                 ref.read(appStateProvider.notifier).setCustomColors(a, b),
           );
@@ -1143,8 +983,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       );
     }
     return PaletteCard(
-      // Matte UI twin for dark-venue menus; Stage Mode uses full concert hues.
-      colors: paletteUiColors[palette] ?? const [],
+      // The output table itself: the swatch is the colour the show draws, bit
+      // for bit.
+      colors: ColorSafety.toSafeGamutList(paletteColors[palette] ?? const []),
       isSelected: isSelected,
       onTap: () {
         HapticFeedback.selectionClick();
@@ -1166,10 +1007,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// stepper, the PIN (all 2026-09-28), and the "Visible nearby" switch
   /// (2026-09-30), which is folded into the one Public switch; the brightness
   /// and guest-effects rows (2026-10-02).
-  Widget _sharingBlock({
-    required bool online,
-    required int joined,
-  }) {
+  Widget _sharingBlock({required bool online, required int joined}) {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
     final name = _showName.trim().isEmpty ? _eventCode : _showName.trim();
@@ -1180,8 +1018,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       // Between the list row's 40 and the header's 56: the card is the page's
       // one object, and the avatar is not the thing being read.
       avatarSize: 48,
-      // The same card a guest taps in the join list, on the same fill.
-      filled: true,
+      // On the page, like the rest of it (owner, 2026-12-21): no card.
       chevron: false,
       // The pencil, and the sheet behind it. Not while the Celebration egg is
       // lit: that name is the egg, not a choice.
@@ -1189,9 +1026,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       phonesLabel: _tier == LinkTier.offline
           ? l10n.groupPhonesJoined(joined)
           : l10n.groupPhonesJoinedOf(joined, _shownCap),
-      onPhonesTap: _tier == LinkTier.offline || _goldUnlocked
-          ? null
-          : () => unawaited(_showGuestLimitSheet(joined: joined)),
       // The Celebration egg moved off the signal corner onto the avatar
       // (2026-09-28): the signal now opens the network sheet, and sixteen
       // deliberate taps cannot share a target with a modal.
@@ -1207,10 +1041,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       footer: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Divider(
-            height: CrowdTokens.s16,
-            thickness: 1,
-            color: t.text.withValues(alpha: 0.08),
+          const Padding(
+            padding: EdgeInsets.only(bottom: CrowdTokens.s4),
+            child: SubpageDivider(),
           ),
           _SettingRow(
             label: l10n.groupPublicLabel,
@@ -1231,28 +1064,26 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 ? unawaited(_showNetworkSheet())
                 : unawaited(_setPublic(!_isPublic)),
           ),
-          _SettingRow(
-            label: l10n.settingsInviteGuests,
-            sub: l10n.qrScanTitle,
-            trailing: Icon(
-              Icons.qr_code_rounded,
-              size: 20,
-              color: t.textMuted,
-            ),
-            onTap: () => unawaited(_showInviteSheet()),
-          ),
+          if (_invertRowEnabled) const SubpageDivider(),
           if (_invertRowEnabled)
-            _SettingRow(
-              label: l10n.groupInvertLabel,
-              sub: _invertHalf
-                  ? l10n.groupInvertOnSub
-                  : l10n.groupInvertOffSub,
-              trailing: CrowdToggle(
-                value: _invertHalf,
-                foreground: t.text,
-                knob: t.surface,
+            IgnorePointer(
+              ignoring: !_isPublic,
+              child: AnimatedOpacity(
+                duration: CrowdTokens.fast,
+                opacity: _isPublic ? 1.0 : 0.35,
+                child: _SettingRow(
+                  label: l10n.groupInvertLabel,
+                  sub: _invertHalf
+                      ? l10n.groupInvertOnSub
+                      : l10n.groupInvertOffSub,
+                  trailing: CrowdToggle(
+                    value: _invertHalf,
+                    foreground: t.text,
+                    knob: t.surface,
+                  ),
+                  onTap: () => _setInvertHalf(!_invertHalf),
+                ),
               ),
-              onTap: () => _setInvertHalf(!_invertHalf),
             ),
           if (_roomErrorText(l10n) case final roomErr?)
             Padding(
@@ -1282,8 +1113,18 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// from a closure over the page's element is what the framework's
   /// `_dependents.isEmpty` assertion complains about.
   Future<void> _showEditSheet() async {
-    final result = await showCrowdSheet<({String name, String seed})>(
+    final t = CrowdTokens.of(context);
+    final result = await showModalBottomSheet<({String name, String seed})>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
+      backgroundColor: t.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(CrowdTokens.r16),
+        ),
+      ),
       builder: (ctx) => _EditShowSheet(
         name: _showName,
         seed: _avatarSeed ?? DeviceAvatar.cachedSeed ?? '',
@@ -1344,123 +1185,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           ),
         );
 
-  /// Effective ceiling: the tier's safe cap, optionally lowered by the host.
-  int get _effectiveCap {
-    final cap = _tierCap;
-    if (cap <= 0) return 0;
-    final custom = _customMaxGuests;
-    if (custom == null) return cap;
-    return custom.clamp(1, cap);
-  }
-
   /// The ceiling to show: the running room's own once hosting is up — the
-  /// number the repository enforces — and the effective cap before that.
-  int get _shownCap => _customMaxGuests != null
-      ? _effectiveCap
-      : (ref.read(groupControllerProvider).session?.maxGuests ?? _effectiveCap);
-
-  Future<void> _confirmLeaveActiveShow(int joined) async {
-    final l10n = AppLocalizations.of(context);
-    final keepLive = await CrowdConfirm.show(
-      context,
-      title: l10n.hostLeaveTitle,
-      body: l10n.hostLeaveBody(joined),
-      confirmLabel: l10n.hostLeaveKeepLive,
-      cancelLabel: l10n.hostLeaveEndShow,
-    );
-    if (!mounted) return;
-    if (keepLive) {
-      _keepAliveOnExit = true;
-      Navigator.of(context).pop();
-    } else {
-      _keepAliveOnExit = false;
-      _stoppedOnExit = true;
-      ref.read(pendingGroupSessionProvider.notifier).state = null;
-      unawaited(_groupController.stop());
-      Navigator.of(context).pop();
-    }
-  }
-
-  Future<void> _showGuestLimitSheet({required int joined}) async {
-    final t = CrowdTokens.of(context);
-    final l10n = AppLocalizations.of(context);
-    final maxAllowed = _tierCap;
-    if (maxAllowed <= 1) {
-      await _showNetworkSheet();
-      return;
-    }
-    var draft = _effectiveCap.clamp(1, maxAllowed);
-    final picked = await showCrowdSheet<int>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.all(CrowdTokens.s24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  l10n.guestLimitTitle,
-                  style: CrowdTokens.tileLabel.copyWith(
-                    color: t.text,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: CrowdTokens.s4),
-                Text(
-                  l10n.guestLimitSub(maxAllowed),
-                  style: CrowdTokens.tileMeta.copyWith(color: t.textMuted),
-                ),
-                const SizedBox(height: CrowdTokens.s16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Slider(
-                        value: draft.toDouble(),
-                        min: 1,
-                        max: maxAllowed.toDouble(),
-                        divisions: maxAllowed - 1,
-                        activeColor: t.accentStart,
-                        onChanged: (v) =>
-                            setModalState(() => draft = v.round()),
-                      ),
-                    ),
-                    const SizedBox(width: CrowdTokens.s8),
-                    SizedBox(
-                      width: 36,
-                      child: Text(
-                        '$draft',
-                        textAlign: TextAlign.end,
-                        style: CrowdTokens.tileLabel.copyWith(
-                          color: t.text,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: CrowdTokens.s16),
-                CrowdButton(
-                  label: l10n.actionApply,
-                  variant: CrowdButtonVariant.primary,
-                  onTap: () => Navigator.pop(ctx, draft),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    if (picked == null || !mounted) return;
-    _editConfig(() {
-      _customMaxGuests = picked;
-    });
-    final session = _session();
-    ref.read(pendingGroupSessionProvider.notifier).state = session;
-    await ref.read(groupControllerProvider.notifier).startHosting(session);
-  }
+  /// number the repository enforces — and the tier's before that.
+  int get _shownCap =>
+      ref.read(groupControllerProvider).session?.maxGuests ?? _tierCap;
 
   /// How many parts of the Wi-Fi mark are lit, their colour, and the tier's
   /// name (owner, 2026-10-02): excellent lights the whole mark green; good
@@ -1470,11 +1198,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
     return switch (tier) {
-      LinkTier.checking => (0, t.textMuted, l10n.netTierChecking),
+      LinkTier.checking => (0, t.statusOk, l10n.netTierChecking),
       LinkTier.excellent => (3, t.statusOk, l10n.netTierExcellent),
-      LinkTier.good => (2, t.brandTeal, l10n.netTierGood),
-      LinkTier.poor => (1, t.statusWarn, l10n.netTierPoor),
-      LinkTier.offline => (0, t.textMuted, l10n.netTierOffline),
+      LinkTier.good => (2, t.statusWarn, l10n.netTierGood),
+      LinkTier.poor => (1, t.statusError, l10n.netTierPoor),
+      LinkTier.offline => (0, t.statusOk, l10n.netTierOffline),
     };
   }
 
@@ -1490,12 +1218,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final (body, tips) = switch (_tier) {
       LinkTier.checking => (l10n.netConnectingBest, null),
       LinkTier.excellent => (l10n.netExcellentBody, l10n.netTipsExcellent),
-      LinkTier.good => Platform.isAndroid
-          ? (l10n.netGoodBody, l10n.netTipsLink)
-          : (l10n.netOfflineBody2, l10n.connFixSameBodyIos),
-      LinkTier.poor => Platform.isAndroid
-          ? (l10n.netPoorBody, l10n.netTipsLink)
-          : (l10n.netOfflineBody2, l10n.connFixSameBodyIos),
+      LinkTier.good => (l10n.netGoodBody, l10n.netTipsLink),
+      LinkTier.poor => (l10n.netPoorBody, l10n.netTipsLink),
       LinkTier.offline => (
         l10n.netOfflineBody2,
         // issue-110: an iPhone has no way without a shared network, so the
@@ -1504,7 +1228,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       ),
     };
     final showRadioButton =
-        Platform.isAndroid &&
         _fix == ConnFix.turnOnWifi &&
         AppHealthDiagnostics.instance.connGuidanceEnabled;
     // On Wi-Fi the network's name is the useful detail, when the system gives
@@ -1516,8 +1239,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         l10n.netTierCapacity(_shownCap),
     ].join(' · ');
 
-    await showCrowdSheet<void>(
+    await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
+      backgroundColor: t.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(CrowdTokens.r16),
+        ),
+      ),
       builder: (ctx) => SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -1556,10 +1288,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                           },
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: CrowdTokens.tileLabel.copyWith(
-                            color: t.text,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: CrowdTokens.tileLabel.copyWith(color: t.text),
                         ),
                         if (detail.isNotEmpty)
                           Text(
@@ -1576,17 +1305,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 ],
               ),
               const SizedBox(height: CrowdTokens.s12),
-              Text(body, style: CrowdTokens.body.copyWith(color: t.textMuted)),
+              Text(body, style: CrowdTokens.intro.copyWith(color: t.textMuted)),
               if (tips != null) ...[
-                const SizedBox(height: CrowdTokens.s16),
-                Text(
-                  l10n.netImproveTitle,
-                  style: CrowdTokens.tileMeta.copyWith(
-                    color: t.text,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: CrowdTokens.s8),
+                const SizedBox(height: CrowdTokens.s24),
+                SubpageSection(l10n.netImproveTitle),
                 for (final tip in tips.split('\n'))
                   Padding(
                     padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
@@ -1596,10 +1318,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                         // A plain bullet (owner, 2026-10-02), on the
                         // first line's middle.
                         Padding(
-                          padding: const EdgeInsets.only(top: 8),
+                          padding: const EdgeInsets.only(top: 7),
                           child: Container(
-                            width: 5,
-                            height: 5,
+                            width: 4,
+                            height: 4,
                             decoration: BoxDecoration(
                               color: t.text,
                               shape: BoxShape.circle,
@@ -1610,7 +1332,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                         Expanded(
                           child: Text(
                             tip,
-                            style: CrowdTokens.body.copyWith(color: t.text),
+                            style: CrowdTokens.intro.copyWith(color: t.text),
                           ),
                         ),
                       ],
@@ -1636,72 +1358,40 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   }
 
   /// The height the subpage reserves for its pinned action, and therefore the
-  /// height this bar must declare for itself.
-  static const double _barHeight = 52;
+  /// height this bar must declare for itself (matches Home's 56 dp bar).
+  static const double _barHeight = 56;
 
-  void _dismissIosDndTip() {
-    setState(() => _iosDndTipDismissed = true);
-    unawaited(
-      ref.read(sharedPreferencesProvider).setBool(iosShowDndTipDismissedKey, true),
-    );
-  }
-
-  /// The pinned action, and — while sharing is on — the way into the invite
-  /// sheet beside it. On iOS, shows a subtle one-time dismissible tip above
-  /// the Start button.
+  /// The pinned action: full width (3/3) when solo; when group show is ON,
+  /// smoothly splits into 1/3 QR on the left + 2/3 Start on the right.
   Widget _bottomBar({required int joined, bool startDisabled = false}) {
     final l10n = AppLocalizations.of(context);
-    final t = CrowdTokens.of(context);
-    final settings = ref.read(appStateProvider).settings;
-    final Color? customPrimaryFill =
-        !_goldUnlocked && settings.palette == ColorPalette.custom
-        ? resolveColors(settings).first
-        : null;
     final start = CrowdButton(
       label: l10n.actionStartShow,
       variant: CrowdButtonVariant.primary,
       busy: _isStarting,
-      fillColor: _goldUnlocked ? _gold : customPrimaryFill,
+      fillColor: _goldUnlocked ? _gold : null,
       onFillColor: _goldUnlocked ? CrowdTokens.darkInk : null,
       onTap: startDisabled ? null : _start,
     );
 
-    final actionRow = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: _barHeight),
-      child: start,
-    );
-
-    if (!Platform.isIOS || _iosDndTipDismissed) {
-      return actionRow;
-    }
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  l10n.iosShowDndTip,
-                  style: CrowdTokens.footnote.copyWith(color: t.textMuted),
-                ),
+    return SizedBox(
+      height: _barHeight,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_isPublic) ...[
+            Expanded(
+              flex: 1,
+              child: _InviteButton(
+                label: l10n.groupInvite,
+                onTap: () => unawaited(_showInviteSheet()),
               ),
-              IconButton(
-                onPressed: _dismissIosDndTip,
-                icon: Icon(Icons.close_rounded, size: 16, color: t.textMuted),
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                tooltip: l10n.actionDismiss,
-              ),
-            ],
-          ),
-        ),
-        actionRow,
-      ],
+            ),
+            const SizedBox(width: CrowdTokens.s12),
+          ],
+          Expanded(flex: 2, child: start),
+        ],
+      ),
     );
   }
 
@@ -1740,20 +1430,90 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     });
   }
 
-  /// Share direct deep link (`crowd://join/<code>`) via OS Share Sheet.
-  Future<void> _shareInviteLink(BuildContext ctx) async {
-    final l10n = AppLocalizations.of(ctx);
+  /// Copy the join code, and say so — the tap has no other visible result.
+  void _copyCode() {
     unawaited(HapticFeedback.selectionClick());
-    final link = buildCrowdDeepLink(_eventCode);
-    await SharePlus.instance.share(
-      ShareParams(
-        text: link,
-        subject: l10n.settingsInviteGuests,
+    Clipboard.setData(ClipboardData(text: _eventCode));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(_eventCode),
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
+  /// Share QR code image along with invite text/link so guests can forward it.
+  Future<void> _shareQrCode(BuildContext ctx) async {
+    final l10n = AppLocalizations.of(ctx);
+    unawaited(HapticFeedback.selectionClick());
+
+    try {
+      final creds = ref.read(groupRepositoryProvider).activeHotspotCredentials;
+      final qrData = _buildQrUrl(creds);
+      final qrCode = QrCode.fromData(
+        data: qrData,
+        errorCorrectLevel: QrErrorCorrectLevel.H,
+      );
+      final qrImage = QrImage(qrCode);
+
+      const decoration = PrettyQrDecoration(
+        background: CrowdTokens.qrPaper,
+        shape: PrettyQrSmoothSymbol(
+          color: CrowdTokens.darkInk,
+          roundFactor: 0.6,
+        ),
+        image: PrettyQrDecorationImage(
+          image: AssetImage('assets/icons/crowd_mark_1024.png'),
+          position: PrettyQrDecorationImagePosition.embedded,
+          scale: 0.22,
+          padding: EdgeInsets.all(4),
+          clipper: PrettyQrCircleClipper(),
+        ),
+      );
+
+      final configuration = createLocalImageConfiguration(ctx);
+      final bytes = await qrImage.toImageAsBytes(
+        size: 512,
+        decoration: decoration,
+        configuration: configuration,
+      );
+
+      final shareText =
+          '${l10n.settingsInviteGuests}: $_joinUrl\n'
+          '$_eventCode';
+
+      if (bytes != null) {
+        final tempDir = await getTemporaryDirectory();
+        final file = File('${tempDir.path}/crowd_qr_$_eventCode.png');
+        await file.writeAsBytes(bytes.buffer.asUint8List());
+
+        await SharePlus.instance.share(
+          ShareParams(
+            files: [XFile(file.path)],
+            text: shareText,
+            subject: l10n.settingsInviteGuests,
+          ),
+        );
+      } else {
+        await SharePlus.instance.share(
+          ShareParams(text: shareText, subject: l10n.settingsInviteGuests),
+        );
+      }
+    } catch (_) {
+      // Fallback to text sharing if rendering or filesystem fails
+      final shareText =
+          '${l10n.settingsInviteGuests}: $_joinUrl\n'
+          '$_eventCode';
+      await SharePlus.instance.share(
+        ShareParams(text: shareText, subject: l10n.settingsInviteGuests),
+      );
+    }
+  }
+
   // ── Panels ───────────────────────────────────────────────────────────────
+
+  String get _joinUrl => 'https://crowdapp.live/join/$_eventCode';
 
   String _buildQrUrl(({String ssid, String passphrase})? hotspotCreds) {
     final includeHotspot =
@@ -1765,160 +1525,236 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     );
   }
 
-  /// Dark Matte inverted QR sheet on Surface 0 with 28 px quiet zone, warm
-  /// white rounded modules (#F4F1EA), active-palette finder eyes, and 100 %
-  /// screen brightness restored reliably on close, background, or dispose.
+  /// The QR a guest scans, in the app's own sheet — the same surface every
+  /// confirmation uses. It was a panel on the page for one revision; a code
+  /// meant to be held up to someone else's camera wants the screen, not a
+  /// third of it. Full brightness while the sheet is up, the user's own
+  /// brightness back when it closes.
   Future<void> _showInviteSheet() async {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
     final groupRepo = ref.read(groupRepositoryProvider);
-    final settings = ref.read(appStateProvider).settings;
-    final paletteAccent = resolveColors(settings).first;
-    final warmWhite = CrowdTokens.dark.onHero;
-    final finderColor = _goldUnlocked
-        ? _gold
-        : (paletteAccent.computeLuminance() >= 0.25
-            ? paletteAccent
-            : warmWhite);
 
     setState(() => _qrOpen = true);
     try {
       await ScreenBrightness().setApplicationScreenBrightness(1.0);
     } catch (_) {}
-    if (!mounted) {
-      unawaited(
-        ScreenBrightness().resetApplicationScreenBrightness().catchError((_) {}),
-      );
-      return;
-    }
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
+      backgroundColor: t.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(CrowdTokens.r16),
+        ),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  CrowdTokens.gutter,
+                  CrowdTokens.s16,
+                  CrowdTokens.gutter,
+                  CrowdTokens.s12,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l10n.settingsInviteGuests,
+                        style: CrowdTokens.pageTitle.copyWith(color: t.text),
+                      ),
+                    ),
+                    Semantics(
+                      button: true,
+                      label: MaterialLocalizations.of(
+                        context,
+                      ).closeButtonTooltip,
+                      child: InkResponse(
+                        onTap: () => Navigator.pop(ctx),
+                        radius: CrowdTokens.minTarget / 2,
+                        child: SizedBox(
+                          width: CrowdTokens.minTarget,
+                          height: CrowdTokens.minTarget,
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 24,
+                              color: t.text,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final maxByWidth =
+                      constraints.maxWidth - 2 * CrowdTokens.gutter;
+                  final maxByHeight = MediaQuery.sizeOf(context).height * 0.48;
+                  final side = min(maxByWidth, maxByHeight).clamp(140.0, 320.0);
+                  // Always dark-on-light (#161B1A on #FBF7EC) inside a padded r12
+                  // light card so optical scanners read cleanly in the dark.
+                  const qrSurface = CrowdTokens.qrPaper;
+                  final qrInk = _goldUnlocked ? _gold : CrowdTokens.darkInk;
+                  return Semantics(
+                    button: true,
+                    label: l10n.shareLink,
+                    child: GestureDetector(
+                      onTap: () => unawaited(_shareQrCode(ctx)),
+                      child: Container(
+                        padding: const EdgeInsets.all(CrowdTokens.s16),
+                        decoration: BoxDecoration(
+                          color: qrSurface,
+                          borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                          border: Border.all(color: t.hairline),
+                        ),
+                        child: SizedBox(
+                          width: side,
+                          height: side,
+                          child:
+                              StreamBuilder<
+                                ({String ssid, String passphrase})?
+                              >(
+                                stream: groupRepo.hotspotCredentialsStream,
+                                initialData: groupRepo.activeHotspotCredentials,
+                                builder: (_, snapshot) => PrettyQrView.data(
+                                  data: _buildQrUrl(snapshot.data),
+                                  errorCorrectLevel: QrErrorCorrectLevel.H,
+                                  decoration: PrettyQrDecoration(
+                                    background: qrSurface,
+                                    shape: PrettyQrSmoothSymbol(
+                                      color: qrInk,
+                                      roundFactor: 0.6,
+                                    ),
+                                    image: const PrettyQrDecorationImage(
+                                      image: AssetImage(
+                                        'assets/icons/crowd_mark_1024.png',
+                                      ),
+                                      position: PrettyQrDecorationImagePosition
+                                          .embedded,
+                                      scale: 0.22,
+                                      padding: EdgeInsets.all(4),
+                                      clipper: PrettyQrCircleClipper(),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: CrowdTokens.s8),
+              Semantics(
+                button: true,
+                label: _eventCode,
+                child: InkWell(
+                  onTap: _copyCode,
+                  borderRadius: BorderRadius.circular(CrowdTokens.r8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: CrowdTokens.s16,
+                      vertical: CrowdTokens.s12,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _eventCode,
+                          style: CrowdTokens.monoCode.copyWith(
+                            color: _goldUnlocked ? _gold : t.text,
+                          ),
+                        ),
+                        const SizedBox(width: CrowdTokens.s8),
+                        Icon(Icons.copy_rounded, size: 18, color: t.textMuted),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  CrowdTokens.gutter,
+                  CrowdTokens.s4,
+                  CrowdTokens.gutter,
+                  CrowdTokens.s16,
+                ),
+                child: CrowdButton(
+                  label: l10n.shareLink,
+                  icon: Icons.share_rounded,
+                  variant: CrowdButtonVariant.quiet,
+                  fillColor: t.optionCard,
+                  onFillColor: t.text,
+                  onTap: () => unawaited(_shareQrCode(ctx)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
 
     try {
-      await showCrowdSheet<void>(
-        context: context,
-        backgroundColor: CrowdTokens.dark.bg,
-        builder: (ctx) => SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    CrowdTokens.gutter,
-                    CrowdTokens.s16,
-                    CrowdTokens.gutter,
-                    CrowdTokens.s8,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          l10n.settingsInviteGuests,
-                          style: CrowdTokens.pageTitle.copyWith(color: t.text),
-                        ),
-                      ),
-                      Semantics(
-                        button: true,
-                        label: MaterialLocalizations.of(
-                          context,
-                        ).closeButtonTooltip,
-                        child: InkResponse(
-                          onTap: () => Navigator.pop(ctx),
-                          radius: CrowdTokens.minTarget / 2,
-                          child: SizedBox(
-                            width: CrowdTokens.minTarget,
-                            height: CrowdTokens.minTarget,
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: Icon(
-                                Icons.close_rounded,
-                                size: 24,
-                                color: t.text,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+      await ScreenBrightness().resetApplicationScreenBrightness();
+    } catch (_) {}
+    if (mounted) setState(() => _qrOpen = false);
+  }
+}
+
+/// The way into the invite sheet, beside Start while sharing is on.
+///
+/// The glyph alone: at a fifth of the row there is no room for a word, and a
+/// QR code is the one icon on this page nobody has to be taught. [label] is
+/// what a screen reader and a long-press say instead.
+class _InviteButton extends StatelessWidget {
+  const _InviteButton({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
+    return Semantics(
+      button: true,
+      label: label,
+      child: Tooltip(
+        message: label,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          borderRadius: BorderRadius.circular(CrowdTokens.r12),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Center(
+              child: Container(
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: t.optionCard,
+                  borderRadius: BorderRadius.circular(CrowdTokens.r12),
                 ),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final maxByWidth = constraints.maxWidth - 56;
-                    final maxByHeight =
-                        MediaQuery.sizeOf(context).height * 0.48;
-                    final side = min(maxByWidth, maxByHeight).clamp(160.0, 320.0);
-                    return Padding(
-                      padding: const EdgeInsets.all(28),
-                      child: SizedBox(
-                        width: side,
-                        height: side,
-                        child: StreamBuilder<
-                            ({String ssid, String passphrase})?>(
-                          stream: groupRepo.hotspotCredentialsStream,
-                          initialData: groupRepo.activeHotspotCredentials,
-                          builder: (_, snapshot) => PrettyQrView.data(
-                            data: _buildQrUrl(snapshot.data),
-                            errorCorrectLevel: QrErrorCorrectLevel.H,
-                            decoration: PrettyQrDecoration(
-                              background: CrowdTokens.dark.bg,
-                              // ignore: experimental_member_use
-                              shape: PrettyQrShape.custom(
-                                PrettyQrSmoothSymbol(
-                                  color: warmWhite,
-                                  roundFactor: 0.75,
-                                ),
-                                finderPattern: PrettyQrSmoothSymbol(
-                                  color: finderColor,
-                                  roundFactor: 1.0,
-                                ),
-                              ),
-                              image: const PrettyQrDecorationImage(
-                                image: AssetImage(
-                                  'assets/icons/crowd_mark_1024.png',
-                                ),
-                                position:
-                                    PrettyQrDecorationImagePosition.embedded,
-                                scale: 0.18,
-                                padding: EdgeInsets.all(3),
-                                clipper: PrettyQrCircleClipper(),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: CrowdTokens.s16),
-                  child: TextButton.icon(
-                    onPressed: () => unawaited(_shareInviteLink(ctx)),
-                    style: TextButton.styleFrom(
-                      foregroundColor: t.textMuted,
-                      minimumSize: const Size(0, CrowdTokens.minTarget),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: CrowdTokens.s16,
-                      ),
-                    ),
-                    icon: const Icon(Icons.ios_share_rounded, size: 18),
-                    label: Text(
-                      l10n.shareLink,
-                      style: CrowdTokens.body.copyWith(color: t.text),
-                    ),
-                  ),
-                ),
-              ],
+                child: Icon(Icons.qr_code_rounded, size: 32, color: t.text),
+              ),
             ),
           ),
         ),
-      );
-    } finally {
-      try {
-        await ScreenBrightness().resetApplicationScreenBrightness();
-      } catch (_) {}
-      if (mounted) setState(() => _qrOpen = false);
-    }
+      ),
+    );
   }
 }
 
@@ -2188,7 +2024,7 @@ class _EditShowSheetState extends State<_EditShowSheet> {
           children: [
             Text(
               l10n.settingsEditShow,
-              style: CrowdTokens.tileTitle.copyWith(color: t.text),
+              style: CrowdTokens.pageTitle.copyWith(color: t.text),
             ),
             const SizedBox(height: CrowdTokens.s16),
             Row(
@@ -2319,7 +2155,6 @@ class _SettingRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: CrowdTokens.body.copyWith(
                         color: t.text,
-                        fontWeight: FontWeight.w600,
                         height: 1.15,
                       ),
                     ),

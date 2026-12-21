@@ -56,7 +56,7 @@ class VisualizerIntroOverlay extends StatelessWidget {
                     Text(
                       isHost ? l10n.introHostTitle : l10n.introGuestTitle,
                       textAlign: TextAlign.center,
-                      style: CrowdTokens.tileTitle.copyWith(
+                      style: CrowdTokens.pageTitle.copyWith(
                         color: VisualizerOverlayTheme.text,
                       ),
                     ),
@@ -96,7 +96,7 @@ class VisualizerIntroOverlay extends StatelessWidget {
   }
 }
 
-/// A single overlay line (gesture hint or safety note): a circular icon chip
+/// A single overlay line (gesture hint or safety note): an icon
 /// with a short label.
 class _GestureRow extends StatelessWidget {
   final IconData icon;
@@ -109,20 +109,13 @@ class _GestureRow extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            color: VisualizerOverlayTheme.text.withValues(alpha: 0.1),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, size: 22, color: VisualizerOverlayTheme.text),
-        ),
+        // The icon alone, no chip around it.
+        Icon(icon, size: 22, color: VisualizerOverlayTheme.text),
         const SizedBox(width: CrowdTokens.s16),
         Flexible(
           child: Text(
             text,
-            style: CrowdTokens.body.copyWith(
+            style: CrowdTokens.intro.copyWith(
               color: VisualizerOverlayTheme.text,
             ),
           ),

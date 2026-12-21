@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../common/crowd_button.dart';
-import '../../common/crowd_tokens.dart';
 import '../home/widgets/home_pages.dart';
 
 /// Shown when a scanned QR code is not a valid Crowd event code.
@@ -13,7 +12,6 @@ class InvalidQrScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final t = CrowdTokens.of(context);
 
     return CrowdSubpage(
       title: l10n.invalidQrTitle,
@@ -22,12 +20,8 @@ class InvalidQrScreen extends StatelessWidget {
         variant: CrowdButtonVariant.primary,
         onTap: () => Navigator.pop(context),
       ),
-      children: [
-        Text(
-          l10n.invalidQrBody,
-          style: CrowdTokens.body.copyWith(color: t.textMuted),
-        ),
-      ],
+      intro: l10n.invalidQrBody,
+      children: const [],
     );
   }
 }

@@ -284,7 +284,7 @@
       }
     }
   },
-  "groupPublicLabel": "Public show",
+  "groupPublicLabel": "Group show",
   "groupPublicOnSub": "Phones nearby see it and can join",
   "groupInvertLabel": "Half opposite",
   "groupInvertOffSub": "All phones shine the same",

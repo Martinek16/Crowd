@@ -247,7 +247,7 @@ void main() {
       expect(find.text('Not yet'), findsOneWidget);
       // Three rows, three subjects — and the delay figure appears under
       // Advanced, not on the summary.
-      expect(find.byType(Divider), findsNWidgets(2));
+      expect(find.byType(SubpageDivider), findsNWidgets(2));
       expect(find.textContaining('Measured delay'), findsNothing);
     });
 
@@ -270,16 +270,16 @@ void main() {
       expect(find.byKey(const Key('audio-summary')), findsOneWidget);
       expect(find.text('Advanced'), findsOneWidget);
       expect(find.textContaining('plays a few test tones'), findsNothing);
-      // Both actions live at the bottom bar, measure on the right.
-      expect(find.text('Measure'), findsOneWidget);
-      expect(find.text('Reset audio data'), findsOneWidget);
+      // Technical actions live inside Advanced, keeping the summary calm.
+      expect(find.text('Measure'), findsNothing);
+      expect(find.text('Reset audio data'), findsNothing);
       expect(find.text('Save'), findsNothing);
       expect(find.text('Clear'), findsNothing);
       await tester.tap(find.text('Advanced'));
       await tester.pumpAndSettle();
-      // Measuring is explained in plain words, one tap away. The reset
-      // paragraph was dropped: the tuned-settings list took that height and the
-      // page must stay scroll-free.
+      // Measuring and reset are one tap away inside Advanced.
+      expect(find.text('Measure'), findsOneWidget);
+      expect(find.text('Reset audio data'), findsOneWidget);
       expect(find.textContaining('plays a few test tones'), findsOneWidget);
       expect(
         find.textContaining('clears what this phone learned'),
@@ -304,7 +304,8 @@ void main() {
       expect(find.textContaining('settings tuned'), findsNothing);
       await tester.tap(find.text('Advanced'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('SETTINGS TUNED'), findsOneWidget);
+      // A sentence-case heading, like every section heading.
+      expect(find.textContaining('settings tuned'), findsOneWidget);
       expect(find.text('native_osf_beat_thresh'), findsOneWidget);
     });
 

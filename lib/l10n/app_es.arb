@@ -210,7 +210,7 @@
       }
     }
   },
-  "groupPublicLabel": "Show público",
+  "groupPublicLabel": "Show grupal",
   "groupPublicOnSub": "Los móviles cercanos lo ven y pueden unirse",
   "groupInvertLabel": "Mitad al revés",
   "groupInvertOffSub": "Todos los móviles brillan igual",
