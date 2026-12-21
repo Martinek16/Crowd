@@ -151,7 +151,7 @@ class _EnterCodeSheetState extends ConsumerState<EnterCodeSheet> {
             const SizedBox(height: CrowdTokens.s12),
             Builder(
               builder: (context) {
-                final radius = BorderRadius.circular(CrowdTokens.r8);
+                final radius = BorderRadius.circular(CrowdTokens.r12);
                 final borderColor = _errorText != null
                     ? t.statusError
                     : t.optionCard;

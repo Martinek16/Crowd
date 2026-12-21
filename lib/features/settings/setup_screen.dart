@@ -16,6 +16,7 @@ import '../../common/custom_palette_guardrails.dart';
 import '../../common/crowd_avatar.dart';
 import '../../common/crowd_button.dart';
 import '../../common/crowd_confirm.dart';
+import '../../common/crowd_sheet.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/show_card.dart';
 import '../../common/models.dart';
@@ -245,6 +246,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   bool _iosDndTipDismissed = true;
   int? _customMaxGuests;
   bool _keepAliveOnExit = false;
+  bool _stoppedOnExit = false;
 
   @override
   void initState() {
@@ -394,7 +396,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     if (_qrOpen) {
       unawaited(ScreenBrightness().resetApplicationScreenBrightness());
     }
-    if (!_isStarting && !_keepAliveOnExit) {
+    if (!_isStarting && !_keepAliveOnExit && !_stoppedOnExit) {
       final ctrl = _groupController;
       unawaited(Future.microtask(() async {
         if (ctrl.mounted) await ctrl.stop();
@@ -637,114 +639,232 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         groupState.session != null;
     final joined = online ? (groupState.memberCount - 1).clamp(0, 999) : 0;
 
+    final t = CrowdTokens.of(context);
     final expanded =
         CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
 
     return PopScope(
       canPop: joined == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
+        if (didPop) {
+          if (!_isStarting && !_keepAliveOnExit && !_stoppedOnExit) {
+            _stoppedOnExit = true;
+            ref.read(pendingGroupSessionProvider.notifier).state = null;
+            unawaited(_groupController.stop());
+          }
+          return;
+        }
         unawaited(_confirmLeaveActiveShow(joined));
       },
       child: Stack(
-      children: [
-        CrowdSubpage(
-          title: l10n.settingsSetup,
-          maxWidth:
-              expanded ? CrowdTokens.maxExpandedWidth : CrowdTokens.maxPageWidth,
-          contentGap: CrowdTokens.s4,
-          bottomAction: _bottomBar(
-            joined: joined,
-            startDisabled: isFlashBlocked,
-          ),
-          children: [
-            if (expanded)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 11,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SubpageSection(
-                          l10n.settingsColorPalette,
-                          rule: false,
-                          dense: true,
-                        ),
-                        _paletteGrid(settings, activeStyle: activeStyle),
-                        const SizedBox(height: CrowdTokens.s16),
-                        SubpageSection(
-                          l10n.settingsEffectStyle,
-                          rule: false,
-                          dense: true,
-                        ),
-                        _effectRow(
-                          settings,
-                          activeStyle: activeStyle,
-                          torchUnavailable: torchUnavailable,
-                        ),
-                        if (isFlashBlocked)
-                          _flashGuardNotice(hasTorch: hasTorch),
-                      ],
-                    ),
+        children: [
+          Scaffold(
+            backgroundColor: t.bg,
+            resizeToAvoidBottomInset: false,
+            body: SafeArea(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: expanded
+                        ? CrowdTokens.maxExpandedWidth
+                        : CrowdTokens.maxPageWidth,
                   ),
-                  const SizedBox(width: CrowdTokens.s24),
-                  Expanded(
-                    flex: 9,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SubpageSection(
-                          l10n.settingsGroupMode,
-                          rule: false,
-                          dense: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          CrowdTokens.gutter,
+                          CrowdTokens.s4,
+                          CrowdTokens.gutter,
+                          CrowdTokens.s4,
                         ),
-                        _sharingBlock(online: online, joined: joined),
-                      ],
-                    ),
+                        child: CrowdPageHeader(title: l10n.settingsSetup),
+                      ),
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final availH = constraints.maxHeight;
+                            final allowScroll =
+                                MediaQuery.textScalerOf(context).scale(1.0) >
+                                    1.25 ||
+                                availH < 400;
+                            final compact = availH < 560;
+                            final sectionGap = compact
+                                ? CrowdTokens.s8
+                                : CrowdTokens.s16;
+                            final circleSize = compact
+                                ? (availH * 0.085).clamp(40.0, 48.0)
+                                : (availH * 0.088).clamp(48.0, 58.0);
+                            final effectPreviewH = compact
+                                ? (availH * 0.125).clamp(56.0, 74.0)
+                                : (availH * 0.135).clamp(72.0, 92.0);
+                            final body = expanded
+                                ? Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Expanded(
+                                        flex: 11,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            SubpageSection(
+                                              l10n.settingsColorPalette,
+                                              rule: false,
+                                              dense: true,
+                                            ),
+                                            _paletteGrid(
+                                              settings,
+                                              activeStyle: activeStyle,
+                                              circleSize: circleSize,
+                                            ),
+                                            SizedBox(height: sectionGap),
+                                            SubpageSection(
+                                              l10n.settingsEffectStyle,
+                                              rule: false,
+                                              dense: true,
+                                            ),
+                                            _effectRow(
+                                              settings,
+                                              activeStyle: activeStyle,
+                                              torchUnavailable:
+                                                  torchUnavailable,
+                                              maxPreviewSide: effectPreviewH,
+                                            ),
+                                            if (isFlashBlocked)
+                                              _flashGuardNotice(
+                                                hasTorch: hasTorch,
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: CrowdTokens.s24),
+                                      Expanded(
+                                        flex: 9,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            SubpageSection(
+                                              l10n.settingsGroupMode,
+                                              rule: false,
+                                              dense: true,
+                                            ),
+                                            _sharingBlock(
+                                              online: online,
+                                              joined: joined,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      SubpageSection(
+                                        l10n.settingsColorPalette,
+                                        rule: false,
+                                        dense: true,
+                                      ),
+                                      _paletteGrid(
+                                        settings,
+                                        activeStyle: activeStyle,
+                                        circleSize: circleSize,
+                                      ),
+                                      SizedBox(height: sectionGap),
+                                      SubpageSection(
+                                        l10n.settingsEffectStyle,
+                                        rule: false,
+                                        dense: true,
+                                      ),
+                                      _effectRow(
+                                        settings,
+                                        activeStyle: activeStyle,
+                                        torchUnavailable: torchUnavailable,
+                                        maxPreviewSide: effectPreviewH,
+                                      ),
+                                      if (isFlashBlocked)
+                                        _flashGuardNotice(hasTorch: hasTorch),
+                                      SizedBox(height: sectionGap),
+                                      SubpageSection(
+                                        l10n.settingsGroupMode,
+                                        rule: false,
+                                        dense: true,
+                                      ),
+                                      if (allowScroll)
+                                        _sharingBlock(
+                                          online: online,
+                                          joined: joined,
+                                        )
+                                      else
+                                        Flexible(
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            alignment: Alignment.topCenter,
+                                            child: SizedBox(
+                                              width: constraints.maxWidth -
+                                                  2 * CrowdTokens.gutter,
+                                              child: _sharingBlock(
+                                                online: online,
+                                                joined: joined,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  );
+                            final padded = Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: CrowdTokens.gutter,
+                              ),
+                              child: body,
+                            );
+                            return allowScroll
+                                ? SingleChildScrollView(
+                                    physics: const ClampingScrollPhysics(),
+                                    child: padded,
+                                  )
+                                : padded;
+                          },
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          CrowdTokens.s16,
+                          CrowdTokens.s8,
+                          CrowdTokens.s16,
+                          CrowdTokens.s16,
+                        ),
+                        child: _bottomBar(
+                          joined: joined,
+                          startDisabled: isFlashBlocked,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              )
-            else ...[
-              // Colour first, effect second: the effect previews are drawn in
-              // the palette, so choosing the palette afterwards changes four
-              // illustrations the host has just compared. This way each choice
-              // only ever changes what is below it.
-              SubpageSection(
-                l10n.settingsColorPalette,
-                rule: false,
-                dense: true,
-              ),
-              _paletteGrid(settings, activeStyle: activeStyle),
-              const SizedBox(height: CrowdTokens.s16),
-              SubpageSection(l10n.settingsEffectStyle, rule: false, dense: true),
-              _effectRow(
-                settings,
-                activeStyle: activeStyle,
-                torchUnavailable: torchUnavailable,
-              ),
-              if (isFlashBlocked) _flashGuardNotice(hasTorch: hasTorch),
-              const SizedBox(height: CrowdTokens.s16),
-              SubpageSection(l10n.settingsGroupMode, rule: false, dense: true),
-              _sharingBlock(online: online, joined: joined),
-            ],
-          ],
-        ),
-        // The unlock burst, over the whole page and past its own pointer region.
-        if (_showConfetti)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: ConfettiOverlay(
-                key: ValueKey(_confettiRun),
-                onComplete: () {
-                  if (mounted) setState(() => _showConfetti = false);
-                },
+                ),
               ),
             ),
           ),
-      ],
-    ),
+          // The unlock burst, over the whole page and past its own pointer region.
+          if (_showConfetti)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ConfettiOverlay(
+                  key: ValueKey(_confettiRun),
+                  onComplete: () {
+                    if (mounted) setState(() => _showConfetti = false);
+                  },
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -817,9 +937,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         vertical: CrowdTokens.s8,
       ),
       decoration: BoxDecoration(
-        color: t.statusWarn.withValues(alpha: 0.12),
+        color: t.statusWarn.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        border: Border.all(color: t.statusWarn.withValues(alpha: 0.40)),
       ),
       child: stackAction
           ? Column(
@@ -851,15 +970,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     VisualizerSettings settings, {
     required EffectStyle activeStyle,
     required bool torchUnavailable,
+    required double maxPreviewSide,
   }) {
     final colors = resolveUiColors(settings);
     final labelHeight =
         MediaQuery.textScalerOf(context).scale(18) + CrowdTokens.s4;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final side =
+        final byWidth =
             (constraints.maxWidth - 3 * CrowdTokens.gap) /
             EffectStyle.values.length;
+        final side = min(byWidth, maxPreviewSide);
         return SizedBox(
           height: side + labelHeight,
           child: Row(
@@ -907,10 +1028,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   Widget _paletteGrid(
     VisualizerSettings settings, {
     required EffectStyle activeStyle,
+    required double circleSize,
   }) {
     final t = CrowdTokens.of(context);
     final isFlash = activeStyle == EffectStyle.flash;
-    // Row by row, four cells each.
+    // Row by row, four circular swatches each.
     final cells = [..._paletteOrder, ColorPalette.custom];
     final grid = IgnorePointer(
       ignoring: isFlash,
@@ -919,18 +1041,15 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         opacity: isFlash ? 0.25 : 1,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            // A quarter of the row, at the 1.35 aspect the owner picked on
-            // 2026-09-28.
-            final side = (constraints.maxWidth - 3 * CrowdTokens.gap) / 4;
-            final height = side / 1.35;
+            final cellWidth = (constraints.maxWidth - 3 * CrowdTokens.gap) / 4;
+            final diameter = min(cellWidth, circleSize);
             Widget row(int from) => SizedBox(
-              height: height,
+              height: diameter,
               child: Row(
                 children: [
                   for (var i = from; i < from + 4; i++) ...[
                     if (i > from) const SizedBox(width: CrowdTokens.gap),
-                    SizedBox(
-                      width: side,
+                    Expanded(
                       child: _paletteTile(settings, cells[i]),
                     ),
                   ],
@@ -940,7 +1059,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             return Column(
               children: [
                 row(0),
-                const SizedBox(height: CrowdTokens.gap),
+                const SizedBox(height: CrowdTokens.s8),
                 row(4),
               ],
             );
@@ -963,8 +1082,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               ),
               decoration: BoxDecoration(
                 color: t.surface,
-                borderRadius: BorderRadius.circular(CrowdTokens.r8),
-                border: Border.all(color: t.text.withValues(alpha: 0.08)),
+                borderRadius: BorderRadius.circular(CrowdTokens.r12),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1164,18 +1282,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// from a closure over the page's element is what the framework's
   /// `_dependents.isEmpty` assertion complains about.
   Future<void> _showEditSheet() async {
-    final t = CrowdTokens.of(context);
-    final result = await showModalBottomSheet<({String name, String seed})>(
+    final result = await showCrowdSheet<({String name, String seed})>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (ctx) => _EditShowSheet(
         name: _showName,
         seed: _avatarSeed ?? DeviceAvatar.cachedSeed ?? '',
@@ -1266,6 +1374,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       Navigator.of(context).pop();
     } else {
       _keepAliveOnExit = false;
+      _stoppedOnExit = true;
+      ref.read(pendingGroupSessionProvider.notifier).state = null;
+      unawaited(_groupController.stop());
       Navigator.of(context).pop();
     }
   }
@@ -1279,16 +1390,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       return;
     }
     var draft = _effectiveCap.clamp(1, maxAllowed);
-    final picked = await showModalBottomSheet<int>(
+    final picked = await showCrowdSheet<int>(
       context: context,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => SafeArea(
           top: false,
@@ -1413,17 +1516,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         l10n.netTierCapacity(_shownCap),
     ].join(' · ');
 
-    await showModalBottomSheet<void>(
+    await showCrowdSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (ctx) => SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -1574,30 +1668,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
     final actionRow = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: _barHeight),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final slot = ((constraints.maxWidth - CrowdTokens.gap) / 5).clamp(
-            56.0,
-            96.0,
-          );
-          return IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: slot,
-                  child: _InviteButton(
-                    label: l10n.groupInvite,
-                    onTap: () => unawaited(_showInviteSheet()),
-                  ),
-                ),
-                const SizedBox(width: CrowdTokens.gap),
-                Expanded(child: start),
-              ],
-            ),
-          );
-        },
-      ),
+      child: start,
     );
 
     if (!Platform.isIOS || _iosDndTipDismissed) {
@@ -1703,7 +1774,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final groupRepo = ref.read(groupRepositoryProvider);
     final settings = ref.read(appStateProvider).settings;
     final paletteAccent = resolveColors(settings).first;
-    const warmWhite = Color(0xFFF4F1EA);
+    final warmWhite = CrowdTokens.dark.onHero;
     final finderColor = _goldUnlocked
         ? _gold
         : (paletteAccent.computeLuminance() >= 0.25
@@ -1722,17 +1793,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     }
 
     try {
-      await showModalBottomSheet<void>(
+      await showCrowdSheet<void>(
         context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
         backgroundColor: CrowdTokens.dark.bg,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(
-            top: Radius.circular(CrowdTokens.r16),
-          ),
-        ),
         builder: (ctx) => SafeArea(
           top: false,
           child: SingleChildScrollView(
@@ -1801,7 +1864,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                               background: CrowdTokens.dark.bg,
                               // ignore: experimental_member_use
                               shape: PrettyQrShape.custom(
-                                const PrettyQrSmoothSymbol(
+                                PrettyQrSmoothSymbol(
                                   color: warmWhite,
                                   roundFactor: 0.75,
                                 ),
@@ -1856,50 +1919,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       } catch (_) {}
       if (mounted) setState(() => _qrOpen = false);
     }
-  }
-}
-
-/// The way into the invite sheet, beside Start while sharing is on.
-///
-/// The glyph alone: at a fifth of the row there is no room for a word, and a
-/// QR code is the one icon on this page nobody has to be taught. [label] is
-/// what a screen reader and a long-press say instead.
-class _InviteButton extends StatelessWidget {
-  const _InviteButton({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = CrowdTokens.of(context);
-    return Semantics(
-      button: true,
-      label: label,
-      child: Tooltip(
-        message: label,
-        child: InkWell(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap();
-          },
-          borderRadius: BorderRadius.circular(CrowdTokens.r12),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 52),
-            child: Center(
-              child: Container(
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: t.optionCard,
-                  borderRadius: BorderRadius.circular(CrowdTokens.r12),
-                ),
-                child: Icon(Icons.qr_code_rounded, size: 32, color: t.text),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

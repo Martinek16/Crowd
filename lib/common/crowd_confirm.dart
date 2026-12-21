@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'crowd_button.dart';
+import 'crowd_sheet.dart';
 import 'crowd_tokens.dart';
 
 /// The app's one confirmation surface.
@@ -29,18 +30,8 @@ abstract final class CrowdConfirm {
     /// delete or switch something off — never for a plain "continue".
     bool destructive = false,
   }) async {
-    final t = CrowdTokens.of(context);
-    final answer = await showModalBottomSheet<bool>(
+    final answer = await showCrowdSheet<bool>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (_) => _ConfirmSheet(
         title: title,
         body: body,
