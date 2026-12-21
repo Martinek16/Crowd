@@ -93,6 +93,10 @@ class AudioFeatures {
   final double? btlDownAgeMs;
   final double? btlRunMs;
 
+  // ── 8x Decimation Harmonic Branch (issue-145 Phase 2, 10 Hz) ─────────────
+  final double harmonicFlux;
+  final double chromaEntropy;
+
   const AudioFeatures({
     required this.env,
     required this.onset,
@@ -118,6 +122,8 @@ class AudioFeatures {
     this.btlBeatAgeMs,
     this.btlDownAgeMs,
     this.btlRunMs,
+    this.harmonicFlux = 0.0,
+    this.chromaEntropy = 0.0,
   });
 
   factory AudioFeatures.fromMap(Map<dynamic, dynamic> map) {
@@ -146,6 +152,8 @@ class AudioFeatures {
       btlBeatAgeMs: (map['btlBeatAgeMs'] as num?)?.toDouble(),
       btlDownAgeMs: (map['btlDownAgeMs'] as num?)?.toDouble(),
       btlRunMs: (map['btlRunMs'] as num?)?.toDouble(),
+      harmonicFlux: (map['harmonicFlux'] as num?)?.toDouble() ?? 0.0,
+      chromaEntropy: (map['chromaEntropy'] as num?)?.toDouble() ?? 0.0,
     );
   }
 

@@ -63,6 +63,7 @@ import 'visualizer_effects.dart';
 import 'flash_fade.dart';
 import 'brightness_env.dart';
 import 'brightness_breathing.dart';
+import 'unified_brightness_envelope.dart';
 import '../../core/logger.dart';
 import 'brightness_steps.dart';
 import 'flash_limiter.dart';
@@ -397,6 +398,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   /// Issue 59: Dynamic breathing hold-dimming & swap-lift brightness.
   final BrightnessBreathing _brightnessBreathing = BrightnessBreathing();
+  final UnifiedBrightnessEnvelope _unifiedBrightness =
+      UnifiedBrightnessEnvelope();
+  double _lastUnifiedOsCap = -1.0;
   int _lastBreathingSwapMs = -1;
 
   // Effect-independent grid-offset probe (dark launch `ugoff_enabled`). Emits
@@ -1176,13 +1180,33 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // The hidden-brand overlay needs every vsync: its complementary +A/+B
       // chroma pair only averages to neutral if both phases render at full rate.
       // A throttled (idle) frame would paint +A twice and flash visibly.
-      if (_brandActive) idle = false;
+      if (_brandActive || (_unifiedBrightness.enabled && !_isSilent)) {
+        idle = false;
+      }
       if (idle && nowUs - _lastRepaintUs < _idleRepaintIntervalUs) return;
       if (eff is SwapEffect) _lastPaintedShowingA = eff.isShowingA;
       _paintDeltaMs = _lastRepaintUs > 0
           ? ((nowUs - _lastRepaintUs) / 1000.0).clamp(0.0, _maxPaintDeltaMs)
           : _frameTimeMs;
       _lastRepaintUs = nowUs;
+
+      // issue-145: 60/120 FPS OLED PWM-safe Stevens brightness modulation.
+      // Completely bypasses legacy MusicalConductor.brightnessEnv & 4000 ms
+      // decay; respects user's "Brightness follows the music" toggle and
+      // ThermalGuard L0-L3.
+      final ums = _lastAnalyzed?.unifiedState;
+      if (_unifiedBrightness.enabled && ums != null) {
+        final thermal = ThermalGuardLevel.fromThermalState(
+          _brandRuntime?.thermalState ?? ThermalState.nominal,
+        );
+        _contentGain = _unifiedBrightness.step(
+          state: ums,
+          dtSec: _paintDeltaMs / 1000.0,
+          autoBrightnessEnabled: _autoBrightness,
+          thermal: thermal,
+        );
+        _smoothBrightness = _unifiedBrightness.brightness;
+      }
       if (_brandBurstRemainingMs > 0) {
         _brandBurstRemainingMs =
             (_brandBurstRemainingMs - _paintDeltaMs).clamp(0.0, 1000.0);
@@ -1267,6 +1291,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       unawaited(StageShortcuts.launch(enter: true));
     }
     // Held until the intro is confirmed for host/solo (see _dismissIntro).
+    TorchService.onHalLatencyMeasured = (latencyMs) {
+      _audioController.analyzer.masterClock.updateTorchLatency(latencyMs);
+    };
     if (!_sessionStartHeldForIntro) _startAudio();
     _startHeartbeat();
     _deviceStateChannel.muteForVisualizer(
@@ -1646,6 +1673,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _safetySeam.applyRemoteConfig(cfg);
     _brightnessSteps.applyRemoteConfig(cfg);
     _brightnessBreathing.applyRemoteConfig(cfg);
+    _unifiedBrightness.applyRemoteConfig(cfg);
     final brtEnv = (cfg['brt_env'] as num?)?.toDouble();
     if (brtEnv != null) _brtEnv = brtEnv >= 0.5;
     _audioClock = cfgBool(cfg, 'se_audio_clock') ?? _audioClock;
@@ -2380,6 +2408,23 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     double? conductorBrightnessEnv,
   }) {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+    // issue-145: When UnifiedBrightnessEnvelope is active, completely bypass
+    // legacy MusicalConductor.brightnessEnv and legacy 4000 ms decay. Keep OS
+    // panel brightness locked high (subject only to ThermalGuard L0-L3).
+    if (_unifiedBrightness.enabled && audio.unifiedState != null) {
+      final thermal = ThermalGuardLevel.fromThermalState(
+        _brandRuntime?.thermalState ?? ThermalState.nominal,
+      );
+      final osTarget = (thermal.osBrightnessCap * _deviceBrightnessFactor)
+          .clamp(0.15, 1.0);
+      if ((osTarget - _lastUnifiedOsCap).abs() > 0.01) {
+        _lastUnifiedOsCap = osTarget;
+        try {
+          ScreenBrightness().setApplicationScreenBrightness(osTarget);
+        } catch (_) {}
+      }
+      return;
+    }
     // Arm the drop boost BEFORE the throttle — the edge is a single frame and
     // must not be swallowed by the 10 Hz gate.
     if (audio.isDropEdge) _dropBoostStartMs = nowMs;
@@ -3466,6 +3511,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // Restore brightness (safety net — _exitVisualizer should handle this)
     _restoreBrightness();
     // Stop audio capture to release microphone
+    TorchService.onHalLatencyMeasured = null;
     _audioController.stop();
     // Release effect cache (dispose releases sensor subscriptions etc.)
     for (final effect in _effectCache.values) {
@@ -4230,10 +4276,27 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
     }
 
-    // Toggle physical torch when in Flash mode — unless Settings forbids it.
+    // Toggle physical torch when in Flash mode — unless Settings or ThermalGuard L2+ forbids it.
     if (_currentEffect is FlashEffect) {
       final flash = _currentEffect as FlashEffect;
-      if (flash.punchActive) {
+      final thermal = ThermalGuardLevel.fromThermalState(
+        _brandRuntime?.thermalState ?? ThermalState.nominal,
+      );
+      final rearTorchPermitted =
+          ref.read(torchAllowedProvider) && thermal.allowRearTorch;
+      flash.thermalScreenFallback = !thermal.allowRearTorch;
+      if (!rearTorchPermitted) {
+        TorchService.setTorch(false);
+      } else if (flash.unifiedTorchLevel != null) {
+        final lvl = flash.unifiedTorchLevel!;
+        if (lvl <= 0.0) {
+          TorchService.setTorch(false);
+        } else if (_torchLevelSteps > 1) {
+          TorchService.setLevel(lvl);
+        } else {
+          TorchService.setTorch(true);
+        }
+      } else if (flash.punchActive) {
         // issue-128: precomputed step schedule — call platform torch ONLY on
         // step changes (attack, scheduled decay step, or force-off).
         final pending = flash.takePendingTorchLevel();
@@ -4242,11 +4305,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         }
       } else if (flash.fadeActive) {
         // issue-119: beat flash + slow fade on a dimmable torch.
-        TorchService.setLevel(ref.read(torchAllowedProvider)
-            ? quantiseTorchLevel(flash.torchLevel, _torchLevelSteps)
-            : 0);
+        TorchService.setLevel(
+          quantiseTorchLevel(flash.torchLevel, _torchLevelSteps),
+        );
       } else {
-        TorchService.setTorch(ref.read(torchAllowedProvider) && flash.active);
+        TorchService.setTorch(flash.active);
       }
     }
   }

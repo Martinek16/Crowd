@@ -10,6 +10,8 @@ import '../../common/models.dart';
 import '../../common/color_safety.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../audio/musical_conductor.dart';
+import '../../audio/unified_musical_state.dart';
+import 'flash_limiter.dart';
 import '../../core/beat_probe.dart';
 import '../../core/dsp_params.dart';
 import '../../audio/adaptive_fire_lead.dart';
@@ -516,6 +518,10 @@ class SwapEffect extends VisualizerEffect {
   bool get basicActive => groupBasicShow != null || (!followerMode && basicShow.enabled);
 
   bool _showingA = true;
+  // issue-145: UnifiedMusicalState soft crossfade in introCalm/outro (0=A, 1=B).
+  double _umsCalmMix = 0.0;
+  bool _umsCalmActive = false;
+  int _umsBeatCounter = 0;
 
   /// Single write path for the shown colour — every visible flip goes through
   /// here, whoever decided it: the reactive commits, the shared host grid
@@ -2856,6 +2862,47 @@ class SwapEffect extends VisualizerEffect {
     // Runs before every early return below (group, follower, rms gate) so the
     // state is never stale, and BEFORE the swap gauntlet so this frame's
     // decision already sees it.
+    // ── issue-145: UnifiedMusicalState + SingleMasterClock direct path ────
+    final ums = a.unifiedState;
+    if (ums != null && !followerMode && !basicActive) {
+      _umsCalmActive = ums.section == UnifiedSection.introCalm ||
+          ums.section == UnifiedSection.outro;
+      if (ums.section == UnifiedSection.silence ||
+          ums.section == UnifiedSection.preDropBreath) {
+        // Freeze colour during silence and pre-drop inhale (brightness dips 220 ms).
+        return;
+      }
+      if (ums.isDropEdge) {
+        _umsCalmActive = false;
+        _umsBeatCounter = 0;
+        _commitUnifiedSwap(nowMs, a, path: 'ums_dr');
+        return;
+      }
+      if (_umsCalmActive) {
+        // Soft 1.0-1.2 s crossfade ONLY on verified HCDF chord changes
+        // (HarmonicChangeGate: xi > max(0.28, mu+1.8*sigma) & H_chroma <= 0.88).
+        if (a.isHarmonicChangeEdge &&
+            ums.section == UnifiedSection.introCalm) {
+          _showingA = !_showingA;
+        }
+        return;
+      }
+      // Groove / Buildup / Drop: cut A<->B on SingleMasterClock screenBeatEdge
+      // with automatic half-time stride above 168 BPM (WCAG 2.8 Hz safety).
+      final beatHit = a.smcActive ? a.smcScreenBeatEdge : a.isBeat;
+      if (beatHit) {
+        _umsBeatCounter++;
+        final stride = FlashLimiter.requiresHalfTimeStride(ums.bpm)
+            ? 2
+            : (_barCadence.preferStride2 && ums.bpm >= 55.0 ? 2 : 1);
+        if (stride == 1 || _umsBeatCounter % stride == 0) {
+          _commitUnifiedSwap(nowMs, a, path: 'ums_bl');
+        }
+      }
+      return;
+    }
+    _umsCalmActive = false;
+
     final egBefore = _evidenceGate.state;
     if (_evidenceGate.onFrame(
       nowMs: nowMs.toDouble(),
@@ -3848,7 +3895,15 @@ class SwapEffect extends VisualizerEffect {
     // all (previously the intensity was advanced but discarded, so brightness
     // pulses did nothing on screen).
     final pulse = _vsm.advance(deltaTimeMs);
-    final base = _jumpBase(a, b, deltaTimeMs);
+    var base = _jumpBase(a, b, deltaTimeMs);
+    if (_umsCalmActive) {
+      final targetMix = _showingA ? 0.0 : 1.0;
+      final step = (deltaTimeMs / 1100.0).clamp(0.0, 1.0);
+      _umsCalmMix += (targetMix - _umsCalmMix).clamp(-step, step);
+      base = Color.lerp(a, b, _umsCalmMix.clamp(0.0, 1.0)) ?? base;
+    } else {
+      _umsCalmMix = _showingA ? 0.0 : 1.0;
+    }
     final gain = pulseGainAt(_bpmConfidence);
     if (pulse > 0.01 && gain > 0) {
       final boost = pulse * gain;
@@ -4298,10 +4353,61 @@ class PulseEffectV2 extends VisualizerEffect {
     safetySeam.applyRemoteConfig(cfg);
   }
 
+  // issue-145: UnifiedMusicalState pulse beat counter for >168 BPM half-time.
+  int _umsPulseBeatCount = 0;
+
   /// Consume a unified MS-07 [MusicalFrame]. Obeys adaptive silence and
   /// `NO PULSE` composure (dim ambient breathing ring every 4–6 s, zero
   /// vocal/noise spawns).
   void onMusicalFrame(MusicalFrame frame, VisualizerSettings settings) {
+    final ums = frame.unifiedState;
+    if (ums != null && !_clean && !_v2.enabled && !_sharp) {
+      _centroid += (frame.spectralCentroid - _centroid) * _centroidLerp;
+      _subBass += (frame.subBass - _subBass) * 0.10;
+      final tBeatMs = (ums.beatPeriodSec * 1000.0).clamp(300.0, 1200.0);
+      _lifetimeMs = (tBeatMs * 0.65 * 2.5).round().clamp(360, 2400);
+      switch (ums.section) {
+        case UnifiedSection.silence:
+          return;
+        case UnifiedSection.introCalm:
+        case UnifiedSection.outro:
+          final breathGap = (tBeatMs * 4.0).round().clamp(2500, 5000);
+          if (_waves.isEmpty && frame.nowMs - _lastAmbientRingMs >= breathGap) {
+            _lastAmbientRingMs = frame.nowMs;
+            _waves.add(_PulseWave(
+                frame.nowMs, 0.28, 2400, 0.70, false, 0.30, 0.65, 1.8));
+          }
+          return;
+        case UnifiedSection.preDropBreath:
+          // Tighten/hold during pre-drop breath (no new expanding beats).
+          return;
+        case UnifiedSection.drop:
+          if (ums.isDropEdge || frame.dropEdge) {
+            _spawnWave(frame.nowMs, 1.0,
+                accent: true, force: true, beatStrength: 1.0, leadMs: frame.leadMs);
+            return;
+          }
+          break;
+        case UnifiedSection.buildup:
+        case UnifiedSection.groove:
+          break;
+      }
+      if (frame.beatEdge) {
+        _umsPulseBeatCount++;
+        final stride = FlashLimiter.requiresHalfTimeStride(ums.bpm) ? 2 : 1;
+        if (stride == 1 || _umsPulseBeatCount % stride == 0) {
+          final isBuild = ums.section == UnifiedSection.buildup;
+          _spawnWave(
+            frame.nowMs,
+            (0.45 + 0.55 * ums.energy).clamp(0.3, 1.0),
+            accent: frame.downbeatEdge,
+            beatStrength: isBuild ? (0.4 + 0.5 * ums.tension) : ums.energy,
+            leadMs: frame.leadMs,
+          );
+        }
+      }
+      return;
+    }
     if (_clean) {
       _cleanFrame(frame);
       return;
@@ -4447,6 +4553,17 @@ class PulseEffectV2 extends VisualizerEffect {
       int seamNowMs) {
     _bgPaint.color = safetySeam.admitScreenColor(a, seamNowMs);
     c.drawRect(Offset.zero & s, _bgPaint);
+
+    // issue-145: gate large opaque colour-B ring surges through VisualSafetySeam.
+    if (_cleanRings.isNotEmpty &&
+        !safetySeam.admitOpaqueRing(
+          bgColor: _bgPaint.color,
+          ringColor: b,
+          coverageFrac: 0.45,
+          nowMs: seamNowMs,
+        )) {
+      return;
+    }
     final center = Offset(s.width * 0.5, s.height * 0.5);
     final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0;
     final stepMs = deltaTimeMs.clamp(0.0, 100.0);
@@ -5068,6 +5185,17 @@ class PulseEffectV2 extends VisualizerEffect {
       int seamNowMs) {
     _bgPaint.color = safetySeam.admitScreenColor(a, seamNowMs);
     c.drawRect(Offset.zero & s, _bgPaint);
+
+    // issue-145: gate large opaque colour-B ring surges through VisualSafetySeam.
+    if (_waves.isNotEmpty &&
+        !safetySeam.admitOpaqueRing(
+          bgColor: _bgPaint.color,
+          ringColor: b,
+          coverageFrac: 0.45,
+          nowMs: seamNowMs,
+        )) {
+      return;
+    }
     final center = Offset(s.width * 0.5, s.height * 0.5);
     final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0;
     final unit = s.shortestSide * 0.125 * _thickness;
@@ -5123,6 +5251,17 @@ class PulseEffectV2 extends VisualizerEffect {
 
     _bgPaint.color = safetySeam.admitScreenColor(a, seamNowMs);
     c.drawRect(Offset.zero & s, _bgPaint);
+
+    // issue-145: gate large opaque colour-B ring surges through VisualSafetySeam.
+    if (_v2.rings.isNotEmpty &&
+        !safetySeam.admitOpaqueRing(
+          bgColor: _bgPaint.color,
+          ringColor: _v2SafeB,
+          coverageFrac: 0.45,
+          nowMs: seamNowMs,
+        )) {
+      return;
+    }
 
     final center = Offset(s.width * 0.5, s.height * 0.5);
     final shortSide = s.shortestSide;
@@ -5235,6 +5374,9 @@ class BarsEffect extends VisualizerEffect {
   double _dropPunch = 0.0;   // drop slam (brightness + white tint)
   // ── Tunable parameters (remote config) ─────────────────────────
   double _speed = 1.0;
+  // issue-145: UnifiedMusicalState choreography multiplier & drop direction.
+  double _umsSpeedMult = 1.0;
+  double _umsFlowDir = 1.0;
   // ── User influence (small, additive) ──────────────────────────
   // Swing: -1 (left) … +1 (right) nudges the colour blend toward A/B.
   double _swing = 0.0;
@@ -5314,6 +5456,22 @@ class BarsEffect extends VisualizerEffect {
   /// In silence or `NO PULSE`, glides softly on a 12 s tide with zero vocal
   /// spikes.
   void onMusicalFrame(MusicalFrame frame, VisualizerSettings settings) {
+    final ums = frame.unifiedState;
+    if (ums != null) {
+      _umsSpeedMult = switch (ums.section) {
+        UnifiedSection.silence => 0.15,
+        UnifiedSection.introCalm || UnifiedSection.outro => 0.25,
+        UnifiedSection.groove => 1.0,
+        UnifiedSection.buildup => 1.0 + 1.4 * ums.tension,
+        UnifiedSection.preDropBreath => 0.15,
+        UnifiedSection.drop => 1.8,
+      };
+      if (ums.isDropEdge) {
+        _umsFlowDir = -_umsFlowDir;
+      }
+    } else {
+      _umsSpeedMult = 1.0;
+    }
     if (frame.isSilent) {
       _energy += (0.0 - _energy) * 0.02;
       _fastEnergy += (0.0 - _fastEnergy) * 0.04;
@@ -5487,7 +5645,9 @@ class BarsEffect extends VisualizerEffect {
     // (one full A→B→A every ~12 s) so the screen is never frozen.
     final rate =
         _bpm > 0 ? (_bpm / 60.0) / _cycleBeats : 1.0 / 12.0;
-    _cyclePhase = (_cyclePhase + dt * rate * _speed) % 1.0;
+    final effectiveSpeed = _speed * _umsSpeedMult * _umsFlowDir;
+    _cyclePhase = (_cyclePhase + dt * rate * effectiveSpeed) % 1.0;
+    if (_cyclePhase < 0.0) _cyclePhase += 1.0;
     if (_gridLocked) {
       var diff = _targetPhase - _cyclePhase;
       diff -= diff.roundToDouble(); // wrap to -0.5..0.5
@@ -5725,6 +5885,11 @@ class FlashEffect extends VisualizerEffect {
   // dark during a pre-drop breath so drops always explode from dark -> ON.
   bool _bcDropOn = false;
   bool get basicCadenceDropOn => _bcDropOn;
+  // issue-145: unified continuous torch level (0..1) and thermal L2+ screen fallback.
+  double? unifiedTorchLevel;
+  bool thermalScreenFallback = false;
+  int _umsTorchPunchEndMs = -1;
+  int _umsFlashBeatCounter = 0;
   // The last toggle was a kept edge fired late. The next stride edge then
   // comes a beat early relative to it; deferring that one too would keep
   // Flash a beat behind Basic for good, so it is dropped and the phase
@@ -6091,6 +6256,88 @@ class FlashEffect extends VisualizerEffect {
     final nowMs = frame.nowMs;
     final dt = _lastFrameMs == 0 ? 0 : (nowMs - _lastFrameMs).clamp(0, 250);
     _lastFrameMs = nowMs;
+
+    // ── issue-145: UnifiedMusicalState + SingleMasterClock torch path ─────
+    final ums = frame.unifiedState;
+    if (ums != null && !frame.isHostBeat) {
+      _silentMs = 0;
+      _dropFlash = false;
+      final minGap = VisualSafetySeam.strictOppositeCycleGapMs; // 360 ms (<=2.8 Hz)
+      switch (ums.section) {
+        case UnifiedSection.silence:
+        case UnifiedSection.outro:
+          unifiedTorchLevel = 0.0;
+          _screenOn = false;
+          _umsTorchPunchEndMs = -1;
+          active = false;
+          return;
+        case UnifiedSection.introCalm:
+          // Steady concert "lighter" mode: 35-50% on dimmable devices (iOS
+          // setTorchModeOn(level:) & Android 13+ turnOnTorchWithStrengthLevel).
+          unifiedTorchLevel = _torchDimmable ? 0.42 : 0.0;
+          _screenOn = _torchDimmable;
+          _umsTorchPunchEndMs = -1;
+          active = _screenOn;
+          return;
+        case UnifiedSection.preDropBreath:
+          // Dim to 10-15% on dimmable devices or OFF on binary devices so drop
+          // always explodes from dark/low -> 100% HIGH.
+          unifiedTorchLevel = _torchDimmable ? 0.12 : 0.0;
+          _screenOn = _torchDimmable;
+          _umsTorchPunchEndMs = -1;
+          active = _screenOn;
+          return;
+        case UnifiedSection.drop:
+          if (ums.isDropEdge || frame.dropEdge) {
+            // ALWAYS force LED 100% ON (HIGH polarity) for 180-280 ms punch.
+            final punchMs =
+                (ums.beatPeriodSec * 1000.0 * 0.45).round().clamp(180, 280);
+            unifiedTorchLevel = 1.0;
+            _screenOn = true;
+            _dropFlash = true;
+            _lum = 1.0;
+            _lastToggleMs = nowMs;
+            _umsTorchPunchEndMs = nowMs + punchMs;
+            safetySeam.recordTorchToggle(nowMs);
+            BetaTelemetryService.onColorSwap();
+            emitVisualEvent('fx', frame.leadMs);
+            active = true;
+            return;
+          }
+          break;
+        case UnifiedSection.groove:
+        case UnifiedSection.buildup:
+          break;
+      }
+      // Active drop/beat punch release check.
+      if (_umsTorchPunchEndMs > 0 && nowMs >= _umsTorchPunchEndMs) {
+        unifiedTorchLevel = 0.0;
+        _screenOn = false;
+        _umsTorchPunchEndMs = -1;
+      }
+      // Groove / Buildup / Post-drop steady beats on torchPhase (half-time > 168 BPM).
+      if (frame.torchBeatEdge) {
+        _umsFlashBeatCounter++;
+        final stride = FlashLimiter.requiresHalfTimeStride(ums.bpm) ? 2 : 1;
+        if ((stride == 1 || _umsFlashBeatCounter % stride == 0) &&
+            nowMs - _lastToggleMs >= minGap &&
+            safetySeam.admitTorchToggle(nowMs, minGapMs: minGap)) {
+          final punchMs =
+              (ums.beatPeriodSec * 1000.0 * 0.35).round().clamp(140, 240);
+          unifiedTorchLevel = 1.0;
+          _screenOn = true;
+          _lum = 1.0;
+          _lastToggleMs = nowMs;
+          _umsTorchPunchEndMs = nowMs + punchMs;
+          BetaTelemetryService.onColorSwap();
+          emitVisualEvent('fx', frame.leadMs);
+        }
+      }
+      active = _screenOn;
+      return;
+    }
+    unifiedTorchLevel = null;
+
     // A group client follows the host's torch (applyExternalTorchState); the
     // host-driven frame carries no stride edge, so it keeps the legacy path.
     if (_basicCadence && !frame.isHostBeat) {
@@ -6186,8 +6433,9 @@ class FlashEffect extends VisualizerEffect {
       if (_togglePending &&
           nowMs - _lastToggleMs >= _minToggleGapMs &&
           safetySeam.admitTorchToggle(nowMs, minGapMs: _minToggleGapMs)) {
-        _screenOn = !_screenOn;
-        _dropFlash = _screenOn && frame.dropEdge;
+        // issue-145 CRITICAL drop polarity fix: NEVER turn torch OFF on a drop!
+        _screenOn = frame.dropEdge ? true : !_screenOn;
+        _dropFlash = frame.dropEdge;
         _lastToggleMs = nowMs;
         _togglePending = false;
         BetaTelemetryService.onColorSwap();
@@ -6589,10 +6837,11 @@ class FlashEffect extends VisualizerEffect {
       if (_togglePending &&
           nowMs - _lastToggleMs >= _minToggleGapMs &&
           safetySeam.admitTorchToggle(nowMs, minGapMs: _minToggleGapMs)) {
-        _screenOn = !_screenOn;
+        // issue-145 CRITICAL drop polarity fix: NEVER turn torch OFF on a drop!
+        _screenOn = a.isDropEdge ? true : !_screenOn;
         // A flash that lands on the drop transition gets extra brightness —
         // the biggest musical moment reads as the biggest visual one.
-        _dropFlash = _screenOn && a.isDropEdge;
+        _dropFlash = a.isDropEdge;
         _lastToggleMs = nowMs;
         _togglePending = false;
         // Flash's visual-delivery event (each on/off state change) — feeds the
@@ -6610,9 +6859,10 @@ class FlashEffect extends VisualizerEffect {
       double deltaTimeMs) {
     // Solid black base.
     c.drawRect(Offset.zero & s, _blackPaint);
-    if (_screenBlack) {
+    if (_screenBlack && !thermalScreenFallback) {
       // Torch-only Flash: nothing but black, no afterglow left to fade in
-      // when the flag flips off mid-session.
+      // when the flag flips off mid-session (overridden on ThermalGuard L2+
+      // so rear-LED-disabled devices fall back to full-screen Flash).
       _lum = 0.0;
       return;
     }

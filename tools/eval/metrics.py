@@ -366,3 +366,95 @@ def score(m, scoring):
     total_w = sum(w[k] for k in comp)
     track = sum(w[k] * v for k, v in comp.items()) / total_w if total_w else 0.0
     return {k: round(v, 2) for k, v in comp.items()}, round(track, 2)
+
+
+def compute_q_total(
+    m,
+    *,
+    drop_hits=None,
+    false_drops=0,
+    build_lead_recall=None,
+    build_tension_corr=None,
+    build_breath_retention=None,
+    calm_flips_per_min=None,
+    calm_hcdf_f1=None,
+    calm_outro_acc=None,
+    cohesion_env_corr=None,
+    cohesion_drop_groove_diff=None,
+    cohesion_drop_breath_diff=None,
+    wcag_violations=0,
+):
+    """Commercial Q_total (issue-145):
+    Q_total = G_WCAG * (0.25*M_beat_classic + 0.30*M_drop + 0.15*M_build
+                        + 0.15*M_calm + 0.15*M_cohesion) in [0, 100].
+    """
+    g_wcag = 0.0 if wcag_violations > 0 else 1.0
+
+    # M_beat_classic (0..1)
+    beat_parts = [
+        m[k] for k in ("tempo_strict", "on_beat_share", "legal_stride_share", "beat_f")
+        if m.get(k) is not None
+    ]
+    m_beat = float(np.mean(beat_parts)) if beat_parts else 1.0
+
+    # M_drop (0..1): asymmetric Gaussian kernel (sigma_early=35ms up to -120ms,
+    # sigma_late=25ms up to +80ms) x polarity gate, combined via F1.
+    if drop_hits:
+        scores = []
+        tp = 0
+        for hit in drop_hits:
+            dt_ms = float(hit.get("dt_ms", 999.0))
+            pol_ok = bool(hit.get("polarity_ok", True))
+            if not pol_ok or dt_ms < -120.0 or dt_ms > 80.0:
+                scores.append(0.0)
+            else:
+                sigma = 35.0 if dt_ms < 0.0 else 25.0
+                k = float(np.exp(-0.5 * (dt_ms / sigma) ** 2))
+                scores.append(k)
+                if k >= 0.25:
+                    tp += 1
+        recall = float(np.mean(scores))
+        prec = tp / max(tp + false_drops, 1)
+        m_drop = (2.0 * prec * recall / (prec + recall)) if (prec + recall) > 0 else 0.0
+    else:
+        dyn = m.get("dyn_ratio")
+        m_drop = float(np.clip(dyn / 1.5, 0.0, 1.0)) if dyn is not None else m_beat
+
+    # M_build (0..1)
+    r_lead = 1.0 if build_lead_recall is None else float(np.clip(build_lead_recall, 0.0, 1.0))
+    r_ten = 0.5 if build_tension_corr is None else max(0.0, float(build_tension_corr))
+    r_br = 1.0 if build_breath_retention is None else float(np.clip(build_breath_retention, 0.0, 1.0))
+    m_build = 0.45 * r_lead + 0.25 * r_ten + 0.30 * r_br
+
+    # M_calm (0..1): includes nobeat windows!
+    flips = (
+        float(calm_flips_per_min)
+        if calm_flips_per_min is not None
+        else float(m.get("no_pulse_violations_per_min") or 0.0)
+    )
+    f1_hcdf = 1.0 if calm_hcdf_f1 is None else float(np.clip(calm_hcdf_f1, 0.0, 1.0))
+    a_outro = 1.0 if calm_outro_acc is None else float(np.clip(calm_outro_acc, 0.0, 1.0))
+    m_calm = 0.40 * float(np.exp(-0.5 * max(0.0, flips))) + 0.35 * f1_hcdf + 0.25 * a_outro
+
+    # M_cohesion (0..1)
+    r_env = 0.85 if cohesion_env_corr is None else float(np.clip(abs(cohesion_env_corr), 0.0, 1.0))
+    c_dg = 1.0 if (cohesion_drop_groove_diff is None or cohesion_drop_groove_diff >= 0.15) else max(0.0, cohesion_drop_groove_diff / 0.15)
+    c_db = 1.0 if (cohesion_drop_breath_diff is None or cohesion_drop_breath_diff >= 0.55) else max(0.0, cohesion_drop_breath_diff / 0.55)
+    m_cohesion = 0.60 * r_env + 0.20 * c_dg + 0.20 * c_db
+
+    q_total = 100.0 * g_wcag * (
+        0.25 * m_beat
+        + 0.30 * m_drop
+        + 0.15 * m_build
+        + 0.15 * m_calm
+        + 0.15 * m_cohesion
+    )
+    return {
+        "q_total": round(q_total, 2),
+        "g_wcag": g_wcag,
+        "m_beat_classic": round(100.0 * m_beat, 2),
+        "m_drop": round(100.0 * m_drop, 2),
+        "m_build": round(100.0 * m_build, 2),
+        "m_calm": round(100.0 * m_calm, 2),
+        "m_cohesion": round(100.0 * m_cohesion, 2),
+    }

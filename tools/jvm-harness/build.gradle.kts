@@ -45,6 +45,7 @@ sourceSets {
             // not part of the audio path and would need their own APIs.
             include(
                 "com/crowd/lightshow/AudioReactivePlugin.kt",
+                "com/crowd/lightshow/HarmonicBranch.kt",
                 "com/crowd/lightshow/WavFileSource.kt",
                 "com/crowd/lightshow/OctaveDemotion.kt",
                 "com/crowd/lightshow/AudioTrace.kt",

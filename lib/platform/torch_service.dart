@@ -12,6 +12,24 @@ class TorchService {
   static const _channel = MethodChannel('com.crowd.lightshow/platform');
   static bool _isOn = false;
 
+  /// Optional callback invoked when native Android (`onTorchModeChanged`) or
+  /// iOS (`setTorchModeOn`) reports a fresh HAL torch latency measurement (ms).
+  /// Wired by `VisualizerScreen` into `SingleMasterClock.updateTorchLatency()`.
+  static void Function(double latencyMs)? onHalLatencyMeasured;
+
+  static void _pollHalLatency() {
+    final cb = onHalLatencyMeasured;
+    if (cb == null) return;
+    _channel.invokeMethod<num>('lastTorchLatencyMs').then((ms) {
+      if (ms != null) {
+        final v = ms.toDouble();
+        if (v.isFinite && v >= 0.0 && v <= 500.0) {
+          onHalLatencyMeasured?.call(v);
+        }
+      }
+    }).catchError((Object _) {});
+  }
+
   /// Last non-"ok" status reported by the platform, so a permanent failure is
   /// logged once instead of ~1.4 times a second for the whole show.
   static String? _lastFailure;
@@ -137,6 +155,7 @@ class TorchService {
       final st = status is String ? status : 'ok';
       if (st == 'ok') {
         _lastFailure = null;
+        _pollHalLatency();
         return;
       }
       _sessionErrors++;

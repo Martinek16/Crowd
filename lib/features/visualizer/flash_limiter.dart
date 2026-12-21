@@ -22,14 +22,29 @@ class FlashLimiter {
   FlashLimiter({
     int maxFlashesPerSecond = 3,
     double deltaLThreshold = 0.10,
+    int minOppositeCycleGapMs = 0,
   })  : _maxFlashesPerSecond = maxFlashesPerSecond.clamp(1, 3),
-        _deltaLThreshold = deltaLThreshold.clamp(0.02, 0.10);
+        _deltaLThreshold = deltaLThreshold.clamp(0.02, 0.10),
+        _minOppositeCycleGapMs = minOppositeCycleGapMs.clamp(0, 1000);
 
   /// WCAG 2.3.1 general-flash allowance inside any 1000 ms window.
   int _maxFlashesPerSecond;
 
   /// Minimum relative-luminance step that counts as a general flash.
   double _deltaLThreshold;
+
+  /// Optional strict minimum gap (ms) between opposite flash cycles (360 ms =
+  /// <= 2.78 Hz <= 2.8 Hz commercial WCAG safety margin, issue-145).
+  int _minOppositeCycleGapMs;
+
+  /// Commercial WCAG half-time stride threshold (above 168 BPM -> 2.8 Hz).
+  static const double halfTimeBpmThreshold = 168.0;
+
+  /// Strict opposite-cycle minimum gap in ms (<= 2.8 opposite cycles/s).
+  static const int strictOppositeCycleGapMs = 360;
+
+  static bool requiresHalfTimeStride(double bpm) =>
+      bpm.isFinite && bpm > halfTimeBpmThreshold;
 
   /// Fired once per rejected colour.
   void Function()? onBlocked;
@@ -55,6 +70,7 @@ class FlashLimiter {
 
   int get maxFlashesPerSecond => _maxFlashesPerSecond;
   double get deltaLThreshold => _deltaLThreshold;
+  int get minOppositeCycleGapMs => _minOppositeCycleGapMs;
 
   /// Always armed locally; remote config cannot disable photosensitivity
   /// protection.
@@ -118,7 +134,10 @@ class FlashLimiter {
     }
 
     _prune(nowMs);
-    if (_flashesMs.length >= _maxFlashesPerSecond) {
+    if (_flashesMs.length >= _maxFlashesPerSecond ||
+        (_minOppositeCycleGapMs > 0 &&
+            _flashesMs.isNotEmpty &&
+            (nowMs - _flashesMs.last) < _minOppositeCycleGapMs)) {
       onBlocked?.call();
       return prev;
     }
@@ -161,7 +180,13 @@ class FlashLimiter {
     for (final t in _flashesMs) {
       if (nowMs - t < _windowMs) live++;
     }
-    return live >= _maxFlashesPerSecond;
+    if (live >= _maxFlashesPerSecond) return true;
+    if (_minOppositeCycleGapMs > 0 &&
+        _flashesMs.isNotEmpty &&
+        (nowMs - _flashesMs.last) < _minOppositeCycleGapMs) {
+      return true;
+    }
+    return false;
   }
 
   /// WCAG 2.x relative luminance of [c] in sRGB, 0.0 (black) – 1.0 (white).
@@ -246,6 +271,10 @@ class FlashLimiter {
         onSafetyNotice?.call('Remote fl_delta_l=$dl clamped to 0.10');
       }
       _deltaLThreshold = dl.clamp(0.02, 0.10);
+    }
+    final minCycleGap = (cfg['fl_min_cycle_gap_ms'] as num?)?.toInt();
+    if (minCycleGap != null) {
+      _minOppositeCycleGapMs = minCycleGap.clamp(0, 1000);
     }
   }
 

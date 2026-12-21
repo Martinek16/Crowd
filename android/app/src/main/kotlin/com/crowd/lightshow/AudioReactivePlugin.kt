@@ -190,6 +190,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     // Sub-bass FFT rate limiter — runs every 3rd buffer (~15 Hz) instead of 45 Hz.
     // Sub-bass (20–60 Hz) cannot change faster than ~15 Hz perceptually.
     private var subBassFrameCount = 0
+    // issue-145 Phase 2: 8x decimation harmonic branch (6 kHz, 1024-pt @ 10 Hz).
+    private val harmonicBranch = HarmonicBranch(48000)
 
     // Silence detection — gates onset/OSF during breakdowns.
     // Prevents: (1) osfRunningMax collapse → normalization storm on beat return,
@@ -1014,6 +1016,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         subBassRingFilled = false
         subBassFrameCount = 0
         lastSubBassValue = 0f
+        harmonicBranch.reset(sampleRate)
         isSilent = false
         silentFrameCount = 0
         wasInBreakdown = false
@@ -1085,7 +1088,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
      */
     private fun processFrame(samples: FloatArray, readSize: Int, nowMs: Long, startDspNs: Long) {
         val startFrameNs = System.nanoTime()
-        // --- Fill sub-bass ring buffer ---
+        // --- Fill sub-bass ring buffer & feed 8x decimation harmonic branch ---
+        harmonicBranch.pushFloatSamples(samples, readSize)
         for (i in 0 until readSize) {
             subBassRingBuf[subBassRingPos] = samples[i]
             subBassRingPos++
@@ -1569,6 +1573,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
                 event["btlRunMs"] = snap.runMs
             }
         }
+        event["harmonicFlux"] = harmonicBranch.harmonicFlux
+        event["chromaEntropy"] = harmonicBranch.chromaEntropy
         val sink = fileSink
         if (sink != null) {
             // The SAME map, serialised. Not a second construction of it: a
