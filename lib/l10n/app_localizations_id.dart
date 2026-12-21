@@ -605,6 +605,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get reportSentBody => 'Masukanmu sedang dikirim. Terima kasih!';
 
   @override
+  String get reportSentTitle => 'Terkirim';
+
+  @override
   String get reportDone => 'Selesai';
 
   @override

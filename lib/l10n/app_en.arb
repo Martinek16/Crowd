@@ -256,6 +256,7 @@
   "betaPointOff": "Switch it off whenever you like",
   "reportIntro": "Found a bug or have an idea? Tell us.",
   "reportSentBody": "Your feedback is on its way. Thank you!",
+  "reportSentTitle": "Sent",
   "reportDone": "Done",
   "audioIntro": "Crowd tunes itself to your phone. Check beat sync, or measure delay if lights feel late.",
   "audioStatusNone": "Not yet",

@@ -601,6 +601,9 @@ class AppLocalizationsSl extends AppLocalizations {
   String get reportSentBody => 'Tvoja povratna informacija je na poti. Hvala!';
 
   @override
+  String get reportSentTitle => 'Poslano';
+
+  @override
   String get reportDone => 'Končano';
 
   @override

@@ -600,6 +600,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reportSentBody => 'Your feedback is on its way. Thank you!';
 
   @override
+  String get reportSentTitle => 'Sent';
+
+  @override
   String get reportDone => 'Done';
 
   @override

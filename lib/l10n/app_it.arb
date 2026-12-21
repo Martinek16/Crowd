@@ -196,6 +196,7 @@
   "buildUnidentifiedBanner": "Build not identified — telemetry is OFF",
   "reportIntro": "Un bug o un’idea? Dicci tutto.",
   "reportSentBody": "Il tuo feedback è in viaggio. Grazie!",
+  "reportSentTitle": "Inviato",
   "reportDone": "Fatto",
   "audioIntro": "Crowd si adatta da solo al tuo telefono. Qui vedi quanto bene le luci hanno seguito la musica e puoi correggerle se sembrano in ritardo.",
   "audioStatusNone": "Non ancora",

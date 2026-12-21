@@ -607,6 +607,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get reportSentBody => 'Ton retour est bien envoyé. Merci !';
 
   @override
+  String get reportSentTitle => 'Envoyé';
+
+  @override
   String get reportDone => 'Terminé';
 
   @override

@@ -609,6 +609,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get reportSentBody => 'Dein Feedback ist unterwegs. Danke!';
 
   @override
+  String get reportSentTitle => 'Gesendet';
+
+  @override
   String get reportDone => 'Fertig';
 
   @override

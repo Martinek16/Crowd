@@ -191,7 +191,7 @@ void main() {
       await tester.pump(); // optimistic: _sent = true before the server answers
 
       expect(
-        find.text('Done'),
+        find.text('Sent'),
         findsOneWidget,
         reason: 'The thank-you must not wait for the server',
       );
@@ -204,7 +204,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('confirms the send, then Done closes the page', (tester) async {
+    testWidgets('confirms the send in place of the fields, then closes the page', (tester) async {
       await tester.pumpWidget(
         _makeTestApp(
           FeedbackForm(
@@ -239,13 +239,14 @@ void main() {
         reason: 'A confirmation must replace it',
       );
 
-      await tester.tap(find.text('Done'));
+      expect(find.text('Done'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 1300));
       await tester.pumpAndSettle();
 
       expect(
         find.byType(FeedbackForm),
         findsNothing,
-        reason: 'Done must pop the page',
+        reason: 'The page must close by itself',
       );
     });
 

@@ -55,7 +55,7 @@ class _FeedbackFormState extends State<FeedbackForm> {
   Timer? _closeTimer;
 
   /// How long the "sent" confirmation stays before the page closes itself.
-  static const _confirmationTime = Duration(milliseconds: 1200);
+  static const _confirmationTime = Duration(milliseconds: 1000);
 
   /// Null until a send fails, then the reason to show under the fields.
   String? _errorText;
@@ -143,19 +143,33 @@ class _FeedbackFormState extends State<FeedbackForm> {
     final l10n = AppLocalizations.of(context);
 
     if (_sent) {
+      // Same page, the fields replaced by the confirmation. No button: the
+      // page closes itself once the send has succeeded.
       return CrowdSubpage(
         title: l10n.homeTileFeedback,
-        bottomAction: CrowdButton(
-          label: l10n.reportDone,
-          variant: CrowdButtonVariant.quiet,
-          fillColor: t.optionCard,
-          onFillColor: t.text,
-          // Not until the server answered: a rejection must still find the
-          // form to come back to (issue-135).
-          onTap: _sending ? null : _done,
-        ),
-        intro: l10n.reportSentBody,
-        children: const [],
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: CrowdTokens.s32),
+            child: Center(
+              child: Column(
+                children: [
+                  Icon(Icons.check_circle_outline, size: 56, color: t.text),
+                  const SizedBox(height: CrowdTokens.s16),
+                  Text(
+                    l10n.reportSentTitle,
+                    style: CrowdTokens.pageTitle.copyWith(color: t.text),
+                  ),
+                  const SizedBox(height: CrowdTokens.s8),
+                  Text(
+                    l10n.reportSentBody,
+                    textAlign: TextAlign.center,
+                    style: CrowdTokens.body.copyWith(color: t.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       );
     }
 

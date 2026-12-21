@@ -1228,6 +1228,12 @@ abstract class AppLocalizations {
   /// **'Your feedback is on its way. Thank you!'**
   String get reportSentBody;
 
+  /// No description provided for @reportSentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent'**
+  String get reportSentTitle;
+
   /// No description provided for @reportDone.
   ///
   /// In en, this message translates to:
