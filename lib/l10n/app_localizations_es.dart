@@ -684,43 +684,38 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String netExplainExcellent(int max) {
-    return 'Los móviles de la misma red que este encuentran el show solos. Pueden unirse hasta $max personas. Es el límite por ahora y puede cambiar tras pruebas de campo. Al siguiente móvil se le avisa de que el show está lleno. Algunas redes de invitados lo bloquean.';
-  }
+  String get netExplainExcellent =>
+      'Los móviles de la misma red se encuentran solos.';
 
   @override
-  String get netDoExcellent =>
-      'Pide a todos que se conecten a la misma red que tú: en casa, en el local o con el punto de acceso de un móvil. Si alguien no encuentra el show, su red puede estar bloqueándolo. Prueben con el punto de acceso de un móvil.';
+  String get netDoExcellent => 'Todos en la misma red y los móviles cerca.';
 
   @override
-  String netExplainGood(int max) {
-    return 'No hace falta red: los móviles Android cercanos hablan directamente con este. Pueden unirse hasta $max personas, porque las conexiones directas entre móviles se vuelven menos estables con más móviles. El límite es provisional y puede cambiar tras pruebas de campo. Al siguiente móvil se le avisa de que el show está lleno.';
-  }
+  String get netExplainGood =>
+      'Los móviles Android cercanos se conectan directamente.';
 
   @override
-  String netExplainPoor(int max) {
-    return 'No hace falta red: los móviles Android cercanos hablan directamente con este, pero despacio. Pueden unirse hasta $max personas, porque cada móvil extra ralentiza a los demás. Al siguiente móvil se le avisa de que el show está lleno.';
-  }
+  String get netExplainPoor =>
+      'Los móviles Android cercanos se conectan directamente, pero despacio.';
 
   @override
   String get netDoLink =>
-      'Para más gente, pon todos los móviles en una misma red: en casa, en el local o en el punto de acceso de un móvil. Mantén los móviles cerca del tuyo y permite «Dispositivos cercanos» a Crowd.';
+      'Activa el Wi-Fi, no hace falta estar conectado. Mantén los móviles cerca.';
 
   @override
-  String get netExplainOfflineIos =>
-      'Los demás móviles aún no encuentran este, así que nadie puede unirse. Un iPhone solo encuentra otros móviles mediante una red compartida. El show en este móvil sigue funcionando.';
+  String get netExplainOfflineIos => 'Los demás móviles aún no te encuentran.';
 
   @override
   String get netDoOfflineIos =>
-      'En todos los móviles abre Ajustes y elige la misma red: en casa, en el local o el punto de acceso de un móvil. Un punto de acceso solo aguanta unos pocos móviles.';
+      'Conéctate a la misma red que los demás móviles.';
 
   @override
   String get netExplainOfflineAndroid =>
-      'Los demás móviles aún no encuentran este, así que nadie puede unirse. El show en este móvil sigue funcionando.';
+      'Los demás móviles aún no te encuentran.';
 
   @override
   String get netDoOfflineAndroid =>
-      'Si ves abajo el botón Activar, púlsalo y enciende el interruptor. No hace falta elegir ninguna red. Si no, pon todos los móviles en una misma red: en casa, en el local o en el punto de acceso de un móvil.';
+      'Activa el Wi-Fi, no hace falta estar conectado.';
 
   @override
   String get netImproveTitle => 'Cómo mejorarla';

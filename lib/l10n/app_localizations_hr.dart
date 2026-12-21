@@ -679,43 +679,34 @@ class AppLocalizationsHr extends AppLocalizations {
   }
 
   @override
-  String netExplainExcellent(int max) {
-    return 'Telefoni na istoj mreži kao ovaj sami pronalaze show. Može se pridružiti do $max osoba. To je za sada granica i može se promijeniti nakon testova na terenu. Sljedeći telefon dobiva poruku da je show pun. Neke mreže za goste to blokiraju.';
-  }
+  String get netExplainExcellent =>
+      'Telefoni na istoj mreži pronalaze se sami.';
 
   @override
-  String get netDoExcellent =>
-      'Neka se svi spoje na istu mrežu kao ti: kod kuće, u lokalu ili na pristupnoj točki jednog telefona. Ako netko ne može pronaći show, njegova ga mreža možda blokira. Probajte pristupnu točku jednog telefona.';
+  String get netDoExcellent => 'Svi na istoj mreži, telefoni blizu.';
 
   @override
-  String netExplainGood(int max) {
-    return 'Mreža nije potrebna: obližnji Android telefoni razgovaraju izravno s ovim. Može se pridružiti do $max osoba, jer su izravne veze među telefonima s više telefona manje stabilne. Granica je za sada i može se promijeniti nakon testova na terenu. Sljedeći telefon dobiva poruku da je show pun.';
-  }
+  String get netExplainGood => 'Obližnji Android telefoni povezuju se izravno.';
 
   @override
-  String netExplainPoor(int max) {
-    return 'Mreža nije potrebna: obližnji Android telefoni razgovaraju izravno s ovim, ali sporo. Može se pridružiti do $max osoba, jer svaki dodatni telefon usporava ostale. Sljedeći telefon dobiva poruku da je show pun.';
-  }
+  String get netExplainPoor =>
+      'Obližnji Android telefoni povezuju se izravno, ali sporo.';
 
   @override
   String get netDoLink =>
-      'Za više gostiju neka svi telefoni budu na jednoj mreži: kod kuće, u lokalu ili na pristupnoj točki jednog telefona. Telefoni neka budu blizu tvog. Dopusti Crowdu »Uređaji u blizini«.';
+      'Uključi Wi-Fi, ne moraš biti spojen. Drži telefone blizu.';
 
   @override
-  String get netExplainOfflineIos =>
-      'Drugi telefoni još ne pronalaze ovaj, pa se nitko ne može pridružiti. iPhone pronalazi druge telefone samo preko zajedničke mreže. Show na ovom telefonu ipak radi.';
+  String get netExplainOfflineIos => 'Drugi telefoni te još ne pronalaze.';
 
   @override
-  String get netDoOfflineIos =>
-      'Na svim telefonima otvori Postavke i odaberi istu mrežu: kod kuće, u lokalu ili pristupnu točku jednog telefona. Pristupna točka drži samo nekoliko telefona.';
+  String get netDoOfflineIos => 'Spoji se na istu mrežu kao ostali telefoni.';
 
   @override
-  String get netExplainOfflineAndroid =>
-      'Drugi telefoni još ne pronalaze ovaj, pa se nitko ne može pridružiti. Show na ovom telefonu ipak radi.';
+  String get netExplainOfflineAndroid => 'Drugi telefoni te još ne pronalaze.';
 
   @override
-  String get netDoOfflineAndroid =>
-      'Ako dolje vidiš gumb Uključi, dodirni ga i upali prekidač. Mrežu ne treba birati. Inače neka svi telefoni budu na jednoj mreži: kod kuće, u lokalu ili na pristupnoj točki jednog telefona.';
+  String get netDoOfflineAndroid => 'Uključi Wi-Fi, ne moraš biti spojen.';
 
   @override
   String get netImproveTitle => 'Kako poboljšati';

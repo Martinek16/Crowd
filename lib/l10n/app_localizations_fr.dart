@@ -689,43 +689,39 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String netExplainExcellent(int max) {
-    return 'Les téléphones sur le même réseau que celui-ci trouvent le show tout seuls. Jusqu\'à $max personnes peuvent se joindre. C\'est la limite pour l\'instant, elle peut changer après des tests sur le terrain. Le téléphone suivant est prévenu que le show est complet. Certains réseaux invités bloquent cela.';
-  }
+  String get netExplainExcellent =>
+      'Les téléphones du même réseau se trouvent seuls.';
 
   @override
-  String get netDoExcellent =>
-      'Demande à tout le monde de rejoindre le même réseau que toi : à la maison, sur place ou via le point d\'accès d\'un téléphone. Si quelqu\'un ne trouve pas le show, son réseau le bloque peut-être. Essayez le point d\'accès d\'un téléphone.';
+  String get netDoExcellent => 'Tous sur le même réseau, téléphones proches.';
 
   @override
-  String netExplainGood(int max) {
-    return 'Aucun réseau nécessaire : les téléphones Android proches parlent directement à celui-ci. Jusqu\'à $max personnes peuvent se joindre, car les liaisons directes entre téléphones deviennent moins stables avec plus de téléphones. La limite est provisoire et peut changer après des tests sur le terrain. Le téléphone suivant est prévenu que le show est complet.';
-  }
+  String get netExplainGood =>
+      'Les téléphones Android proches se connectent directement.';
 
   @override
-  String netExplainPoor(int max) {
-    return 'Aucun réseau nécessaire : les téléphones Android proches parlent directement à celui-ci, mais lentement. Jusqu\'à $max personnes peuvent se joindre, car chaque téléphone en plus ralentit les autres. Le téléphone suivant est prévenu que le show est complet.';
-  }
+  String get netExplainPoor =>
+      'Les téléphones Android proches se connectent directement, mais lentement.';
 
   @override
   String get netDoLink =>
-      'Pour plus de monde, mettez tous les téléphones sur un même réseau : à la maison, sur place ou sur le point d\'accès d\'un téléphone. Gardez les téléphones près du tien et autorise « Appareils à proximité » pour Crowd.';
+      'Active le Wi-Fi, pas besoin d\'être connecté. Garde les téléphones proches.';
 
   @override
   String get netExplainOfflineIos =>
-      'Les autres téléphones ne trouvent pas encore celui-ci, donc personne ne peut se joindre. Un iPhone ne trouve les autres téléphones que par un réseau commun. Le show sur ce téléphone fonctionne quand même.';
+      'Les autres téléphones ne te trouvent pas encore.';
 
   @override
   String get netDoOfflineIos =>
-      'Sur tous les téléphones, ouvre Réglages et choisis le même réseau : à la maison, sur place ou le point d\'accès d\'un téléphone. Un point d\'accès ne supporte que quelques téléphones.';
+      'Rejoins le même réseau que les autres téléphones.';
 
   @override
   String get netExplainOfflineAndroid =>
-      'Les autres téléphones ne trouvent pas encore celui-ci, donc personne ne peut se joindre. Le show sur ce téléphone fonctionne quand même.';
+      'Les autres téléphones ne te trouvent pas encore.';
 
   @override
   String get netDoOfflineAndroid =>
-      'Si tu vois le bouton Activer en dessous, appuie dessus et allume l\'interrupteur. Pas besoin de choisir un réseau. Sinon, mettez tous les téléphones sur un même réseau : à la maison, sur place ou sur le point d\'accès d\'un téléphone.';
+      'Active le Wi-Fi, pas besoin d\'être connecté.';
 
   @override
   String get netImproveTitle => 'Pour l’améliorer';

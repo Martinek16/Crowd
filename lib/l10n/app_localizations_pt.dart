@@ -683,43 +683,39 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String netExplainExcellent(int max) {
-    return 'Os telemóveis na mesma rede que este encontram o show sozinhos. Podem juntar-se até $max pessoas. É o limite por agora e pode mudar após testes no terreno. Ao telemóvel seguinte é dito que o show está cheio. Algumas redes de convidados bloqueiam isto.';
-  }
+  String get netExplainExcellent =>
+      'Os telemóveis na mesma rede encontram-se sozinhos.';
 
   @override
-  String get netDoExcellent =>
-      'Pede a todos que entrem na mesma rede que tu: em casa, no local ou no ponto de acesso de um telemóvel. Se alguém não encontra o show, a rede pode estar a bloqueá-lo. Experimentem o ponto de acesso de um telemóvel.';
+  String get netDoExcellent => 'Todos na mesma rede, telemóveis perto.';
 
   @override
-  String netExplainGood(int max) {
-    return 'Não é preciso rede: os telemóveis Android próximos falam diretamente com este. Podem juntar-se até $max pessoas, porque as ligações diretas entre telemóveis ficam menos estáveis com mais telemóveis. O limite é provisório e pode mudar após testes no terreno. Ao telemóvel seguinte é dito que o show está cheio.';
-  }
+  String get netExplainGood =>
+      'Os telemóveis Android próximos ligam-se diretamente.';
 
   @override
-  String netExplainPoor(int max) {
-    return 'Não é preciso rede: os telemóveis Android próximos falam diretamente com este, mas devagar. Podem juntar-se até $max pessoas, porque cada telemóvel extra abranda os outros. Ao telemóvel seguinte é dito que o show está cheio.';
-  }
+  String get netExplainPoor =>
+      'Os telemóveis Android próximos ligam-se diretamente, mas devagar.';
 
   @override
   String get netDoLink =>
-      'Para mais convidados, põe todos os telemóveis na mesma rede: em casa, no local ou no ponto de acesso de um telemóvel. Mantém os telemóveis perto do teu e permite ao Crowd «Dispositivos próximos».';
+      'Liga o Wi-Fi, não precisas de estar ligado a uma rede. Mantém os telemóveis perto.';
 
   @override
   String get netExplainOfflineIos =>
-      'Os outros telemóveis ainda não encontram este, por isso ninguém se pode juntar. Um iPhone só encontra outros telemóveis através de uma rede partilhada. O show neste telemóvel continua a funcionar.';
+      'Os outros telemóveis ainda não te encontram.';
 
   @override
   String get netDoOfflineIos =>
-      'Em todos os telemóveis abre as Definições e escolhe a mesma rede: em casa, no local ou o ponto de acesso de um telemóvel. Um ponto de acesso aguenta só alguns telemóveis.';
+      'Liga-te à mesma rede que os outros telemóveis.';
 
   @override
   String get netExplainOfflineAndroid =>
-      'Os outros telemóveis ainda não encontram este, por isso ninguém se pode juntar. O show neste telemóvel continua a funcionar.';
+      'Os outros telemóveis ainda não te encontram.';
 
   @override
   String get netDoOfflineAndroid =>
-      'Se vires em baixo o botão Ativar, toca nele e liga o interruptor. Não é preciso escolher uma rede. Caso contrário, põe todos os telemóveis na mesma rede: em casa, no local ou no ponto de acesso de um telemóvel.';
+      'Liga o Wi-Fi, não precisas de estar ligado a uma rede.';
 
   @override
   String get netImproveTitle => 'Como melhorar';

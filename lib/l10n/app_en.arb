@@ -314,36 +314,15 @@
       }
     }
   },
-  "netExplainExcellent": "Phones on the same network as this one find the show by themselves. Up to {max} people can join. That is the limit for now; it may change after field tests. The next phone is told the show is full. Some guest networks block this.",
-  "@netExplainExcellent": {
-    "placeholders": {
-      "max": {
-        "type": "int"
-      }
-    }
-  },
-  "netDoExcellent": "Ask everyone to join the same network as you: at home, at the venue or one phone's hotspot. If someone can't find the show, their network may be blocking it. Try one phone's hotspot instead.",
-  "netExplainGood": "No network needed: Android phones nearby talk to this one directly. Up to {max} people can join, because direct links between phones get less steady with more phones. The limit is for now and may change after field tests. The next phone is told the show is full.",
-  "@netExplainGood": {
-    "placeholders": {
-      "max": {
-        "type": "int"
-      }
-    }
-  },
-  "netExplainPoor": "No network needed: Android phones nearby talk to this one directly, but slowly. Up to {max} people can join, because every extra phone slows the others down. The next phone is told the show is full.",
-  "@netExplainPoor": {
-    "placeholders": {
-      "max": {
-        "type": "int"
-      }
-    }
-  },
-  "netDoLink": "For more people, put all phones on one network: at home, at the venue or one phone's hotspot. Keep the phones close to yours and allow “Nearby devices” for Crowd.",
-  "netExplainOfflineIos": "Other phones can't find this one yet, so nobody can join. An iPhone finds other phones only through a shared network. The show on this phone still works.",
-  "netDoOfflineIos": "On all phones open Settings and choose the same network: at home, at the venue or one phone's hotspot. A hotspot carries only a few phones.",
-  "netExplainOfflineAndroid": "Other phones can't find this one yet, so nobody can join. The show on this phone still works.",
-  "netDoOfflineAndroid": "If you see a Turn on button below, tap it and switch the radio on; no network has to be chosen. Otherwise put all phones on one network: at home, at the venue or one phone's hotspot.",
+  "netExplainExcellent": "Phones on the same network find each other.",
+  "netDoExcellent": "Put everyone on the same network and keep the phones close.",
+  "netExplainGood": "Nearby Android phones connect directly.",
+  "netExplainPoor": "Nearby Android phones connect directly, but slowly.",
+  "netDoLink": "Turn on Wi-Fi. You don't need to be connected. Keep the phones close together.",
+  "netExplainOfflineIos": "Other phones can't find you yet.",
+  "netDoOfflineIos": "Join the same network as the other phones.",
+  "netExplainOfflineAndroid": "Other phones can't find you yet.",
+  "netDoOfflineAndroid": "Turn on Wi-Fi. You don't need to be connected.",
   "netImproveTitle": "Make it better",
   "netHeadChecking": "Checking connection…",
   "netHeadExcellent": "Excellent connection",
