@@ -958,4 +958,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String homeNearbyManyCount(int count) {
     return '$count šovi v bližini';
   }
+
+  @override
+  String get shareLink => 'Deli povezavo';
 }

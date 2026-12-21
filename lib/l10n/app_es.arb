@@ -307,5 +307,6 @@
   "homeNearbyNoneCalm": "No shows yet",
   "homeNearbyRejoin": "Back to {name}",
   "homeNearbyRejoinMeta": "Tap to rejoin",
-  "homeNearbyManyCount": "{count} shows nearby"
+  "homeNearbyManyCount": "{count} shows nearby",
+  "shareLink": "Share link"
 }

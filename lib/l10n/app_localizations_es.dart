@@ -961,4 +961,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String homeNearbyManyCount(int count) {
     return '$count shows nearby';
   }
+
+  @override
+  String get shareLink => 'Share link';
 }

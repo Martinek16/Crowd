@@ -307,5 +307,6 @@
   "homeNearbyNoneCalm": "Še brez šovov",
   "homeNearbyRejoin": "Nazaj v {name}",
   "homeNearbyRejoinMeta": "Tapni za vrnitev",
-  "homeNearbyManyCount": "{count} šovi v bližini"
+  "homeNearbyManyCount": "{count} šovi v bližini",
+  "shareLink": "Deli povezavo"
 }

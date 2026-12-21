@@ -1833,6 +1833,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count} shows nearby'**
   String homeNearbyManyCount(int count);
+
+  /// No description provided for @shareLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Share link'**
+  String get shareLink;
 }
 
 class _AppLocalizationsDelegate
