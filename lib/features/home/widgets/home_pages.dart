@@ -4,7 +4,6 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show LicenseRegistry, kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../../audio/latency_calibration.dart';
@@ -15,9 +14,7 @@ import '../../../common/crowd_pressable.dart';
 import '../../../common/crowd_tokens.dart';
 import '../../../core/analytics.dart';
 import '../../../core/app_info.dart';
-import '../../../core/device/device_checker.dart';
 import '../../../core/device_param_store.dart';
-import '../../../core/dsp_params.dart';
 import '../../../core/logger.dart';
 import '../../../core/permissions_service.dart';
 import '../../startup/startup_screen.dart' show CrowdMarkPainter;
@@ -972,7 +969,10 @@ class _AudioFacts extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
     final large = MediaQuery.textScalerOf(context).scale(1) >= 1.35;
-    final labelStyle = CrowdTokens.body.copyWith(color: t.text, height: 20 / 15);
+    final labelStyle = CrowdTokens.body.copyWith(
+      color: t.text,
+      height: 20 / 15,
+    );
     final valueStyle = CrowdTokens.tileMeta.copyWith(
       color: t.textMuted,
       fontWeight: FontWeight.w400,
@@ -1056,11 +1056,6 @@ class _AudioPageState extends State<AudioPage> {
   /// whether the tuning is actually working, which is what the page is for.
   double _lockScore = -1;
 
-  /// Which audio settings the learning has moved on this phone, key -> value.
-  /// The map, not a count: "Advanced" names what changed, the count is its
-  /// length.
-  Map<String, double> _learnedTweaks = const {};
-
   /// The stored measurement (correction, agreement, when), null when there is
   /// none. One object, so "never measured" is one state and not three.
   LatencyCalSummary? _calSaved;
@@ -1080,11 +1075,6 @@ class _AudioPageState extends State<AudioPage> {
   /// into the generic "measurement failed" sentence.
   String? _sweepReport;
 
-  /// Device & audio profile loaded from local cache for the Advanced section.
-  String _deviceModel = '';
-  double _refreshHz = 60.0;
-  String _deviceGrade = '';
-
   @override
   void initState() {
     super.initState();
@@ -1094,22 +1084,12 @@ class _AudioPageState extends State<AudioPage> {
   Future<void> _load() async {
     final stats = await DeviceParamStore.loadStats();
     final saved = await LatencyCalibrationStore.loadSummary();
-    final profile = await DeviceChecker.loadCachedProfile();
-    final prefs = await SharedPreferences.getInstance();
-    final rawModel = (prefs.getString('device_model') ?? '').trim();
     if (!mounted) return;
     setState(() {
       _calSaved = saved;
-      final learned = DspParams.learnedOverrides();
-      _learnedTweaks = learned;
       _learnedSessions = (stats['session_count'] as int?) ?? 0;
       final score = stats['learn_score'];
       _lockScore = score is num && score.isFinite ? score.toDouble() : -1;
-      _deviceModel = rawModel.isNotEmpty && rawModel != 'unknown'
-          ? rawModel
-          : '';
-      _refreshHz = profile.maxRefreshRate;
-      _deviceGrade = profile.grade.name;
     });
   }
 
@@ -1119,11 +1099,10 @@ class _AudioPageState extends State<AudioPage> {
     final l10n = AppLocalizations.of(context);
     final ok = await CrowdConfirm.show(
       context,
-      title: l10n.privacyResetTitle,
+      title: l10n.audioResetTitle,
       body: l10n.audioResetBody,
-      confirmLabel: l10n.audioLearningResetConfirm,
+      confirmLabel: l10n.audioResetConfirm,
       cancelLabel: l10n.audioLearningCancel,
-      destructive: true,
     );
     if (ok) await _doReset();
   }
@@ -1135,7 +1114,6 @@ class _AudioPageState extends State<AudioPage> {
     if (!mounted) return;
     setState(() {
       _resetting = false;
-      _learnedTweaks = const {};
       _learnedSessions = 0;
       _lockScore = -1;
     });
@@ -1435,11 +1413,9 @@ class _AudioPageState extends State<AudioPage> {
     final t = CrowdTokens.of(context);
     final s = _calStats;
     final saved = _calSaved;
-    final kept = s?.kept ?? saved?.kept ?? 0;
-    final played = s?.played ?? saved?.played ?? 0;
-    final noise = s?.noiseDbfs ?? saved?.noiseDbfs ?? 0;
-    final hal = s?.halLatencyMs ?? saved?.halMs ?? -1;
-    final median = s?.medianMs ?? saved?.medianMs ?? -1;
+    // Only what matters to a user: the correction and how well the last show
+    // followed the beat. Tones, room level and the phone's own claims are
+    // diagnostics, not something to read on a small screen.
     final rows = <(String, String)>[
       if (saved != null)
         (
@@ -1450,20 +1426,10 @@ class _AudioPageState extends State<AudioPage> {
                     '${l10n.audioFactAccuracyMs(saved.spreadMs.round())}',
         ),
       if (_lockScore >= 0) (l10n.audioDetailScore, '${_lockScore.round()}/100'),
-      if (played > 0) (l10n.audioDetailTones, '$kept / $played'),
-      if (noise != 0)
-        (
-          l10n.audioDetailRoom,
-          '${noise.toStringAsFixed(0)} dB · '
-              '${noise > -24 ? l10n.audioDetailLoud : l10n.audioDetailQuiet}',
-        ),
-      if (hal >= 0) (l10n.audioDetailReported, l10n.audioTimingMs(hal.round())),
-      if (median >= 0)
-        (l10n.audioDetailMeasured, l10n.audioTimingMs(median.round())),
     ];
     if (rows.isEmpty) return const [];
     return [
-      _pairBlock(l10n.audioFactsDetail, rows),
+      _pairBlock(null, rows),
       if (widget.showDevTools && s != null)
         Padding(
           padding: const EdgeInsets.only(bottom: CrowdTokens.s16),
@@ -1477,7 +1443,7 @@ class _AudioPageState extends State<AudioPage> {
 
   /// A heading and label / value pairs, no rules: the label says what the
   /// value is, the value sits on the right in the page ink.
-  Widget _pairBlock(String heading, List<(String, String)> rows) {
+  Widget _pairBlock(String? heading, List<(String, String)> rows) {
     final t = CrowdTokens.of(context);
     final label = CrowdTokens.tileMeta.copyWith(
       color: t.textMuted,
@@ -1488,18 +1454,20 @@ class _AudioPageState extends State<AudioPage> {
       fontWeight: FontWeight.w600,
     );
     return Padding(
-      padding: const EdgeInsets.only(bottom: CrowdTokens.s24),
+      padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            heading,
-            style: CrowdTokens.footnote.copyWith(
-              color: t.textMuted,
-              fontWeight: FontWeight.w600,
+          if (heading != null) ...[
+            Text(
+              heading,
+              style: CrowdTokens.footnote.copyWith(
+                color: t.textMuted,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-          ),
-          const SizedBox(height: CrowdTokens.s8),
+            const SizedBox(height: CrowdTokens.s8),
+          ],
           for (final (k, v) in rows)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 5),
@@ -1524,58 +1492,7 @@ class _AudioPageState extends State<AudioPage> {
   /// one-off diagnostic and whatever it last reported. No actions of its own —
   /// both buttons live at the bottom of the page, where a button is looked for.
   List<Widget> _advancedBody(AppLocalizations l10n) {
-    return [
-      ..._detailBody(l10n),
-      ..._deviceBody(l10n),
-      ..._tweakBody(l10n),
-      ..._sweepBody(l10n),
-    ];
-  }
-
-  /// The phone and its audio profile as labelled pairs.
-  List<Widget> _deviceBody(AppLocalizations l10n) {
-    final osName = Platform.isIOS
-        ? 'iOS'
-        : Platform.isAndroid
-        ? 'Android'
-        : Platform.operatingSystem;
-    return [
-      _pairBlock(l10n.audioAdvPhone, [
-        (
-          l10n.audioAdvModel,
-          [if (_deviceModel.isNotEmpty) _deviceModel, osName].join(' · '),
-        ),
-        (l10n.audioAdvMic, '48 kHz'),
-        (l10n.audioAdvScreen, '${_refreshHz.round()} Hz'),
-        if (_deviceGrade.isNotEmpty) (l10n.audioAdvClass, _deviceGrade),
-      ]),
-    ];
-  }
-
-  /// Which settings the learning moved, with the value it settled on. The count
-  /// used to ride along on the summary row, where it said a number and nothing
-  /// about what changed; here it is the heading over the list itself. Param
-  /// keys stay unlocalised — they are the names in the config, not prose.
-  List<Widget> _tweakBody(AppLocalizations l10n) {
-    if (_learnedTweaks.isEmpty) return const [];
-    final keys = _learnedTweaks.keys.toList()..sort();
-    return [
-      _pairBlock(l10n.audioFactTweaksN(_learnedTweaks.length), [
-        for (final k in keys) (k, _fmtTweak(k, _learnedTweaks[k]!)),
-      ]),
-    ];
-  }
-
-  /// Short enough to fit the row: no trailing zeros, at most three decimals.
-  static String _fmt(double v) =>
-      v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(3);
-
-  /// Shows the learned value next to its default (`48 ← 30`) so it is clear
-  /// what Crowd adjusted for this phone.
-  static String _fmtTweak(String key, double val) {
-    final p = DspParams.byKey(key);
-    if (p == null) return _fmt(val);
-    return '${_fmt(val)} (${_fmt(p.defaultValue)})';
+    return [..._detailBody(l10n), ..._sweepBody(l10n)];
   }
 
   /// The §17.1 sweep. Debug builds only, hence the unlocalised label, and it

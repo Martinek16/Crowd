@@ -1243,8 +1243,20 @@ abstract class AppLocalizations {
   /// No description provided for @audioPageTitle.
   ///
   /// In en, this message translates to:
-  /// **'How this phone hears'**
+  /// **'Phone audio'**
   String get audioPageTitle;
+
+  /// No description provided for @audioResetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset audio data?'**
+  String get audioResetTitle;
+
+  /// No description provided for @audioResetConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get audioResetConfirm;
 
   /// No description provided for @audioShowsTitle.
   ///

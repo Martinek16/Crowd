@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crowd/app/di.dart';
-import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/home/widgets/home_pages.dart';
 import 'package:crowd/features/home/widgets/home_tiles.dart';
 import 'package:crowd/l10n/app_localizations.dart';
@@ -296,27 +295,38 @@ void main() {
       );
     });
 
-    testWidgets('names the tuned settings under Advanced, not on the summary', (
-      tester,
-    ) async {
-      final p = DspParams.byKey('native_osf_beat_thresh')!;
-      addTearDown(p.resetOverride);
-      p.setOverride(
-        p.defaultValue + (p.max - p.defaultValue) / 2,
-        learned: true,
-      );
-
-      await tester.pumpWidget(_audioPageHarness());
-      await tester.pumpAndSettle();
-      // The summary row carries the shows only; the count of tuned settings
-      // moved into "Advanced" together with the list of what changed.
-      expect(find.textContaining('settings tuned'), findsNothing);
-      await tester.tap(find.text('Advanced'));
-      await tester.pumpAndSettle();
-      // A sentence-case heading, like every section heading.
-      expect(find.textContaining('settings tuned'), findsOneWidget);
-      expect(find.text('native_osf_beat_thresh'), findsOneWidget);
-    });
+    // One scroll for the whole app: with realistic data, Advanced open, the
+    // page still fits a small iPhone without scrolling.
+    for (final size in [const Size(375, 667), const Size(390, 844)]) {
+      testWidgets('fits ${size.width.toInt()}x${size.height.toInt()} '
+          'with Advanced open and real values', (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'dsp_device_stats_v1': '{"session_count":6,"learn_score":82}',
+          'latency_cal_v1':
+              '{"offsetMs":38,"medianMs":96,"halMs":58,"spreadMs":4,'
+              '"kept":11,"played":12,"noiseDbfs":-52}',
+        });
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.padding = const FakeViewPadding(top: 20);
+        tester.view.viewPadding = const FakeViewPadding(top: 20);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          const MaterialApp(
+            locale: Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: AudioPage(showDevTools: false, supportsCalibration: true),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Advanced'));
+        await tester.pumpAndSettle();
+        expect(find.text('Delay correction'), findsOneWidget);
+        expect(_scrollExtent(tester), 0);
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     for (final (locale, advLabel) in [('en', 'Advanced'), ('sl', 'Napredno')]) {
       testWidgets(

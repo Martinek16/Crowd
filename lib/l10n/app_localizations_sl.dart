@@ -607,7 +607,13 @@ class AppLocalizationsSl extends AppLocalizations {
   String get audioIntro => 'Kako dobro luči sledijo glasbi na tem telefonu.';
 
   @override
-  String get audioPageTitle => 'Kako telefon sliši';
+  String get audioPageTitle => 'Zvok telefona';
+
+  @override
+  String get audioResetTitle => 'Ponastaviti zvočne podatke?';
+
+  @override
+  String get audioResetConfirm => 'Ponastavi';
 
   @override
   String get audioShowsTitle => 'Dosedanji šovi';

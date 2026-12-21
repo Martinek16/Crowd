@@ -618,7 +618,13 @@ class AppLocalizationsDe extends AppLocalizations {
       'Wie gut das Licht auf diesem Handy der Musik folgt.';
 
   @override
-  String get audioPageTitle => 'Wie dieses Handy hört';
+  String get audioPageTitle => 'Handy-Audio';
+
+  @override
+  String get audioResetTitle => 'Audio-Daten zurücksetzen?';
+
+  @override
+  String get audioResetConfirm => 'Zurücksetzen';
 
   @override
   String get audioShowsTitle => 'Bisherige Shows';

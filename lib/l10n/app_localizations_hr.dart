@@ -608,7 +608,13 @@ class AppLocalizationsHr extends AppLocalizations {
       'Koliko dobro svjetla prate glazbu na ovom telefonu.';
 
   @override
-  String get audioPageTitle => 'Kako ovaj telefon čuje';
+  String get audioPageTitle => 'Zvuk telefona';
+
+  @override
+  String get audioResetTitle => 'Poništiti zvučne podatke?';
+
+  @override
+  String get audioResetConfirm => 'Poništi';
 
   @override
   String get audioShowsTitle => 'Dosadašnji showovi';

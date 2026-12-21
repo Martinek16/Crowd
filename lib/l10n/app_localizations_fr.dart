@@ -617,7 +617,13 @@ class AppLocalizationsFr extends AppLocalizations {
       'À quel point les lumières suivent la musique sur ce téléphone.';
 
   @override
-  String get audioPageTitle => 'Comment ce téléphone entend';
+  String get audioPageTitle => 'Audio du téléphone';
+
+  @override
+  String get audioResetTitle => 'Réinitialiser les données audio ?';
+
+  @override
+  String get audioResetConfirm => 'Réinitialiser';
 
   @override
   String get audioShowsTitle => 'Shows jusqu\'ici';

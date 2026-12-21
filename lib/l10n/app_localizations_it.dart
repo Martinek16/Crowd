@@ -615,7 +615,13 @@ class AppLocalizationsIt extends AppLocalizations {
       'Quanto bene le luci seguono la musica su questo telefono.';
 
   @override
-  String get audioPageTitle => 'Come sente questo telefono';
+  String get audioPageTitle => 'Audio del telefono';
+
+  @override
+  String get audioResetTitle => 'Reimpostare i dati audio?';
+
+  @override
+  String get audioResetConfirm => 'Reimposta';
 
   @override
   String get audioShowsTitle => 'Show finora';

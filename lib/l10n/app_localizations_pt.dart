@@ -613,7 +613,13 @@ class AppLocalizationsPt extends AppLocalizations {
       'Quão bem as luzes acompanham a música neste telemóvel.';
 
   @override
-  String get audioPageTitle => 'Como este telemóvel ouve';
+  String get audioPageTitle => 'Áudio do telemóvel';
+
+  @override
+  String get audioResetTitle => 'Repor os dados de áudio?';
+
+  @override
+  String get audioResetConfirm => 'Repor';
 
   @override
   String get audioShowsTitle => 'Shows até agora';

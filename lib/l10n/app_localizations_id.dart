@@ -612,7 +612,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get audioIntro => 'Seberapa pas lampu mengikuti musik di ponsel ini.';
 
   @override
-  String get audioPageTitle => 'Cara ponsel ini mendengar';
+  String get audioPageTitle => 'Audio ponsel';
+
+  @override
+  String get audioResetTitle => 'Reset data audio?';
+
+  @override
+  String get audioResetConfirm => 'Reset';
 
   @override
   String get audioShowsTitle => 'Show sejauh ini';

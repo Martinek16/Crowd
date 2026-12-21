@@ -613,7 +613,13 @@ class AppLocalizationsEs extends AppLocalizations {
       'Qué tan bien siguen las luces la música en este teléfono.';
 
   @override
-  String get audioPageTitle => 'Cómo oye este teléfono';
+  String get audioPageTitle => 'Audio del teléfono';
+
+  @override
+  String get audioResetTitle => '¿Restablecer los datos de audio?';
+
+  @override
+  String get audioResetConfirm => 'Restablecer';
 
   @override
   String get audioShowsTitle => 'Shows hasta ahora';
