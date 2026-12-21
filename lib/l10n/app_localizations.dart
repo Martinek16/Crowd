@@ -973,13 +973,13 @@ abstract class AppLocalizations {
   /// Feedback/privacy copy
   ///
   /// In en, this message translates to:
-  /// **'What happened? The more detail, the better.'**
+  /// **'Describe the problem or your idea…'**
   String get feedbackHint;
 
   /// Feedback/privacy copy
   ///
   /// In en, this message translates to:
-  /// **'Email (optional, if you want a reply)'**
+  /// **'Email (optional)'**
   String get feedbackContactHint;
 
   /// No description provided for @homeHeadline.
@@ -1213,7 +1213,7 @@ abstract class AppLocalizations {
   /// No description provided for @reportIntro.
   ///
   /// In en, this message translates to:
-  /// **'Tell us what happened or what to improve.'**
+  /// **'Found a bug or have an idea? Tell us.'**
   String get reportIntro;
 
   /// No description provided for @reportSentBody.
@@ -1221,6 +1221,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your feedback is on its way. Thank you!'**
   String get reportSentBody;
+
+  /// No description provided for @reportSentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent'**
+  String get reportSentTitle;
 
   /// No description provided for @reportDone.
   ///

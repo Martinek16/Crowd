@@ -470,10 +470,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get feedbackSend => 'Kirim';
 
   @override
-  String get feedbackHint => 'Apa yang terjadi? Semakin detail, semakin baik.';
+  String get feedbackHint => 'Jelaskan masalah atau idemu…';
 
   @override
-  String get feedbackContactHint => 'Email (opsional, jika ingin dibalas)';
+  String get feedbackContactHint => 'Email (opsional)';
 
   @override
   String get homeHeadline => 'Satu irama.\nSemua cahaya.';
@@ -596,11 +596,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get betaPointOff => 'Matikan kapan saja';
 
   @override
-  String get reportIntro =>
-      'Ceritakan apa yang terjadi atau apa yang perlu diperbaiki.';
+  String get reportIntro => 'Menemukan bug atau punya ide? Beri tahu kami.';
 
   @override
   String get reportSentBody => 'Masukanmu sedang dikirim. Terima kasih!';
+
+  @override
+  String get reportSentTitle => 'Terkirim';
 
   @override
   String get reportDone => 'Selesai';

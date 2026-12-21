@@ -467,10 +467,10 @@ class AppLocalizationsSl extends AppLocalizations {
   String get feedbackSend => 'Pošlji';
 
   @override
-  String get feedbackHint => 'Kaj se je zgodilo? Več podrobnosti, bolje je.';
+  String get feedbackHint => 'Opiši težavo ali svojo idejo …';
 
   @override
-  String get feedbackContactHint => 'E-pošta (neobvezno, če želiš odgovor)';
+  String get feedbackContactHint => 'E-pošta (neobvezno)';
 
   @override
   String get homeHeadline => 'En utrip.\nVse luči.';
@@ -592,10 +592,13 @@ class AppLocalizationsSl extends AppLocalizations {
   String get betaPointOff => 'Izklopiš lahko kadar koli';
 
   @override
-  String get reportIntro => 'Povej, kaj se je zgodilo ali kaj naj izboljšamo.';
+  String get reportIntro => 'Si našel napako ali imaš idejo? Povej nam.';
 
   @override
   String get reportSentBody => 'Tvoja povratna informacija je na poti. Hvala!';
+
+  @override
+  String get reportSentTitle => 'Poslano';
 
   @override
   String get reportDone => 'Končano';
