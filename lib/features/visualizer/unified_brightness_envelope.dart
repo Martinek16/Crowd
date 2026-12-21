@@ -55,7 +55,7 @@ enum ThermalGuardLevel {
 ///    `autoBrightnessEnabled == false`, outputs `B_env = 1.0` (`srgbGain = 1.0`,
 ///    capped only by `ThermalGuardLevel.maxPaintGain` at L3).
 class UnifiedBrightnessEnvelope {
-  bool _enabled = false;
+  bool _enabled = true;
   double _bEnv = 0.55;
   double _lastNowMs = -1.0;
 

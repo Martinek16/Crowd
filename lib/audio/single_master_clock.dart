@@ -11,8 +11,8 @@ import '../core/dsp_params.dart';
 ///
 /// Pure Dart, deterministic, injected monotonic time (`nowMs`).
 class SingleMasterClock {
-  /// Remote kill switch (`smc_enabled`).
-  bool _enabled = false;
+  /// Remote kill switch (`smc_enabled`, ON by default for v180 commercial release).
+  bool _enabled = true;
 
   // Tempo bounds: 50..200 BPM in beats/sec.
   static const double minOmega = 50.0 / 60.0; // ~0.8333 Hz

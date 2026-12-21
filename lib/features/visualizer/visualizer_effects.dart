@@ -2879,7 +2879,12 @@ class SwapEffect extends VisualizerEffect {
         return;
       }
       if (_umsCalmActive) {
-        // Soft 1.0-1.2 s crossfade on calm/harmonic transitions (no nervous hard cuts).
+        // Soft 1.0-1.2 s crossfade ONLY on verified HCDF chord changes
+        // (HarmonicChangeGate: xi > max(0.28, mu+1.8*sigma) & H_chroma <= 0.88).
+        if (a.isHarmonicChangeEdge &&
+            ums.section == UnifiedSection.introCalm) {
+          _showingA = !_showingA;
+        }
         return;
       }
       // Groove / Buildup / Drop: cut A<->B on SingleMasterClock screenBeatEdge

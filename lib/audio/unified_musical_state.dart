@@ -116,7 +116,7 @@ class UnifiedMusicalState {
 ///
 /// Pure Dart, deterministic, beat-relative timing (`T_beat = 60 / BPM`).
 class MusicalStateEngine {
-  bool _enabled = false;
+  bool _enabled = true;
 
   // Asymmetric 45 s P90 perceptual loudness normalizer (90 buckets @ 0.5 s).
   static const int _p90Buckets = 90;
@@ -164,6 +164,7 @@ class MusicalStateEngine {
 
   bool get enabled => _enabled;
   UnifiedMusicalState get state => _lastState;
+  double get breathElapsedSec => _breathElapsedSec;
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     _enabled = cfgBool(cfg, 'ums_enabled') ?? _enabled;
@@ -306,7 +307,15 @@ class MusicalStateEngine {
         : 0.0;
     final rawPulseConf =
         (0.50 * btlC + 0.25 * salNorm + 0.25 * clkTerm).clamp(0.0, 1.0);
-    _pulseConf += _alpha(dtSec, 0.35) * (rawPulseConf - _pulseConf);
+    // Cold-start fast-track: enter groove in <0.5 s on rhythmic songs while
+    // keeping ballads/piano (rawPulseConf < 0.25) 100% calm.
+    final fastTrack =
+        (_section == UnifiedSection.silence ||
+            _section == UnifiedSection.introCalm) &&
+        rawPulseConf >= 0.45 &&
+        _energy >= 0.30;
+    final pulseTau = fastTrack ? 0.08 : 0.35;
+    _pulseConf += _alpha(dtSec, pulseTau) * (rawPulseConf - _pulseConf);
 
     if (!_isRhythmic && _pulseConf >= 0.45) {
       _isRhythmic = true;

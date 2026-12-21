@@ -19,7 +19,10 @@ import 'attack_detector.dart';
 import 'beat_explanation.dart';
 import 'beat_this_live_tracker.dart';
 import 'buildup_drop_detector.dart';
+import 'harmonic_change_gate.dart';
+import 'hypermeter_tracker.dart';
 import 'single_master_clock.dart';
+import 'structure_classifier.dart';
 import 'unified_musical_state.dart';
 import 'pulse_periodicity.dart';
 import 'tempo_consensus.dart';
@@ -361,6 +364,10 @@ class AnalyzedAudio {
   /// True when `SingleMasterClock` (`smc_enabled`) is active and initialized.
   final bool smcActive;
 
+  /// True on the frame `HarmonicChangeGate` (`hcg_enabled`) fires a calm chord
+  /// crossfade (`xi > max(0.28, mu + 1.8*sigma)` and `chromaEntropy <= 0.88`).
+  final bool isHarmonicChangeEdge;
+
   const AnalyzedAudio({
     required this.raw,
     required this.normalizedEnv,
@@ -426,6 +433,7 @@ class AnalyzedAudio {
     this.smcTorchBeatEdge = false,
     this.smcTorchPhase = 0.0,
     this.smcActive = false,
+    this.isHarmonicChangeEdge = false,
   });
 
   AnalyzedAudio copyWith({
@@ -493,6 +501,7 @@ class AnalyzedAudio {
     bool? smcTorchBeatEdge,
     double? smcTorchPhase,
     bool? smcActive,
+    bool? isHarmonicChangeEdge,
   }) => AnalyzedAudio(
     raw: raw ?? this.raw,
     normalizedEnv: normalizedEnv ?? this.normalizedEnv,
@@ -558,6 +567,7 @@ class AnalyzedAudio {
     smcTorchBeatEdge: smcTorchBeatEdge ?? this.smcTorchBeatEdge,
     smcTorchPhase: smcTorchPhase ?? this.smcTorchPhase,
     smcActive: smcActive ?? this.smcActive,
+    isHarmonicChangeEdge: isHarmonicChangeEdge ?? this.isHarmonicChangeEdge,
   );
 
   /// Silent/zero analyzed audio for initialization.
@@ -663,7 +673,11 @@ class AudioAnalyzer {
   final BuildupDropDetector buildupDrop = BuildupDropDetector();
   final SingleMasterClock masterClock = SingleMasterClock();
   final MusicalStateEngine musicalStateEngine = MusicalStateEngine();
+  final HarmonicChangeGate harmonicGate = HarmonicChangeGate();
+  final StructureClassifier structureClassifier = StructureClassifier();
+  final HypermeterTracker hypermeter = HypermeterTracker();
   double _prevSmcKickEnergy = 0.0;
+  double _lastFallbackSmcMs = -1000.0;
 
   AcousticClippingReconstructor get clippingReconstructor => _clippingReconstructor;
   MuffledMicCompensator get muffledMic => _muffledMic;
@@ -2331,17 +2345,35 @@ class AudioAnalyzer {
           confidence: btlConf,
           nowMs: nowD,
         );
-      } else if (effectiveBpm >= 50.0 &&
-          effectiveBpm <= 200.0 &&
-          effectiveConf >= 0.30) {
-        final periodMs = 60000.0 / effectiveBpm;
-        masterClock.fuseBtlMeasurement(
-          bpm: effectiveBpm,
-          beatAgeMs: effectivePhase.clamp(0.0, 1.0) * periodMs,
-          confidence: (effectiveConf * 0.65).clamp(0.25, 0.85),
-          nowMs: nowD,
-          frameDelaySec: 0.0,
-        );
+      } else {
+        // DSP fallback cold-start seed & 4 Hz (~240 ms) cadence fusion when
+        // BTL is warming up or running in offline eval.py.
+        final fallbackBpm = (effectiveBpm >= 50.0 && effectiveBpm <= 200.0)
+            ? effectiveBpm
+            : (_beatDetector.bpm >= 50.0 && _beatDetector.bpm <= 200.0
+                ? _beatDetector.bpm
+                : 0.0);
+        final fallbackConf = effectiveConf >= 0.15
+            ? effectiveConf
+            : (_beatDetector.bpm > 0 ? 0.35 : 0.0);
+        final dueFallback =
+            !masterClock.initialized ||
+            (nowD - _lastFallbackSmcMs) >= 240.0 ||
+            effectiveIsBeat;
+        if (fallbackBpm > 0.0 && fallbackConf >= 0.15 && dueFallback) {
+          _lastFallbackSmcMs = nowD;
+          final periodMs = 60000.0 / fallbackBpm;
+          final phaseAge = effectiveIsBeat
+              ? 0.0
+              : effectivePhase.clamp(0.0, 1.0) * periodMs;
+          masterClock.fuseBtlMeasurement(
+            bpm: fallbackBpm,
+            beatAgeMs: phaseAge,
+            confidence: (fallbackConf * 0.70).clamp(0.25, 0.85),
+            nowMs: nowD,
+            frameDelaySec: 0.0,
+          );
+        }
       }
       if (smcKickRise >= 0.22 && smcKickEnergy >= 0.45) {
         masterClock.fuseDspKickOnset(
@@ -2355,6 +2387,39 @@ class AudioAnalyzer {
     final publishedPhase = smcActive ? masterClock.screenPhaseFrac : effectivePhase;
     final publishedMsToNext =
         smcActive ? masterClock.msToNextScreenBeat : msToNextBeatCalc;
+
+    // ── Phase 2: HypermeterTracker, StructureClassifier, HarmonicChangeGate ─
+    final btlDownEdge =
+        features.btlDownAgeMs != null &&
+        features.btlDownAgeMs! >= 0.0 &&
+        features.btlDownAgeMs! <= 45.0;
+    final phraseRes = hypermeter.process(
+      nowMs: nowD,
+      isDownbeatEdge: btlDownEdge || isDownbeatEdge,
+      beatInBar: currentBeatInBar,
+      beatPhase: publishedPhase,
+      subBass: dropSubBass,
+      bands: bands,
+      onset: onsetForDetector,
+      harmonicFlux: features.harmonicFlux,
+      beatsPerBar: _beatClock.beatsPerBar,
+    );
+    final midBandEnergy = bands.length >= 5
+        ? ((bands[2] + bands[3] + 0.5 * bands[4]) / 2.5).clamp(0.0, 1.0)
+        : 0.0;
+    final stcRes = structureClassifier.process(
+      nowMs: nowD,
+      rawRms: features.rms,
+      subBass: dropSubBass,
+      midBandEnergy: midBandEnergy,
+      highEnergy: highEnergy,
+      spectralCentroid: centroid.clamp(0.0, 1.0),
+      bpm: publishedBpm > 0 ? publishedBpm : 120.0,
+      tensionMemory: musicalStateEngine.state.tensionMemory,
+      beatsToBoundary: phraseRes.beatsToBoundary,
+      phraseConfidence: phraseRes.phraseConfidence,
+      breathElapsedSec: musicalStateEngine.breathElapsedSec,
+    );
 
     // ── UnifiedMusicalState (issue-145, `ums_enabled`) ────────────────────
     final UnifiedMusicalState? unifiedState = musicalStateEngine.enabled
@@ -2371,8 +2436,28 @@ class AudioAnalyzer {
                     : effectiveConf,
             bankSalience: features.nativeSalience ?? 0.0,
             clockPhaseVariance: masterClock.phaseVariance,
+            phraseProgress: phraseRes.phraseProgress,
+            beatsToBoundary: phraseRes.beatsToBoundary,
+            phraseConfidence: phraseRes.phraseConfidence,
+            harmonicFlux: features.harmonicFlux,
+            chromaEntropy: features.chromaEntropy,
+            externalTension:
+                structureClassifier.enabled ? stcRes.tensionRaw : null,
+            outroScore:
+                structureClassifier.enabled ? stcRes.outroScore : null,
+            preDropScore:
+                structureClassifier.enabled ? stcRes.preDropScore : null,
           )
         : null;
+
+    final harmonicChangeEdge = harmonicGate.process(
+      nowMs: nowD,
+      harmonicFlux: features.harmonicFlux,
+      chromaEntropy: features.chromaEntropy,
+      pulseConfidence: unifiedState?.pulseConfidence ?? effectiveConf,
+      beatPeriodSec: unifiedState?.beatPeriodSec ??
+          (publishedBpm > 0 ? 60.0 / publishedBpm : 0.5),
+    );
 
     final resolvedSection = unifiedState != null
         ? switch (unifiedState.section) {
@@ -2494,6 +2579,7 @@ class AudioAnalyzer {
       smcTorchBeatEdge: smcActive && masterClock.torchBeatEdge,
       smcTorchPhase: smcActive ? masterClock.torchPhaseFrac : 0.0,
       smcActive: smcActive,
+      isHarmonicChangeEdge: harmonicChangeEdge,
     );
   }
 
@@ -2733,6 +2819,9 @@ class AudioAnalyzer {
     buildupDrop.applyRemoteConfig(cfg);
     masterClock.applyRemoteConfig(cfg);
     musicalStateEngine.applyRemoteConfig(cfg);
+    harmonicGate.applyRemoteConfig(cfg);
+    structureClassifier.applyRemoteConfig(cfg);
+    hypermeter.applyRemoteConfig(cfg);
   }
 
   void _applyCalibration(CalibrationSettings s) {
@@ -2753,7 +2842,11 @@ class AudioAnalyzer {
     buildupDrop.reset();
     masterClock.reset();
     musicalStateEngine.reset();
+    harmonicGate.reset();
+    structureClassifier.reset();
+    hypermeter.reset();
     _prevSmcKickEnergy = 0.0;
+    _lastFallbackSmcMs = -1000.0;
     _pulseDetector.reset();
     _venueCalibrator.reset();
     _nfTracker.reset();

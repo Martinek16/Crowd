@@ -678,8 +678,12 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         }
     }
 
+    // issue-145 Phase 2: 8x decimation harmonic branch (6 kHz, 1024-pt @ 10 Hz).
+    private let harmonicBranch = HarmonicBranch(sampleRate: 48000)
+
     private func processHop(now: TimeInterval, startDsp: TimeInterval) {
         let samplesToProcess = fftSize
+        harmonicBranch.pushSamples(pcmHopBuf, count: samplesToProcess)
 
         // --- Sub-bass FFT (2048-point) ---
         if subBassRingFilled {
@@ -1330,6 +1334,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             event["btlDownAgeMs"] = snap.lastDownbeatMs > 0 ? (nowMs - snap.lastDownbeatMs) : -1.0
             event["btlRunMs"] = snap.runMs
         }
+        event["harmonicFlux"] = harmonicBranch.harmonicFlux
+        event["chromaEntropy"] = harmonicBranch.chromaEntropy
 
         DispatchQueue.main.async {
             self.eventSink?(event)
@@ -1827,5 +1833,226 @@ private final class BeatThisLiveEngine {
         resetGen &+= 1
         lastSnap = nil
         stateLock.unlock()
+    }
+}
+
+/// Lightweight 8x decimation harmonic branch (issue-145, Phase 2) — iOS Swift.
+/// 4th-order Butterworth LPF (2600 Hz) -> 6 kHz -> 1024-pt Hann vDSP FFT @ 10 Hz
+/// -> causal HRPS (L_h=11, L_p=17, beta=1.8) -> HPCP (90-2800 Hz, 4 harmonics)
+/// -> 6D Tonnetz Dual-EMA HCDF (200 ms / 1000 ms) + Chroma Entropy.
+private final class HarmonicBranch {
+    private let decim = 8
+    private let fftN = 1024
+    private let halfN = 512
+    private let hopSamples = 600
+    private let hrpsTimeLen = 11
+    private let hrpsFreqHalf = 8
+    private let hrpsBeta = 1.8
+    private let ln12 = log(12.0)
+
+    private var sr: Double
+    private var decSr: Double
+    private var b0a = 0.0, b1a = 0.0, b2a = 0.0, a1a = 0.0, a2a = 0.0, z1a = 0.0, z2a = 0.0
+    private var b0b = 0.0, b1b = 0.0, b2b = 0.0, a1b = 0.0, a2b = 0.0, z1b = 0.0, z2b = 0.0
+    private var decimPhase = 0
+
+    private var ring: [Float]
+    private var ringWrite = 0
+    private var ringFilled = 0
+    private var hopCount = 0
+    private var hann: [Float]
+    private var windowed: [Float]
+    private var realp: [Float]
+    private var imagp: [Float]
+    private var fftSetup: FFTSetup?
+
+    private var mag: [Double]
+    private var harmMag: [Double]
+    private var histMag: [[Double]]
+    private var histIdx = 0
+    private var histFilled = 0
+    private var tempTime: [Double]
+    private var tempFreq: [Double]
+    private var chroma: [Double]
+    private var tonnetzFast = [Double](repeating: 0.0, count: 6)
+    private var tonnetzSlow = [Double](repeating: 0.0, count: 6)
+    private var tonnetzSeeded = false
+    private var phiMat: [[Double]]
+
+    private(set) var harmonicFlux: Double = 0.0
+    private(set) var chromaEntropy: Double = 1.0
+
+    init(sampleRate: Int = 48000) {
+        self.sr = max(Double(sampleRate), 8000.0)
+        self.decSr = self.sr / Double(decim)
+        self.ring = [Float](repeating: 0, count: fftN)
+        self.hann = [Float](repeating: 0, count: fftN)
+        vDSP_hann_window(&self.hann, vDSP_Length(fftN), Int32(vDSP_HANN_NORM))
+        self.windowed = [Float](repeating: 0, count: fftN)
+        self.realp = [Float](repeating: 0, count: halfN)
+        self.imagp = [Float](repeating: 0, count: halfN)
+        self.fftSetup = vDSP_create_fftsetup(vDSP_Length(10), FFTRadix(kFFTRadix2))
+        self.mag = [Double](repeating: 0, count: halfN)
+        self.harmMag = [Double](repeating: 0, count: halfN)
+        self.histMag = Array(repeating: [Double](repeating: 0, count: halfN), count: hrpsTimeLen)
+        self.tempTime = [Double](repeating: 0, count: hrpsTimeLen)
+        self.tempFreq = [Double](repeating: 0, count: hrpsFreqHalf * 2 + 1)
+        self.chroma = [Double](repeating: 0, count: 12)
+        self.phiMat = Array(repeating: [Double](repeating: 0, count: 12), count: 6)
+        configureBiquads(self.sr)
+        for l in 0 ..< 12 {
+            let a1 = Double(l) * (7.0 * Double.pi / 6.0)
+            let a2 = Double(l) * (3.0 * Double.pi / 2.0)
+            let a3 = Double(l) * (2.0 * Double.pi / 3.0)
+            phiMat[0][l] = sin(a1); phiMat[1][l] = cos(a1)
+            phiMat[2][l] = sin(a2); phiMat[3][l] = cos(a2)
+            phiMat[4][l] = 0.5 * sin(a3); phiMat[5][l] = 0.5 * cos(a3)
+        }
+    }
+
+    deinit {
+        if let setup = fftSetup { vDSP_destroy_fftsetup(setup) }
+    }
+
+    private func configureBiquads(_ srHz: Double) {
+        let fc = min(2600.0, srHz * 0.42)
+        let w0 = 2.0 * Double.pi * fc / srHz
+        let cosW = cos(w0); let sinW = sin(w0)
+        let q1 = 0.541196100146197; let q2 = 1.3065629648763766
+        let alpha1 = sinW / (2.0 * q1); let a01 = 1.0 + alpha1
+        b0a = ((1.0 - cosW) * 0.5) / a01; b1a = (1.0 - cosW) / a01; b2a = b0a
+        a1a = (-2.0 * cosW) / a01; a2a = (1.0 - alpha1) / a01
+        let alpha2 = sinW / (2.0 * q2); let a02 = 1.0 + alpha2
+        b0b = ((1.0 - cosW) * 0.5) / a02; b1b = (1.0 - cosW) / a02; b2b = b0b
+        a1b = (-2.0 * cosW) / a02; a2b = (1.0 - alpha2) / a02
+    }
+
+    func pushSamples(_ samples: [Float], count: Int) {
+        let n = min(count, samples.count)
+        for i in 0 ..< n {
+            let x = Double(samples[i])
+            let y1 = b0a * x + z1a
+            z1a = b1a * x - a1a * y1 + z2a
+            z2a = b2a * x - a2a * y1
+            let y2 = b0b * y1 + z1b
+            z1b = b1b * y1 - a1b * y2 + z2b
+            z2b = b2b * y1 - a2b * y2
+            decimPhase += 1
+            if decimPhase >= decim {
+                decimPhase = 0
+                ring[ringWrite] = Float(y2)
+                ringWrite = (ringWrite + 1) % fftN
+                if ringFilled < fftN { ringFilled += 1 }
+                hopCount += 1
+                if hopCount >= hopSamples && ringFilled >= fftN {
+                    hopCount = 0
+                    processHarmonicFrame()
+                }
+            }
+        }
+    }
+
+    private func processHarmonicFrame() {
+        guard let setup = fftSetup else { return }
+        for i in 0 ..< fftN {
+            let idx = (ringWrite + i) % fftN
+            windowed[i] = ring[idx] * hann[i]
+        }
+        realp.withUnsafeMutableBufferPointer { rBuf in
+            imagp.withUnsafeMutableBufferPointer { iBuf in
+                var split = DSPSplitComplex(realp: rBuf.baseAddress!, imagp: iBuf.baseAddress!)
+                windowed.withUnsafeBytes { raw in
+                    let ptr = raw.bindMemory(to: DSPComplex.self).baseAddress!
+                    vDSP_ctoz(ptr, 2, &split, 1, vDSP_Length(halfN))
+                }
+                vDSP_fft_zrip(setup, &split, 1, vDSP_Length(10), FFTDirection(FFT_FORWARD))
+                let scale = 1.0 / Double(2 * fftN)
+                for k in 0 ..< halfN {
+                    mag[k] = hypot(Double(split.realp[k]), Double(split.imagp[k])) * scale
+                }
+            }
+        }
+        histMag[histIdx] = mag
+        histIdx = (histIdx + 1) % hrpsTimeLen
+        if histFilled < hrpsTimeLen { histFilled += 1 }
+
+        let binHz = decSr / Double(fftN)
+        let minBin = max(1, Int(90.0 / binHz))
+        let maxBin = min(halfN - 2, Int(2800.0 / binHz))
+        for k in minBin ... maxBin {
+            for t in 0 ..< histFilled { tempTime[t] = histMag[t][k] }
+            let yh = medianOf(&tempTime, len: histFilled)
+            var fc = 0
+            for j in max(0, k - hrpsFreqHalf) ... min(halfN - 1, k + hrpsFreqHalf) {
+                tempFreq[fc] = mag[j]; fc += 1
+            }
+            let yp = medianOf(&tempFreq, len: fc)
+            let num = yh * yh
+            let den = num + (hrpsBeta * yp) * (hrpsBeta * yp) + 1e-12
+            harmMag[k] = mag[k] * (num / den)
+        }
+        for c in 0 ..< 12 { chroma[c] = 0.0 }
+        for k in minBin ... maxBin {
+            let m = harmMag[k]
+            if m <= 1e-6 || m < harmMag[k - 1] || m < harmMag[k + 1] { continue }
+            let freq = Double(k) * binHz
+            let weight = m * m
+            var hDecay = 1.0
+            for h in 1 ... 4 {
+                let fFund = freq / Double(h)
+                if fFund < 90.0 { break }
+                let semi = 12.0 * (log(fFund / 440.0) / log(2.0)) + 69.0
+                let pc = fmod(fmod(semi, 12.0) + 12.0, 12.0)
+                for c in 0 ..< 12 {
+                    var d = abs(pc - Double(c))
+                    if d > 6.0 { d = 12.0 - d }
+                    if d < 0.67 {
+                        let w = cos(0.5 * Double.pi * d / 0.67)
+                        chroma[c] += weight * hDecay * w * w
+                    }
+                }
+                hDecay *= 0.6
+            }
+        }
+        var cSum = 0.0
+        for c in 0 ..< 12 { cSum += chroma[c] }
+        if cSum <= 1e-12 {
+            chromaEntropy = 1.0; harmonicFlux = 0.0; return
+        }
+        var hEnt = 0.0
+        for c in 0 ..< 12 {
+            let p = chroma[c] / cSum
+            chroma[c] = p
+            if p > 1e-12 { hEnt -= p * log(p + 1e-12) }
+        }
+        chromaEntropy = min(max(hEnt / ln12, 0.0), 1.0)
+        let aFast = 1.0 - exp(-0.1 / 0.2)
+        let aSlow = 1.0 - exp(-0.1 / 1.0)
+        var distSq = 0.0
+        for d in 0 ..< 6 {
+            var z = 0.0
+            for l in 0 ..< 12 { z += phiMat[d][l] * chroma[l] }
+            if !tonnetzSeeded {
+                tonnetzFast[d] = z; tonnetzSlow[d] = z
+            } else {
+                tonnetzFast[d] += aFast * (z - tonnetzFast[d])
+                tonnetzSlow[d] += aSlow * (z - tonnetzSlow[d])
+            }
+            let diff = tonnetzFast[d] - tonnetzSlow[d]
+            distSq += diff * diff
+        }
+        tonnetzSeeded = true
+        harmonicFlux = min(max(sqrt(distSq), 0.0), 3.0)
+    }
+
+    private func medianOf(_ arr: inout [Double], len: Int) -> Double {
+        if len <= 0 { return 0.0 }
+        for i in 1 ..< len {
+            let key = arr[i]
+            var j = i - 1
+            while j >= 0 && arr[j] > key { arr[j + 1] = arr[j]; j -= 1 }
+            arr[j + 1] = key
+        }
+        return arr[len / 2]
     }
 }
