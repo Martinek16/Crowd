@@ -66,9 +66,14 @@ jobs:
       - name: Build unsigned Runner.app
         run: |
           SHA=$(git rev-parse --short HEAD)
-          flutter build ios --release --no-codesign \
+          (cd ios && pod install)
+          flutter build ios --release --no-codesign -v \
             --dart-define-from-file=dart_defines/prod.json \
-            --dart-define=GIT_SHA="$SHA"
+            --dart-define=GIT_SHA="$SHA" 2>&1 | tee /tmp/ios_build.log || {
+              echo "=== XCODEBUILD ERRORS ==="
+              grep -E "error:|Signing for|Code Signing|Provisioning|FAILED" /tmp/ios_build.log | tail -n 60 || true
+              exit 1
+            }
       - name: Package .ipa
         run: |
           SHA=$(git rev-parse --short HEAD)
