@@ -455,10 +455,23 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
     final settings = ref.watch(appStateProvider.select((s) => s.settings));
-    final palette = HomePalette.of(
-      resolveUiColors(settings),
-      accentOverride: curatedPaletteSpecs[settings.palette]?.uiAccentStart,
-    );
+    // The page wears the show's palette, not the guest's own: a red show is a
+    // red page. A host that does not send it (an older build) leaves the
+    // guest's own palette.
+    final hostPal = int.tryParse(widget.room?.txtData['pal'] ?? '');
+    final showPalette =
+        hostPal != null && hostPal >= 0 && hostPal < ColorPalette.values.length
+        ? ColorPalette.values[hostPal]
+        : null;
+    final palette = showPalette != null
+        ? HomePalette.of(
+            paletteUiColors[showPalette]!,
+            accentOverride: curatedPaletteSpecs[showPalette]?.uiAccentStart,
+          )
+        : HomePalette.of(
+            resolveUiColors(settings),
+            accentOverride: curatedPaletteSpecs[settings.palette]?.uiAccentStart,
+          );
     final media = MediaQuery.of(context);
 
     final members = int.tryParse(widget.room?.txtData['members'] ?? '') ?? 0;
@@ -479,7 +492,10 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
               color: palette.bg,
               heroHeight: media.size.height * 0.6,
               topInset: media.padding.top,
-              photoIndex: photo,
+              photoIndex: HeroBackground.photoIndexFor(
+                showPalette ?? settings.palette,
+                photo,
+              ),
             ),
           ),
           SafeArea(
@@ -588,11 +604,19 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
                           ),
                         ),
                       ),
-                      CrowdButton(
-                        label: l10n.actionConnect,
-                        variant: CrowdButtonVariant.connect,
-                        busy: _isConnecting,
-                        onTap: _connect,
+                      // Connect in the show's colour, not the guest's.
+                      Theme(
+                        data: Theme.of(context).copyWith(
+                          extensions: <ThemeExtension<dynamic>>[
+                            palette.tokens(),
+                          ],
+                        ),
+                        child: CrowdButton(
+                          label: l10n.actionConnect,
+                          variant: CrowdButtonVariant.connect,
+                          busy: _isConnecting,
+                          onTap: _connect,
+                        ),
                       ),
                       if (_isConnecting)
                         Padding(

@@ -24,4 +24,10 @@ void main() {
       ..updateRooms(DemoShows.rooms(now: now), nowMs: 0);
     expect(c.state, NearbyState.many);
   });
+
+  test('demo shows wear different palettes on the beacon', () {
+    final pals = DemoShows.rooms(now: now).map((r) => r.txtData['pal']).toSet();
+    expect(pals, hasLength(4));
+    expect(pals.contains(null), isFalse);
+  });
 }

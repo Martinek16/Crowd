@@ -1,3 +1,4 @@
+import '../../common/models.dart';
 import '../group_mode/discovered_room.dart';
 
 /// Pretend shows for looking at Home's nearby card, the list page and the
@@ -25,6 +26,7 @@ class DemoShows {
       String name,
       int phones, {
       required String avatar,
+      required ColorPalette palette,
     }) {
       return DiscoveredRoom(
         roomId: '$idPrefix$id',
@@ -34,15 +36,15 @@ class DemoShows {
         isLocked: false,
         isListable: true,
         lastSeen: now,
-        txtData: {'members': '$phones', 'avatar': avatar},
+        txtData: {'members': '$phones', 'avatar': avatar, 'pal': '${palette.index}'},
       );
     }
 
     return [
-      room('A1', 'Rooftop Party', 42, avatar: '3fa9c1'),
-      room('B2', 'Club Aurora', 128, avatar: '9b2e57'),
-      room('C3', 'Birthday Ana', 7, avatar: 'c4d018'),
-      room('D4', 'City Festival', 560, avatar: '5e77a3'),
+      room('A1', 'Rooftop Party', 42, avatar: '3fa9c1', palette: ColorPalette.coral),
+      room('B2', 'Club Aurora', 128, avatar: '9b2e57', palette: ColorPalette.opulence),
+      room('C3', 'Birthday Ana', 7, avatar: 'c4d018', palette: ColorPalette.tenderness),
+      room('D4', 'City Festival', 560, avatar: '5e77a3', palette: ColorPalette.nature),
     ];
   }
 

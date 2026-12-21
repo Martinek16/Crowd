@@ -832,6 +832,7 @@ class GroupRepository {
             if (DeviceAvatar.cachedSeed != null)
               'avatar': DeviceAvatar.cachedSeed,
             'members': memberCount,
+            if (session.paletteIndex != null) 'pal': session.paletteIndex,
           },
           'name',
           headerBytes: 0,
@@ -886,6 +887,7 @@ class GroupRepository {
             if (DeviceAvatar.cachedSeed != null)
               'avatar': DeviceAvatar.cachedSeed,
             'members': memberCount,
+            if (session.paletteIndex != null) 'pal': session.paletteIndex,
             'ip': ?ip,
           },
           'name',
@@ -1002,6 +1004,7 @@ class GroupRepository {
       if (session.maxGuests != null) 'maxGuests': session.maxGuests,
       if (DeviceAvatar.cachedSeed != null) 'avatar': DeviceAvatar.cachedSeed,
       'members': memberCount,
+      if (session.paletteIndex != null) 'pal': session.paletteIndex,
     });
     final packet = BinaryPacket(
       type: PacketType.roomAnnounce,
@@ -1038,6 +1041,7 @@ class GroupRepository {
             'capacity': data['maxGuests'].toString(),
           if (data['members'] != null) 'members': data['members'].toString(),
           if (data['avatar'] != null) 'avatar': data['avatar'].toString(),
+          if (data['pal'] != null) 'pal': data['pal'].toString(),
         },
       );
       if (!_discoveryController.isClosed) {
@@ -1226,6 +1230,7 @@ class GroupRepository {
             'capacity': data['maxGuests'].toString(),
           if (data['members'] != null) 'members': data['members'].toString(),
           if (data['avatar'] != null) 'avatar': data['avatar'].toString(),
+          if (data['pal'] != null) 'pal': data['pal'].toString(),
         },
       );
       if (room.roomId.isNotEmpty && !_discoveryController.isClosed) {
@@ -1437,6 +1442,7 @@ class GroupRepository {
               'capacity': data['maxGuests'].toString(),
             if (data['members'] != null) 'members': data['members'].toString(),
             if (data['avatar'] != null) 'avatar': data['avatar'].toString(),
+            if (data['pal'] != null) 'pal': data['pal'].toString(),
           },
         );
         if (room.roomId.isNotEmpty && !_discoveryController.isClosed) {

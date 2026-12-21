@@ -447,6 +447,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       maxGuests: _tierCap,
       groupSessionId: _hostGroupSessionId,
       invertHalf: _invertHalf,
+      paletteIndex: ref.read(appStateProvider).settings.palette.index,
     );
   }
 
