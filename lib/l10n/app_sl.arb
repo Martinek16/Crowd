@@ -224,7 +224,7 @@
   "netTierOffline": "Ni povezave",
   "netTierCapacity": "Do {max} gostov",
   "netExplainExcellent": "Telefoni na istem omrežju se najdejo sami.",
-  "netDoExcellent": "Vsi naj bodo na istem omrežju. Telefoni naj bodo blizu.",
+  "netDoExcellent": "Vsi naj bodo na istem omrežju, čim bližje usmerjevalniku.",
   "netExplainGood": "Telefoni Android v bližini se povežejo neposredno.",
   "netExplainPoor": "Telefoni Android v bližini se povežejo, a počasi.",
   "netDoLink": "Prižgi Wi-Fi, povezan ni treba biti. Telefoni naj bodo blizu skupaj.",

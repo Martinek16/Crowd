@@ -686,7 +686,7 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get netDoExcellent =>
-      'Vsi naj bodo na istem omrežju. Telefoni naj bodo blizu.';
+      'Vsi naj bodo na istem omrežju, čim bližje usmerjevalniku.';
 
   @override
   String get netExplainGood =>

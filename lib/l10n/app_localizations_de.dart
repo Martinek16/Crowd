@@ -695,7 +695,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get netDoExcellent =>
-      'Alle ins selbe Netzwerk, Handys nah beieinander.';
+      'Alle ins selbe Netzwerk, möglichst nah am Router.';
 
   @override
   String get netExplainGood =>

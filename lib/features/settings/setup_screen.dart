@@ -81,9 +81,6 @@ class SetupScreen extends ConsumerStatefulWidget {
   ConsumerState<SetupScreen> createState() => _SetupScreenState();
 }
 
-/// Build switch shared with the fake nearby shows (`DEMO_SHOWS`).
-const bool _demoConn = bool.fromEnvironment('DEMO_SHOWS');
-
 /// The most phones one host can carry.
 ///
 /// A technical ceiling, not a setting: Wi-Fi Aware and the UDP fan-out both
@@ -1201,11 +1198,36 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final l10n = AppLocalizations.of(context);
     unawaited(HapticFeedback.selectionClick());
 
-    // Build-time demo (`--dart-define=DEMO_SHOWS=true`, same switch as the fake
-    // shows): lets the owner step through every state and OS text on a phone
-    // that cannot reach them. Never in a normal build.
-    LinkTier? demoTier;
-    bool? demoIos;
+    final (lit, color, _) = _tierFace(_tier);
+    // Situation + why + the next guest, then one plain paragraph on what to
+    // do (owner, 2026-12-21: no bullet lists, separate text per OS). The
+    // number is the enforced ceiling, so text and limit cannot drift apart.
+    final isIos = Platform.isIOS;
+    final (body, tips) = switch (_tier) {
+      LinkTier.checking => (l10n.netConnectingBest, null),
+      LinkTier.excellent => (l10n.netExplainExcellent, l10n.netDoExcellent),
+      LinkTier.good => (l10n.netExplainGood, l10n.netDoLink),
+      LinkTier.poor => (l10n.netExplainPoor, l10n.netDoLink),
+      LinkTier.offline when isIos => (
+        l10n.netExplainOfflineIos,
+        l10n.netDoOfflineIos,
+      ),
+      LinkTier.offline => (
+        l10n.netExplainOfflineAndroid,
+        l10n.netDoOfflineAndroid,
+      ),
+    };
+    final showRadioButton =
+        _fix == ConnFix.turnOnWifi &&
+        AppHealthDiagnostics.instance.connGuidanceEnabled;
+    // On Wi-Fi the network's name is the useful detail, when the system gives
+    // it. The ceiling is the enforced one; offline says nobody can find this
+    // phone, so a number there would contradict it.
+    final detail = [
+      if (_tier != LinkTier.checking && _tier != LinkTier.offline)
+        l10n.netTierCapacity(_shownCap),
+    ].join(' · ');
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1217,160 +1239,81 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           top: Radius.circular(CrowdTokens.r16),
         ),
       ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) {
-          final tier = demoTier ?? _tier;
-          final cap = demoTier != null ? tierMaxGuests(tier) : _shownCap;
-          final (lit, color, _) = _tierFace(tier);
-          // Situation + why + the next guest, then one plain paragraph on what to
-          // do (owner, 2026-12-21: no bullet lists, separate text per OS). The
-          // number is the enforced ceiling, so text and limit cannot drift apart.
-          final isIos = demoIos ?? Platform.isIOS;
-          final (body, tips) = switch (tier) {
-            LinkTier.checking => (l10n.netConnectingBest, null),
-            LinkTier.excellent => (
-              l10n.netExplainExcellent,
-              l10n.netDoExcellent,
-            ),
-            LinkTier.good => (l10n.netExplainGood, l10n.netDoLink),
-            LinkTier.poor => (l10n.netExplainPoor, l10n.netDoLink),
-            LinkTier.offline when isIos => (
-              l10n.netExplainOfflineIos,
-              l10n.netDoOfflineIos,
-            ),
-            LinkTier.offline => (
-              l10n.netExplainOfflineAndroid,
-              l10n.netDoOfflineAndroid,
-            ),
-          };
-          final showRadioButton =
-              demoTier == null &&
-              _fix == ConnFix.turnOnWifi &&
-              AppHealthDiagnostics.instance.connGuidanceEnabled;
-          // On Wi-Fi the network's name is the useful detail, when the system gives
-          // it. The ceiling is the enforced one; offline says nobody can find this
-          // phone, so a number there would contradict it.
-          final detail = [
-            if (tier != LinkTier.checking && tier != LinkTier.offline)
-              l10n.netTierCapacity(cap),
-          ].join(' · ');
-
-          return SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              // Tighter on top than the other sheets (owner, 2026-10-02): the
-              // header is the answer, so it sits right under the handle edge.
-              padding: const EdgeInsets.fromLTRB(
-                CrowdTokens.s24,
-                CrowdTokens.s16,
-                CrowdTokens.s24,
-                CrowdTokens.s24,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          // Tighter on top than the other sheets (owner, 2026-10-02): the
+          // header is the answer, so it sits right under the handle edge.
+          padding: const EdgeInsets.fromLTRB(
+            CrowdTokens.s24,
+            CrowdTokens.s16,
+            CrowdTokens.s24,
+            CrowdTokens.s24,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // One header line: the status phrase, the mark beside it, the
+              // ceiling under it.
+              Row(
                 children: [
-                  if (_demoConn) ...[
-                    Text(
-                      'DEMO — ni prava povezava',
-                      style: CrowdTokens.tileMeta.copyWith(color: t.statusWarn),
-                    ),
-                    const SizedBox(height: CrowdTokens.s8),
-                    Wrap(
-                      spacing: CrowdTokens.s8,
-                      runSpacing: CrowdTokens.s8,
+                  _TierGlyph(lit: lit, color: color, size: 32),
+                  const SizedBox(width: CrowdTokens.s12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        for (final (label, dt, di)
-                            in <(String, LinkTier, bool)>[
-                              ('Omrežje', LinkTier.excellent, false),
-                              ('Android 12', LinkTier.good, false),
-                              ('Android 8', LinkTier.poor, false),
-                              ('Android brez', LinkTier.offline, false),
-                              ('iPhone omrežje', LinkTier.excellent, true),
-                              ('iPhone brez', LinkTier.offline, true),
-                            ])
-                          ChoiceChip(
-                            label: Text(label),
-                            selected: demoTier == dt && demoIos == di,
-                            onSelected: (_) => setSheet(() {
-                              demoTier = dt;
-                              demoIos = di;
-                            }),
+                        // One phrase, the status first: "Weak connection"
+                        // (owner, 2026-10-02), at row size, not page-title
+                        // size.
+                        Text(
+                          switch (_tier) {
+                            LinkTier.checking => l10n.netHeadChecking,
+                            LinkTier.excellent => l10n.netHeadExcellent,
+                            LinkTier.good => l10n.netHeadGood,
+                            LinkTier.poor => l10n.netHeadPoor,
+                            LinkTier.offline => l10n.netHeadOffline,
+                          },
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: CrowdTokens.tileLabel.copyWith(color: t.text),
+                        ),
+                        if (detail.isNotEmpty)
+                          Text(
+                            detail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: CrowdTokens.tileMeta.copyWith(
+                              color: t.textMuted,
+                            ),
                           ),
                       ],
                     ),
-                    const SizedBox(height: CrowdTokens.s16),
-                  ],
-                  // One header line: the status phrase, the mark beside it, the
-                  // ceiling under it.
-                  Row(
-                    children: [
-                      _TierGlyph(lit: lit, color: color, size: 32),
-                      const SizedBox(width: CrowdTokens.s12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // One phrase, the status first: "Weak connection"
-                            // (owner, 2026-10-02), at row size, not page-title
-                            // size.
-                            Text(
-                              switch (tier) {
-                                LinkTier.checking => l10n.netHeadChecking,
-                                LinkTier.excellent => l10n.netHeadExcellent,
-                                LinkTier.good => l10n.netHeadGood,
-                                LinkTier.poor => l10n.netHeadPoor,
-                                LinkTier.offline => l10n.netHeadOffline,
-                              },
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: CrowdTokens.tileLabel.copyWith(
-                                color: t.text,
-                              ),
-                            ),
-                            if (detail.isNotEmpty)
-                              Text(
-                                detail,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: CrowdTokens.tileMeta.copyWith(
-                                  color: t.textMuted,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
                   ),
-                  const SizedBox(height: CrowdTokens.s12),
-                  Text(
-                    body,
-                    style: CrowdTokens.intro.copyWith(color: t.textMuted),
-                  ),
-                  if (tips != null) ...[
-                    const SizedBox(height: CrowdTokens.s24),
-                    SubpageSection(l10n.netImproveTitle),
-                    Text(
-                      tips,
-                      style: CrowdTokens.intro.copyWith(color: t.text),
-                    ),
-                  ],
-                  if (showRadioButton) ...[
-                    const SizedBox(height: CrowdTokens.s8),
-                    CrowdButton(
-                      label: l10n.connFixRadioAction,
-                      variant: CrowdButtonVariant.primary,
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        unawaited(ConnectivityChecker.turnOnWifi());
-                      },
-                    ),
-                  ],
                 ],
               ),
-            ),
-          );
-        },
+              const SizedBox(height: CrowdTokens.s12),
+              Text(body, style: CrowdTokens.intro.copyWith(color: t.textMuted)),
+              if (tips != null) ...[
+                const SizedBox(height: CrowdTokens.s24),
+                SubpageSection(l10n.netImproveTitle),
+                Text(tips, style: CrowdTokens.intro.copyWith(color: t.text)),
+              ],
+              if (showRadioButton) ...[
+                const SizedBox(height: CrowdTokens.s8),
+                CrowdButton(
+                  label: l10n.connFixRadioAction,
+                  variant: CrowdButtonVariant.primary,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    unawaited(ConnectivityChecker.turnOnWifi());
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

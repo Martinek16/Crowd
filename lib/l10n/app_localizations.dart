@@ -1357,7 +1357,7 @@ abstract class AppLocalizations {
   /// No description provided for @netDoExcellent.
   ///
   /// In en, this message translates to:
-  /// **'Put everyone on the same network and keep the phones close.'**
+  /// **'Put everyone on the same network, as close to the router as you can.'**
   String get netDoExcellent;
 
   /// No description provided for @netExplainGood.

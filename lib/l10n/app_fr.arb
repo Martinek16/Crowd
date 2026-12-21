@@ -224,7 +224,7 @@
   "netTierOffline": "Pas de connexion",
   "netTierCapacity": "Jusqu’à {max} invités",
   "netExplainExcellent": "Les téléphones du même réseau se trouvent seuls.",
-  "netDoExcellent": "Tous sur le même réseau, téléphones proches.",
+  "netDoExcellent": "Tous sur le même réseau, au plus près du routeur.",
   "netExplainGood": "Les téléphones Android proches se connectent directement.",
   "netExplainPoor": "Les téléphones Android proches se connectent directement, mais lentement.",
   "netDoLink": "Active le Wi-Fi, pas besoin d'être connecté. Garde les téléphones proches.",

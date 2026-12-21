@@ -224,7 +224,7 @@
   "netTierOffline": "Tidak ada koneksi",
   "netTierCapacity": "Hingga {max} tamu",
   "netExplainExcellent": "Ponsel di jaringan yang sama saling menemukan.",
-  "netDoExcellent": "Semua di jaringan yang sama, ponsel berdekatan.",
+  "netDoExcellent": "Semua di jaringan yang sama, sedekat mungkin dengan router.",
   "netExplainGood": "Ponsel Android di dekat terhubung langsung.",
   "netExplainPoor": "Ponsel Android di dekat terhubung langsung, tetapi lambat.",
   "netDoLink": "Nyalakan Wi-Fi, tidak perlu terhubung. Jaga ponsel tetap dekat.",

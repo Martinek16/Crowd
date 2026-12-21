@@ -315,7 +315,7 @@
     }
   },
   "netExplainExcellent": "Phones on the same network find each other.",
-  "netDoExcellent": "Put everyone on the same network and keep the phones close.",
+  "netDoExcellent": "Put everyone on the same network, as close to the router as you can.",
   "netExplainGood": "Nearby Android phones connect directly.",
   "netExplainPoor": "Nearby Android phones connect directly, but slowly.",
   "netDoLink": "Turn on Wi-Fi. You don't need to be connected. Keep the phones close together.",

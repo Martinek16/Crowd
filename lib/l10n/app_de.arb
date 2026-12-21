@@ -224,7 +224,7 @@
   "netTierOffline": "Keine Verbindung",
   "netTierCapacity": "Bis zu {max} Gäste",
   "netExplainExcellent": "Handys im selben Netzwerk finden sich von selbst.",
-  "netDoExcellent": "Alle ins selbe Netzwerk, Handys nah beieinander.",
+  "netDoExcellent": "Alle ins selbe Netzwerk, möglichst nah am Router.",
   "netExplainGood": "Android-Handys in der Nähe verbinden sich direkt.",
   "netExplainPoor": "Android-Handys in der Nähe verbinden sich direkt, aber langsam.",
   "netDoLink": "WLAN einschalten, verbunden sein musst du nicht. Handys nah beieinander halten.",

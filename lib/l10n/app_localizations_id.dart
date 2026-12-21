@@ -688,7 +688,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get netDoExcellent =>
-      'Semua di jaringan yang sama, ponsel berdekatan.';
+      'Semua di jaringan yang sama, sedekat mungkin dengan router.';
 
   @override
   String get netExplainGood => 'Ponsel Android di dekat terhubung langsung.';

@@ -689,7 +689,8 @@ class AppLocalizationsIt extends AppLocalizations {
       'I telefoni sulla stessa rete si trovano da soli.';
 
   @override
-  String get netDoExcellent => 'Tutti sulla stessa rete, telefoni vicini.';
+  String get netDoExcellent =>
+      'Tutti sulla stessa rete, il più vicino possibile al router.';
 
   @override
   String get netExplainGood =>

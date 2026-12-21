@@ -682,7 +682,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get netDoExcellent =>
-      'Put everyone on the same network and keep the phones close.';
+      'Put everyone on the same network, as close to the router as you can.';
 
   @override
   String get netExplainGood => 'Nearby Android phones connect directly.';

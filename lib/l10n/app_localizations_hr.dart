@@ -683,7 +683,7 @@ class AppLocalizationsHr extends AppLocalizations {
       'Telefoni na istoj mreži pronalaze se sami.';
 
   @override
-  String get netDoExcellent => 'Svi na istoj mreži, telefoni blizu.';
+  String get netDoExcellent => 'Svi na istoj mreži, što bliže usmjerivaču.';
 
   @override
   String get netExplainGood => 'Obližnji Android telefoni povezuju se izravno.';
