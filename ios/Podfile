@@ -2,7 +2,7 @@
 # the permission_handler macros below (issue-103). Without them permission_handler_apple
 # compiles every permission out: Permission.microphone.request() answers permanentlyDenied
 # without showing the system prompt, and the show never starts.
-# platform :ios, '13.0'
+platform :ios, '13.0'
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
@@ -45,6 +45,9 @@ post_install do |installer|
     # permission_handler: only the permissions the iOS app asks for (Info.plist has
     # both usage strings). Location and Bluetooth are Android-only paths here.
     target.build_configurations.each do |config|
+      if target.respond_to?(:product_type) && target.product_type == 'com.apple.product-type.bundle'
+        config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO'
+      end
       config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= [
         '$(inherited)',
         'PERMISSION_MICROPHONE=1',
