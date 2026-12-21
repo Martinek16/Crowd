@@ -1539,7 +1539,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               ),
               // A little lower than the title, so the code is the one thing in
               // the middle of the sheet.
-              const SizedBox(height: CrowdTokens.s24),
+              const SizedBox(height: CrowdTokens.s8),
               LayoutBuilder(
                 builder: (context, constraints) {
                   final maxByWidth =
@@ -1580,8 +1580,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                                     image: MemoryImage(_clearPng),
                                     position: PrettyQrDecorationImagePosition
                                         .embedded,
-                                    scale: 0.22,
-                                    padding: const EdgeInsets.all(4),
+                                    scale: 0.17,
+                                    padding: const EdgeInsets.all(2),
                                   ),
                                 ),
                               ),
@@ -1589,7 +1589,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                             // "C." as on Home: white C, the dot in the
                             // theme's main colour.
                             SizedBox.square(
-                              dimension: side * 0.2,
+                              dimension: side * 0.15,
                               child: FittedBox(
                                 child: Text.rich(
                                   TextSpan(
@@ -1621,7 +1621,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                   );
                 },
               ),
-              const SizedBox(height: CrowdTokens.s32),
+              const SizedBox(height: CrowdTokens.s16),
             ],
           ),
         ),
