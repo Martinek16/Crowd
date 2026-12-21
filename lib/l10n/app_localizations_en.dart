@@ -678,7 +678,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'The connection is good: phones on the same network find each other, so up to $max guests can join.';
+    return 'The connection is excellent: phones on the same network find each other, so up to $max guests can join.';
   }
 
   @override

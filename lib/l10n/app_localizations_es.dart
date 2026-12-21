@@ -685,7 +685,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'La conexión es buena: los móviles de la misma red se encuentran solos, así que pueden unirse hasta $max invitados.';
+    return 'La conexión es excelente: los móviles de la misma red se encuentran solos, así que pueden unirse hasta $max invitados.';
   }
 
   @override

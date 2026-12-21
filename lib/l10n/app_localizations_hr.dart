@@ -680,7 +680,7 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'Veza je dobra: telefoni na istoj mreži pronalaze se sami, pa se može pridružiti do $max gostiju.';
+    return 'Veza je odlična: telefoni na istoj mreži pronalaze se sami, pa se može pridružiti do $max gostiju.';
   }
 
   @override

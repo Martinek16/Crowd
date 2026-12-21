@@ -223,7 +223,7 @@
   "netTierPoor": "Šibko",
   "netTierOffline": "Ni povezave",
   "netTierCapacity": "Do {max} gostov",
-  "netExplainExcellent": "Povezava je dobra: telefoni na istem omrežju se najdejo sami, zato se lahko pridruži do {max} gostov.",
+  "netExplainExcellent": "Povezava je odlična: telefoni na istem omrežju se najdejo sami, zato se lahko pridruži do {max} gostov.",
   "netDoExcellent": "Vsi naj bodo na istem omrežju, čim bližje usmerjevalniku. Bližje ko so telefoni, bolj stabilno je.",
   "netExplainGood": "Povezava je dobra: telefoni Android v bližini se povežejo neposredno, brez omrežja. Telefon drži le omejeno število neposrednih povezav, zato se lahko pridruži do {max} gostov.",
   "netExplainPoor": "Povezava je šibka: telefoni Android v bližini se povežejo neposredno, a počasi, z vsakim dodatnim telefonom pa še počasneje. Zato se lahko pridruži do {max} gostov.",

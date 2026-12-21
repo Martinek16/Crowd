@@ -223,7 +223,7 @@
   "netTierPoor": "Slabo",
   "netTierOffline": "Nema veze",
   "netTierCapacity": "Do {max} gostiju",
-  "netExplainExcellent": "Veza je dobra: telefoni na istoj mreži pronalaze se sami, pa se može pridružiti do {max} gostiju.",
+  "netExplainExcellent": "Veza je odlična: telefoni na istoj mreži pronalaze se sami, pa se može pridružiti do {max} gostiju.",
   "netDoExcellent": "Svi na istoj mreži i što bliže usmjerivaču. Što su telefoni bliže, to je stabilnije.",
   "netExplainGood": "Veza je dobra: obližnji Android telefoni povezuju se izravno, bez mreže. Telefon drži samo ograničen broj izravnih veza, pa se može pridružiti do {max} gostiju.",
   "netExplainPoor": "Veza je slaba: obližnji Android telefoni povezuju se izravno, ali sporo, a svaki dodatni telefon usporava još više. Zato se može pridružiti do {max} gostiju.",

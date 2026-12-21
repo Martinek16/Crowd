@@ -684,7 +684,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'Koneksi bagus: ponsel di jaringan yang sama saling menemukan, jadi hingga $max tamu bisa bergabung.';
+    return 'Koneksi sangat baik: ponsel di jaringan yang sama saling menemukan, jadi hingga $max tamu bisa bergabung.';
   }
 
   @override

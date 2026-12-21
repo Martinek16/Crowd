@@ -223,7 +223,7 @@
   "netTierPoor": "Lemah",
   "netTierOffline": "Tidak ada koneksi",
   "netTierCapacity": "Hingga {max} tamu",
-  "netExplainExcellent": "Koneksi bagus: ponsel di jaringan yang sama saling menemukan, jadi hingga {max} tamu bisa bergabung.",
+  "netExplainExcellent": "Koneksi sangat baik: ponsel di jaringan yang sama saling menemukan, jadi hingga {max} tamu bisa bergabung.",
   "netDoExcellent": "Semua di jaringan yang sama dan sedekat mungkin dengan router. Makin dekat ponselnya, makin stabil.",
   "netExplainGood": "Koneksi bagus: ponsel Android di dekat terhubung langsung, tanpa jaringan. Satu ponsel hanya menahan sejumlah koneksi langsung, jadi hingga {max} tamu bisa bergabung.",
   "netExplainPoor": "Koneksi lemah: ponsel Android di dekat terhubung langsung, tetapi lambat, dan setiap ponsel tambahan memperlambatnya. Jadi hingga {max} tamu bisa bergabung.",

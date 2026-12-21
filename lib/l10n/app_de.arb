@@ -223,7 +223,7 @@
   "netTierPoor": "Schwach",
   "netTierOffline": "Keine Verbindung",
   "netTierCapacity": "Bis zu {max} Gäste",
-  "netExplainExcellent": "Die Verbindung ist gut: Handys im selben Netzwerk finden sich von selbst, daher können bis zu {max} Gäste beitreten.",
+  "netExplainExcellent": "Die Verbindung ist sehr gut: Handys im selben Netzwerk finden sich von selbst, daher können bis zu {max} Gäste beitreten.",
   "netDoExcellent": "Alle ins selbe Netzwerk und so nah am Router wie möglich. Je näher die Handys, desto stabiler.",
   "netExplainGood": "Die Verbindung ist gut: Android-Handys in der Nähe verbinden sich direkt, ohne Netzwerk. Ein Handy hält nur begrenzt viele direkte Verbindungen, daher können bis zu {max} Gäste beitreten.",
   "netExplainPoor": "Die Verbindung ist schwach: Android-Handys in der Nähe verbinden sich direkt, aber langsam, und jedes weitere bremst mehr. Daher können bis zu {max} Gäste beitreten.",

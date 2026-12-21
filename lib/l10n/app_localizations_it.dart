@@ -686,7 +686,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'La connessione è buona: i telefoni sulla stessa rete si trovano da soli, quindi possono unirsi fino a $max ospiti.';
+    return 'La connessione è ottima: i telefoni sulla stessa rete si trovano da soli, quindi possono unirsi fino a $max ospiti.';
   }
 
   @override

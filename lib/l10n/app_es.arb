@@ -223,7 +223,7 @@
   "netTierPoor": "Débil",
   "netTierOffline": "Sin conexión",
   "netTierCapacity": "Hasta {max} invitados",
-  "netExplainExcellent": "La conexión es buena: los móviles de la misma red se encuentran solos, así que pueden unirse hasta {max} invitados.",
+  "netExplainExcellent": "La conexión es excelente: los móviles de la misma red se encuentran solos, así que pueden unirse hasta {max} invitados.",
   "netDoExcellent": "Todos en la misma red y lo más cerca posible del router. Cuanto más cerca estén los móviles, más estable.",
   "netExplainGood": "La conexión es buena: los móviles Android cercanos se enlazan directamente, sin red. Un móvil solo sostiene un número limitado de enlaces directos, así que pueden unirse hasta {max} invitados.",
   "netExplainPoor": "La conexión es débil: los móviles Android cercanos se enlazan directamente, pero despacio, y cada móvil extra la ralentiza más. Por eso pueden unirse hasta {max} invitados.",

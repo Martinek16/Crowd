@@ -690,7 +690,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'La connexion est bonne : les téléphones du même réseau se trouvent seuls, donc jusqu\'à $max invités peuvent se joindre.';
+    return 'La connexion est excellente : les téléphones du même réseau se trouvent seuls, donc jusqu\'à $max invités peuvent se joindre.';
   }
 
   @override

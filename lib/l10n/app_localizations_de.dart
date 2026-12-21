@@ -691,7 +691,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'Die Verbindung ist gut: Handys im selben Netzwerk finden sich von selbst, daher können bis zu $max Gäste beitreten.';
+    return 'Die Verbindung ist sehr gut: Handys im selben Netzwerk finden sich von selbst, daher können bis zu $max Gäste beitreten.';
   }
 
   @override

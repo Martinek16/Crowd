@@ -314,7 +314,7 @@
       }
     }
   },
-  "netExplainExcellent": "The connection is good: phones on the same network find each other, so up to {max} guests can join.",
+  "netExplainExcellent": "The connection is excellent: phones on the same network find each other, so up to {max} guests can join.",
   "@netExplainExcellent": {
     "placeholders": {
       "max": {

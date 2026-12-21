@@ -1351,7 +1351,7 @@ abstract class AppLocalizations {
   /// No description provided for @netExplainExcellent.
   ///
   /// In en, this message translates to:
-  /// **'The connection is good: phones on the same network find each other, so up to {max} guests can join.'**
+  /// **'The connection is excellent: phones on the same network find each other, so up to {max} guests can join.'**
   String netExplainExcellent(int max);
 
   /// No description provided for @netDoExcellent.

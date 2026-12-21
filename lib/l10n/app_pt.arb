@@ -223,7 +223,7 @@
   "netTierPoor": "Fraca",
   "netTierOffline": "Sem ligação",
   "netTierCapacity": "Até {max} convidados",
-  "netExplainExcellent": "A ligação é boa: os telemóveis na mesma rede encontram-se sozinhos, por isso podem juntar-se até {max} convidados.",
+  "netExplainExcellent": "A ligação é excelente: os telemóveis na mesma rede encontram-se sozinhos, por isso podem juntar-se até {max} convidados.",
   "netDoExcellent": "Todos na mesma rede e o mais perto possível do router. Quanto mais perto os telemóveis, mais estável.",
   "netExplainGood": "A ligação é boa: os telemóveis Android próximos ligam-se diretamente, sem rede. Um telemóvel só aguenta um número limitado de ligações diretas, por isso podem juntar-se até {max} convidados.",
   "netExplainPoor": "A ligação é fraca: os telemóveis Android próximos ligam-se diretamente, mas devagar, e cada telemóvel extra abranda mais. Por isso podem juntar-se até {max} convidados.",

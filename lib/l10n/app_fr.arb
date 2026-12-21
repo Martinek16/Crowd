@@ -223,7 +223,7 @@
   "netTierPoor": "Faible",
   "netTierOffline": "Pas de connexion",
   "netTierCapacity": "Jusqu’à {max} invités",
-  "netExplainExcellent": "La connexion est bonne : les téléphones du même réseau se trouvent seuls, donc jusqu'à {max} invités peuvent se joindre.",
+  "netExplainExcellent": "La connexion est excellente : les téléphones du même réseau se trouvent seuls, donc jusqu'à {max} invités peuvent se joindre.",
   "netDoExcellent": "Tous sur le même réseau et au plus près du routeur. Plus les téléphones sont proches, plus c'est stable.",
   "netExplainGood": "La connexion est bonne : les téléphones Android proches se relient directement, sans réseau. Un téléphone ne tient qu'un nombre limité de liaisons directes, donc jusqu'à {max} invités peuvent se joindre.",
   "netExplainPoor": "La connexion est faible : les téléphones Android proches se relient directement, mais lentement, et chaque téléphone en plus la ralentit. Donc jusqu'à {max} invités peuvent se joindre.",
