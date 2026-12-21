@@ -75,7 +75,7 @@ Gradient buildPaletteGradient(List<Color> colors) {
         colors[1],
         colors[1],
       ],
-      stops: const [0.0, 0.46, 0.54, 1.0],
+      stops: const [0.0, 0.5, 0.5, 1.0],
       begin: Alignment.centerLeft,
       end: Alignment.centerRight,
     );
@@ -85,27 +85,27 @@ Gradient buildPaletteGradient(List<Color> colors) {
 }
 
 class _PaletteCardState extends State<PaletteCard> {
-  double _scale = 1.0;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
-    final width = widget.isSelected ? 2.5 : 1.0;
+    final targetScale = _pressed ? 0.94 : (widget.isSelected ? 1.06 : 1.0);
 
     return Semantics(
       button: true,
       selected: widget.isSelected,
       label: widget.isCustom ? l10n.paletteCustom : null,
       child: GestureDetector(
-        onTapDown: (_) => setState(() => _scale = 0.94),
+        onTapDown: (_) => setState(() => _pressed = true),
         onTapUp: (_) {
-          setState(() => _scale = 1.0);
+          setState(() => _pressed = false);
           widget.onTap();
         },
-        onTapCancel: () => setState(() => _scale = 1.0),
+        onTapCancel: () => setState(() => _pressed = false),
         child: AnimatedScale(
-          scale: _scale,
+          scale: targetScale,
           duration: CrowdTokens.fast,
           curve: CrowdTokens.standard,
           child: Center(
@@ -114,45 +114,25 @@ class _PaletteCardState extends State<PaletteCard> {
               child: AnimatedContainer(
                 duration: CrowdTokens.medium,
                 curve: CrowdTokens.standard,
+                padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.all(
-                    color: widget.isSelected
-                        ? t.text
-                        : t.text.withValues(alpha: 0.16),
-                    width: width,
-                  ),
+                  border: widget.isSelected
+                      ? Border.all(color: t.text, width: 2.0)
+                      : Border.all(color: Colors.transparent, width: 2.0),
                 ),
                 child: ClipOval(
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      ColoredBox(color: t.optionCard),
                       if (!widget.isCustom || widget.customSet)
                         DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: buildPaletteGradient(widget.colors),
                           ),
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  Colors.white.withValues(alpha: 0.08),
-                                  Colors.transparent,
-                                  Colors.black.withValues(alpha: 0.12),
-                                ],
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                              ),
-                            ),
-                          ),
                         )
                       else
-                        ColoredBox(
-                          color: t.isDark
-                              ? t.optionCard
-                              : t.text.withValues(alpha: 0.04),
-                        ),
+                        ColoredBox(color: t.surface),
                       if (widget.isCustom)
                         widget.customSet
                             ? const Center(
@@ -163,28 +143,11 @@ class _PaletteCardState extends State<PaletteCard> {
                                 child: Center(
                                   child: Icon(
                                     Icons.add_rounded,
-                                    size: 24,
+                                    size: 22,
                                     color: t.text,
                                   ),
                                 ),
                               ),
-                      if (widget.isSelected &&
-                          (!widget.isCustom || !widget.customSet))
-                        Center(
-                          child: Container(
-                            width: 20,
-                            height: 20,
-                            decoration: BoxDecoration(
-                              color: t.text,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.check_rounded,
-                              size: 13,
-                              color: t.bg,
-                            ),
-                          ),
-                        ),
                     ],
                   ),
                 ),
@@ -294,10 +257,10 @@ class EffectCard extends StatefulWidget {
 class _EffectCardState extends State<EffectCard>
     with SingleTickerProviderStateMixin {
   double _scale = 1.0;
-  bool _playedInitial = false;
+  // ~110 BPM (1 beat = 545 ms; 2-beat preview cycle = 1090 ms).
   late final AnimationController _loopController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1800),
+    duration: const Duration(milliseconds: 1090),
   );
 
   Color get _c1 => widget.colors.first;
@@ -329,9 +292,10 @@ class _EffectCardState extends State<EffectCard>
       _loopController.stop();
       return;
     }
-    if (restart || !_playedInitial) {
-      _playedInitial = true;
-      _loopController.forward(from: 0.0);
+    if (restart) {
+      _loopController.repeat(min: 0.0, max: 1.0);
+    } else if (!_loopController.isAnimating) {
+      _loopController.repeat();
     }
   }
 
@@ -409,7 +373,6 @@ class _EffectCardState extends State<EffectCard>
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
     final selected = widget.isSelected;
-    final borderWidth = selected ? 2.5 : 1.0;
     return Semantics(
       button: true,
       selected: selected,
@@ -425,28 +388,30 @@ class _EffectCardState extends State<EffectCard>
           scale: _scale,
           duration: CrowdTokens.fast,
           curve: CrowdTokens.standard,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: AnimatedContainer(
-                  duration: CrowdTokens.medium,
-                  curve: CrowdTokens.standard,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(CrowdTokens.r12),
-                    border: Border.all(
-                      color: selected ? t.text : t.text.withValues(alpha: 0.12),
-                      width: borderWidth,
+          child: AnimatedOpacity(
+            duration: CrowdTokens.medium,
+            opacity: selected ? 1.0 : 0.48,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: AnimatedContainer(
+                    duration: CrowdTokens.medium,
+                    curve: CrowdTokens.standard,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(CrowdTokens.r12),
+                      border: selected
+                          ? Border.all(color: t.text, width: 2.0)
+                          : null,
                     ),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(
-                      (CrowdTokens.r12 - borderWidth).clamp(0.0, 12.0),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(
+                        selected ? CrowdTokens.r12 - 2.0 : CrowdTokens.r12,
+                      ),
+                      child: _preview(context),
                     ),
-                    child: _preview(context),
                   ),
                 ),
-              ),
               const SizedBox(height: CrowdTokens.s4),
               ExcludeSemantics(
                 // Shrinks rather than ellipsizes ("Pulsati…", "Osnov…" on a
@@ -487,6 +452,7 @@ class _EffectCardState extends State<EffectCard>
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),

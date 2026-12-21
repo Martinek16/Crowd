@@ -186,7 +186,7 @@ class _FeedbackFormState extends State<FeedbackForm> {
     TextInputType? keyboardType,
   }) {
     final t = CrowdTokens.of(context);
-    final radius = BorderRadius.circular(CrowdTokens.r8);
+    final radius = BorderRadius.circular(CrowdTokens.r12);
     final border = OutlineInputBorder(
       borderRadius: radius,
       borderSide: BorderSide(color: t.optionCard),
@@ -215,8 +215,7 @@ class _FeedbackFormState extends State<FeedbackForm> {
         hintText: hint,
         hintStyle: CrowdTokens.body.copyWith(color: t.textMuted),
         filled: true,
-        // A barely raised warm tone: lighter than the canvas, never white.
-        fillColor: Color.lerp(t.bg, t.surface, 0.5)!,
+        fillColor: t.surface,
         contentPadding: const EdgeInsets.all(CrowdTokens.s16),
         border: border,
         enabledBorder: border,

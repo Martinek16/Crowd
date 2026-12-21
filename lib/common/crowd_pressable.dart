@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'crowd_tokens.dart';
 
 /// Applies a crisp `0.965` (90 ms) tactile press scale on interactive cards
 /// and tiles, automatically bypassed when accessibility animations are disabled
-/// or [enabled] is false.
+/// or [enabled] is false. Cancels cleanly when a drag/swipe begins.
 class CrowdPressable extends StatefulWidget {
   const CrowdPressable({
     super.key,
@@ -21,20 +20,19 @@ class CrowdPressable extends StatefulWidget {
 
 class _CrowdPressableState extends State<CrowdPressable> {
   bool _pressed = false;
+  Offset? _downPosition;
 
   @override
   void didUpdateWidget(covariant CrowdPressable oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.enabled && _pressed) {
       _pressed = false;
+      _downPosition = null;
     }
   }
 
   void _setPressed(bool value) {
     if (!widget.enabled || _pressed == value) return;
-    if (value) {
-      HapticFeedback.lightImpact();
-    }
     setState(() => _pressed = value);
   }
 
@@ -45,15 +43,31 @@ class _CrowdPressableState extends State<CrowdPressable> {
     }
     return Listener(
       behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => _setPressed(true),
-      onPointerUp: (_) => _setPressed(false),
-      onPointerCancel: (_) => _setPressed(false),
+      onPointerDown: (e) {
+        _downPosition = e.position;
+        _setPressed(true);
+      },
+      onPointerMove: (e) {
+        if (!_pressed || _downPosition == null) return;
+        if ((e.position - _downPosition!).distanceSquared > 64.0) {
+          _downPosition = null;
+          _setPressed(false);
+        }
+      },
+      onPointerUp: (_) {
+        _downPosition = null;
+        _setPressed(false);
+      },
+      onPointerCancel: (_) {
+        _downPosition = null;
+        _setPressed(false);
+      },
       child: AnimatedScale(
         scale: _pressed ? 0.965 : 1.0,
         duration: _pressed
             ? CrowdTokens.press
-            : const Duration(milliseconds: 220),
-        curve: _pressed ? Curves.easeOut : Curves.easeOutBack,
+            : const Duration(milliseconds: 180),
+        curve: _pressed ? Curves.easeOut : Curves.easeOutCubic,
         child: widget.child,
       ),
     );

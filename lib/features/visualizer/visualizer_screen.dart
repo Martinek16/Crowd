@@ -17,6 +17,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import '../../app/di.dart';
 import '../../common/custom_palette_guardrails.dart';
+import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/platform_system_ui.dart';
 import '../../common/models.dart';
@@ -6105,7 +6106,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                     child: IgnorePointer(
                       child: Container(
                         width: double.infinity,
-                        color: const Color(0xCCB00020),
+                        color: CrowdTokens.dark.statusError.withValues(
+                          alpha: 0.85,
+                        ),
                         padding: const EdgeInsets.symmetric(
                           vertical: 4,
                           horizontal: 8,
@@ -6113,8 +6116,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                         child: Text(
                           AppLocalizations.of(context).buildUnidentifiedBanner,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: CrowdTokens.tileMeta.copyWith(
+                            color: CrowdTokens.dark.onHero,
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                           ),
@@ -6260,9 +6263,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                                 borderRadius: BorderRadius.circular(
                                   VisualizerOverlayTheme.cardRadius,
                                 ),
-                                border: Border.all(
-                                  color: VisualizerOverlayTheme.hairline,
-                                ),
                               ),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
@@ -6295,46 +6295,29 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                                   ],
                                   const SizedBox(height: CrowdTokens.s24),
                                   Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      TextButton(
-                                        onPressed: _closeStageControls,
-                                        style: TextButton.styleFrom(
-                                          minimumSize: const Size(
-                                            CrowdTokens.minTarget,
-                                            CrowdTokens.minTarget,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          AppLocalizations.of(
+                                      Expanded(
+                                        child: CrowdButton(
+                                          label: AppLocalizations.of(
                                             context,
                                           ).actionContinue,
-                                          style: CrowdTokens.body.copyWith(
-                                            color: VisualizerOverlayTheme
-                                                .textMuted,
-                                          ),
+                                          fillColor: CrowdTokens.dark.optionCard,
+                                          onFillColor:
+                                              VisualizerOverlayTheme.text,
+                                          onTap: _closeStageControls,
                                         ),
                                       ),
-                                      const SizedBox(width: CrowdTokens.s16),
-                                      TextButton(
-                                        onPressed: () {
-                                          _closeStageControls();
-                                          unawaited(_exitVisualizer());
-                                        },
-                                        style: TextButton.styleFrom(
-                                          minimumSize: const Size(
-                                            CrowdTokens.minTarget,
-                                            CrowdTokens.minTarget,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          AppLocalizations.of(
+                                      const SizedBox(width: CrowdTokens.s12),
+                                      Expanded(
+                                        child: CrowdButton(
+                                          label: AppLocalizations.of(
                                             context,
                                           ).actionExit,
-                                          style: CrowdTokens.body.copyWith(
-                                            color: VisualizerOverlayTheme.text,
-                                            fontWeight: FontWeight.w600,
-                                          ),
+                                          variant: CrowdButtonVariant.primary,
+                                          onTap: () {
+                                            _closeStageControls();
+                                            unawaited(_exitVisualizer());
+                                          },
                                         ),
                                       ),
                                     ],

@@ -300,9 +300,19 @@ void main() {
           1.0,
         ),
       );
-      // The check badge is the only selection signal that survives every
-      // palette's own colours.
-      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      // Selected circle draws a crisp 2 px outer ring with 3 px gap and scales
+      // to 1.06 while reporting Semantics.selected = true.
+      final ring = tester.widget<AnimatedContainer>(
+        find.descendant(
+          of: find.byType(PaletteCard),
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      final dec = ring.decoration! as BoxDecoration;
+      expect(dec.shape, BoxShape.circle);
+      expect((dec.border! as Border).top.width, 2.0);
+      expect((dec.border! as Border).top.color, CrowdTokens.dark.text);
+      expect(ring.padding, const EdgeInsets.all(3));
     });
   });
 
