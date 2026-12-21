@@ -906,4 +906,56 @@ class AppLocalizationsSl extends AppLocalizations {
   @override
   String get settingsIosStageSilenceHint =>
       'Če se obvestila še prikazujejo, v Nastavitve → Fokus → Ne moti → Možnosti izberi Utišaj obvestila: Vedno.';
+
+  @override
+  String get preJoinCta => 'Pridruži se šovu';
+
+  @override
+  String get hostLeaveTitle => 'Šov še vedno teče';
+
+  @override
+  String hostLeaveBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Povezanih je $count gostov.',
+      few: 'Povezani so $count gostje.',
+      two: 'Povezana sta 2 gosta.',
+      one: 'Povezan je 1 gost.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hostLeaveKeepLive => 'Ohrani v ozadju';
+
+  @override
+  String get hostLeaveEndShow => 'Zaključi šov';
+
+  @override
+  String get guestLimitTitle => 'Omejitev gostov';
+
+  @override
+  String guestLimitSub(int max) {
+    return 'Varna meja za to povezavo: do $max gostov.';
+  }
+
+  @override
+  String get homeReturnToShow => 'Vrni se v svoj šov';
+
+  @override
+  String get homeNearbyNoneCalm => 'Še brez šovov';
+
+  @override
+  String homeNearbyRejoin(String name) {
+    return 'Nazaj v $name';
+  }
+
+  @override
+  String get homeNearbyRejoinMeta => 'Tapni za vrnitev';
+
+  @override
+  String homeNearbyManyCount(int count) {
+    return '$count šovi v bližini';
+  }
 }

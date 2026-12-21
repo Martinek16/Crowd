@@ -10,6 +10,7 @@ import '../../group_mode/discovered_room.dart';
 import '../../group_mode/enter_code_sheet.dart';
 import '../../group_mode/event_info_screen.dart';
 import '../../group_mode/group_state.dart';
+import '../../group_mode/pre_join_sheet.dart';
 import '../home_nearby_controller.dart';
 import 'home_pages.dart';
 
@@ -80,10 +81,17 @@ class NearbyPage extends ConsumerWidget {
                 phonesLabel: l10n.homeNearbyPhones(
                   HomeNearbyController.phonesIn(room),
                 ),
-                onTap: () => Navigator.push(
-                  context,
-                  appRoute(EventInfoScreen(room: room), from: card),
-                ),
+                onTap: () async {
+                  final confirmed = await PreJoinSheet.show(
+                    context,
+                    room: room,
+                  );
+                  if (!confirmed || !context.mounted) return;
+                  await Navigator.push(
+                    context,
+                    appRoute(EventInfoScreen(room: room), from: card),
+                  );
+                },
               ),
             ),
       ],

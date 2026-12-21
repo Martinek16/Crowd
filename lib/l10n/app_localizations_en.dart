@@ -901,4 +901,54 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsIosStageSilenceHint =>
       'If alerts still appear, set Settings → Focus → Do Not Disturb → Options → Silence Notifications to Always.';
+
+  @override
+  String get preJoinCta => 'Join show';
+
+  @override
+  String get hostLeaveTitle => 'Show is still live';
+
+  @override
+  String hostLeaveBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count guests are connected.',
+      one: '1 guest is connected.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hostLeaveKeepLive => 'Keep live in background';
+
+  @override
+  String get hostLeaveEndShow => 'End show';
+
+  @override
+  String get guestLimitTitle => 'Guest limit';
+
+  @override
+  String guestLimitSub(int max) {
+    return 'Safe limit for this connection: up to $max guests.';
+  }
+
+  @override
+  String get homeReturnToShow => 'Return to your show';
+
+  @override
+  String get homeNearbyNoneCalm => 'No shows yet';
+
+  @override
+  String homeNearbyRejoin(String name) {
+    return 'Back to $name';
+  }
+
+  @override
+  String get homeNearbyRejoinMeta => 'Tap to rejoin';
+
+  @override
+  String homeNearbyManyCount(int count) {
+    return '$count shows nearby';
+  }
 }

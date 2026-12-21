@@ -1761,6 +1761,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'If alerts still appear, set Settings → Focus → Do Not Disturb → Options → Silence Notifications to Always.'**
   String get settingsIosStageSilenceHint;
+
+  /// No description provided for @preJoinCta.
+  ///
+  /// In en, this message translates to:
+  /// **'Join show'**
+  String get preJoinCta;
+
+  /// No description provided for @hostLeaveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show is still live'**
+  String get hostLeaveTitle;
+
+  /// No description provided for @hostLeaveBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 guest is connected.} other{{count} guests are connected.}}'**
+  String hostLeaveBody(int count);
+
+  /// No description provided for @hostLeaveKeepLive.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep live in background'**
+  String get hostLeaveKeepLive;
+
+  /// No description provided for @hostLeaveEndShow.
+  ///
+  /// In en, this message translates to:
+  /// **'End show'**
+  String get hostLeaveEndShow;
+
+  /// No description provided for @guestLimitTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Guest limit'**
+  String get guestLimitTitle;
+
+  /// No description provided for @guestLimitSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Safe limit for this connection: up to {max} guests.'**
+  String guestLimitSub(int max);
+
+  /// No description provided for @homeReturnToShow.
+  ///
+  /// In en, this message translates to:
+  /// **'Return to your show'**
+  String get homeReturnToShow;
+
+  /// No description provided for @homeNearbyNoneCalm.
+  ///
+  /// In en, this message translates to:
+  /// **'No shows yet'**
+  String get homeNearbyNoneCalm;
+
+  /// No description provided for @homeNearbyRejoin.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to {name}'**
+  String homeNearbyRejoin(String name);
+
+  /// No description provided for @homeNearbyRejoinMeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to rejoin'**
+  String get homeNearbyRejoinMeta;
+
+  /// No description provided for @homeNearbyManyCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} shows nearby'**
+  String homeNearbyManyCount(int count);
 }
 
 class _AppLocalizationsDelegate

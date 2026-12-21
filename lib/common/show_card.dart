@@ -29,6 +29,7 @@ class ShowCard extends StatelessWidget {
     this.phonesLocked = false,
     this.onTap,
     this.onRename,
+    this.onPhonesTap,
     this.onAvatarTap,
     this.onAvatarDoubleTap,
     this.avatarSize,
@@ -63,6 +64,7 @@ class ShowCard extends StatelessWidget {
   /// Renames the show. Only the host's own card passes this — it puts a pencil
   /// beside the name and makes the name its own tap target.
   final VoidCallback? onRename;
+  final VoidCallback? onPhonesTap;
 
   /// The avatar as its own target. The host's Celebration egg lives here: the
   /// avatar is the one thing on the card that is a picture and nothing else,
@@ -165,25 +167,48 @@ class ShowCard extends StatelessWidget {
                 else
                   nameLine,
                 if (phonesLabel != null)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          phonesLabel!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: CrowdTokens.tileMeta.copyWith(
-                            color: t.textMuted,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onPhonesTap,
+                    child: Padding(
+                      padding: onPhonesTap != null
+                          ? const EdgeInsets.symmetric(vertical: 2)
+                          : EdgeInsets.zero,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              phonesLabel!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: CrowdTokens.tileMeta.copyWith(
+                                color: t.textMuted,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
+                          if (onPhonesTap != null) ...[
+                            const SizedBox(width: CrowdTokens.s4),
+                            Icon(
+                              Icons.tune_rounded,
+                              size: 13,
+                              color: t.textMuted,
+                            ),
+                          ],
+                          if (phonesLocked) ...[
+                            const SizedBox(width: CrowdTokens.s4),
+                            Icon(
+                              Icons.lock_rounded,
+                              size: 13,
+                              color: t.textMuted,
+                            ),
+                          ],
+                        ],
                       ),
-                      if (phonesLocked) ...[
-                        const SizedBox(width: CrowdTokens.s4),
-                        Icon(Icons.lock_rounded, size: 13, color: t.textMuted),
-                      ],
-                    ],
+                    ),
                   ),
               ],
             ),

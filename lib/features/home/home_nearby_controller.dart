@@ -20,6 +20,10 @@ enum NearbyState {
 
   /// Two or more joinable rooms. Tapping opens the picker page.
   many,
+
+  /// The user already joined a show, returned to Home, and that same show is
+  /// still active nearby. Tapping rejoins directly with one tap.
+  rejoin,
 }
 
 /// The decision logic behind the Home nearby tile.
@@ -50,6 +54,7 @@ class HomeNearbyController {
   Set<String> _roomIds = const {};
   int _lastChangeMs = 0;
   int? _lastAcceptedTapMs;
+  String? _lastJoinedRoomId;
 
   /// Joinable rooms, in discovery order. Private rooms are already filtered
   /// out and the order is never re-sorted, which is what lets the sheet stay
@@ -59,6 +64,27 @@ class HomeNearbyController {
   void setPermissionGranted(bool value) => _permissionGranted = value;
 
   void setHasNetwork(bool value) => _hasNetwork = value;
+
+  /// Tracks the room the user most recently joined so Home can offer a 1-tap
+  /// Rejoin if that room is still active.
+  void setLastJoinedRoomId(String? roomId) =>
+      _lastJoinedRoomId = _normalizeRoomKey(roomId);
+
+  static String? _normalizeRoomKey(String? raw) {
+    final trimmed = raw?.trim().toUpperCase();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return trimmed.startsWith('ROOM_') ? trimmed.substring(5) : trimmed;
+  }
+
+  /// The still-active room matching [_lastJoinedRoomId], if any.
+  DiscoveredRoom? get rejoinRoom {
+    final target = _lastJoinedRoomId;
+    if (target == null) return null;
+    for (final room in _rooms) {
+      if (_normalizeRoomKey(room.roomId) == target) return room;
+    }
+    return null;
+  }
 
   /// Feed the latest discovery snapshot in.
   ///
@@ -77,6 +103,7 @@ class HomeNearbyController {
   }
 
   NearbyState get state {
+    if (rejoinRoom != null) return NearbyState.rejoin;
     // A visible room outranks both "can't search" states: the permission only
     // gates NAN (UDP finds rooms without it) and NAN reaches peers with no
     // IPv4 at all, so either message would contradict what is on screen.

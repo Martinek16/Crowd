@@ -295,5 +295,17 @@
   "settingsHideNotifications": "Skrij obvestila med šovom",
   "iosShowDndTip": "Za čist zaslon potegni z desnega vrha in tapni Ne moti.",
   "settingsIosStageSilence": "Samodejno Ne moti (Shortcuts)",
-  "settingsIosStageSilenceHint": "Če se obvestila še prikazujejo, v Nastavitve → Fokus → Ne moti → Možnosti izberi Utišaj obvestila: Vedno."
+  "settingsIosStageSilenceHint": "Če se obvestila še prikazujejo, v Nastavitve → Fokus → Ne moti → Možnosti izberi Utišaj obvestila: Vedno.",
+  "preJoinCta": "Pridruži se šovu",
+  "hostLeaveTitle": "Šov še vedno teče",
+  "hostLeaveBody": "{count, plural, =1{Povezan je 1 gost.} =2{Povezana sta 2 gosta.} few{Povezani so {count} gostje.} other{Povezanih je {count} gostov.}}",
+  "hostLeaveKeepLive": "Ohrani v ozadju",
+  "hostLeaveEndShow": "Zaključi šov",
+  "guestLimitTitle": "Omejitev gostov",
+  "guestLimitSub": "Varna meja za to povezavo: do {max} gostov.",
+  "homeReturnToShow": "Vrni se v svoj šov",
+  "homeNearbyNoneCalm": "Še brez šovov",
+  "homeNearbyRejoin": "Nazaj v {name}",
+  "homeNearbyRejoinMeta": "Tapni za vrnitev",
+  "homeNearbyManyCount": "{count} šovi v bližini"
 }

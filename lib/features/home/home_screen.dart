@@ -32,7 +32,9 @@ import '../group_mode/event_info_screen.dart';
 import '../group_mode/group_controller.dart';
 import '../group_mode/invalid_qr_screen.dart';
 import '../group_mode/join_code.dart';
+import '../group_mode/pre_join_sheet.dart';
 import '../group_mode/qr_scanner_screen.dart';
+import '../group_mode/recent_rooms.dart';
 import '../settings/setup_screen.dart';
 import '../startup/startup_screen.dart';
 import 'home_nearby_controller.dart';
@@ -96,7 +98,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   final _rescanSchedule = DiscoveryRescanSchedule();
 
   Timer? _rescanTimer;
-  int _lastManualRefreshMs = -10000;
 
   /// One key per card that opens a page, so the page can grow out of it.
   final _cardKeys = <Object, GlobalKey>{};
@@ -370,15 +371,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         return;
       case NearbyState.searching:
       case NearbyState.noNetwork:
-        if (!AppHealthDiagnostics.instance.fastDiscoveryEnabled) return;
-        final diagNow = AppHealthDiagnostics.instance.nowMs;
-        if (diagNow - _lastManualRefreshMs < 1000) return;
-        _lastManualRefreshMs = diagNow;
-        _rescanSchedule.start(diagNow);
-        unawaited(_refreshDiscovery(fullNan: true));
-        _scheduleRescan();
+        // Calm idle state: automatic discovery runs while Home is visible;
+        // no manual refresh tap needed.
         return;
       case NearbyState.permissionNeeded:
+      case NearbyState.rejoin:
       case NearbyState.one:
       case NearbyState.many:
         break;
@@ -406,12 +403,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           );
           if (open) await PermissionsService.openSettings();
         }
+      case NearbyState.rejoin:
+        final room = _nearby.rejoinRoom;
+        if (room == null) return;
+        Analytics.capture('join_group_tapped');
+        await _push(EventInfoScreen(room: room), from: 'nearby');
       case NearbyState.one when _nearby.canJoinDirectly(nowMs: now):
         Analytics.capture('join_group_tapped');
-        await _push(
-          EventInfoScreen(room: _nearby.rooms.single),
-          from: 'nearby',
-        );
+        final room = _nearby.rooms.single;
+        if (!mounted) return;
+        final confirmed = await PreJoinSheet.show(context, room: room);
+        if (!confirmed || !mounted) return;
+        await _push(EventInfoScreen(room: room), from: 'nearby');
       case NearbyState.many:
         Analytics.capture('join_group_tapped');
         await _push(NearbyPage(rooms: _nearby.rooms), from: 'nearby');
@@ -504,6 +507,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         : null;
     final hotspotSsid = result.hotspotSsid ?? bleCreds?.ssid;
     final hotspotPassphrase = result.hotspotPassphrase ?? bleCreds?.passphrase;
+    final confirmed = await PreJoinSheet.show(
+      context,
+      room: match,
+      fallbackName: wanted,
+    );
+    if (!confirmed || !mounted) {
+      if (mounted) await _resumeDiscoveryIfGranted();
+      return;
+    }
     await _push(
       match != null
           ? EventInfoScreen(
@@ -593,22 +605,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           meta: guide ? l10n.homeNearbyHowTo : l10n.homeNearbyOfflineMeta,
         );
       case NearbyState.searching:
-        // Always "searching", never "tap to search again": discovery runs the
-        // whole time Home is on screen and restarts itself every
-        // [_rescanEvery], so a tap would not start anything the card is not
-        // already doing.
-        return (label: l10n.homeNearbyNone, meta: l10n.homeNearbySearching);
+        return (label: l10n.homeNearbyNone, meta: l10n.homeNearbyNoneCalm);
+      case NearbyState.rejoin:
+        final room = _nearby.rejoinRoom!;
+        return (
+          label: l10n.homeNearbyRejoin(room.name),
+          meta: l10n.homeNearbyRejoinMeta,
+        );
       case NearbyState.one:
         final room = _nearby.rooms.single;
-        // Name and phone count on one line: the subtitle is the action, and a
-        // card that says "3 phones" where the other states say "tap to …"
-        // was the only one on Home that did not name its own tap.
-        final phones = l10n.homeNearbyPhones(
+        final phones = l10n.groupPhonesJoined(
           HomeNearbyController.phonesIn(room),
         );
-        return (label: '${room.name} · $phones', meta: l10n.homeNearbyJoin);
+        return (label: room.name, meta: phones);
       case NearbyState.many:
-        return (label: l10n.homeNearbyMany, meta: l10n.homeNearbyChoose);
+        return (
+          label: l10n.homeNearbyManyCount(_nearby.rooms.length),
+          meta: l10n.homeNearbyChoose,
+        );
     }
   }
 
@@ -617,8 +631,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final l10n = AppLocalizations.of(context);
     final media = MediaQuery.of(context);
 
+    final groupState = ref.watch(groupControllerProvider);
+    _nearby.setLastJoinedRoomId(RecentRooms.lastJoinedCode);
     _nearby.updateRooms(
-      ref.watch(groupControllerProvider).discoveredRooms,
+      groupState.discoveredRooms,
       nowMs: DateTime.now().millisecondsSinceEpoch,
     );
     final nearby = _nearbyCopy(l10n);
@@ -830,6 +846,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     OptionTile pageCard(HomeToolIconKind icon, String label, HomePage page) =>
         option(icon, label, () => _openOption(page), page: page);
 
+    final groupState = ref.watch(groupControllerProvider);
+    final activeHost =
+        groupState.hostingStartedAt != null &&
+        (groupState.session?.isHost ?? false);
+    final activeHostJoined = activeHost
+        ? (groupState.memberCount - 1).clamp(0, 999)
+        : 0;
+
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: MediaQuery.sizeOf(context).height),
       child: Padding(
@@ -842,8 +866,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             StartTile(
               key: _cardKey('start'),
               palette: palette,
-              title: l10n.homeStartTitle,
-              meta: l10n.homeStartSubtitle,
+              title: activeHost
+                  ? l10n.homeReturnToShow
+                  : l10n.homeStartTitle,
+              meta: activeHost
+                  ? l10n.groupPhonesJoined(activeHostJoined)
+                  : l10n.homeStartSubtitle,
               height: to(m.start, e.start),
               onTap: _onStart,
             ),
@@ -857,11 +885,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     label: nearby.label,
                     meta: nearby.meta,
                     height: row,
-                    // Opens or joins what was found, or rescans while there
-                    // is nothing (not with the kill switch at 0).
-                    onTap:
-                        nearbyIdle &&
-                            !AppHealthDiagnostics.instance.fastDiscoveryEnabled
+                    onTap: nearbyIdle &&
+                            !(_nearby.state == NearbyState.noNetwork &&
+                                AppHealthDiagnostics.instance.connGuidanceEnabled)
                         ? null
                         : _onNearby,
                   ),

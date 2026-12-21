@@ -8,7 +8,12 @@ class RecentRooms {
   static const _key = 'recent_rooms_v1';
   static const _max = 5;
 
+  /// Most recently joined room code in this app process (used by Home's
+  /// 1-tap Rejoin state when returning from Stage Mode).
+  static String? lastJoinedCode;
+
   static Future<void> add(String code, String name) async {
+    lastJoinedCode = code;
     final prefs = await SharedPreferences.getInstance();
     final list = _decode(prefs);
     list.removeWhere((r) => r['code'] == code);

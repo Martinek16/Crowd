@@ -295,5 +295,17 @@
   "settingsHideNotifications": "Hide notifications during show",
   "iosShowDndTip": "For a clean screen, swipe from top-right and tap Do Not Disturb.",
   "settingsIosStageSilence": "Auto Do Not Disturb (Shortcuts)",
-  "settingsIosStageSilenceHint": "If alerts still appear, set Settings → Focus → Do Not Disturb → Options → Silence Notifications to Always."
+  "settingsIosStageSilenceHint": "If alerts still appear, set Settings → Focus → Do Not Disturb → Options → Silence Notifications to Always.",
+  "preJoinCta": "Join show",
+  "hostLeaveTitle": "Show is still live",
+  "hostLeaveBody": "{count, plural, =1{1 guest is connected.} other{{count} guests are connected.}}",
+  "hostLeaveKeepLive": "Keep live in background",
+  "hostLeaveEndShow": "End show",
+  "guestLimitTitle": "Guest limit",
+  "guestLimitSub": "Safe limit for this connection: up to {max} guests.",
+  "homeReturnToShow": "Return to your show",
+  "homeNearbyNoneCalm": "No shows yet",
+  "homeNearbyRejoin": "Back to {name}",
+  "homeNearbyRejoinMeta": "Tap to rejoin",
+  "homeNearbyManyCount": "{count} shows nearby"
 }

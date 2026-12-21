@@ -16,6 +16,7 @@ import '../../common/app_router.dart';
 import '../../common/custom_palette_guardrails.dart';
 import '../../common/crowd_avatar.dart';
 import '../../common/crowd_button.dart';
+import '../../common/crowd_confirm.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/show_card.dart';
 import '../../common/models.dart';
@@ -88,7 +89,7 @@ class SetupScreen extends ConsumerStatefulWidget {
 /// a number the host could lower only made their own show smaller. A guest who
 /// arrives at the ceiling is rejected with `eventErrFull`; `GroupRepository`
 /// enforces it, this only declares it.
-const int hostMaxGuests = 20;
+const int hostMaxGuests = 25;
 
 /// The ceiling the Celebration easter egg unlocks. The egg has no UI of its
 /// own any more — this is the one thing it still changes.
@@ -138,9 +139,8 @@ int tierMaxGuests(LinkTier tier, {bool capsOn = true}) => !capsOn
     : switch (tier) {
         LinkTier.checking || LinkTier.excellent => hostMaxGuests,
         LinkTier.good => 12,
-        // Offline still starts the LocalOnlyHotspot an iOS guest can join, so it
-        // keeps the weakest real ceiling rather than zero.
-        LinkTier.poor || LinkTier.offline => 8,
+        LinkTier.poor => 8,
+        LinkTier.offline => 0,
       };
 
 /// `link_tier_caps` as cached: absent means ON (the owner asked for the caps),
@@ -244,6 +244,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   bool _invertHalf = false;
   String? _hostGroupSessionId;
   bool _iosDndTipDismissed = true;
+  int? _customMaxGuests;
+  bool _keepAliveOnExit = false;
 
   @override
   void initState() {
@@ -382,7 +384,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     if (_qrOpen) {
       unawaited(ScreenBrightness().resetApplicationScreenBrightness());
     }
-    if (!_isStarting) {
+    if (!_isStarting && !_keepAliveOnExit) {
       final ctrl = _groupController;
       unawaited(Future.microtask(() async {
         if (ctrl.mounted) await ctrl.stop();
@@ -446,9 +448,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       // beacon from this one.
       isLocked: false,
       lockPin: null,
-      // The tier's ceiling as it reads when hosting starts; the card shows the
-      // session's own number, so it never claims a ceiling it does not enforce.
-      maxGuests: _tierCap,
+      // The effective ceiling (tier safe cap, optionally lowered by host);
+      // the card shows the session's own number so it never lies.
+      maxGuests: _effectiveCap,
       groupSessionId: _hostGroupSessionId,
       invertHalf: _invertHalf,
     );
@@ -628,7 +630,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final expanded =
         CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
 
-    return Stack(
+    return PopScope(
+      canPop: joined == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        unawaited(_confirmLeaveActiveShow(joined));
+      },
+      child: Stack(
       children: [
         CrowdSubpage(
           title: l10n.settingsSetup,
@@ -726,6 +734,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             ),
           ),
       ],
+    ),
     );
   }
 
@@ -1052,6 +1061,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       phonesLabel: _tier == LinkTier.offline
           ? l10n.groupPhonesJoined(joined)
           : l10n.groupPhonesJoinedOf(joined, _shownCap),
+      onPhonesTap: _tier == LinkTier.offline || _goldUnlocked
+          ? null
+          : () => unawaited(_showGuestLimitSheet(joined: joined)),
       // The Celebration egg moved off the signal corner onto the avatar
       // (2026-09-28): the signal now opens the network sheet, and sixteen
       // deliberate taps cannot share a target with a modal.
@@ -1090,6 +1102,16 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             onTap: () => !_isPublic && _tier == LinkTier.offline
                 ? unawaited(_showNetworkSheet())
                 : unawaited(_setPublic(!_isPublic)),
+          ),
+          _SettingRow(
+            label: l10n.settingsInviteGuests,
+            sub: l10n.qrScanTitle,
+            trailing: Icon(
+              Icons.qr_code_rounded,
+              size: 20,
+              color: t.textMuted,
+            ),
+            onTap: () => unawaited(_showInviteSheet()),
           ),
           if (_invertRowEnabled)
             _SettingRow(
@@ -1204,10 +1226,128 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           ),
         );
 
+  /// Effective ceiling: the tier's safe cap, optionally lowered by the host.
+  int get _effectiveCap {
+    final cap = _tierCap;
+    if (cap <= 0) return 0;
+    final custom = _customMaxGuests;
+    if (custom == null) return cap;
+    return custom.clamp(1, cap);
+  }
+
   /// The ceiling to show: the running room's own once hosting is up — the
-  /// number the repository enforces — and the tier's before that.
-  int get _shownCap =>
-      ref.read(groupControllerProvider).session?.maxGuests ?? _tierCap;
+  /// number the repository enforces — and the effective cap before that.
+  int get _shownCap => _customMaxGuests != null
+      ? _effectiveCap
+      : (ref.read(groupControllerProvider).session?.maxGuests ?? _effectiveCap);
+
+  Future<void> _confirmLeaveActiveShow(int joined) async {
+    final l10n = AppLocalizations.of(context);
+    final keepLive = await CrowdConfirm.show(
+      context,
+      title: l10n.hostLeaveTitle,
+      body: l10n.hostLeaveBody(joined),
+      confirmLabel: l10n.hostLeaveKeepLive,
+      cancelLabel: l10n.hostLeaveEndShow,
+    );
+    if (!mounted) return;
+    if (keepLive) {
+      _keepAliveOnExit = true;
+      Navigator.of(context).pop();
+    } else {
+      _keepAliveOnExit = false;
+      Navigator.of(context).pop();
+    }
+  }
+
+  Future<void> _showGuestLimitSheet({required int joined}) async {
+    final t = CrowdTokens.of(context);
+    final l10n = AppLocalizations.of(context);
+    final maxAllowed = _tierCap;
+    if (maxAllowed <= 1) {
+      await _showNetworkSheet();
+      return;
+    }
+    var draft = _effectiveCap.clamp(1, maxAllowed);
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
+      backgroundColor: t.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(CrowdTokens.r16),
+        ),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.all(CrowdTokens.s24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  l10n.guestLimitTitle,
+                  style: CrowdTokens.tileLabel.copyWith(
+                    color: t.text,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: CrowdTokens.s4),
+                Text(
+                  l10n.guestLimitSub(maxAllowed),
+                  style: CrowdTokens.tileMeta.copyWith(color: t.textMuted),
+                ),
+                const SizedBox(height: CrowdTokens.s16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Slider(
+                        value: draft.toDouble(),
+                        min: 1,
+                        max: maxAllowed.toDouble(),
+                        divisions: maxAllowed - 1,
+                        activeColor: t.accentStart,
+                        onChanged: (v) =>
+                            setModalState(() => draft = v.round()),
+                      ),
+                    ),
+                    const SizedBox(width: CrowdTokens.s8),
+                    SizedBox(
+                      width: 36,
+                      child: Text(
+                        '$draft',
+                        textAlign: TextAlign.end,
+                        style: CrowdTokens.tileLabel.copyWith(
+                          color: t.text,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: CrowdTokens.s16),
+                CrowdButton(
+                  label: l10n.actionApply,
+                  variant: CrowdButtonVariant.primary,
+                  onTap: () => Navigator.pop(ctx, draft),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    _editConfig(() {
+      _customMaxGuests = picked;
+    });
+    final session = _session();
+    ref.read(pendingGroupSessionProvider.notifier).state = session;
+    await ref.read(groupControllerProvider.notifier).startHosting(session);
+  }
 
   /// How many parts of the Wi-Fi mark are lit, their colour, and the tier's
   /// name (owner, 2026-10-02): excellent lights the whole mark green; good
@@ -1217,11 +1357,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
     return switch (tier) {
-      LinkTier.checking => (0, t.statusOk, l10n.netTierChecking),
+      LinkTier.checking => (0, t.textMuted, l10n.netTierChecking),
       LinkTier.excellent => (3, t.statusOk, l10n.netTierExcellent),
-      LinkTier.good => (2, t.statusWarn, l10n.netTierGood),
-      LinkTier.poor => (1, t.statusError, l10n.netTierPoor),
-      LinkTier.offline => (0, t.statusOk, l10n.netTierOffline),
+      LinkTier.good => (2, t.brandTeal, l10n.netTierGood),
+      LinkTier.poor => (1, t.statusWarn, l10n.netTierPoor),
+      LinkTier.offline => (0, t.textMuted, l10n.netTierOffline),
     };
   }
 
