@@ -274,10 +274,24 @@ class NearbyTile extends StatelessWidget {
         children: [
           Align(
             alignment: Alignment.topRight,
-            child: Icon(
-              Icons.sensors_rounded,
-              size: height < 96 ? 20 : 24,
-              color: HomePalette.ink,
+            // Bigger than before (2026-12-21): at 24 the signal glyph read as
+            // a footnote. A tappable card also gets a chevron, so it is
+            // clear there is somewhere to go.
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.sensors_rounded,
+                  size: height < 96 ? 28 : 34,
+                  color: HomePalette.ink,
+                ),
+                if (onTap != null)
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: height < 96 ? 20 : 24,
+                    color: HomePalette.ink,
+                  ),
+              ],
             ),
           ),
           Expanded(
@@ -539,9 +553,10 @@ class BetaTile extends StatelessWidget {
             ),
           ),
           const SizedBox(height: CrowdTokens.s8),
-          for (final point in note
-              .split(RegExp(r'(?<=[.!?])\s+'))
-              .where((s) => s.trim().isNotEmpty))
+          for (final point
+              in note
+                  .split(RegExp(r'(?<=[.!?])\s+'))
+                  .where((s) => s.trim().isNotEmpty))
             Padding(
               padding: const EdgeInsets.only(bottom: 3),
               child: Text(

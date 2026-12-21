@@ -464,5 +464,8 @@
         "type": "String"
       }
     }
-  }
+  },
+  "homeNearbyWaiting": "Waiting for a show",
+  "homeNearbyWaitingMeta": "It shows up here by itself",
+  "demoShowNoConnect": "This is a demo show, there is nothing to connect to."
 }

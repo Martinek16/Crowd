@@ -290,5 +290,8 @@
   "homeNearbyRejoinMeta": "Tap to rejoin",
   "homeNearbyManyCount": "{count} shows nearby",
   "shareLink": "Share link",
-  "defaultEventName": "Pesta {code}"
+  "defaultEventName": "Pesta {code}",
+  "homeNearbyWaiting": "Menunggu show",
+  "homeNearbyWaitingMeta": "Muncul di sini otomatis",
+  "demoShowNoConnect": "Ini show demo, tidak ada yang bisa dihubungkan."
 }

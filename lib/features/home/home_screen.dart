@@ -37,6 +37,7 @@ import '../group_mode/qr_scanner_screen.dart';
 import '../group_mode/recent_rooms.dart';
 import '../settings/setup_screen.dart';
 import '../startup/startup_screen.dart';
+import 'demo_shows.dart';
 import 'home_nearby_controller.dart';
 import 'widgets/hero_background.dart';
 import 'widgets/home_hero.dart';
@@ -96,7 +97,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (_launchPhotoIndex == null) {
       final prefs = ref.read(sharedPreferencesProvider);
       final saved = prefs.getInt(_heroPhotoPrefKey);
-      final next = saved == null ? 0 : (saved + 1) % HeroBackground.photos.length;
+      final next = saved == null
+          ? 0
+          : (saved + 1) % HeroBackground.photos.length;
       _launchPhotoIndex = next;
       unawaited(prefs.setInt(_heroPhotoPrefKey, next));
     }
@@ -552,7 +555,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         return (label: l10n.homeNearbyFind, meta: l10n.homeNearbyFindMeta);
       case NearbyState.noNetwork:
       case NearbyState.searching:
-        return (label: l10n.homeNearbyNone, meta: null);
+        return (
+          label: l10n.homeNearbyWaiting,
+          meta: l10n.homeNearbyWaitingMeta,
+        );
       case NearbyState.rejoin:
         final room = _nearby.rejoinRoom!;
         return (
@@ -581,7 +587,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final groupState = ref.watch(groupControllerProvider);
     _nearby.setLastJoinedRoomId(RecentRooms.lastJoinedCode);
     _nearby.updateRooms(
-      groupState.discoveredRooms,
+      DemoShows.merge(groupState.discoveredRooms, now: DateTime.now()),
       nowMs: DateTime.now().millisecondsSinceEpoch,
     );
     final nearby = _nearbyCopy(l10n);
@@ -828,9 +834,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             StartTile(
               key: _cardKey('start'),
               palette: palette,
-              title: activeHost
-                  ? l10n.homeReturnToShow
-                  : l10n.homeStartTitle,
+              title: activeHost ? l10n.homeReturnToShow : l10n.homeStartTitle,
               meta: activeHost
                   ? l10n.groupPhonesJoined(activeHostJoined)
                   : l10n.homeStartSubtitle,

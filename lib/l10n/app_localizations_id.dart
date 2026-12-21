@@ -908,4 +908,14 @@ class AppLocalizationsId extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Pesta $code';
   }
+
+  @override
+  String get homeNearbyWaiting => 'Menunggu show';
+
+  @override
+  String get homeNearbyWaitingMeta => 'Muncul di sini otomatis';
+
+  @override
+  String get demoShowNoConnect =>
+      'Ini show demo, tidak ada yang bisa dihubungkan.';
 }

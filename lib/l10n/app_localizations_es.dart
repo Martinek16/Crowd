@@ -909,4 +909,14 @@ class AppLocalizationsEs extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Fiesta $code';
   }
+
+  @override
+  String get homeNearbyWaiting => 'Esperando un show';
+
+  @override
+  String get homeNearbyWaitingMeta => 'Aparece aquí automáticamente';
+
+  @override
+  String get demoShowNoConnect =>
+      'Este es un show de demostración, no hay nada a lo que conectarse.';
 }

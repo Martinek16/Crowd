@@ -154,9 +154,14 @@ void main() {
           status: GroupConnectionStatus.discovering,
         );
 
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [groupControllerProvider.overrideWith((ref) => ctrl)],
+            overrides: [
+              groupControllerProvider.overrideWith((ref) => ctrl),
+              sharedPreferencesProvider.overrideWithValue(prefs),
+            ],
             child: MaterialApp(
               locale: const Locale('en'),
               localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -166,7 +171,7 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.text('No shows nearby'), findsOneWidget);
+        expect(find.text('Waiting for a show'), findsOneWidget);
         expect(find.text('Secret Backstage'), findsNothing);
 
         ctrl.state = GroupState(

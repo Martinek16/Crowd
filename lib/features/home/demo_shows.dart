@@ -1,0 +1,57 @@
+import '../group_mode/discovered_room.dart';
+
+/// Pretend shows for looking at Home's nearby card, the list page and the
+/// pages behind them without a second phone (issue-nearby-list).
+///
+/// OFF unless the build says `--dart-define=DEMO_SHOWS=true`. A normal build
+/// (store, tag, CI) never contains them: [enabled] is a compile-time constant,
+/// so with the default `false` the whole branch is dead code. The room ids all
+/// start with [idPrefix] so a demo room can never be mistaken for, or joined as,
+/// a real one.
+class DemoShows {
+  DemoShows._();
+
+  static const bool enabled = bool.fromEnvironment('DEMO_SHOWS');
+
+  static const String idPrefix = 'DEMO_';
+
+  static bool isDemo(DiscoveredRoom room) => room.roomId.startsWith(idPrefix);
+
+  /// Four rooms, stable ids and order so the list does not reshuffle.
+  /// [phones] feeds the `members` beacon field read by `phonesIn`.
+  static List<DiscoveredRoom> rooms({required DateTime now}) {
+    DiscoveredRoom room(
+      String id,
+      String name,
+      int phones, {
+      bool locked = false,
+    }) {
+      return DiscoveredRoom(
+        roomId: '$idPrefix$id',
+        name: name,
+        hostAddress: '0.0.0.0',
+        port: 0,
+        isLocked: locked,
+        isListable: true,
+        lastSeen: now,
+        txtData: {'members': '$phones'},
+      );
+    }
+
+    return [
+      room('A1', 'Demo: Rooftop Party', 42),
+      room('B2', 'Demo: Club Aurora', 128, locked: true),
+      room('C3', 'Demo: Birthday Ana', 7),
+      room('D4', 'Demo: City Festival', 560),
+    ];
+  }
+
+  /// [real] with the demo rooms appended when the build allows it.
+  static List<DiscoveredRoom> merge(
+    List<DiscoveredRoom> real, {
+    required DateTime now,
+  }) {
+    if (!enabled) return real;
+    return [...real, ...rooms(now: now)];
+  }
+}

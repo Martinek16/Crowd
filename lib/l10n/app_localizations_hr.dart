@@ -903,4 +903,13 @@ class AppLocalizationsHr extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Žurka $code';
   }
+
+  @override
+  String get homeNearbyWaiting => 'Čekam show';
+
+  @override
+  String get homeNearbyWaitingMeta => 'Pojavit će se ovdje sam';
+
+  @override
+  String get demoShowNoConnect => 'Ovo je demo show, nema se na što povezati.';
 }

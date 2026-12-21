@@ -290,5 +290,8 @@
   "homeNearbyRejoinMeta": "Tapni za vrnitev",
   "homeNearbyManyCount": "{count} šovi v bližini",
   "shareLink": "Deli povezavo",
-  "defaultEventName": "Zabava {code}"
+  "defaultEventName": "Zabava {code}",
+  "homeNearbyWaiting": "Čakam na šov",
+  "homeNearbyWaitingMeta": "Prikaže se kar sam",
+  "demoShowNoConnect": "To je demo šov, tukaj se ni na kaj povezati."
 }

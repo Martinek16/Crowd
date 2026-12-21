@@ -916,4 +916,14 @@ class AppLocalizationsFr extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Soirée $code';
   }
+
+  @override
+  String get homeNearbyWaiting => 'En attente d\'un show';
+
+  @override
+  String get homeNearbyWaitingMeta => 'Il apparaît ici tout seul';
+
+  @override
+  String get demoShowNoConnect =>
+      'Ceci est un show de démonstration, il n\'y a rien à rejoindre.';
 }

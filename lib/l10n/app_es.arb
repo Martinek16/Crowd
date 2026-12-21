@@ -290,5 +290,8 @@
   "homeNearbyRejoinMeta": "Tap to rejoin",
   "homeNearbyManyCount": "{count} shows nearby",
   "shareLink": "Share link",
-  "defaultEventName": "Fiesta {code}"
+  "defaultEventName": "Fiesta {code}",
+  "homeNearbyWaiting": "Esperando un show",
+  "homeNearbyWaitingMeta": "Aparece aquí automáticamente",
+  "demoShowNoConnect": "Este es un show de demostración, no hay nada a lo que conectarse."
 }

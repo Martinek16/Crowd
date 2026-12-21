@@ -1731,6 +1731,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Party {code}'**
   String defaultEventName(String code);
+
+  /// No description provided for @homeNearbyWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for a show'**
+  String get homeNearbyWaiting;
+
+  /// No description provided for @homeNearbyWaitingMeta.
+  ///
+  /// In en, this message translates to:
+  /// **'It shows up here by itself'**
+  String get homeNearbyWaitingMeta;
+
+  /// No description provided for @demoShowNoConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'This is a demo show, there is nothing to connect to.'**
+  String get demoShowNoConnect;
 }
 
 class _AppLocalizationsDelegate

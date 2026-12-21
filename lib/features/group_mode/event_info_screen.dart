@@ -8,6 +8,7 @@ import '../../common/app_router.dart';
 import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/show_card.dart';
+import '../home/demo_shows.dart';
 import '../home/widgets/home_pages.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/analytics.dart';
@@ -59,7 +60,8 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _listenForHotspotJoin();
-      if (!_isLocked) _connect();
+      // A demo show has no host behind it: show the page, never dial.
+      if (!_isDemo && !_isLocked) _connect();
     });
   }
 
@@ -127,6 +129,8 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     return widget.directCode!;
   }
 
+  bool get _isDemo => widget.room != null && DemoShows.isDemo(widget.room!);
+
   bool get _isLocked => widget.room?.isLocked ?? false;
 
   @override
@@ -146,6 +150,12 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
   bool _askingDnd = false;
 
   Future<void> _connect() async {
+    if (_isDemo) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).demoShowNoConnect)),
+      );
+      return;
+    }
     if (!mounted || _isConnecting || _askingDnd) return;
     // issue-110: ask once for Do Not Disturb before the first show.
     if (AppHealthDiagnostics.instance.connGuidanceEnabled) {

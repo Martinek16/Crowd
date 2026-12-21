@@ -906,4 +906,14 @@ class AppLocalizationsSl extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Zabava $code';
   }
+
+  @override
+  String get homeNearbyWaiting => 'Čakam na šov';
+
+  @override
+  String get homeNearbyWaitingMeta => 'Prikaže se kar sam';
+
+  @override
+  String get demoShowNoConnect =>
+      'To je demo šov, tukaj se ni na kaj povezati.';
 }
