@@ -47,6 +47,11 @@ setting on its own, and "Help improve" thought through.
   (already 22 and plain).
 - The `betaPoint*` strings are now unused; left in the ARB files.
 
+**Eval (2026-12-21):** `eval-compare 0dd0ead vs 7c74fc0` (the overlay commit alone) on the three
+tracks that moved: +0.00 on each. Against the branch's merge-base 037320f the total is +0.08 but
+synth_song_11 drops 16 points; that comes from the 20 audio/effect commits the branch carries from
+1.0.0+167..169 (issue-134..140), not from this UI work.
+
 **Not a flag:** static screens, no audio or show behaviour; revert = revert this change.
 
 **Next:** owner's look at the screenshots. Untested on a phone.
