@@ -680,7 +680,7 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'Telefoni na istoj mreži kao ovaj sami pronalaze show. Može se pridružiti do $max osoba: toliko ih pouzdano držimo u taktu. Sljedeći telefon dobiva poruku da je show pun. Neke mreže za goste to blokiraju.';
+    return 'Telefoni na istoj mreži kao ovaj sami pronalaze show. Može se pridružiti do $max osoba. To je za sada granica i može se promijeniti nakon testova na terenu. Sljedeći telefon dobiva poruku da je show pun. Neke mreže za goste to blokiraju.';
   }
 
   @override
@@ -689,7 +689,7 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String netExplainGood(int max) {
-    return 'Mreža nije potrebna: obližnji Android telefoni razgovaraju izravno s ovim. Može se pridružiti do $max osoba, jer toliko izravnih veza telefon drži stabilnima. Sljedeći telefon dobiva poruku da je show pun.';
+    return 'Mreža nije potrebna: obližnji Android telefoni razgovaraju izravno s ovim. Može se pridružiti do $max osoba, jer su izravne veze među telefonima s više telefona manje stabilne. Granica je za sada i može se promijeniti nakon testova na terenu. Sljedeći telefon dobiva poruku da je show pun.';
   }
 
   @override

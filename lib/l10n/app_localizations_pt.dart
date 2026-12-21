@@ -684,7 +684,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'Os telemóveis na mesma rede que este encontram o show sozinhos. Podem juntar-se até $max pessoas: é o número que mantemos ao ritmo com fiabilidade. Ao telemóvel seguinte é dito que o show está cheio. Algumas redes de convidados bloqueiam isto.';
+    return 'Os telemóveis na mesma rede que este encontram o show sozinhos. Podem juntar-se até $max pessoas. É o limite por agora e pode mudar após testes no terreno. Ao telemóvel seguinte é dito que o show está cheio. Algumas redes de convidados bloqueiam isto.';
   }
 
   @override
@@ -693,7 +693,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String netExplainGood(int max) {
-    return 'Não é preciso rede: os telemóveis Android próximos falam diretamente com este. Podem juntar-se até $max pessoas, porque é quanto um telemóvel mantém estável com ligações diretas. Ao telemóvel seguinte é dito que o show está cheio.';
+    return 'Não é preciso rede: os telemóveis Android próximos falam diretamente com este. Podem juntar-se até $max pessoas, porque as ligações diretas entre telemóveis ficam menos estáveis com mais telemóveis. O limite é provisório e pode mudar após testes no terreno. Ao telemóvel seguinte é dito que o show está cheio.';
   }
 
   @override

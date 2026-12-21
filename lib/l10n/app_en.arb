@@ -314,7 +314,7 @@
       }
     }
   },
-  "netExplainExcellent": "Phones on the same network as this one find the show by themselves. Up to {max} people can join: that is the number we keep in step reliably. The next phone is told the show is full. Some guest networks block this.",
+  "netExplainExcellent": "Phones on the same network as this one find the show by themselves. Up to {max} people can join. That is the limit for now; it may change after field tests. The next phone is told the show is full. Some guest networks block this.",
   "@netExplainExcellent": {
     "placeholders": {
       "max": {
@@ -323,7 +323,7 @@
     }
   },
   "netDoExcellent": "Ask everyone to join the same network as you: at home, at the venue or one phone's hotspot. If someone can't find the show, their network may be blocking it. Try one phone's hotspot instead.",
-  "netExplainGood": "No network needed: Android phones nearby talk to this one directly. Up to {max} people can join, because that is how many direct links one phone keeps steady. The next phone is told the show is full.",
+  "netExplainGood": "No network needed: Android phones nearby talk to this one directly. Up to {max} people can join, because direct links between phones get less steady with more phones. The limit is for now and may change after field tests. The next phone is told the show is full.",
   "@netExplainGood": {
     "placeholders": {
       "max": {

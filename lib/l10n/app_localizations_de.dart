@@ -691,7 +691,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'Handys im selben Netzwerk wie dieses finden die Show von selbst. Bis zu $max Personen können beitreten: So viele halten wir zuverlässig im Takt. Das nächste Handy erfährt, dass die Show voll ist. Manche Gastnetzwerke blockieren das.';
+    return 'Handys im selben Netzwerk wie dieses finden die Show von selbst. Bis zu $max Personen können beitreten. Das ist vorerst die Grenze und kann sich nach Feldtests ändern. Das nächste Handy erfährt, dass die Show voll ist. Manche Gastnetzwerke blockieren das.';
   }
 
   @override
@@ -700,7 +700,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String netExplainGood(int max) {
-    return 'Kein Netzwerk nötig: Android-Handys in der Nähe sprechen direkt mit diesem. Bis zu $max Personen können beitreten, weil ein Handy nur so viele direkte Verbindungen stabil hält. Das nächste Handy erfährt, dass die Show voll ist.';
+    return 'Kein Netzwerk nötig: Android-Handys in der Nähe sprechen direkt mit diesem. Bis zu $max Personen können beitreten, weil direkte Verbindungen zwischen Handys mit mehr Handys unstabiler werden. Die Grenze gilt vorerst und kann sich nach Feldtests ändern. Das nächste Handy erfährt, dass die Show voll ist.';
   }
 
   @override

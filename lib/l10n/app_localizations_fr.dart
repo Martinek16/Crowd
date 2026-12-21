@@ -690,7 +690,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'Les téléphones sur le même réseau que celui-ci trouvent le show tout seuls. Jusqu\'à $max personnes peuvent se joindre : c\'est le nombre que nous gardons en rythme de façon fiable. Le téléphone suivant est prévenu que le show est complet. Certains réseaux invités bloquent cela.';
+    return 'Les téléphones sur le même réseau que celui-ci trouvent le show tout seuls. Jusqu\'à $max personnes peuvent se joindre. C\'est la limite pour l\'instant, elle peut changer après des tests sur le terrain. Le téléphone suivant est prévenu que le show est complet. Certains réseaux invités bloquent cela.';
   }
 
   @override
@@ -699,7 +699,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String netExplainGood(int max) {
-    return 'Aucun réseau nécessaire : les téléphones Android proches parlent directement à celui-ci. Jusqu\'à $max personnes peuvent se joindre, car un téléphone ne garde stables que ce nombre de liaisons directes. Le téléphone suivant est prévenu que le show est complet.';
+    return 'Aucun réseau nécessaire : les téléphones Android proches parlent directement à celui-ci. Jusqu\'à $max personnes peuvent se joindre, car les liaisons directes entre téléphones deviennent moins stables avec plus de téléphones. La limite est provisoire et peut changer après des tests sur le terrain. Le téléphone suivant est prévenu que le show est complet.';
   }
 
   @override

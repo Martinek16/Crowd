@@ -678,7 +678,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'Phones on the same network as this one find the show by themselves. Up to $max people can join: that is the number we keep in step reliably. The next phone is told the show is full. Some guest networks block this.';
+    return 'Phones on the same network as this one find the show by themselves. Up to $max people can join. That is the limit for now; it may change after field tests. The next phone is told the show is full. Some guest networks block this.';
   }
 
   @override
@@ -687,7 +687,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String netExplainGood(int max) {
-    return 'No network needed: Android phones nearby talk to this one directly. Up to $max people can join, because that is how many direct links one phone keeps steady. The next phone is told the show is full.';
+    return 'No network needed: Android phones nearby talk to this one directly. Up to $max people can join, because direct links between phones get less steady with more phones. The limit is for now and may change after field tests. The next phone is told the show is full.';
   }
 
   @override

@@ -682,7 +682,7 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'Telefoni na istem omrežju kot ta najdejo šov sami. Pridruži se jih lahko do $max: toliko jih zanesljivo držimo v taktu. Naslednji telefon dobi sporočilo, da je šov poln. Nekatera omrežja za goste to blokirajo.';
+    return 'Telefoni na istem omrežju kot ta najdejo šov sami. Pridruži se jih lahko do $max. To je zaenkrat meja in se lahko po terenskih testih spremeni. Naslednji telefon dobi sporočilo, da je šov poln. Nekatera omrežja za goste to blokirajo.';
   }
 
   @override
@@ -691,7 +691,7 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String netExplainGood(int max) {
-    return 'Omrežje ni potrebno: telefoni Android v bližini se s tem pogovarjajo neposredno. Pridruži se jih lahko do $max, ker toliko neposrednih povezav telefon drži stabilno. Naslednji telefon dobi sporočilo, da je šov poln.';
+    return 'Omrežje ni potrebno: telefoni Android v bližini se s tem pogovarjajo neposredno. Pridruži se jih lahko do $max, ker so neposredne povezave med telefoni z več telefoni manj stabilne. Meja je zaenkrat in se lahko po terenskih testih spremeni. Naslednji telefon dobi sporočilo, da je šov poln.';
   }
 
   @override

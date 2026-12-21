@@ -686,7 +686,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'I telefoni sulla stessa rete di questo trovano lo show da soli. Possono unirsi fino a $max persone: sono quelle che teniamo a ritmo in modo affidabile. Al telefono successivo viene detto che lo show è pieno. Alcune reti per ospiti lo bloccano.';
+    return 'I telefoni sulla stessa rete di questo trovano lo show da soli. Possono unirsi fino a $max persone. È il limite per ora e può cambiare dopo i test sul campo. Al telefono successivo viene detto che lo show è pieno. Alcune reti per ospiti lo bloccano.';
   }
 
   @override
@@ -695,7 +695,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String netExplainGood(int max) {
-    return 'Nessuna rete necessaria: i telefoni Android vicini parlano direttamente con questo. Possono unirsi fino a $max persone, perché un telefono mantiene stabili solo così tanti collegamenti diretti. Al telefono successivo viene detto che lo show è pieno.';
+    return 'Nessuna rete necessaria: i telefoni Android vicini parlano direttamente con questo. Possono unirsi fino a $max persone, perché i collegamenti diretti tra telefoni diventano meno stabili con più telefoni. Il limite è provvisorio e può cambiare dopo i test sul campo. Al telefono successivo viene detto che lo show è pieno.';
   }
 
   @override

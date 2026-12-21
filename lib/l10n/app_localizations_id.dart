@@ -684,7 +684,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String netExplainExcellent(int max) {
-    return 'Ponsel di jaringan yang sama dengan ini menemukan pertunjukan sendiri. Hingga $max orang bisa bergabung: sebanyak itulah yang kami jaga tetap seirama dengan andal. Ponsel berikutnya diberi tahu bahwa pertunjukan penuh. Sebagian jaringan tamu memblokir ini.';
+    return 'Ponsel di jaringan yang sama dengan ini menemukan pertunjukan sendiri. Hingga $max orang bisa bergabung. Itu batas untuk saat ini dan bisa berubah setelah uji lapangan. Ponsel berikutnya diberi tahu bahwa pertunjukan penuh. Sebagian jaringan tamu memblokir ini.';
   }
 
   @override
@@ -693,7 +693,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String netExplainGood(int max) {
-    return 'Tidak perlu jaringan: ponsel Android di dekat berbicara langsung dengan ini. Hingga $max orang bisa bergabung, karena sebanyak itulah koneksi langsung yang dijaga stabil oleh satu ponsel. Ponsel berikutnya diberi tahu bahwa pertunjukan penuh.';
+    return 'Tidak perlu jaringan: ponsel Android di dekat berbicara langsung dengan ini. Hingga $max orang bisa bergabung, karena koneksi langsung antar ponsel menjadi kurang stabil jika ponselnya lebih banyak. Batas ini untuk saat ini dan bisa berubah setelah uji lapangan. Ponsel berikutnya diberi tahu bahwa pertunjukan penuh.';
   }
 
   @override

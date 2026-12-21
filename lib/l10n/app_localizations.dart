@@ -1351,7 +1351,7 @@ abstract class AppLocalizations {
   /// No description provided for @netExplainExcellent.
   ///
   /// In en, this message translates to:
-  /// **'Phones on the same network as this one find the show by themselves. Up to {max} people can join: that is the number we keep in step reliably. The next phone is told the show is full. Some guest networks block this.'**
+  /// **'Phones on the same network as this one find the show by themselves. Up to {max} people can join. That is the limit for now; it may change after field tests. The next phone is told the show is full. Some guest networks block this.'**
   String netExplainExcellent(int max);
 
   /// No description provided for @netDoExcellent.
@@ -1363,7 +1363,7 @@ abstract class AppLocalizations {
   /// No description provided for @netExplainGood.
   ///
   /// In en, this message translates to:
-  /// **'No network needed: Android phones nearby talk to this one directly. Up to {max} people can join, because that is how many direct links one phone keeps steady. The next phone is told the show is full.'**
+  /// **'No network needed: Android phones nearby talk to this one directly. Up to {max} people can join, because direct links between phones get less steady with more phones. The limit is for now and may change after field tests. The next phone is told the show is full.'**
   String netExplainGood(int max);
 
   /// No description provided for @netExplainPoor.
