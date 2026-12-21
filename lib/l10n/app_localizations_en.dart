@@ -186,7 +186,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get netConnectingBest => 'Connecting to best network…';
 
   @override
-  String get groupPrivateDescOn => 'Join via QR or code only';
+  String get groupPrivateDescOn => 'Join via QR only';
 
   @override
   String get groupEventName => 'Show name';
@@ -217,10 +217,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'No network — connect to the same Wi-Fi as the host, or keep the phones close for offline mode';
 
   @override
-  String get eventErrWrongPin => 'Incorrect PIN — try again';
-
-  @override
-  String get eventErrNotFound => 'Group not found — check the code';
+  String get eventErrNotFound => 'Group not found — scan the QR again';
 
   @override
   String get eventErrFull => 'This group is full';
@@ -245,12 +242,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get eventFlashWarning =>
       'This show may include flashing lights. Not suitable for photosensitive epilepsy.';
-
-  @override
-  String get eventPinRequired => 'PIN required';
-
-  @override
-  String get eventEnterPin => 'Enter the 4-digit PIN';
 
   @override
   String get visSessionAutoClose =>
@@ -775,18 +766,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Cannot create a hotspot for guests without Wi-Fi. Turn on Wi-Fi (no router needed) and try again.';
 
   @override
-  String get enterCodeTitle => 'Enter code';
-
-  @override
-  String get enterCodeHint => '6-character code';
-
-  @override
-  String get enterCodeInvalid => 'Enter a valid 6-character code (A–Z, 2–9).';
-
-  @override
-  String get enterCodeJoinCta => 'Join';
-
-  @override
   String get startupUpdateOpenStore => 'Update now';
 
   @override
@@ -977,4 +956,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get safetyUnwell =>
       'If you feel unwell, stop using the app and see a doctor.';
+
+  @override
+  String get homeNearbyWaiting => 'Waiting for a show';
+
+  @override
+  String get homeNearbyWaitingMeta => 'It shows up here by itself';
+
+  @override
+  String get demoShowNoConnect =>
+      'This is a demo show, there is nothing to connect to.';
 }

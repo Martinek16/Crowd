@@ -187,8 +187,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get netConnectingBest => 'Conectando à melhor rede…';
 
   @override
-  String get groupPrivateDescOn =>
-      'Entrada apenas via código QR ou inserção manual de código';
+  String get groupPrivateDescOn => 'Entrada apenas via código QR';
 
   @override
   String get groupEventName => 'Nome do show';
@@ -219,10 +218,8 @@ class AppLocalizationsPt extends AppLocalizations {
       'Sem rede — conecte-se ao mesmo Wi-Fi do anfitrião, ou mantenha os telefones próximos para o modo offline';
 
   @override
-  String get eventErrWrongPin => 'PIN incorreto — tente novamente';
-
-  @override
-  String get eventErrNotFound => 'Grupo não encontrado — verifique o código';
+  String get eventErrNotFound =>
+      'Grupo não encontrado — escaneie o QR novamente';
 
   @override
   String get eventErrFull => 'Este grupo está cheio';
@@ -250,12 +247,6 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get eventFlashWarning =>
       'Este show pode incluir luzes piscantes. Não recomendado para epilepsia fotossensível.';
-
-  @override
-  String get eventPinRequired => 'PIN necessário';
-
-  @override
-  String get eventEnterPin => 'Digite o PIN de 4 dígitos';
 
   @override
   String get visSessionAutoClose =>
@@ -780,19 +771,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'Não é possível criar um hotspot para convidados sem Wi-Fi. Ativa o Wi-Fi (não precisas de router) e tenta novamente.';
 
   @override
-  String get enterCodeTitle => 'Inserir código';
-
-  @override
-  String get enterCodeHint => 'Código de 6 caracteres';
-
-  @override
-  String get enterCodeInvalid =>
-      'Introduz um código válido de 6 caracteres (A–Z, 2–9).';
-
-  @override
-  String get enterCodeJoinCta => 'Entrar';
-
-  @override
   String get startupUpdateOpenStore => 'Atualizar agora';
 
   @override
@@ -984,4 +962,14 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get safetyUnwell =>
       'Se te sentires mal, pára de usar a app e consulta um médico.';
+
+  @override
+  String get homeNearbyWaiting => 'À espera de um show';
+
+  @override
+  String get homeNearbyWaitingMeta => 'Aparece aqui automaticamente';
+
+  @override
+  String get demoShowNoConnect =>
+      'Este é um show de demonstração, não há nada a que ligar.';
 }

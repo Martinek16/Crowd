@@ -7,8 +7,11 @@ import '../../l10n/app_localizations.dart';
 import '../../common/app_router.dart';
 import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
-import '../../common/show_card.dart';
-import '../home/widgets/home_pages.dart';
+import '../../common/crowd_avatar.dart';
+import '../../common/models.dart';
+import '../home/demo_shows.dart';
+import '../home/widgets/hero_background.dart';
+import '../home/widgets/home_palette.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/analytics.dart';
 import '../visualizer/visualizer_screen.dart';
@@ -59,7 +62,10 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _listenForHotspotJoin();
-      if (!_isLocked) _connect();
+      // A scanned QR or a deep link goes straight in. A show picked from the
+      // list is presented first: Connect is the guest's own tap. A demo show
+      // has no host behind it and never dials.
+      if (!_isDemo && _autoConnect) _connect();
     });
   }
 
@@ -79,13 +85,8 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     });
   }
 
-  final _pinController = TextEditingController();
   bool _isConnecting = false;
-  bool _pinError = false;
   bool _flashWarning = true; // default true (safe); updated from JOIN_ACK
-  // True after host rejects with 0x01 on a direct-code join — shows PIN field
-  // even though _isLocked is false (we don't know lock state before joining).
-  bool _requiresPin = false;
   // Persistent inline error shown above the Connect button (cleared on retry).
   String? _inlineError;
 
@@ -127,12 +128,15 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     return widget.directCode!;
   }
 
+  bool get _autoConnect => widget.room == null || widget.isQrScan;
+
+  bool get _isDemo => widget.room != null && DemoShows.isDemo(widget.room!);
+
   bool get _isLocked => widget.room?.isLocked ?? false;
 
   @override
   void dispose() {
     _connectGen++;
-    _pinController.dispose();
     _hotspotJoinSub?.cancel();
     _joinAckSubscription?.cancel();
     _stopJoinTimers();
@@ -146,6 +150,12 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
   bool _askingDnd = false;
 
   Future<void> _connect() async {
+    if (_isDemo) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).demoShowNoConnect)),
+      );
+      return;
+    }
     if (!mounted || _isConnecting || _askingDnd) return;
     // issue-110: ask once for Do Not Disturb before the first show.
     if (AppHealthDiagnostics.instance.connGuidanceEnabled) {
@@ -166,15 +176,8 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     final myGen = ++_connectGen;
 
     // Guard set BEFORE any await to prevent double-tap race condition.
-    final needsPin = _isLocked || _requiresPin;
-    if (needsPin && _pinController.text.length != 4) {
-      setState(() => _pinError = true);
-      unawaited(HapticFeedback.lightImpact());
-      return;
-    }
     setState(() {
       _isConnecting = true;
-      _pinError = false;
       _inlineError = null;
     });
 
@@ -237,7 +240,9 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
       }
     }
 
-    final pin = needsPin ? _pinController.text : null;
+    // Joining never asks for a PIN: a locked host is not listed, and a scan
+    // carries no PIN, so a locked host simply rejects.
+    const String? pin = null;
     unawaited(HapticFeedback.mediumImpact());
     Analytics.groupJoinAttempted(
       method: widget.room != null ? 'nearby' : 'code',
@@ -337,22 +342,13 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
           ),
         );
         final String msg = switch (reason) {
-          0x01 => l10n.eventErrWrongPin,
+          0x01 => l10n.eventErrRejected,
           0x02 => l10n.eventErrNotFound,
           0x03 => l10n.eventErrFull,
           0x04 => l10n.eventErrLateJoin,
           0x05 => l10n.eventErrQrOnly,
           _ => l10n.eventErrRejected,
         };
-        if (reason == 0x01) {
-          // Show PIN field even on direct-code joins — we now know the room
-          // is locked even though we didn't discover it via NAN/mDNS.
-          setState(() {
-            _pinError = true;
-            _requiresPin = true;
-          });
-          _pinController.clear();
-        }
         // All join failures surface inline (red banner above Connect); the
         // Connect button itself doubles as Retry and clears the banner.
         setState(() => _inlineError = msg);
@@ -458,206 +454,204 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
+    final settings = ref.watch(appStateProvider.select((s) => s.settings));
+    // The page wears the show's palette, not the guest's own: a red show is a
+    // red page. A host that does not send it (an older build) leaves the
+    // guest's own palette.
+    final hostPal = int.tryParse(widget.room?.txtData['pal'] ?? '');
+    final showPalette =
+        hostPal != null && hostPal >= 0 && hostPal < ColorPalette.values.length
+        ? ColorPalette.values[hostPal]
+        : null;
+    final palette = showPalette != null
+        ? HomePalette.of(
+            paletteUiColors[showPalette]!,
+            accentOverride: curatedPaletteSpecs[showPalette]?.uiAccentStart,
+          )
+        : HomePalette.of(
+            resolveUiColors(settings),
+            accentOverride: curatedPaletteSpecs[settings.palette]?.uiAccentStart,
+          );
+    final media = MediaQuery.of(context);
 
     final members = int.tryParse(widget.room?.txtData['members'] ?? '') ?? 0;
     final description = widget.room?.txtData['description'];
-    final needsPin = _isLocked || _requiresPin;
+    final photo = (widget.room?.roomId ?? _eventCode).codeUnits.fold<int>(
+      0,
+      (a, b) => a + b,
+    );
 
-    // As in 1.6 (owner, 2026-12-20): the show's own name on top, not a generic
-    // "Shows nearby" over a boxed copy of it.
-    return CrowdSubpage(
-      title: _eventName,
-      bottomAction: Column(
-        mainAxisSize: MainAxisSize.min,
+    // The show, presented the way Home is: the photo melting into the ground
+    // behind, the show's own name and avatar over it, Connect at the bottom.
+    return Scaffold(
+      backgroundColor: palette.bg,
+      body: Stack(
         children: [
-          CrowdButton(
-            label: l10n.actionConnect,
-            variant: CrowdButtonVariant.connect,
-            busy: _isConnecting,
-            onTap: _connect,
-          ),
-          if (_isConnecting)
-            Padding(
-              padding: const EdgeInsets.only(top: CrowdTokens.gap),
-              child: CrowdButton(
-                label: l10n.actionCancel,
-                fillColor: t.optionCard,
-                onFillColor: t.text,
-                onTap: () {
-                  _connectGen++;
-                  _joinAckSubscription?.cancel();
-                  _stopJoinTimers();
-                  final repo = _groupRepo;
-                  if (repo != null) {
-                    unawaited(repo.leaveHotspotNetwork());
-                  }
-                  if (mounted) setState(() => _isConnecting = false);
-                },
+          Positioned.fill(
+            child: HeroBackground(
+              color: palette.bg,
+              heroHeight: media.size.height * 0.6,
+              topInset: media.padding.top,
+              photoIndex: HeroBackground.photoIndexFor(
+                showPalette ?? settings.palette,
+                photo,
               ),
             ),
-        ],
-      ),
-      children: [
-        // The host, as the guest saw them in the list (single identity block,
-        // avoiding duplicate room name & member count header chrome).
-        // A typed code has no host to show yet: the title already says it.
-        if (widget.room != null) ...[
-          ShowCard(
-            name: _eventName,
-            avatarSeed: widget.room?.txtData['avatar'],
-            style: ShowCardStyle.expanded,
-            phonesLabel: members > 0 ? l10n.homeNearbyPhones(members) : null,
-            phonesLocked: needsPin,
-            chevron: false,
           ),
-          const SizedBox(height: CrowdTokens.s16),
-        ],
-        if (description != null)
-          Text(description, style: CrowdTokens.body.copyWith(color: t.text)),
-        if (needsPin) ...[
-          if (description != null) const SizedBox(height: CrowdTokens.s24),
-          _PinField(
-            controller: _pinController,
-            hasError: _pinError,
-            onChanged: (_) {
-              if (_pinError) setState(() => _pinError = false);
-            },
-          ),
-        ],
-        if (_inlineError != null) ...[
-          const SizedBox(height: CrowdTokens.s16),
-          Text(
-            _inlineError!,
-            style: CrowdTokens.body.copyWith(color: t.statusError),
-          ),
-        ],
-        if (_flashWarning) ...[
-          const SizedBox(height: CrowdTokens.s24),
-          // Kept when nothing else is: it is a health warning, not a detail.
-          Text(
-            l10n.eventFlashWarning,
-            style: CrowdTokens.tileMeta.copyWith(
-              color: t.textMuted,
-              height: 18 / 13,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// PIN entry
-// ---------------------------------------------------------------------------
-
-class _PinField extends StatefulWidget {
-  final TextEditingController controller;
-  final bool hasError;
-  final ValueChanged<String> onChanged;
-
-  const _PinField({
-    required this.controller,
-    required this.hasError,
-    required this.onChanged,
-  });
-
-  @override
-  State<_PinField> createState() => _PinFieldState();
-}
-
-class _PinFieldState extends State<_PinField> {
-  bool _obscure = true;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final t = CrowdTokens.of(context);
-    final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(CrowdTokens.r8),
-      borderSide: BorderSide(color: widget.hasError ? t.error : t.optionCard),
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          l10n.eventPinRequired,
-          style: CrowdTokens.body.copyWith(
-            color: t.text,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: CrowdTokens.s8),
-        Focus(
-          // Intercept vertical arrow keys to prevent Flutter assertion:
-          // 'VerticalCaretMovementRun.moveNext': isValid is not true.
-          // Triggered by large letterSpacing on physical keyboard navigation.
-          onKeyEvent: (_, event) {
-            if (event.logicalKey == LogicalKeyboardKey.arrowUp ||
-                event.logicalKey == LogicalKeyboardKey.arrowDown) {
-              return KeyEventResult.handled;
-            }
-            return KeyEventResult.ignored;
-          },
-          child: TextField(
-            controller: widget.controller,
-            keyboardType: TextInputType.number,
-            textInputAction: TextInputAction.done,
-            obscureText: _obscure,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(4),
-            ],
-            textAlign: TextAlign.center,
-            onChanged: widget.onChanged,
-            cursorColor: t.text,
-            style: CrowdTokens.tileTitle.copyWith(
-              color: t.text,
-              // Less tracking when obscured so the bullets cannot overflow.
-              letterSpacing: _obscure ? 6 : 10,
-            ),
-            decoration: InputDecoration(
-              hintText: '• • • •',
-              hintStyle: CrowdTokens.tileTitle.copyWith(
-                color: t.textMuted,
-                letterSpacing: 6,
-              ),
-              filled: true,
-              fillColor: Color.lerp(t.bg, t.surface, 0.5),
-              // Reserve left padding so the digits stay centred under the
-              // reveal icon.
-              contentPadding: const EdgeInsets.only(
-                top: CrowdTokens.s12,
-                bottom: CrowdTokens.s12,
-                left: CrowdTokens.minTarget,
-                right: CrowdTokens.s4,
-              ),
-              border: border,
-              enabledBorder: border,
-              focusedBorder: border,
-              suffixIcon: IconButton(
-                onPressed: () => setState(() => _obscure = !_obscure),
-                icon: Icon(
-                  _obscure
-                      ? Icons.visibility_rounded
-                      : Icons.visibility_off_rounded,
-                  size: 20,
-                  color: t.textMuted,
+          SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: CrowdTokens.maxContentWidth,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: CrowdTokens.gutter,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: IconButton(
+                          tooltip: MaterialLocalizations.of(
+                            context,
+                          ).backButtonTooltip,
+                          onPressed: () => Navigator.maybePop(context),
+                          icon: Icon(Icons.arrow_back_rounded, color: t.text),
+                        ),
+                      ),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          reverse: true,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: media.size.height * 0.45,
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (widget.room != null)
+                                  CrowdAvatar(
+                                    seed: widget.room?.txtData['avatar'],
+                                    size: 64,
+                                  ),
+                                const SizedBox(height: CrowdTokens.s16),
+                                Text(
+                                  _eventName,
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: CrowdTokens.tileTitle.copyWith(
+                                    fontSize: 32,
+                                    height: 36 / 32,
+                                    fontWeight: FontWeight.w500,
+                                    letterSpacing: -0.9,
+                                    color: HomePalette.ink,
+                                  ),
+                                ),
+                                if (members > 0) ...[
+                                  const SizedBox(height: CrowdTokens.s8),
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.people_alt_rounded,
+                                        size: 16,
+                                        color: t.textMuted,
+                                      ),
+                                      const SizedBox(width: CrowdTokens.s4),
+                                      Text(
+                                        l10n.homeNearbyPhones(members),
+                                        style: CrowdTokens.body.copyWith(
+                                          color: t.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                                if (description != null) ...[
+                                  const SizedBox(height: CrowdTokens.s16),
+                                  Text(
+                                    description,
+                                    style: CrowdTokens.body.copyWith(
+                                      color: t.text,
+                                    ),
+                                  ),
+                                ],
+                                if (_inlineError != null) ...[
+                                  const SizedBox(height: CrowdTokens.s16),
+                                  Text(
+                                    _inlineError!,
+                                    style: CrowdTokens.body.copyWith(
+                                      color: t.statusError,
+                                    ),
+                                  ),
+                                ],
+                                if (_flashWarning) ...[
+                                  const SizedBox(height: CrowdTokens.s24),
+                                  // Kept: a health warning, not a detail.
+                                  Text(
+                                    l10n.eventFlashWarning,
+                                    style: CrowdTokens.tileMeta.copyWith(
+                                      color: t.textMuted,
+                                      height: 18 / 13,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: CrowdTokens.s24),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      // Connect in the show's colour, not the guest's.
+                      Theme(
+                        data: Theme.of(context).copyWith(
+                          extensions: <ThemeExtension<dynamic>>[
+                            palette.tokens(),
+                          ],
+                        ),
+                        child: CrowdButton(
+                          label: l10n.actionConnect,
+                          variant: CrowdButtonVariant.connect,
+                          busy: _isConnecting,
+                          onTap: _connect,
+                        ),
+                      ),
+                      if (_isConnecting)
+                        Padding(
+                          padding: const EdgeInsets.only(top: CrowdTokens.gap),
+                          child: CrowdButton(
+                            label: l10n.actionCancel,
+                            fillColor: t.optionCard,
+                            onFillColor: t.text,
+                            onTap: () {
+                              _connectGen++;
+                              _joinAckSubscription?.cancel();
+                              _stopJoinTimers();
+                              final repo = _groupRepo;
+                              if (repo != null) {
+                                unawaited(repo.leaveHotspotNetwork());
+                              }
+                              if (mounted) {
+                                setState(() => _isConnecting = false);
+                              }
+                            },
+                          ),
+                        ),
+                      SizedBox(
+                        height: CrowdTokens.smartBottomPadding(
+                          media.viewPadding.bottom,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-        if (widget.hasError)
-          Padding(
-            padding: const EdgeInsets.only(top: CrowdTokens.s4),
-            child: Text(
-              l10n.eventEnterPin,
-              style: CrowdTokens.tileMeta.copyWith(color: t.error),
-            ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

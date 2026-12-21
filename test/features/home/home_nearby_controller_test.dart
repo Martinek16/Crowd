@@ -16,6 +16,23 @@ DiscoveredRoom _room(String id, {bool listable = true, String? members}) {
 }
 
 void main() {
+  test('a locked show is not offered: no PIN entry exists any more', () {
+    final locked = DiscoveredRoom(
+      roomId: 'LOCK1',
+      name: 'Locked',
+      hostAddress: '192.168.1.6',
+      port: 4040,
+      isLocked: true,
+      isListable: true,
+      lastSeen: DateTime.fromMillisecondsSinceEpoch(0),
+    );
+    final c = HomeNearbyController()
+      ..setPermissionGranted(true)
+      ..updateRooms([locked, _room('OPEN1')], nowMs: 0);
+    expect(c.rooms.map((r) => r.roomId), ['OPEN1']);
+    expect(c.state, NearbyState.one);
+  });
+
   group('state resolution', () {
     test('no permission and no rooms reads as permissionNeeded', () {
       final c = HomeNearbyController()

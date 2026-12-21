@@ -187,7 +187,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get netConnectingBest => 'Povezovanje z najboljšim omrežjem…';
 
   @override
-  String get groupPrivateDescOn => 'Pridružitev le prek QR ali kode';
+  String get groupPrivateDescOn => 'Pridružitev le prek QR';
 
   @override
   String get groupEventName => 'Ime šova';
@@ -218,10 +218,7 @@ class AppLocalizationsSl extends AppLocalizations {
       'Brez omrežja — poveži se z istim Wi-Fi kot gostitelj ali drži telefone blizu za način brez povezave';
 
   @override
-  String get eventErrWrongPin => 'Napačen PIN — poskusi znova';
-
-  @override
-  String get eventErrNotFound => 'Skupina ni najdena — preveri kodo';
+  String get eventErrNotFound => 'Skupina ni najdena — skeniraj QR ponovno';
 
   @override
   String get eventErrFull => 'Ta skupina je polna';
@@ -248,12 +245,6 @@ class AppLocalizationsSl extends AppLocalizations {
   @override
   String get eventFlashWarning =>
       'Ta šov lahko vsebuje utripajoče luči. Ni primeren za fotosenzitivno epilepsijo.';
-
-  @override
-  String get eventPinRequired => 'Potreben PIN';
-
-  @override
-  String get eventEnterPin => 'Vnesi 4-mestni PIN';
 
   @override
   String get visSessionAutoClose =>
@@ -777,18 +768,6 @@ class AppLocalizationsSl extends AppLocalizations {
       'Ni mogoče ustvariti točke za goste brez Wi-Fi. Vklopi Wi-Fi (usmerjevalnik ni potreben) in poskusi znova.';
 
   @override
-  String get enterCodeTitle => 'Vnesi kodo';
-
-  @override
-  String get enterCodeHint => '6-mestna koda';
-
-  @override
-  String get enterCodeInvalid => 'Vnesi veljavno 6-mestno kodo (A–Z, 2–9).';
-
-  @override
-  String get enterCodeJoinCta => 'Pridruži se';
-
-  @override
   String get startupUpdateOpenStore => 'Posodobi zdaj';
 
   @override
@@ -981,4 +960,14 @@ class AppLocalizationsSl extends AppLocalizations {
   @override
   String get safetyUnwell =>
       'Če se počutiš slabo, prenehaj z uporabo aplikacije in obišči zdravnika.';
+
+  @override
+  String get homeNearbyWaiting => 'Čakam na šov';
+
+  @override
+  String get homeNearbyWaitingMeta => 'Prikaže se kar sam';
+
+  @override
+  String get demoShowNoConnect =>
+      'To je demo šov, tukaj se ni na kaj povezati.';
 }

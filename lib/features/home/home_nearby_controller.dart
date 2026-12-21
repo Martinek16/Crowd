@@ -92,7 +92,12 @@ class HomeNearbyController {
   /// re-broadcast every beacon, so `lastSeen` and `members` move constantly and
   /// object equality would reset the settle window forever.
   void updateRooms(List<DiscoveredRoom> all, {required int nowMs}) {
-    final visible = all.where((r) => r.isListable).toList(growable: false);
+    // A locked show (only an old host can still be one: the PIN left the host
+    // UI on 2026-09-28) cannot be joined without a PIN the app no longer asks
+    // for, so it is not offered. Its QR still opens the normal join.
+    final visible = all
+        .where((r) => r.isListable && !r.isLocked)
+        .toList(growable: false);
     final ids = visible.map((r) => r.roomId).toSet();
 
     _rooms = visible;

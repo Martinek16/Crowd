@@ -457,7 +457,7 @@ abstract class AppLocalizations {
   /// No description provided for @groupPrivateDescOn.
   ///
   /// In en, this message translates to:
-  /// **'Join via QR or code only'**
+  /// **'Join via QR only'**
   String get groupPrivateDescOn;
 
   /// No description provided for @groupEventName.
@@ -508,16 +508,10 @@ abstract class AppLocalizations {
   /// **'No network — connect to the same Wi-Fi as the host, or keep the phones close for offline mode'**
   String get eventNoNetworkBody;
 
-  /// No description provided for @eventErrWrongPin.
-  ///
-  /// In en, this message translates to:
-  /// **'Incorrect PIN — try again'**
-  String get eventErrWrongPin;
-
   /// No description provided for @eventErrNotFound.
   ///
   /// In en, this message translates to:
-  /// **'Group not found — check the code'**
+  /// **'Group not found — scan the QR again'**
   String get eventErrNotFound;
 
   /// No description provided for @eventErrFull.
@@ -561,18 +555,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This show may include flashing lights. Not suitable for photosensitive epilepsy.'**
   String get eventFlashWarning;
-
-  /// No description provided for @eventPinRequired.
-  ///
-  /// In en, this message translates to:
-  /// **'PIN required'**
-  String get eventPinRequired;
-
-  /// No description provided for @eventEnterPin.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter the 4-digit PIN'**
-  String get eventEnterPin;
 
   /// No description provided for @visSessionAutoClose.
   ///
@@ -1522,30 +1504,6 @@ abstract class AppLocalizations {
   /// **'Cannot create a hotspot for guests without Wi-Fi. Turn on Wi-Fi (no router needed) and try again.'**
   String get eventErrHotspotUnavailable;
 
-  /// No description provided for @enterCodeTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter code'**
-  String get enterCodeTitle;
-
-  /// No description provided for @enterCodeHint.
-  ///
-  /// In en, this message translates to:
-  /// **'6-character code'**
-  String get enterCodeHint;
-
-  /// No description provided for @enterCodeInvalid.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a valid 6-character code (A–Z, 2–9).'**
-  String get enterCodeInvalid;
-
-  /// No description provided for @enterCodeJoinCta.
-  ///
-  /// In en, this message translates to:
-  /// **'Join'**
-  String get enterCodeJoinCta;
-
   /// No description provided for @startupUpdateOpenStore.
   ///
   /// In en, this message translates to:
@@ -1869,6 +1827,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'If you feel unwell, stop using the app and see a doctor.'**
   String get safetyUnwell;
+
+  /// No description provided for @homeNearbyWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for a show'**
+  String get homeNearbyWaiting;
+
+  /// No description provided for @homeNearbyWaitingMeta.
+  ///
+  /// In en, this message translates to:
+  /// **'It shows up here by itself'**
+  String get homeNearbyWaitingMeta;
+
+  /// No description provided for @demoShowNoConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'This is a demo show, there is nothing to connect to.'**
+  String get demoShowNoConnect;
 }
 
 class _AppLocalizationsDelegate
