@@ -149,15 +149,25 @@ def main():
         ref = json.loads((d / "reference.json").read_text())
         m = metrics.compute(events, ref, scoring, det)
         comp, track_score = metrics.score(m, scoring)
+        q_tot = metrics.compute_q_total(m)
         g = metrics.gates(m, scoring)
         status = "PASS" if all(g.values()) else "FAIL"
-        results[d.name] = {"score": track_score, "status": status, "gates": g, "components": comp, "metrics": m}
+        results[d.name] = {
+            "score": track_score,
+            "q_total": q_tot,
+            "status": status,
+            "gates": g,
+            "components": comp,
+            "metrics": m,
+        }
         failed = [k for k, ok in g.items() if not ok]
-        print(f"  {d.name:32s} {track_score:6.2f}  {status}{'  (' + ', '.join(failed) + ')' if failed else ''}")
+        print(f"  {d.name:32s} {track_score:6.2f}  Q={q_tot['q_total']:5.1f}  {status}{'  (' + ', '.join(failed) + ')' if failed else ''}")
 
     total = round(sum(r["score"] for r in results.values()) / len(results), 2)
+    q_total_mean = round(sum(r["q_total"]["q_total"] for r in results.values()) / len(results), 2)
     doc = {
         "total": total,
+        "q_total": q_total_mean,
         "deterministic": all(r["metrics"]["deterministic"] for r in results.values()),
         "failed_tracks": sorted(n for n, r in results.items() if r["status"] == "FAIL"),
         "errors": errors,
@@ -174,7 +184,7 @@ def main():
     }
     (out / "score.json").write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
     (out / "report.html").write_text(report(doc, tracks, out), encoding="utf-8")
-    print(f"TOTAL {total}  FAIL {len(doc['failed_tracks'])}/{len(results)}  deterministic={doc['deterministic']}  -> {out / 'score.json'}, {out / 'report.html'}")
+    print(f"TOTAL {total}  Q_TOTAL {q_total_mean}  FAIL {len(doc['failed_tracks'])}/{len(results)}  deterministic={doc['deterministic']}  -> {out / 'score.json'}, {out / 'report.html'}")
 
 
 # ── report ─────────────────────────────────────────────────────────────────

@@ -85,6 +85,10 @@ import UserNotifications
                 let args = call.arguments as? [String: Any]
                 let reset = args?["reset"] as? Bool ?? false
                 result(self.collectTorchTelemetry(reset: reset))
+            case "lastTorchLatencyMs":
+                let v = self.lastMeasuredTorchLatencyMs
+                self.lastMeasuredTorchLatencyMs = nil
+                result(v)
             default:
                 result(FlutterMethodNotImplemented)
             }
@@ -114,6 +118,7 @@ import UserNotifications
     // issue-128: torch lead latency telemetry and stuck-state counter.
     // Pure observation; does not alter torch behaviour.
     private var torchLatenciesMs: [Double] = []
+    private var lastMeasuredTorchLatencyMs: Double? = nil
     private var torchStuckCount: Int = 0
     private var torchCallCount: Int = 0
 
@@ -149,8 +154,11 @@ import UserNotifications
             let l = Float(min(max(level, 0.01), 1.0))
             try device.setTorchModeOn(level: min(l, AVCaptureDevice.maxAvailableTorchLevel))
             let dtMs = (ProcessInfo.processInfo.systemUptime - t0) * 1000.0
-            if dtMs >= 0 && dtMs <= 2000 && torchLatenciesMs.count < 500 {
-                torchLatenciesMs.append(dtMs)
+            if dtMs >= 0 && dtMs <= 2000 {
+                lastMeasuredTorchLatencyMs = dtMs
+                if torchLatenciesMs.count < 500 {
+                    torchLatenciesMs.append(dtMs)
+                }
             }
             if device.torchMode != .on {
                 torchStuckCount += 1

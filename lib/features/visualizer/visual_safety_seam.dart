@@ -39,6 +39,9 @@ class VisualSafetySeam {
   /// Hard local minimum gap (ms) between hardware torch state toggles (<= 3 Hz).
   static const int hardMinTorchGapMs = 334;
 
+  /// Strict commercial WCAG 2.2 opposite-cycle minimum gap (<= 2.8 Hz).
+  static const int strictOppositeCycleGapMs = FlashLimiter.strictOppositeCycleGapMs;
+
   /// Default concert-paced torch toggle gap when remote config is absent.
   static const int defaultMinTorchGapMs = 700;
 
@@ -216,6 +219,21 @@ class VisualSafetySeam {
     _washRefSatRed = isSatRed;
   }
 
+  /// Opaque ring seam for `PulseEffectV2` (`_paintClean` / `_paintV2`,
+  /// issue-145). Prevents large opaque high-contrast or saturated-red rings
+  /// from bypassing the shared WCAG 2.2 flash budget.
+  bool admitOpaqueRing({
+    required Color bgColor,
+    required Color ringColor,
+    required double coverageFrac,
+    required int nowMs,
+  }) => admitOverlaySurge(
+    baseColor: bgColor,
+    peakColor: ringColor,
+    coverageAlpha: coverageFrac.clamp(0.0, 1.0),
+    nowMs: nowMs,
+  );
+
   /// Overlay bloom / drop-surge seam for `Pulse` (`_impactFlash` center/drop
   /// bloom) and `Flow` (`_dropPunch` white surge).
   bool admitOverlaySurge({
@@ -230,7 +248,11 @@ class VisualSafetySeam {
       return true;
     }
     _prune(nowMs);
-    if (_sharedFlashesMs.length >= maxFlashesPerSecond) {
+    final minGap = _screenLimiter.minOppositeCycleGapMs;
+    if (_sharedFlashesMs.length >= maxFlashesPerSecond ||
+        (minGap > 0 &&
+            _sharedFlashesMs.isNotEmpty &&
+            (nowMs - _sharedFlashesMs.last) < minGap)) {
       onBlocked?.call();
       return false;
     }

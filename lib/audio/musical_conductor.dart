@@ -8,6 +8,7 @@ import 'noise_floor_gate.dart';
 import 'pulse_state.dart';
 import 'section_level.dart';
 import 'show_clock.dart';
+import 'unified_musical_state.dart';
 
 /// Immutable per-frame musical snapshot produced by [MusicalConductor] and
 /// consumed by visual effects (`Pulse`, `Flow`, `Flash`) so they share one
@@ -91,8 +92,20 @@ class MusicalFrame {
   final bool clockLeading;
 
   /// issue-143: true during a pre-drop breath / micro-silence from
-  /// [BuildupDropDetector] (`bdd_enabled`). Always false when off.
+  /// [BuildupDropDetector] (`bdd_enabled`) or [UnifiedMusicalState].
   final bool isPreDropBreath;
+
+  /// issue-145: single unified musical state snapshot when `ums_enabled = 1`.
+  final UnifiedMusicalState? unifiedState;
+
+  /// issue-145: true when `SingleMasterClock` (`smc_enabled = 1`) is active.
+  final bool smcActive;
+
+  /// issue-145: predicted rear-LED torch beat crossing from `SingleMasterClock`.
+  final bool torchBeatEdge;
+
+  /// issue-145: predicted rear-LED torch fractional phase `[0, 1)`.
+  final double torchPhase;
 
   const MusicalFrame({
     required this.nowMs,
@@ -125,6 +138,10 @@ class MusicalFrame {
     this.clockStrideEdge = false,
     this.clockLeading = false,
     this.isPreDropBreath = false,
+    this.unifiedState,
+    this.smcActive = false,
+    this.torchBeatEdge = false,
+    this.torchPhase = 0.0,
   });
 }
 
@@ -231,8 +248,11 @@ class MusicalConductor {
   }) {
     if (!_enabled) return null;
 
+    final ums = a.unifiedState;
     _noiseGate.update(a.raw.rms, nowMs.toDouble());
-    final isSilent = !_noiseGate.isOpen;
+    final isSilentLegacy = !_noiseGate.isOpen;
+    final isSilent =
+        ums != null ? ums.section == UnifiedSection.silence : isSilentLegacy;
 
     final clock = showClock;
     final shc = clock != null && clock.enabled && !hostBeats;
@@ -260,19 +280,25 @@ class MusicalConductor {
     }
     final clockNow = shc && clock.lastTickMs == nowMs;
 
-    if (!isSilent) {
-      _pulseState.onFrame(
-        nowMs: nowMs.toDouble(),
-        bands: a.raw.bands,
-        bpm: a.bpm,
-      );
+    final bool isConfidentPulse;
+    final bool gridConfident;
+    if (ums != null) {
+      isConfidentPulse = !isSilent && ums.isRhythmic;
+      gridConfident = isConfidentPulse;
+    } else {
+      if (!isSilentLegacy) {
+        _pulseState.onFrame(
+          nowMs: nowMs.toDouble(),
+          bands: a.raw.bands,
+          bpm: a.bpm,
+        );
+      }
+      gridConfident =
+          a.beatClockState != BeatConfidence.searching &&
+          a.bpmConfidence >= _calmConfMin;
+      final pulseOk = !_pulseState.enabled || _pulseState.pulse;
+      isConfidentPulse = !isSilent && gridConfident && pulseOk;
     }
-
-    final gridConfident =
-        a.beatClockState != BeatConfidence.searching &&
-        a.bpmConfidence >= _calmConfMin;
-    final pulseOk = !_pulseState.enabled || _pulseState.pulse;
-    final isConfidentPulse = !isSilent && gridConfident && pulseOk;
 
     // ShowClock is preferred while it leads (in scope or coasting) this
     // frame; otherwise the previous source carries on — EffectBeatGrid when
@@ -285,7 +311,12 @@ class MusicalConductor {
     final bool beatEdge;
     final bool downbeatEdge;
     final bool dropEdge;
-    if (useClock || _grid.enabled || hostBeats) {
+    if (a.smcActive && !hostBeats) {
+      _dropPendingMs = -1;
+      beatEdge = isConfidentPulse && a.smcScreenBeatEdge;
+      downbeatEdge = beatEdge && a.isDownbeat;
+      dropEdge = !isSilent && a.isDropEdge;
+    } else if (useClock || _grid.enabled || hostBeats) {
       // One steady beat: the flywheel is fed on every frame the grid is in
       // scope (also through a missing pulse, so it keeps the phase), and an
       // edge is shown only while the pulse is confident. The downbeat is the
@@ -500,11 +531,21 @@ class MusicalConductor {
       isHostBeat: hostBeats,
       clockBeat: hostBeats
           ? (!isSilent && a.isBeat)
+          : a.smcActive
+          ? (!isSilent && a.smcScreenBeatEdge)
           : (useClock && !isSilent && clock.beatThisFrame),
-      clockStrideEdge:
-          !hostBeats && useClock && !isSilent && clock.strideEdgeThisFrame,
-      clockLeading: useClock,
+      clockStrideEdge: !hostBeats &&
+          !isSilent &&
+          (a.smcActive
+              ? a.smcScreenBeatEdge
+              : (useClock && clock.strideEdgeThisFrame)),
+      clockLeading: a.smcActive || useClock,
       isPreDropBreath: !isSilent && a.isPreDropBreath,
+      unifiedState: ums,
+      smcActive: a.smcActive,
+      torchBeatEdge: !isSilent &&
+          (a.smcActive ? a.smcTorchBeatEdge : beatEdge),
+      torchPhase: a.smcActive ? a.smcTorchPhase : beatPhase,
     );
     _lastFrame = frame;
     return frame;

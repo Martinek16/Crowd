@@ -132,6 +132,9 @@ class MainActivity: FlutterActivity() {
                     val reset = call.argument<Boolean>("reset") ?: false
                     result.success(collectTorchTelemetry(reset))
                 }
+                "lastTorchLatencyMs" -> {
+                    result.success(takeLastTorchLatencyMs())
+                }
                 "openWifiSettings" -> {
                     startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
                     result.success(null)
@@ -212,6 +215,7 @@ class MainActivity: FlutterActivity() {
     private var pendingTorchSentNs: Long = 0L
     private var pendingTorchWanted: Boolean = false
     private val torchLatenciesMs = ArrayList<Double>(64)
+    private var lastMeasuredTorchLatencyMs: Double? = null
     private var torchStuckCount: Int = 0
     private var torchCallCount: Int = 0
 
@@ -226,8 +230,11 @@ class MainActivity: FlutterActivity() {
                     val sent = pendingTorchSentNs
                     if (sent > 0L && enabled == pendingTorchWanted) {
                         val dtMs = (nowNs - sent) / 1_000_000.0
-                        if (dtMs in 0.0..2000.0 && torchLatenciesMs.size < 500) {
-                            torchLatenciesMs.add(dtMs)
+                        if (dtMs in 0.0..2000.0) {
+                            lastMeasuredTorchLatencyMs = dtMs
+                            if (torchLatenciesMs.size < 500) {
+                                torchLatenciesMs.add(dtMs)
+                            }
                         }
                         pendingTorchSentNs = 0L
                     }
@@ -248,6 +255,14 @@ class MainActivity: FlutterActivity() {
             torchCallback = cb
         } catch (_: Throwable) {
             // Telemetry only; never break torch control.
+        }
+    }
+
+    private fun takeLastTorchLatencyMs(): Double? {
+        synchronized(torchTelLock) {
+            val v = lastMeasuredTorchLatencyMs
+            lastMeasuredTorchLatencyMs = null
+            return v
         }
     }
 
