@@ -74,7 +74,7 @@ jobs:
           flutter build ios --release --no-codesign \
             --dart-define-from-file=dart_defines/prod.json \
             --dart-define=GIT_SHA="$SHA" \
-            --dart-define=DEMO_SHOWS=${{ inputs.demo_shows == true && 'true' || 'false' }}
+            --dart-define=DEMO_SHOWS=${{ (inputs.demo_shows == true || contains(github.ref_name, 'demo')) && 'true' || 'false' }}
       - name: Build CoreML BeatThisLive.mlmodelc (issue-140)
         run: |
           PY=$(command -v python3.12 || command -v python3.11 || command -v python3)
