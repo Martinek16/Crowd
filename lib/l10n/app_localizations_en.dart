@@ -677,34 +677,46 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get netExcellentBody =>
-      'Phones on the same network as this one find the show by themselves. Some guest networks block this.';
+  String netExplainExcellent(int max) {
+    return 'Phones on the same network as this one find the show by themselves. Up to $max people can join: that is the number we keep in step reliably. The next phone is told the show is full. Some guest networks block this.';
+  }
 
   @override
-  String get netGoodBody =>
-      'No network needed: phones talk to this one directly. The first few get the fastest link. Android phones nearby only.';
+  String get netDoExcellent =>
+      'Ask everyone to join the same network as you: at home, at the venue or one phone\'s hotspot. If someone can\'t find the show, their network may be blocking it. Try one phone\'s hotspot instead.';
 
   @override
-  String get netPoorBody =>
-      'No network needed: phones talk to this one directly, but slowly. Only a few Android phones nearby.';
+  String netExplainGood(int max) {
+    return 'No network needed: Android phones nearby talk to this one directly. Up to $max people can join, because that is how many direct links one phone keeps steady. The next phone is told the show is full.';
+  }
 
   @override
-  String get netOfflineBody2 =>
-      'Other phones can\'t find this one yet. The show still runs on this phone.';
+  String netExplainPoor(int max) {
+    return 'No network needed: Android phones nearby talk to this one directly, but slowly. Up to $max people can join, because every extra phone slows the others down. The next phone is told the show is full.';
+  }
+
+  @override
+  String get netDoLink =>
+      'For more people, put all phones on one network: at home, at the venue or one phone\'s hotspot. Keep the phones close to yours and allow “Nearby devices” for Crowd.';
+
+  @override
+  String get netExplainOfflineIos =>
+      'Other phones can\'t find this one yet, so nobody can join. An iPhone finds other phones only through a shared network. The show on this phone still works.';
+
+  @override
+  String get netDoOfflineIos =>
+      'On all phones open Settings and choose the same network: at home, at the venue or one phone\'s hotspot. A hotspot carries only a few phones.';
+
+  @override
+  String get netExplainOfflineAndroid =>
+      'Other phones can\'t find this one yet, so nobody can join. The show on this phone still works.';
+
+  @override
+  String get netDoOfflineAndroid =>
+      'If you see a Turn on button below, tap it and switch the radio on; no network has to be chosen. Otherwise put all phones on one network: at home, at the venue or one phone\'s hotspot.';
 
   @override
   String get netImproveTitle => 'Make it better';
-
-  @override
-  String get netTipsExcellent => 'Guests use the same network as you.';
-
-  @override
-  String get netTipsLink =>
-      'For more guests, put every phone on one network: at home, at the venue, or one phone\'s hotspot.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.';
-
-  @override
-  String get netTipsOffline =>
-      'Put every phone on one network: at home, at the venue, or one phone\'s hotspot.';
 
   @override
   String get netHeadChecking => 'Checking connection…';

@@ -1348,53 +1348,65 @@ abstract class AppLocalizations {
   /// **'Up to {max} guests'**
   String netTierCapacity(int max);
 
-  /// No description provided for @netExcellentBody.
+  /// No description provided for @netExplainExcellent.
   ///
   /// In en, this message translates to:
-  /// **'Phones on the same network as this one find the show by themselves. Some guest networks block this.'**
-  String get netExcellentBody;
+  /// **'Phones on the same network as this one find the show by themselves. Up to {max} people can join: that is the number we keep in step reliably. The next phone is told the show is full. Some guest networks block this.'**
+  String netExplainExcellent(int max);
 
-  /// No description provided for @netGoodBody.
+  /// No description provided for @netDoExcellent.
   ///
   /// In en, this message translates to:
-  /// **'No network needed: phones talk to this one directly. The first few get the fastest link. Android phones nearby only.'**
-  String get netGoodBody;
+  /// **'Ask everyone to join the same network as you: at home, at the venue or one phone\'s hotspot. If someone can\'t find the show, their network may be blocking it. Try one phone\'s hotspot instead.'**
+  String get netDoExcellent;
 
-  /// No description provided for @netPoorBody.
+  /// No description provided for @netExplainGood.
   ///
   /// In en, this message translates to:
-  /// **'No network needed: phones talk to this one directly, but slowly. Only a few Android phones nearby.'**
-  String get netPoorBody;
+  /// **'No network needed: Android phones nearby talk to this one directly. Up to {max} people can join, because that is how many direct links one phone keeps steady. The next phone is told the show is full.'**
+  String netExplainGood(int max);
 
-  /// No description provided for @netOfflineBody2.
+  /// No description provided for @netExplainPoor.
   ///
   /// In en, this message translates to:
-  /// **'Other phones can\'t find this one yet. The show still runs on this phone.'**
-  String get netOfflineBody2;
+  /// **'No network needed: Android phones nearby talk to this one directly, but slowly. Up to {max} people can join, because every extra phone slows the others down. The next phone is told the show is full.'**
+  String netExplainPoor(int max);
+
+  /// No description provided for @netDoLink.
+  ///
+  /// In en, this message translates to:
+  /// **'For more people, put all phones on one network: at home, at the venue or one phone\'s hotspot. Keep the phones close to yours and allow “Nearby devices” for Crowd.'**
+  String get netDoLink;
+
+  /// No description provided for @netExplainOfflineIos.
+  ///
+  /// In en, this message translates to:
+  /// **'Other phones can\'t find this one yet, so nobody can join. An iPhone finds other phones only through a shared network. The show on this phone still works.'**
+  String get netExplainOfflineIos;
+
+  /// No description provided for @netDoOfflineIos.
+  ///
+  /// In en, this message translates to:
+  /// **'On all phones open Settings and choose the same network: at home, at the venue or one phone\'s hotspot. A hotspot carries only a few phones.'**
+  String get netDoOfflineIos;
+
+  /// No description provided for @netExplainOfflineAndroid.
+  ///
+  /// In en, this message translates to:
+  /// **'Other phones can\'t find this one yet, so nobody can join. The show on this phone still works.'**
+  String get netExplainOfflineAndroid;
+
+  /// No description provided for @netDoOfflineAndroid.
+  ///
+  /// In en, this message translates to:
+  /// **'If you see a Turn on button below, tap it and switch the radio on; no network has to be chosen. Otherwise put all phones on one network: at home, at the venue or one phone\'s hotspot.'**
+  String get netDoOfflineAndroid;
 
   /// No description provided for @netImproveTitle.
   ///
   /// In en, this message translates to:
   /// **'Make it better'**
   String get netImproveTitle;
-
-  /// No description provided for @netTipsExcellent.
-  ///
-  /// In en, this message translates to:
-  /// **'Guests use the same network as you.'**
-  String get netTipsExcellent;
-
-  /// No description provided for @netTipsLink.
-  ///
-  /// In en, this message translates to:
-  /// **'For more guests, put every phone on one network: at home, at the venue, or one phone\'s hotspot.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.'**
-  String get netTipsLink;
-
-  /// No description provided for @netTipsOffline.
-  ///
-  /// In en, this message translates to:
-  /// **'Put every phone on one network: at home, at the venue, or one phone\'s hotspot.'**
-  String get netTipsOffline;
 
   /// No description provided for @netHeadChecking.
   ///

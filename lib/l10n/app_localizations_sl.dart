@@ -681,34 +681,46 @@ class AppLocalizationsSl extends AppLocalizations {
   }
 
   @override
-  String get netExcellentBody =>
-      'Telefoni na istem omrežju kot ta šov najdejo sami. Nekatera omrežja za goste to blokirajo.';
+  String netExplainExcellent(int max) {
+    return 'Telefoni na istem omrežju kot ta najdejo šov sami. Pridruži se jih lahko do $max: toliko jih zanesljivo držimo v taktu. Naslednji telefon dobi sporočilo, da je šov poln. Nekatera omrežja za goste to blokirajo.';
+  }
 
   @override
-  String get netGoodBody =>
-      'Omrežje ni potrebno: telefoni se s tem pogovarjajo neposredno. Prvih nekaj je najhitrejših. Samo telefoni Android v bližini.';
+  String get netDoExcellent =>
+      'Vsi naj bodo na istem omrežju kot ti: doma, v lokalu ali na dostopni točki enega telefona. Če kdo šova ne najde, ga njegovo omrežje morda blokira. Poskusite z dostopno točko enega telefona.';
 
   @override
-  String get netPoorBody =>
-      'Omrežje ni potrebno: telefoni se s tem pogovarjajo neposredno, a počasi. Le nekaj telefonov Android v bližini.';
+  String netExplainGood(int max) {
+    return 'Omrežje ni potrebno: telefoni Android v bližini se s tem pogovarjajo neposredno. Pridruži se jih lahko do $max, ker toliko neposrednih povezav telefon drži stabilno. Naslednji telefon dobi sporočilo, da je šov poln.';
+  }
 
   @override
-  String get netOfflineBody2 =>
-      'Drugi telefoni tega še ne najdejo. Šov na tem telefonu vseeno deluje.';
+  String netExplainPoor(int max) {
+    return 'Omrežje ni potrebno: telefoni Android v bližini se s tem pogovarjajo neposredno, a počasi. Pridruži se jih lahko do $max, ker vsak dodaten telefon upočasni druge. Naslednji telefon dobi sporočilo, da je šov poln.';
+  }
+
+  @override
+  String get netDoLink =>
+      'Za več gostov naj bodo vsi telefoni na enem omrežju: doma, v lokalu ali na dostopni točki enega telefona. Telefoni naj bodo blizu tvojega. Crowdu dovoli »Naprave v bližini«.';
+
+  @override
+  String get netExplainOfflineIos =>
+      'Drugi telefoni tega še ne najdejo, zato se nihče ne more pridružiti. iPhone najde druge telefone samo prek skupnega omrežja. Šov na tem telefonu vseeno deluje.';
+
+  @override
+  String get netDoOfflineIos =>
+      'Na vseh telefonih odpri Nastavitve in izberi isto omrežje: doma, v lokalu ali dostopno točko enega telefona. Dostopna točka drži le nekaj telefonov.';
+
+  @override
+  String get netExplainOfflineAndroid =>
+      'Drugi telefoni tega še ne najdejo, zato se nihče ne more pridružiti. Šov na tem telefonu vseeno deluje.';
+
+  @override
+  String get netDoOfflineAndroid =>
+      'Če spodaj vidiš gumb Vklopi, ga tapni in prižgi stikalo. Omrežja ni treba izbrati. Sicer naj bodo vsi telefoni na enem omrežju: doma, v lokalu ali na dostopni točki enega telefona.';
 
   @override
   String get netImproveTitle => 'Kako izboljšati';
-
-  @override
-  String get netTipsExcellent => 'Gostje naj bodo na istem omrežju kot ti.';
-
-  @override
-  String get netTipsLink =>
-      'Za več gostov naj bodo vsi telefoni na enem omrežju: doma, v lokalu ali na dostopni točki enega telefona.\nTelefoni naj bodo blizu tvojega.\nCrowdu dovoli »Naprave v bližini«.';
-
-  @override
-  String get netTipsOffline =>
-      'Vsi telefoni naj bodo na enem omrežju: doma, v lokalu ali na dostopni točki enega telefona.';
 
   @override
   String get netHeadChecking => 'Preverjam povezavo …';
