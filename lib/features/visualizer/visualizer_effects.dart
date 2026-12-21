@@ -2927,6 +2927,7 @@ class SwapEffect extends VisualizerEffect {
     if (ums != null && !followerMode && !basicActive) {
       _bpm = a.bpm > 0 ? a.bpm : _bpm;
       _bpmConfidence = a.bpmConfidence;
+      _appliedFireLeadMs = 62.0;
       _umsCalmActive = ums.section == UnifiedSection.introCalm ||
           ums.section == UnifiedSection.outro;
       if (ums.section == UnifiedSection.silence ||
@@ -4588,16 +4589,8 @@ class PulseEffectV2 extends VisualizerEffect {
     _bgPaint.color = safetySeam.admitScreenColor(a, seamNowMs);
     c.drawRect(Offset.zero & s, _bgPaint);
 
-    // issue-145: gate large opaque colour-B ring surges through VisualSafetySeam.
-    if (_cleanRings.isNotEmpty &&
-        !safetySeam.admitOpaqueRing(
-          bgColor: _bgPaint.color,
-          ringColor: b,
-          coverageFrac: 0.45,
-          nowMs: seamNowMs,
-        )) {
-      return;
-    }
+    // issue-145: WCAG opaque-ring safety check runs at SPAWN time (never every
+    // 60 fps paint frame, which would blink out in-flight rings).
     final center = Offset(s.width * 0.5, s.height * 0.5);
     final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0;
     final stepMs = deltaTimeMs.clamp(0.0, 100.0);
@@ -5220,16 +5213,6 @@ class PulseEffectV2 extends VisualizerEffect {
     _bgPaint.color = safetySeam.admitScreenColor(a, seamNowMs);
     c.drawRect(Offset.zero & s, _bgPaint);
 
-    // issue-145: gate large opaque colour-B ring surges through VisualSafetySeam.
-    if (_waves.isNotEmpty &&
-        !safetySeam.admitOpaqueRing(
-          bgColor: _bgPaint.color,
-          ringColor: b,
-          coverageFrac: 0.45,
-          nowMs: seamNowMs,
-        )) {
-      return;
-    }
     final center = Offset(s.width * 0.5, s.height * 0.5);
     final exitR = sqrt(s.width * s.width + s.height * s.height) / 2.0;
     final unit = s.shortestSide * 0.125 * _thickness;
@@ -5285,17 +5268,6 @@ class PulseEffectV2 extends VisualizerEffect {
 
     _bgPaint.color = safetySeam.admitScreenColor(a, seamNowMs);
     c.drawRect(Offset.zero & s, _bgPaint);
-
-    // issue-145: gate large opaque colour-B ring surges through VisualSafetySeam.
-    if (_v2.rings.isNotEmpty &&
-        !safetySeam.admitOpaqueRing(
-          bgColor: _bgPaint.color,
-          ringColor: _v2SafeB,
-          coverageFrac: 0.45,
-          nowMs: seamNowMs,
-        )) {
-      return;
-    }
 
     final center = Offset(s.width * 0.5, s.height * 0.5);
     final shortSide = s.shortestSide;
