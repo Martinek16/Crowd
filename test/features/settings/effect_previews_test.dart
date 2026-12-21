@@ -40,10 +40,7 @@ Future<Color> _pixelAt(ui.Image image, int x, int y) async {
   );
 }
 
-Widget _app(
-  Widget child, {
-  bool disableAnimations = true,
-}) {
+Widget _app(Widget child, {bool disableAnimations = true}) {
   return MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
@@ -61,28 +58,29 @@ Widget _app(
 }
 
 void main() {
-  testWidgets('BasicCutPainter renders both c1 and c2 and swaps on second beat', (
-    tester,
-  ) async {
-    const c1 = Color(0xFF0F95B0);
-    const c2 = Color(0xFFF26838);
+  testWidgets(
+    'BasicCutPainter renders both c1 and c2 and swaps on second beat',
+    (tester) async {
+      const c1 = Color(0xFF0F95B0);
+      const c2 = Color(0xFFF26838);
 
-    await tester.runAsync(() async {
-      final img0 = await _renderPainter(
-        const BasicCutPainter(c1, c2, 0.0),
-        const Size(60, 60),
-      );
-      expect(await _pixelAt(img0, 6, 6), c1);
-      expect(await _pixelAt(img0, 54, 54), c2);
+      await tester.runAsync(() async {
+        final img0 = await _renderPainter(
+          const BasicCutPainter(c1, c2, 0.0),
+          const Size(60, 60),
+        );
+        expect(await _pixelAt(img0, 6, 6), c1);
+        expect(await _pixelAt(img0, 54, 54), c2);
 
-      final img1 = await _renderPainter(
-        const BasicCutPainter(c1, c2, 0.75),
-        const Size(60, 60),
-      );
-      expect(await _pixelAt(img1, 6, 6), c2);
-      expect(await _pixelAt(img1, 54, 54), c1);
-    });
-  });
+        final img1 = await _renderPainter(
+          const BasicCutPainter(c1, c2, 0.75),
+          const Size(60, 60),
+        );
+        expect(await _pixelAt(img1, 6, 6), c2);
+        expect(await _pixelAt(img1, 54, 54), c1);
+      });
+    },
+  );
 
   testWidgets('buildEffectPreviewPainter paints all four effects cleanly', (
     tester,
@@ -137,157 +135,167 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
 
-    testWidgets('initialEffect pre-selects UI without mutating appState until tapped', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      await pumpSetup(
-        tester,
-        prefs: prefs,
-        hasTorch: true,
-        initialEffect: EffectStyle.pulse,
-      );
+    testWidgets(
+      'initialEffect pre-selects UI without mutating appState until tapped',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        await pumpSetup(
+          tester,
+          prefs: prefs,
+          hasTorch: true,
+          initialEffect: EffectStyle.pulse,
+        );
 
-      final ctx = tester.element(find.byType(SetupScreen));
-      final container = ProviderScope.containerOf(ctx);
-      expect(container.read(appStateProvider).settings.style, EffectStyle.basic);
-      expect(
-        tester.widget<EffectCard>(
-          find.widgetWithText(EffectCard, 'Pulse'),
-        ).isSelected,
-        isTrue,
-      );
-    });
+        final ctx = tester.element(find.byType(SetupScreen));
+        final container = ProviderScope.containerOf(ctx);
+        expect(
+          container.read(appStateProvider).settings.style,
+          EffectStyle.basic,
+        );
+        expect(
+          tester
+              .widget<EffectCard>(find.widgetWithText(EffectCard, 'Pulse'))
+              .isSelected,
+          isTrue,
+        );
+      },
+    );
 
-    testWidgets('Flash warns & blocks Start when torchAllowed is false, and Turn on unlocks it', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      await pumpSetup(
-        tester,
-        prefs: prefs,
-        hasTorch: true,
-        torchAllowed: false,
-        initialEffect: EffectStyle.flash,
-      );
+    testWidgets(
+      'Flash warns & blocks Start when torchAllowed is false, and Turn on unlocks it',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        await pumpSetup(
+          tester,
+          prefs: prefs,
+          hasTorch: true,
+          torchAllowed: false,
+          initialEffect: EffectStyle.flash,
+        );
 
-      expect(
-        find.text('Flashlight is turned off in Settings'),
-        findsOneWidget,
-      );
-      expect(find.text('Turn on'), findsOneWidget);
-      final disabledStart = tester.widget<CrowdButton>(
-        find.widgetWithText(CrowdButton, 'Start Light Show'),
-      );
-      expect(disabledStart.onTap, isNull);
+        expect(
+          find.text('Flashlight is turned off in Settings'),
+          findsOneWidget,
+        );
+        expect(find.text('Turn on'), findsOneWidget);
+        final disabledStart = tester.widget<CrowdButton>(
+          find.widgetWithText(CrowdButton, 'Start Light Show'),
+        );
+        expect(disabledStart.onTap, isNull);
 
-      await tester.tap(find.text('Turn on'));
-      await tester.pump();
+        await tester.tap(find.text('Turn on'));
+        await tester.pump();
 
-      expect(find.text('Flashlight is turned off in Settings'), findsNothing);
-      final enabledStart = tester.widget<CrowdButton>(
-        find.widgetWithText(CrowdButton, 'Start Light Show'),
-      );
-      expect(enabledStart.onTap, isNotNull);
-      expect(prefs.getBool(torchAllowedKey), isTrue);
-    });
+        expect(find.text('Flashlight is turned off in Settings'), findsNothing);
+        final enabledStart = tester.widget<CrowdButton>(
+          find.widgetWithText(CrowdButton, 'Start Light Show'),
+        );
+        expect(enabledStart.onTap, isNotNull);
+        expect(prefs.getBool(torchAllowedKey), isTrue);
+      },
+    );
 
-    testWidgets('Flash warns & blocks Start when device has no torch hardware', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      await pumpSetup(
-        tester,
-        prefs: prefs,
-        hasTorch: false,
-        torchAllowed: true,
-        initialEffect: EffectStyle.flash,
-      );
+    testWidgets(
+      'Flash warns & blocks Start when device has no torch hardware',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        await pumpSetup(
+          tester,
+          prefs: prefs,
+          hasTorch: false,
+          torchAllowed: true,
+          initialEffect: EffectStyle.flash,
+        );
 
-      expect(find.text('No flashlight on this device'), findsOneWidget);
-      expect(find.text('Turn on'), findsNothing);
-      final disabledStart = tester.widget<CrowdButton>(
-        find.widgetWithText(CrowdButton, 'Start Light Show'),
-      );
-      expect(disabledStart.onTap, isNull);
-    });
+        expect(find.text('No flashlight on this device'), findsOneWidget);
+        expect(find.text('Turn on'), findsNothing);
+        final disabledStart = tester.widget<CrowdButton>(
+          find.widgetWithText(CrowdButton, 'Start Light Show'),
+        );
+        expect(disabledStart.onTap, isNull);
+      },
+    );
 
-    testWidgets('Custom PaletteCard preserves [c1, c2] order without luminance sorting', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final repo = GroupRepository(
-        UdpTransport(),
-        WifiAwareChannel(),
-        BleChannel(),
-      );
-      final ctrl = GroupController(repo);
+    testWidgets(
+      'Custom PaletteCard preserves [c1, c2] order without luminance sorting',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final repo = GroupRepository(
+          UdpTransport(),
+          WifiAwareChannel(),
+          BleChannel(),
+        );
+        final ctrl = GroupController(repo);
 
-      // Put brighter cream-yellow FIRST (c1) and deeper indigo SECOND (c2).
-      const brighterFirst = Color(0xFFF4D864);
-      const darkerSecond = Color(0xFF2E3A8C);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            sharedPreferencesProvider.overrideWithValue(prefs),
-            groupRepositoryProvider.overrideWithValue(repo),
-            groupControllerProvider.overrideWith((ref) => ctrl),
-            hasTorchProvider.overrideWith((ref) async => true),
-          ],
-          child: _app(const SetupScreen()),
-        ),
-      );
-      await tester.pump();
+        // Put brighter cream-yellow FIRST (c1) and deeper indigo SECOND (c2).
+        const brighterFirst = Color(0xFFF4D864);
+        const darkerSecond = Color(0xFF2E3A8C);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sharedPreferencesProvider.overrideWithValue(prefs),
+              groupRepositoryProvider.overrideWithValue(repo),
+              groupControllerProvider.overrideWith((ref) => ctrl),
+              hasTorchProvider.overrideWith((ref) async => true),
+            ],
+            child: _app(const SetupScreen()),
+          ),
+        );
+        await tester.pump();
 
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(SetupScreen)),
-      );
-      container.read(appStateProvider.notifier).setCustomColors(
-            brighterFirst,
-            darkerSecond,
-          );
-      await tester.pump();
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(SetupScreen)),
+        );
+        container
+            .read(appStateProvider.notifier)
+            .setCustomColors(brighterFirst, darkerSecond);
+        await tester.pump();
 
-      final customCard = tester.widget<PaletteCard>(
-        find.byWidgetPredicate((w) => w is PaletteCard && w.isCustom),
-      );
-      expect(customCard.colors, [
-        ColorSafety.toSafeGamut(brighterFirst),
-        ColorSafety.toSafeGamut(darkerSecond),
-      ]);
-    });
+        final customCard = tester.widget<PaletteCard>(
+          find.byWidgetPredicate((w) => w is PaletteCard && w.isCustom),
+        );
+        expect(customCard.colors, [
+          ColorSafety.toSafeGamut(brighterFirst),
+          ColorSafety.toSafeGamut(darkerSecond),
+        ]);
+      },
+    );
   });
 
-  test('TorchService.hasTorch queries platform channel with fallback', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    const channel = MethodChannel('com.crowd.lightshow/platform');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  test(
+    'TorchService.hasTorch queries platform channel with fallback',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const channel = MethodChannel('com.crowd.lightshow/platform');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'hasTorch') return false;
-      return null;
-    });
-    expect(await TorchService.hasTorch(), isFalse);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'hasTorch') return false;
+        return null;
+      });
+      expect(await TorchService.hasTorch(), isFalse);
 
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'hasTorch') return true;
-      return null;
-    });
-    expect(await TorchService.hasTorch(), isTrue);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'hasTorch') return true;
+        return null;
+      });
+      expect(await TorchService.hasTorch(), isTrue);
 
-    messenger.setMockMethodCallHandler(channel, null);
-    expect(await TorchService.hasTorch(), isTrue);
-  });
+      messenger.setMockMethodCallHandler(channel, null);
+      expect(await TorchService.hasTorch(), isTrue);
+    },
+  );
 
   test('Dead preview painters and lib/styles dir are removed', () {
     expect(Directory('lib/styles').existsSync(), isFalse);
-    final cardsSource = File('lib/features/settings/setup_cards.dart')
-        .readAsStringSync();
+    final cardsSource = File(
+      'lib/features/settings/setup_cards.dart',
+    ).readAsStringSync();
     expect(cardsSource.contains('CrowdScenePainter'), isFalse);
     expect(cardsSource.contains('AudienceScenePainter'), isFalse);
   });

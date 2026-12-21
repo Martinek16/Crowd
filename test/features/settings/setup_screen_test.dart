@@ -77,30 +77,36 @@ void main() {
       expect(linkTierCapsOn(false), isFalse);
     });
 
-    test('cached remote config: a missing key is null, not off, and v2 LKG wins', () async {
-      // `link_tier_caps` defaults ON, so "absent" and "0" must differ.
-      SharedPreferences.setMockInitialValues({
-        'remote_config_cache': '{"link_tier_caps": 0}',
-      });
-      var prefs = await SharedPreferences.getInstance();
-      expect(cachedRemoteConfigValue(prefs, 'link_tier_caps'), 0);
-      expect(cachedRemoteConfigValue(prefs, 'nan_data_path_enabled'), isNull);
+    test(
+      'cached remote config: a missing key is null, not off, and v2 LKG wins',
+      () async {
+        // `link_tier_caps` defaults ON, so "absent" and "0" must differ.
+        SharedPreferences.setMockInitialValues({
+          'remote_config_cache': '{"link_tier_caps": 0}',
+        });
+        var prefs = await SharedPreferences.getInstance();
+        expect(cachedRemoteConfigValue(prefs, 'link_tier_caps'), 0);
+        expect(cachedRemoteConfigValue(prefs, 'nan_data_path_enabled'), isNull);
 
-      // v2 LKG (`dsp_config_lkg_v1`) takes precedence over legacy cache,
-      // while keys only in legacy cache still fall back cleanly.
-      SharedPreferences.setMockInitialValues({
-        'dsp_config_lkg_v1': '{"net_low_latency_enabled": 1, "link_tier_caps": 1}',
-        'remote_config_cache': '{"link_tier_caps": 0, "legacy_only": 42}',
-      });
-      prefs = await SharedPreferences.getInstance();
-      expect(cachedRemoteConfigValue(prefs, 'net_low_latency_enabled'), 1);
-      expect(cachedRemoteConfigValue(prefs, 'link_tier_caps'), 1);
-      expect(cachedRemoteConfigValue(prefs, 'legacy_only'), 42);
+        // v2 LKG (`dsp_config_lkg_v1`) takes precedence over legacy cache,
+        // while keys only in legacy cache still fall back cleanly.
+        SharedPreferences.setMockInitialValues({
+          'dsp_config_lkg_v1':
+              '{"net_low_latency_enabled": 1, "link_tier_caps": 1}',
+          'remote_config_cache': '{"link_tier_caps": 0, "legacy_only": 42}',
+        });
+        prefs = await SharedPreferences.getInstance();
+        expect(cachedRemoteConfigValue(prefs, 'net_low_latency_enabled'), 1);
+        expect(cachedRemoteConfigValue(prefs, 'link_tier_caps'), 1);
+        expect(cachedRemoteConfigValue(prefs, 'legacy_only'), 42);
 
-      SharedPreferences.setMockInitialValues({'remote_config_cache': 'nope{'});
-      prefs = await SharedPreferences.getInstance();
-      expect(cachedRemoteConfigValue(prefs, 'link_tier_caps'), isNull);
-    });
+        SharedPreferences.setMockInitialValues({
+          'remote_config_cache': 'nope{',
+        });
+        prefs = await SharedPreferences.getInstance();
+        expect(cachedRemoteConfigValue(prefs, 'link_tier_caps'), isNull);
+      },
+    );
   });
 
   group('codes', () {
@@ -137,45 +143,55 @@ void main() {
       ColorPalette.lagoon, // 7. Aurora Bloom
     ];
 
-    test('every tile is the curated concert pair (issue-142), in wire-safe slots', () {
-      expect(paletteColors[ColorPalette.nature], [
-        const Color(0xFFF5641E),
-        const Color(0xFFFFECC4),
-      ]);
-      expect(paletteColors[ColorPalette.opulence], [
-        const Color(0xFFFFAE19),
-        const Color(0xFF1E56FF),
-      ]);
-      expect(paletteColors[ColorPalette.tenderness], [
-        const Color(0xFF10DCEB),
-        const Color(0xFFF0209A),
-      ]);
-      expect(paletteColors[ColorPalette.prestige], [
-        const Color(0xFFF8E41E),
-        const Color(0xFF7832FF),
-      ]);
-      expect(paletteColors[ColorPalette.monochrome], [
-        const Color(0xFF8AE81C),
-        const Color(0xFFD466FF),
-      ]);
-      expect(paletteColors[ColorPalette.coral], [
-        const Color(0xFFDC142C),
-        const Color(0xFFA8D4FF),
-      ]);
-      expect(paletteColors[ColorPalette.lagoon], [
-        const Color(0xFF14D880),
-        const Color(0xFFA61C62),
-      ]);
-    });
+    test(
+      'every tile is the curated concert pair (issue-142), in wire-safe slots',
+      () {
+        expect(paletteColors[ColorPalette.nature], [
+          const Color(0xFFF5641E),
+          const Color(0xFFFFECC4),
+        ]);
+        expect(paletteColors[ColorPalette.opulence], [
+          const Color(0xFFFFAE19),
+          const Color(0xFF1E56FF),
+        ]);
+        expect(paletteColors[ColorPalette.tenderness], [
+          const Color(0xFF10DCEB),
+          const Color(0xFFF0209A),
+        ]);
+        expect(paletteColors[ColorPalette.prestige], [
+          const Color(0xFFF8E41E),
+          const Color(0xFF7832FF),
+        ]);
+        expect(paletteColors[ColorPalette.monochrome], [
+          const Color(0xFF8AE81C),
+          const Color(0xFFD466FF),
+        ]);
+        expect(paletteColors[ColorPalette.coral], [
+          const Color(0xFFDC142C),
+          const Color(0xFFA8D4FF),
+        ]);
+        expect(paletteColors[ColorPalette.lagoon], [
+          const Color(0xFF14D880),
+          const Color(0xFFA61C62),
+        ]);
+      },
+    );
 
-    test('every curated palette has a dedicated matte UI twin for dark menus', () {
-      for (final palette in grid) {
-        final concert = paletteColors[palette]!;
-        final uiTwin = paletteUiColors[palette]!;
-        expect(uiTwin, hasLength(2), reason: palette.name);
-        expect(uiTwin, isNot(concert), reason: '${palette.name} needs matte twin');
-      }
-    });
+    test(
+      'every curated palette has a dedicated matte UI twin for dark menus',
+      () {
+        for (final palette in grid) {
+          final concert = paletteColors[palette]!;
+          final uiTwin = paletteUiColors[palette]!;
+          expect(uiTwin, hasLength(2), reason: palette.name);
+          expect(
+            uiTwin,
+            isNot(concert),
+            reason: '${palette.name} needs matte twin',
+          );
+        }
+      },
+    );
 
     test('retired palettes are off the grid but still in the table', () {
       // The org dashboard still offers them, and the group wire sends the
@@ -318,42 +334,45 @@ void main() {
   });
 
   group('host radio warnings (issue-72)', () {
-    test('maps networkWarnings keys and prefers controllerError when present', () {
-      final en = lookupAppLocalizations(const Locale('en'));
-      final sl = lookupAppLocalizations(const Locale('sl'));
+    test(
+      'maps networkWarnings keys and prefers controllerError when present',
+      () {
+        final en = lookupAppLocalizations(const Locale('en'));
+        final sl = lookupAppLocalizations(const Locale('sl'));
 
-      expect(
-        resolveHostErrorText(
-          controllerError: null,
-          networkWarningKey: null,
-          l10n: en,
-        ),
-        isNull,
-      );
-      expect(
-        resolveHostErrorText(
-          controllerError: null,
-          networkWarningKey: 'eventErrNanWifiOff',
-          l10n: en,
-        ),
-        en.eventErrNanWifiOff,
-      );
-      expect(
-        resolveHostErrorText(
-          controllerError: null,
-          networkWarningKey: 'eventErrHotspotUnavailable',
-          l10n: sl,
-        ),
-        sl.eventErrHotspotUnavailable,
-      );
-      expect(
-        resolveHostErrorText(
-          controllerError: 'UDP bind failed',
-          networkWarningKey: 'eventErrHotspotUnavailable',
-          l10n: en,
-        ),
-        'UDP bind failed',
-      );
-    });
+        expect(
+          resolveHostErrorText(
+            controllerError: null,
+            networkWarningKey: null,
+            l10n: en,
+          ),
+          isNull,
+        );
+        expect(
+          resolveHostErrorText(
+            controllerError: null,
+            networkWarningKey: 'eventErrNanWifiOff',
+            l10n: en,
+          ),
+          en.eventErrNanWifiOff,
+        );
+        expect(
+          resolveHostErrorText(
+            controllerError: null,
+            networkWarningKey: 'eventErrHotspotUnavailable',
+            l10n: sl,
+          ),
+          sl.eventErrHotspotUnavailable,
+        );
+        expect(
+          resolveHostErrorText(
+            controllerError: 'UDP bind failed',
+            networkWarningKey: 'eventErrHotspotUnavailable',
+            l10n: en,
+          ),
+          'UDP bind failed',
+        );
+      },
+    );
   });
 }

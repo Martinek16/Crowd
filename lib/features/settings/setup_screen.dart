@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:async';
 import 'dart:math';
 import 'dart:io';
@@ -6,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:crowd/l10n/app_localizations.dart';
-import 'package:pretty_qr_code/pretty_qr_code.dart';
+import 'invite_qr_view.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -1068,9 +1067,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           if (_invertRowEnabled)
             _SettingRow(
               label: l10n.groupInvertLabel,
-              sub: _invertHalf
-                  ? l10n.groupInvertOnSub
-                  : l10n.groupInvertOffSub,
+              sub: _invertHalf ? l10n.groupInvertOnSub : l10n.groupInvertOffSub,
               trailing: CrowdToggle(
                 value: _invertHalf,
                 foreground: t.accentQr,
@@ -1444,7 +1441,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   // ── Panels ───────────────────────────────────────────────────────────────
 
-
   String _buildQrUrl(({String ssid, String passphrase})? hotspotCreds) {
     final includeHotspot =
         AppHealthDiagnostics.instance.qrHotspotEnabled && hotspotCreds != null;
@@ -1459,16 +1455,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// readable on every palette's ground without glaring.
   static const Color _inviteQrInk = Color(0xFFF4F1EA);
 
-  /// A 1x1 fully transparent PNG, see the QR's centre.
-  static final Uint8List _clearPng = base64Decode(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=',
-  );
-
-  /// The QR a guest scans, in the app's own sheet — the same surface every
-  /// confirmation uses. It was a panel on the page for one revision; a code
-  /// meant to be held up to someone else's camera wants the screen, not a
-  /// third of it. Full brightness while the sheet is up, the user's own
-  /// brightness back when it closes.
   Future<void> _showInviteSheet() async {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
@@ -1559,63 +1545,17 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                       child: SizedBox(
                         width: side,
                         height: side,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
+                        child:
                             StreamBuilder<({String ssid, String passphrase})?>(
                               stream: groupRepo.hotspotCredentialsStream,
                               initialData: groupRepo.activeHotspotCredentials,
-                              builder: (_, snapshot) => PrettyQrView.data(
+                              builder: (_, snapshot) => InviteQrView(
                                 data: _buildQrUrl(snapshot.data),
-                                errorCorrectLevel: QrErrorCorrectLevel.H,
-                                decoration: PrettyQrDecoration(
-                                  background: t.bg,
-                                  shape: PrettyQrSmoothSymbol(
-                                    color: qrInk,
-                                    roundFactor: 0.6,
-                                  ),
-                                  // An empty image: it only clears the modules
-                                  // under the centre, where the mark is drawn.
-                                  image: PrettyQrDecorationImage(
-                                    image: MemoryImage(_clearPng),
-                                    position: PrettyQrDecorationImagePosition
-                                        .embedded,
-                                    scale: 0.17,
-                                    padding: const EdgeInsets.all(2),
-                                  ),
-                                ),
+                                ink: qrInk,
+                                background: t.bg,
+                                dot: _goldUnlocked ? _gold : t.accentStart,
                               ),
                             ),
-                            // "C." as on Home: white C, the dot in the
-                            // theme's main colour.
-                            SizedBox.square(
-                              dimension: side * 0.15,
-                              child: FittedBox(
-                                child: Text.rich(
-                                  TextSpan(
-                                    style: CrowdTokens.wordmark.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -1,
-                                      color: qrInk,
-                                    ),
-                                    children: [
-                                      const TextSpan(text: 'C'),
-                                      TextSpan(
-                                        text: '.',
-                                        style: TextStyle(
-                                          color: _goldUnlocked
-                                              ? _gold
-                                              : t.accentStart,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  maxLines: 1,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
                       ),
                     ),
                   );
