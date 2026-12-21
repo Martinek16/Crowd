@@ -1979,6 +1979,7 @@ private final class HarmonicBranch {
         let binHz = decSr / Double(fftN)
         let minBin = max(1, Int(90.0 / binHz))
         let maxBin = min(halfN - 2, Int(2800.0 / binHz))
+        guard minBin < maxBin else { return }
         for k in minBin ... maxBin {
             for t in 0 ..< histFilled { tempTime[t] = histMag[t][k] }
             let yh = medianOf(&tempTime, len: histFilled)
