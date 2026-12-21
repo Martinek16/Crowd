@@ -435,6 +435,18 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsColorsMustDiffer => 'Odaberi dvije jasno različite boje';
 
   @override
+  String get settingsLightness => 'Svjetlina';
+
+  @override
+  String get settingsAutoContrast => 'Auto kontrast';
+
+  @override
+  String get settingsCvdWarning => 'Nizak kontrast za daltonizam';
+
+  @override
+  String get settingsCvdFix => 'Prilagodi';
+
+  @override
   String get effectBasic => 'Osnovno';
 
   @override
@@ -485,7 +497,7 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get netOfflineImprove =>
-      'Uključi Wi-Fi i pridruži se mreži kako bi se telefoni pronašli. Na Androidu možeš ugostiti obližnje telefone i s isključenim Wi-Fi-jem.';
+      'Uključi Wi-Fi i pridruži se mreži kako bi se telefoni pronašli.';
 
   @override
   String get capUpTo20 => 'Do 20 gostiju';
@@ -1133,6 +1145,12 @@ class AppLocalizationsHr extends AppLocalizations {
   String get homeTileWebsite => 'Web stranica';
 
   @override
+  String get homeEventName => 'Naziv događaja';
+
+  @override
+  String get homeEventYours => 'Tvoj događaj ovdje';
+
+  @override
   String get settingsLanguage => 'Jezik';
 
   @override
@@ -1471,4 +1489,30 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get homeNearbyHowTo => 'Dodirni za upute';
+
+  @override
+  String get notifReminderTitle => 'Crowd.';
+
+  @override
+  String get notifReminderBody1 => 'Tonight’s crowd needs a light.';
+
+  @override
+  String get notifReminderBody2 => 'One beat. Every light.';
+
+  @override
+  String get notifReminderBody3 => 'Going out tonight? Bring the lights.';
+
+  @override
+  String get notifChannelName => 'Daily reminder';
+
+  @override
+  String get notifChannelDesc =>
+      'Short evening reminder before tonight’s show.';
+
+  @override
+  String get settingsTestNotification => 'Test notification (10 s)';
+
+  @override
+  String get settingsTestNotificationScheduled =>
+      'Notification scheduled in 10 s. Lock your phone to preview.';
 }

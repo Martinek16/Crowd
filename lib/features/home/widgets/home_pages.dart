@@ -15,12 +15,14 @@ import '../../../common/app_router.dart';
 import '../../../common/crowd_button.dart';
 import '../../../common/crowd_confirm.dart';
 import '../../../common/crowd_tokens.dart';
+import '../../../common/platform_system_ui.dart';
 import '../../../core/analytics.dart';
 import '../../../core/app_info.dart';
 import '../../../core/beta_telemetry_service.dart';
 import '../../../core/crash_reporter.dart';
 import '../../../core/device_param_store.dart';
 import '../../../core/dsp_params.dart';
+import '../../../core/local_notifications_service.dart';
 import '../../../core/logger.dart';
 import '../../../core/permissions_service.dart';
 import '../../../core/supabase_service.dart';
@@ -635,7 +637,7 @@ class FeedbackPage extends StatelessWidget {
 /// what we get, what we never get, the opt-in and the way to ask for the data
 /// to be deleted.
 ///
-/// Dark mode flips the app's palette through [darkModeProvider]. There is no
+/// The app is dark-only (Warm Espresso / Charcoal Dark Matte-Glass).
 /// notifications row: the app sends none, and a switch that does nothing is
 /// worse than no switch.
 class SettingsPage extends ConsumerStatefulWidget {
@@ -844,15 +846,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               onChanged: (_) => _pickLanguage(),
             ),
             _SettingRow(
-              icon: Icons.dark_mode_rounded,
-              label: l10n.settingsDarkMode,
-              value: ref.watch(darkModeProvider),
-              onChanged: (v) {
-                _setPref(darkModeKey, v);
-                ref.read(darkModeProvider.notifier).state = v;
-              },
-            ),
-            _SettingRow(
               icon: Icons.info_rounded,
               label: l10n.settingsAbout,
               detail: AppInfo.versionLabel,
@@ -896,6 +889,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ),
     );
 
+    final debugTestRow = kDebugMode
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: CrowdTokens.s12),
+              SubpageGroup(
+                children: [
+                  _SettingRow(
+                    icon: Icons.notifications_active_rounded,
+                    label: l10n.settingsTestNotification,
+                    onChanged: (_) => unawaited(_scheduleTestNotification()),
+                  ),
+                ],
+              ),
+            ],
+          )
+        : null;
+
     return CrowdSubpage(
       title: l10n.homeTileSettings,
       maxWidth:
@@ -916,8 +927,33 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           const SizedBox(height: CrowdTokens.s12),
           betaCard,
         ],
+        ?debugTestRow,
       ],
     );
+  }
+
+  Future<void> _scheduleTestNotification() async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final scheduled = await LocalNotificationsService.instance
+        .scheduleTestNotificationIn10Seconds(
+          ReminderCopy(
+            title: l10n.notifReminderTitle,
+            bodies: [
+              l10n.notifReminderBody1,
+              l10n.notifReminderBody2,
+              l10n.notifReminderBody3,
+            ],
+            channelName: l10n.notifChannelName,
+            channelDescription: l10n.notifChannelDesc,
+          ),
+        );
+    if (!mounted) return;
+    if (scheduled) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.settingsTestNotificationScheduled)),
+      );
+    }
   }
 }
 
@@ -1192,6 +1228,7 @@ class _LicencesPageState extends State<LicencesPage> {
     await for (final entry in LicenseRegistry.licenses) {
       final text = entry.paragraphs.map((p) => p.text).join('\n');
       for (final package in entry.packages) {
+        if (!isLicencePackageAllowedForPlatform(package)) continue;
         (byPackage[package] ??= []).add(text);
       }
     }
@@ -1854,7 +1891,7 @@ class _AudioPageState extends State<AudioPage> {
           ? Icons.info_outline_rounded
           : Icons.check_circle_outline_rounded;
       text = s.spreadOnlyFailure ? l10n.latencyCalNoisy : l10n.latencyCalOk;
-      colour = s.spreadOnlyFailure ? t.textMuted : t.accentJoin;
+      colour = s.spreadOnlyFailure ? t.textMuted : t.statusOk;
     } else {
       return null;
     }

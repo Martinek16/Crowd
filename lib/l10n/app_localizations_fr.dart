@@ -441,6 +441,18 @@ class AppLocalizationsFr extends AppLocalizations {
       'Choisis deux couleurs nettement différentes';
 
   @override
+  String get settingsLightness => 'Luminosité';
+
+  @override
+  String get settingsAutoContrast => 'Contraste auto';
+
+  @override
+  String get settingsCvdWarning => 'Contraste faible pour le daltonisme';
+
+  @override
+  String get settingsCvdFix => 'Ajuster';
+
+  @override
   String get effectBasic => 'Basique';
 
   @override
@@ -491,7 +503,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get netOfflineImprove =>
-      'Active le Wi-Fi et rejoins un réseau pour que les téléphones se trouvent. Sur Android, tu peux aussi héberger les téléphones proches avec le Wi-Fi éteint.';
+      'Active le Wi-Fi et rejoins un réseau pour que les téléphones se trouvent.';
 
   @override
   String get capUpTo20 => 'Jusqu\'à 20 invités';
@@ -1152,6 +1164,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get homeTileWebsite => 'Site web';
 
   @override
+  String get homeEventName => 'Nom de l’événement';
+
+  @override
+  String get homeEventYours => 'Ton événement ici';
+
+  @override
   String get settingsLanguage => 'Langue';
 
   @override
@@ -1497,4 +1515,30 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get homeNearbyHowTo => 'Touche pour savoir quoi faire';
+
+  @override
+  String get notifReminderTitle => 'Crowd.';
+
+  @override
+  String get notifReminderBody1 => 'Tonight’s crowd needs a light.';
+
+  @override
+  String get notifReminderBody2 => 'One beat. Every light.';
+
+  @override
+  String get notifReminderBody3 => 'Going out tonight? Bring the lights.';
+
+  @override
+  String get notifChannelName => 'Daily reminder';
+
+  @override
+  String get notifChannelDesc =>
+      'Short evening reminder before tonight’s show.';
+
+  @override
+  String get settingsTestNotification => 'Test notification (10 s)';
+
+  @override
+  String get settingsTestNotificationScheduled =>
+      'Notification scheduled in 10 s. Lock your phone to preview.';
 }

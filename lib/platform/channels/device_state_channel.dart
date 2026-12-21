@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import '../../domain/models/device_state.dart';
 
@@ -63,22 +65,29 @@ class DeviceStateChannel {
     }
   }
 
+  @visibleForTesting
+  static bool? isAndroidOverride;
+
+  static bool get _isAndroid => isAndroidOverride ?? Platform.isAndroid;
+
   /// Mute notification and ring streams while visualizer is active (Android only).
   /// Saves previous volumes and restores them on [unmuteForVisualizer].
   Future<void> muteForVisualizer() async {
+    if (!_isAndroid) return;
     try {
       await _methodChannel.invokeMethod('muteForVisualizer');
     } on MissingPluginException {
-      // iOS or platforms without native volume channel — silently ignored
+      // Platforms without native volume channel — silently ignored
     } on PlatformException {
-      // iOS or older Android — silently ignored
+      // Older Android — silently ignored
     }
   }
 
   /// Hide (or show again) the status and navigation bars natively. Needed on
   /// Android 16 (API 36), where `SystemUiMode.immersiveSticky` is ignored
-  /// (issue-105). Returns false where it does nothing (iOS, Android < 16).
+  /// (issue-105). Returns false where it does nothing (Android < 16 / non-Android).
   Future<bool> setShowBarsHidden(bool hidden) async {
+    if (!_isAndroid) return false;
     try {
       final ok = await _methodChannel
           .invokeMethod<bool>('setShowBarsHidden', {'hidden': hidden});
@@ -90,22 +99,24 @@ class DeviceStateChannel {
     }
   }
 
-  /// Restore volumes saved by [muteForVisualizer].
+  /// Restore volumes saved by [muteForVisualizer] (Android only).
   Future<void> unmuteForVisualizer() async {
+    if (!_isAndroid) return;
     try {
       await _methodChannel.invokeMethod('unmuteForVisualizer');
     } on MissingPluginException {
-      // iOS or platforms without native volume channel — silently ignored
+      // Platforms without native volume channel — silently ignored
     } on PlatformException {
-      // iOS or older Android — silently ignored
+      // Older Android — silently ignored
     }
   }
 
   /// Returns true if Android battery optimization is active for this app
   /// (i.e. the app has NOT been exempted from Doze mode).
-  /// Always false on iOS and Android < 6.0.
+  /// Always false on non-Android and Android < 6.0.
   /// For long events (2+ hours), the app should be exempted via [requestBatteryExemption].
   Future<bool> isBatteryOptimized() async {
+    if (!_isAndroid) return false;
     try {
       final result = await _methodChannel.invokeMethod<bool>('isBatteryOptimized');
       return result ?? false;
@@ -117,20 +128,22 @@ class DeviceStateChannel {
   }
 
   /// Opens the system dialog to exempt this app from battery optimization
-  /// (Android only — no-op on iOS).
+  /// (Android only).
   Future<void> requestBatteryExemption() async {
+    if (!_isAndroid) return;
     try {
       await _methodChannel.invokeMethod('requestBatteryExemption');
     } on MissingPluginException {
-      // iOS or tests without native plugin — ignore
+      // Tests without native plugin — ignore
     } on PlatformException {
-      // Old Android or iOS — ignore
+      // Old Android — ignore
     }
   }
 
   /// Returns true if the app has been granted Do Not Disturb access
-  /// (Android only — always false on iOS).
+  /// (Android only).
   Future<bool> hasDndPermission() async {
+    if (!_isAndroid) return false;
     try {
       final result = await _methodChannel.invokeMethod<bool>('hasDndPermission');
       return result ?? false;
@@ -142,14 +155,15 @@ class DeviceStateChannel {
   }
 
   /// Opens the system screen where the user can grant DND access to the app
-  /// (Android only — no-op on iOS).
+  /// (Android only).
   Future<void> requestDndAccess() async {
+    if (!_isAndroid) return;
     try {
       await _methodChannel.invokeMethod('requestDndAccess');
     } on MissingPluginException {
-      // iOS or tests without native plugin — ignore
+      // Tests without native plugin — ignore
     } on PlatformException {
-      // iOS or old Android — ignore
+      // Old Android — ignore
     }
   }
 }

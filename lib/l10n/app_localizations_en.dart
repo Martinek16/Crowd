@@ -432,6 +432,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsColorsMustDiffer => 'Pick two clearly different colors';
 
   @override
+  String get settingsLightness => 'Lightness';
+
+  @override
+  String get settingsAutoContrast => 'Auto contrast';
+
+  @override
+  String get settingsCvdWarning => 'Low contrast for color blindness';
+
+  @override
+  String get settingsCvdFix => 'Adjust';
+
+  @override
   String get effectBasic => 'Basic';
 
   @override
@@ -482,7 +494,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get netOfflineImprove =>
-      'Turn on Wi-Fi and join a network so phones can find each other. On Android, you can also host nearby phones with Wi-Fi off.';
+      'Turn on Wi-Fi and join a network so phones can find each other.';
 
   @override
   String get capUpTo20 => 'Up to 20 guests';
@@ -1126,6 +1138,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeTileWebsite => 'Website';
 
   @override
+  String get homeEventName => 'Event name';
+
+  @override
+  String get homeEventYours => 'Your event here';
+
+  @override
   String get settingsLanguage => 'Language';
 
   @override
@@ -1462,4 +1480,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeNearbyHowTo => 'Tap to see what to do';
+
+  @override
+  String get notifReminderTitle => 'Crowd.';
+
+  @override
+  String get notifReminderBody1 => 'Tonight’s crowd needs a light.';
+
+  @override
+  String get notifReminderBody2 => 'One beat. Every light.';
+
+  @override
+  String get notifReminderBody3 => 'Going out tonight? Bring the lights.';
+
+  @override
+  String get notifChannelName => 'Daily reminder';
+
+  @override
+  String get notifChannelDesc =>
+      'Short evening reminder before tonight’s show.';
+
+  @override
+  String get settingsTestNotification => 'Test notification (10 s)';
+
+  @override
+  String get settingsTestNotificationScheduled =>
+      'Notification scheduled in 10 s. Lock your phone to preview.';
 }

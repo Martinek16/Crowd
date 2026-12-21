@@ -205,6 +205,10 @@
   "settingsColor2": "Color 2",
   "settingsSwapColors": "Swap colors",
   "settingsColorsMustDiffer": "Pick two clearly different colors",
+  "settingsLightness": "Lightness",
+  "settingsAutoContrast": "Auto contrast",
+  "settingsCvdWarning": "Low contrast for color blindness",
+  "settingsCvdFix": "Adjust",
   "effectBasic": "Basic",
   "effectPulse": "Pulse",
   "effectFlow": "Flow",
@@ -220,7 +224,7 @@
   "netHowLabel": "How it works",
   "netImproveLabel": "Connect more",
   "netNanImprove": "Put every phone on the same Wi-Fi — even one without internet — to reach the whole room and welcome more guests.",
-  "netOfflineImprove": "Turn on Wi-Fi and join a network so phones can find each other. On Android, you can also host nearby phones with Wi-Fi off.",
+  "netOfflineImprove": "Turn on Wi-Fi and join a network so phones can find each other.",
   "capUpTo20": "Up to 20 guests",
   "capUpTo8": "Up to 8 guests",
   "capUpToGuests": "Up to {count} guests",
@@ -507,6 +511,14 @@
   "settingsDeleteSuccess": "Your data has been deleted.",
   "settingsDeleteFailed": "Could not delete right now. Check your connection and try again.",
   "homeTileWebsite": "Website",
+  "homeEventName": "Event name",
+  "@homeEventName": {
+    "description": "Home events block: placeholder title until real events exist"
+  },
+  "homeEventYours": "Your event here",
+  "@homeEventYours": {
+    "description": "Home events block: last slide, an offer to organisers"
+  },
   "settingsLanguage": "Language",
   "settingsPermissions": "Permissions",
   "settingsTerms": "Terms of use",
@@ -708,5 +720,13 @@
   "homeNearbyHowTo": "Tap to see what to do",
   "@homeNearbyHowTo": {
     "description": "Home nearby card subtitle: tap opens a how-to dialog"
-  }
+  },
+  "notifReminderTitle": "Crowd.",
+  "notifReminderBody1": "Tonight’s crowd needs a light.",
+  "notifReminderBody2": "One beat. Every light.",
+  "notifReminderBody3": "Going out tonight? Bring the lights.",
+  "notifChannelName": "Daily reminder",
+  "notifChannelDesc": "Short evening reminder before tonight’s show.",
+  "settingsTestNotification": "Test notification (10 s)",
+  "settingsTestNotificationScheduled": "Notification scheduled in 10 s. Lock your phone to preview."
 }

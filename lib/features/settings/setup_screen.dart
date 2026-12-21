@@ -13,7 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../../app/di.dart';
 import '../../common/app_router.dart';
-import '../../common/color_safety.dart';
+import '../../common/custom_palette_guardrails.dart';
 import '../../common/crowd_avatar.dart';
 import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
@@ -224,10 +224,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   static const Color _gold = Color(0xFFD4A017);
 
   static final List<Color> _eventColors = [
-    CrowdTokens.light.brandTeal, // teal
+    CrowdTokens.dark.brandTeal, // teal
     const Color(0xFF4C875A), // sage
-    CrowdTokens.light.accentQr, // amber
-    CrowdTokens.light.accentStart, // terracotta
+    const Color(0xFFC06F1E), // amber
+    CrowdTokens.dark.accentStart, // terracotta
     const Color(0xFF2C7A9E), // slate blue
     _gold, // gold
     const Color(0xFF9E4B6C), // muted berry
@@ -551,7 +551,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     unawaited(
       Navigator.push(
         context,
-        appRoute(VisualizerScreen(role: role, session: session)),
+        goLiveRoute(VisualizerScreen(role: role, session: session)),
       ),
     );
   }
@@ -572,13 +572,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// by [_migrateRetiredPalette] rather than shown a grid with nothing
   /// selected.
   static const _paletteOrder = [
-    ColorPalette.nature, // Fire & Ice — teal + orange, the default
-    ColorPalette.opulence, // Barça — blue + garnet
-    ColorPalette.prestige, // Electric — violet + yellow
-    ColorPalette.tenderness, // Berry — magenta + lime
-    ColorPalette.coral, // Coral — indigo + coral
-    ColorPalette.lagoon, // Lagoon — emerald + pink
-    ColorPalette.monochrome, // Mono — near-black + cream
+    ColorPalette.nature, // 1. Ember & Champagne — Crowd Signature, default
+    ColorPalette.opulence, // 2. Sunset Arena — Golden Amber + Royal Blue
+    ColorPalette.tenderness, // 3. Neon Club — Laser Cyan + Hot Magenta
+    ColorPalette.prestige, // 4. Festival Pulse — Solar Yellow + Ultraviolet
+    ColorPalette.monochrome, // 5. Acid Rave — Acid Lime + Electric Lavender
+    ColorPalette.coral, // 6. Crimson Voltage — Crimson Red + Arctic Ice
+    ColorPalette.lagoon, // 7. Aurora Bloom — Emerald Mint + Deep Berry
   ];
 
   void _migrateRetiredPalette(ColorPalette current) {
@@ -826,7 +826,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     required EffectStyle activeStyle,
     required bool torchUnavailable,
   }) {
-    final colors = ColorSafety.toSafeGamutList(resolveColors(settings));
+    final colors = resolveUiColors(settings);
     final labelHeight =
         MediaQuery.textScalerOf(context).scale(18) + CrowdTokens.s4;
     return LayoutBuilder(
@@ -973,7 +973,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       final c2 = settings.customColor2 ?? const Color(0xFFFFFFFF);
       // Keep exact saved [c1, c2] order so Pulse's background/ring match the
       // swatch and CustomColorPickerSheet swap state.
-      final pair = ColorSafety.toSafeGamutList([c1, c2]);
+      final pair = [
+        CustomPaletteGuardrails.offPrimaryCalibrate(c1),
+        CustomPaletteGuardrails.offPrimaryCalibrate(c2),
+      ];
       return PaletteCard(
         // The custom palette really does render the user's own colours, so
         // gamut-softening them matches the real output exactly.
@@ -988,6 +991,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             context,
             color1: settings.customColor1,
             color2: settings.customColor2,
+            effectStyle: settings.style,
             onConfirm: (a, b) =>
                 ref.read(appStateProvider.notifier).setCustomColors(a, b),
           );
@@ -995,9 +999,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       );
     }
     return PaletteCard(
-      // The output table itself: the swatch is the colour the show draws, bit
-      // for bit.
-      colors: ColorSafety.toSafeGamutList(paletteColors[palette] ?? const []),
+      // Matte UI twin for dark-venue menus; Stage Mode uses full concert hues.
+      colors: paletteUiColors[palette] ?? const [],
       isSelected: isSelected,
       onTap: () {
         HapticFeedback.selectionClick();
@@ -1227,8 +1230,12 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final (body, tips) = switch (_tier) {
       LinkTier.checking => (l10n.netConnectingBest, null),
       LinkTier.excellent => (l10n.netExcellentBody, l10n.netTipsExcellent),
-      LinkTier.good => (l10n.netGoodBody, l10n.netTipsLink),
-      LinkTier.poor => (l10n.netPoorBody, l10n.netTipsLink),
+      LinkTier.good => Platform.isAndroid
+          ? (l10n.netGoodBody, l10n.netTipsLink)
+          : (l10n.netOfflineBody2, l10n.connFixSameBodyIos),
+      LinkTier.poor => Platform.isAndroid
+          ? (l10n.netPoorBody, l10n.netTipsLink)
+          : (l10n.netOfflineBody2, l10n.connFixSameBodyIos),
       LinkTier.offline => (
         l10n.netOfflineBody2,
         // issue-110: an iPhone has no way without a shared network, so the
@@ -1237,6 +1244,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       ),
     };
     final showRadioButton =
+        Platform.isAndroid &&
         _fix == ConnFix.turnOnWifi &&
         AppHealthDiagnostics.instance.connGuidanceEnabled;
     // On Wi-Fi the network's name is the useful detail, when the system gives
@@ -1389,7 +1397,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       variant: CrowdButtonVariant.primary,
       busy: _isStarting,
       fillColor: _goldUnlocked ? _gold : null,
-      onFillColor: _goldUnlocked ? CrowdTokens.light.text : null,
+      onFillColor: _goldUnlocked ? CrowdTokens.darkInk : null,
       onTap: startDisabled ? null : _start,
     );
 
@@ -1485,13 +1493,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       );
       final qrImage = QrImage(qrCode);
 
-      final decoration = PrettyQrDecoration(
-        background: CrowdTokens.light.bg,
+      const decoration = PrettyQrDecoration(
+        background: CrowdTokens.qrPaper,
         shape: PrettyQrSmoothSymbol(
-          color: CrowdTokens.light.text,
+          color: CrowdTokens.darkInk,
           roundFactor: 0.6,
         ),
-        image: const PrettyQrDecorationImage(
+        image: PrettyQrDecorationImage(
           image: AssetImage('assets/icons/crowd_mark_1024.png'),
           position: PrettyQrDecorationImagePosition.embedded,
           scale: 0.22,
@@ -1637,9 +1645,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 final maxByHeight = MediaQuery.sizeOf(context).height * 0.48;
                 final side = min(maxByWidth, maxByHeight).clamp(140.0, 320.0);
                 // Always dark-on-light (#161B1A on #FBF7EC) inside a padded r12
-                // light card so optical scanners read cleanly even in Dark Mode.
-                final qrSurface = CrowdTokens.light.surface;
-                final qrInk = _goldUnlocked ? _gold : CrowdTokens.light.text;
+                // light card so optical scanners read cleanly in the dark.
+                const qrSurface = CrowdTokens.qrPaper;
+                final qrInk = _goldUnlocked ? _gold : CrowdTokens.darkInk;
                 return Semantics(
                   button: true,
                   label: l10n.actionShare,

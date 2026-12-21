@@ -441,6 +441,18 @@ class AppLocalizationsIt extends AppLocalizations {
       'Scegli due colori chiaramente diversi';
 
   @override
+  String get settingsLightness => 'Luminosità';
+
+  @override
+  String get settingsAutoContrast => 'Contrasto auto';
+
+  @override
+  String get settingsCvdWarning => 'Contrasto basso per daltonismo';
+
+  @override
+  String get settingsCvdFix => 'Adatta';
+
+  @override
   String get effectBasic => 'Base';
 
   @override
@@ -491,7 +503,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get netOfflineImprove =>
-      'Attiva il Wi-Fi e unisciti a una rete così i telefoni si trovano. Su Android puoi anche ospitare i telefoni vicini con il Wi-Fi spento.';
+      'Attiva il Wi-Fi e unisciti a una rete così i telefoni si trovano.';
 
   @override
   String get capUpTo20 => 'Fino a 20 ospiti';
@@ -1152,6 +1164,12 @@ class AppLocalizationsIt extends AppLocalizations {
   String get homeTileWebsite => 'Sito web';
 
   @override
+  String get homeEventName => 'Nome dell’evento';
+
+  @override
+  String get homeEventYours => 'Il tuo evento qui';
+
+  @override
   String get settingsLanguage => 'Lingua';
 
   @override
@@ -1493,4 +1511,30 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get homeNearbyHowTo => 'Tocca per sapere cosa fare';
+
+  @override
+  String get notifReminderTitle => 'Crowd.';
+
+  @override
+  String get notifReminderBody1 => 'Tonight’s crowd needs a light.';
+
+  @override
+  String get notifReminderBody2 => 'One beat. Every light.';
+
+  @override
+  String get notifReminderBody3 => 'Going out tonight? Bring the lights.';
+
+  @override
+  String get notifChannelName => 'Daily reminder';
+
+  @override
+  String get notifChannelDesc =>
+      'Short evening reminder before tonight’s show.';
+
+  @override
+  String get settingsTestNotification => 'Test notification (10 s)';
+
+  @override
+  String get settingsTestNotificationScheduled =>
+      'Notification scheduled in 10 s. Lock your phone to preview.';
 }

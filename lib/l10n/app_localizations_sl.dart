@@ -437,6 +437,18 @@ class AppLocalizationsSl extends AppLocalizations {
   String get settingsColorsMustDiffer => 'Izberi dve dovolj različni barvi';
 
   @override
+  String get settingsLightness => 'Svetlost';
+
+  @override
+  String get settingsAutoContrast => 'Avto kontrast';
+
+  @override
+  String get settingsCvdWarning => 'Nizek kontrast za barvno slepoto';
+
+  @override
+  String get settingsCvdFix => 'Prilagodi';
+
+  @override
   String get effectBasic => 'Osnovno';
 
   @override
@@ -487,7 +499,7 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get netOfflineImprove =>
-      'Vklopi Wi-Fi in se poveži v omrežje, da se telefoni najdejo. V sistemu Android lahko gostiš bližnje telefone tudi z izklopljenim Wi-Fi.';
+      'Vklopi Wi-Fi in se poveži v omrežje, da se telefoni najdejo.';
 
   @override
   String get capUpTo20 => 'Do 20 gostov';
@@ -1135,6 +1147,12 @@ class AppLocalizationsSl extends AppLocalizations {
   String get homeTileWebsite => 'Spletna stran';
 
   @override
+  String get homeEventName => 'Ime dogodka';
+
+  @override
+  String get homeEventYours => 'Tukaj je lahko tvoj dogodek';
+
+  @override
   String get settingsLanguage => 'Jezik';
 
   @override
@@ -1474,4 +1492,30 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get homeNearbyHowTo => 'Tapni za navodilo';
+
+  @override
+  String get notifReminderTitle => 'Crowd.';
+
+  @override
+  String get notifReminderBody1 => 'Nocojšnja množica rabi luč.';
+
+  @override
+  String get notifReminderBody2 => 'En utrip. Vse luči.';
+
+  @override
+  String get notifReminderBody3 => 'Greš nocoj ven? Vzemi luči s sabo.';
+
+  @override
+  String get notifChannelName => 'Dnevni opomnik';
+
+  @override
+  String get notifChannelDesc =>
+      'Kratek večerni opomnik pred nocojšnjim šovom.';
+
+  @override
+  String get settingsTestNotification => 'Testno obvestilo (10 s)';
+
+  @override
+  String get settingsTestNotificationScheduled =>
+      'Obvestilo je nastavljeno čez 10 s. Zakleni telefon za predogled.';
 }

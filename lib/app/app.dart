@@ -7,6 +7,8 @@ import 'package:posthog_flutter/posthog_flutter.dart';
 import 'di.dart';
 import '../common/app_router.dart';
 import '../common/crowd_tokens.dart';
+import '../common/platform_system_ui.dart';
+import '../core/local_notifications_service.dart';
 import '../core/supabase_service.dart';
 import '../features/group_mode/event_info_screen.dart';
 import '../features/group_mode/invalid_qr_screen.dart';
@@ -122,7 +124,7 @@ ThemeData buildCrowdTheme(CrowdTokens tokens) {
     snackBarTheme: SnackBarThemeData(
       backgroundColor: isDark ? tokens.optionCard : tokens.heroBg,
       contentTextStyle: CrowdTokens.body.copyWith(color: tokens.onHero),
-      actionTextColor: tokens.accentQr,
+      actionTextColor: tokens.statusWarn,
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(CrowdTokens.r8),
@@ -245,6 +247,7 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    LocalNotificationsService.instance.setOnOpenHome(_openHomeFromNotification);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       SystemChrome.setPreferredOrientations([
         DeviceOrientation.portraitUp,
@@ -259,8 +262,15 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
     });
   }
 
+  void _openHomeFromNotification() {
+    final nav = _navigatorKey.currentState;
+    if (nav == null) return;
+    nav.popUntil((route) => route.isFirst);
+  }
+
   @override
   void dispose() {
+    LocalNotificationsService.instance.setOnOpenHome(null);
     WidgetsBinding.instance.removeObserver(this);
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
@@ -328,9 +338,7 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = ref.watch(darkModeProvider);
-    final tokens = isDark ? CrowdTokens.dark : CrowdTokens.light;
-    final ink = tokens.isDark ? Brightness.light : Brightness.dark;
+    const ink = Brightness.light;
 
     return MaterialApp(
       title: 'Crowd',
@@ -363,9 +371,9 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
         }
         return const Locale('en');
       },
-      theme: buildCrowdTheme(CrowdTokens.light),
+      theme: buildCrowdTheme(CrowdTokens.dark),
       darkTheme: buildCrowdTheme(CrowdTokens.dark),
-      themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+      themeMode: ThemeMode.dark,
       // Default system-UI overlay: status-bar icons (clock/notifications) in
       // the palette's own ink — dark over the light canvas, light over the dark
       // one. The
@@ -382,17 +390,7 @@ class _CrowdAppState extends ConsumerState<CrowdApp>
             ),
           ),
           child: AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle(
-              statusBarColor: Colors.transparent,
-              statusBarIconBrightness: ink, // Android
-              statusBarBrightness: tokens.isDark
-                  ? Brightness.dark
-                  : Brightness.light, // iOS
-              systemNavigationBarColor: Colors.transparent,
-              systemNavigationBarDividerColor: Colors.transparent,
-              systemNavigationBarContrastEnforced: false,
-              systemNavigationBarIconBrightness: ink,
-            ),
+            value: platformOverlayStyle(iconBrightness: ink),
             child: child ?? const SizedBox.shrink(),
           ),
         );

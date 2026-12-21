@@ -8,6 +8,7 @@ import '../../app/di.dart';
 import '../../common/app_router.dart';
 import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
+import '../../common/platform_system_ui.dart';
 import '../../core/app_health_diagnostics.dart';
 import 'enter_code_sheet.dart';
 import 'invalid_qr_screen.dart';
@@ -177,12 +178,9 @@ class _QRScannerScreenState extends ConsumerState<QRScannerScreen> {
     final l10n = AppLocalizations.of(context);
     // Warm Charcoal system navigation bar + light icons to match the camera view.
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.light,
-        statusBarBrightness: Brightness.dark,
-        systemNavigationBarColor: CrowdTokens.dark.bg,
-        systemNavigationBarIconBrightness: Brightness.light,
+      value: platformOverlayStyle(
+        iconBrightness: Brightness.light,
+        androidNavBarColor: CrowdTokens.dark.bg,
       ),
       child: Scaffold(
         backgroundColor: CrowdTokens.dark.bg,

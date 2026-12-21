@@ -14,7 +14,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In iOS, build-name is used as CFBundleShortVersionString while build-number is used as CFBundleVersion.
 # Read more about iOS versioning at
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
-version: 1.0.0+165
+version: 1.0.0+171
 
 environment:
   sdk: ^3.10.7
@@ -52,6 +52,8 @@ dependencies:
   flutter_native_splash: ^2.4.0
   flutter_displaymode: ^0.6.0
   sentry_flutter: ^8.14.2
+  flutter_local_notifications: ^22.3.3
+  timezone: ^0.11.2
 
 dev_dependencies:
   flutter_test:
@@ -74,7 +76,7 @@ flutter_native_splash:
   # strokes, which only disappear on a white canvas. `crowd_mark_1024.png`
   # separates them with transparency instead. Neither file is bundled — both are
   # read from the path at build time.
-  color: "#EFE9D3"
+  color: "#161513"
   color_dark: "#161513"
   image: assets/icons/crowd_mark_1024.png
   android: true
@@ -117,6 +119,8 @@ flutter:
     - assets/icons/crowd_mark_1024.png
     - assets/licenses/OFL.txt
     - assets/dsp_config_default.json
+    # Home's backdrop and events block; stand-ins until the looping video.
+    - assets/images/carousel/
 
   # Bundled variable fonts — shipped in-app so text renders in its final
   # typeface on the very first frame (no runtime download, no reflow/flicker).

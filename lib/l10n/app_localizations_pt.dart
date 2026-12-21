@@ -439,6 +439,18 @@ class AppLocalizationsPt extends AppLocalizations {
       'Escolhe duas cores claramente diferentes';
 
   @override
+  String get settingsLightness => 'Luminosidade';
+
+  @override
+  String get settingsAutoContrast => 'Contraste auto';
+
+  @override
+  String get settingsCvdWarning => 'Baixo contraste para daltonismo';
+
+  @override
+  String get settingsCvdFix => 'Ajustar';
+
+  @override
   String get effectBasic => 'Básico';
 
   @override
@@ -489,7 +501,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get netOfflineImprove =>
-      'Liga o Wi-Fi e entra numa rede para que os telemóveis se encontrem. No Android também podes alojar telemóveis próximos com o Wi-Fi desligado.';
+      'Liga o Wi-Fi e entra numa rede para que os telemóveis se encontrem.';
 
   @override
   String get capUpTo20 => 'Até 20 convidados';
@@ -1145,6 +1157,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get homeTileWebsite => 'Site';
 
   @override
+  String get homeEventName => 'Nome do evento';
+
+  @override
+  String get homeEventYours => 'O seu evento aqui';
+
+  @override
   String get settingsLanguage => 'Idioma';
 
   @override
@@ -1486,4 +1504,30 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get homeNearbyHowTo => 'Toca para ver o que fazer';
+
+  @override
+  String get notifReminderTitle => 'Crowd.';
+
+  @override
+  String get notifReminderBody1 => 'Tonight’s crowd needs a light.';
+
+  @override
+  String get notifReminderBody2 => 'One beat. Every light.';
+
+  @override
+  String get notifReminderBody3 => 'Going out tonight? Bring the lights.';
+
+  @override
+  String get notifChannelName => 'Daily reminder';
+
+  @override
+  String get notifChannelDesc =>
+      'Short evening reminder before tonight’s show.';
+
+  @override
+  String get settingsTestNotification => 'Test notification (10 s)';
+
+  @override
+  String get settingsTestNotificationScheduled =>
+      'Notification scheduled in 10 s. Lock your phone to preview.';
 }

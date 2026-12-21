@@ -898,6 +898,30 @@ abstract class AppLocalizations {
   /// **'Pick two clearly different colors'**
   String get settingsColorsMustDiffer;
 
+  /// No description provided for @settingsLightness.
+  ///
+  /// In en, this message translates to:
+  /// **'Lightness'**
+  String get settingsLightness;
+
+  /// No description provided for @settingsAutoContrast.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto contrast'**
+  String get settingsAutoContrast;
+
+  /// No description provided for @settingsCvdWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Low contrast for color blindness'**
+  String get settingsCvdWarning;
+
+  /// No description provided for @settingsCvdFix.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust'**
+  String get settingsCvdFix;
+
   /// No description provided for @effectBasic.
   ///
   /// In en, this message translates to:
@@ -991,7 +1015,7 @@ abstract class AppLocalizations {
   /// No description provided for @netOfflineImprove.
   ///
   /// In en, this message translates to:
-  /// **'Turn on Wi-Fi and join a network so phones can find each other. On Android, you can also host nearby phones with Wi-Fi off.'**
+  /// **'Turn on Wi-Fi and join a network so phones can find each other.'**
   String get netOfflineImprove;
 
   /// No description provided for @capUpTo20.
@@ -2188,6 +2212,18 @@ abstract class AppLocalizations {
   /// **'Website'**
   String get homeTileWebsite;
 
+  /// Home events block: placeholder title until real events exist
+  ///
+  /// In en, this message translates to:
+  /// **'Event name'**
+  String get homeEventName;
+
+  /// Home events block: last slide, an offer to organisers
+  ///
+  /// In en, this message translates to:
+  /// **'Your event here'**
+  String get homeEventYours;
+
   /// No description provided for @settingsLanguage.
   ///
   /// In en, this message translates to:
@@ -2775,6 +2811,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap to see what to do'**
   String get homeNearbyHowTo;
+
+  /// No description provided for @notifReminderTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Crowd.'**
+  String get notifReminderTitle;
+
+  /// No description provided for @notifReminderBody1.
+  ///
+  /// In en, this message translates to:
+  /// **'Tonight’s crowd needs a light.'**
+  String get notifReminderBody1;
+
+  /// No description provided for @notifReminderBody2.
+  ///
+  /// In en, this message translates to:
+  /// **'One beat. Every light.'**
+  String get notifReminderBody2;
+
+  /// No description provided for @notifReminderBody3.
+  ///
+  /// In en, this message translates to:
+  /// **'Going out tonight? Bring the lights.'**
+  String get notifReminderBody3;
+
+  /// No description provided for @notifChannelName.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily reminder'**
+  String get notifChannelName;
+
+  /// No description provided for @notifChannelDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Short evening reminder before tonight’s show.'**
+  String get notifChannelDesc;
+
+  /// No description provided for @settingsTestNotification.
+  ///
+  /// In en, this message translates to:
+  /// **'Test notification (10 s)'**
+  String get settingsTestNotification;
+
+  /// No description provided for @settingsTestNotificationScheduled.
+  ///
+  /// In en, this message translates to:
+  /// **'Notification scheduled in 10 s. Lock your phone to preview.'**
+  String get settingsTestNotificationScheduled;
 }
 
 class _AppLocalizationsDelegate
