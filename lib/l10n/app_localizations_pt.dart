@@ -926,10 +926,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'Desativado: o teu telemóvel não envia nada.';
 
   @override
-  String get settingsBetaNoteShort =>
-      'O som nunca é gravado. Os relatórios usam um ID aleatório, não o teu nome.';
-
-  @override
   String get settingsTorch => 'Permitir lanterna';
 
   @override
@@ -938,4 +934,12 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get safetySymptomsBody =>
       'Pára de usar a app imediatamente e consulta um médico se sentires tonturas, alterações de visão, tremores nos olhos ou músculos, desorientação, perda de consciência ou movimentos involuntários. Se tens historial de epilepsia, fala primeiro com o teu médico. Não apontes um telemóvel a piscar à cara de outras pessoas.';
+
+  @override
+  String get settingsBetaSent =>
+      'É enviado: como funcionaram as luzes e a deteção do ritmo, modelo do telemóvel, versão do sistema e da app, relatórios de falhas.';
+
+  @override
+  String get settingsBetaNotSent =>
+      'Nunca é enviado: som, o teu nome, contactos ou localização.';
 }

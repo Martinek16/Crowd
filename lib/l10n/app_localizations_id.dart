@@ -926,10 +926,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Nonaktif: ponselmu tidak mengirim apa pun.';
 
   @override
-  String get settingsBetaNoteShort =>
-      'Suara tidak pernah direkam. Laporan memakai ID acak, bukan namamu.';
-
-  @override
   String get settingsTorch => 'Izinkan senter';
 
   @override
@@ -938,4 +934,12 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get safetySymptomsBody =>
       'Segera berhenti memakai aplikasi dan temui dokter jika kamu merasa pusing, penglihatan berubah, mata atau otot berkedut, disorientasi, kehilangan kesadaran, atau gerakan tak terkendali. Jika punya riwayat epilepsi, bicaralah dulu dengan dokter. Jangan arahkan ponsel yang berkedip ke wajah orang lain.';
+
+  @override
+  String get settingsBetaSent =>
+      'Dikirim: cara kerja lampu dan deteksi ketukan, model ponsel, versi sistem dan aplikasi, laporan error.';
+
+  @override
+  String get settingsBetaNotSent =>
+      'Tidak pernah dikirim: suara, namamu, kontak, atau lokasi.';
 }

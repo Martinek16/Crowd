@@ -497,7 +497,7 @@ void main() {
     });
 
     testWidgets(
-      'BetaTile only opens Stop sharing confirmation when tapping the button, not the card body',
+      'BetaTile only opens Stop sharing confirmation when tapping the switch, not the card body',
       (tester) async {
         SharedPreferences.setMockInitialValues({'analytics_opt_in': true});
         final prefs = await SharedPreferences.getInstance();
@@ -527,10 +527,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Stop sharing?'), findsNothing);
 
-        // Tapping specifically on the BetaTile button opens the confirmation sheet.
+        // Tapping specifically on the BetaTile switch opens the confirmation sheet.
         final turnOff = find.descendant(
           of: find.byType(BetaTile),
-          matching: find.text('Turn off'),
+          matching: find.byType(CrowdToggle),
         );
         await tester.ensureVisible(turnOff);
         await tester.pumpAndSettle();

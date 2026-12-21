@@ -923,10 +923,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get settingsBetaStateOff => 'Izklopljeno: telefon ne pošlje ničesar.';
 
   @override
-  String get settingsBetaNoteShort =>
-      'Zvoka nikoli ne snemamo. Poročila imajo naključno oznako, ne tvojega imena.';
-
-  @override
   String get settingsTorch => 'Dovoli svetilko';
 
   @override
@@ -935,4 +931,12 @@ class AppLocalizationsSl extends AppLocalizations {
   @override
   String get safetySymptomsBody =>
       'Uporabo takoj prekini in se posvetuj z zdravnikom, če zaznaš omotico, motnje vida, trzanje oči ali mišic, dezorientacijo, izgubo zavesti ali nehotene gibe. Če imaš epilepsijo, se najprej posvetuj z zdravnikom. Utripajočega telefona ne usmerjaj v obraze drugih.';
+
+  @override
+  String get settingsBetaSent =>
+      'Pošlje se: kako so delovale luči in zaznava ritma, model telefona, različica sistema in aplikacije, poročila o zrušitvah.';
+
+  @override
+  String get settingsBetaNotSent =>
+      'Nikoli se ne pošlje: zvok, tvoje ime, stiki ali lokacija.';
 }

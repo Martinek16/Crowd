@@ -295,8 +295,9 @@
   "safetyCareBody": "Lampu berkedip dapat memicu kejang pada penderita epilepsi fotosensitif, dan batas ini tidak membuat pertunjukan aman untuk semua orang. Jika kamu atau orang di dekatmu mungkin sensitif, hindari efek Flash, jauhkan layar dari mata, atau lewati pertunjukan ini.",
   "settingsBetaStateOn": "Aktif: ponselmu mengirim laporan anonim setelah setiap pertunjukan.",
   "settingsBetaStateOff": "Nonaktif: ponselmu tidak mengirim apa pun.",
-  "settingsBetaNoteShort": "Suara tidak pernah direkam. Laporan memakai ID acak, bukan namamu.",
   "settingsTorch": "Izinkan senter",
   "safetySymptomsTitle": "Jika kamu merasa tidak enak badan",
-  "safetySymptomsBody": "Segera berhenti memakai aplikasi dan temui dokter jika kamu merasa pusing, penglihatan berubah, mata atau otot berkedut, disorientasi, kehilangan kesadaran, atau gerakan tak terkendali. Jika punya riwayat epilepsi, bicaralah dulu dengan dokter. Jangan arahkan ponsel yang berkedip ke wajah orang lain."
+  "safetySymptomsBody": "Segera berhenti memakai aplikasi dan temui dokter jika kamu merasa pusing, penglihatan berubah, mata atau otot berkedut, disorientasi, kehilangan kesadaran, atau gerakan tak terkendali. Jika punya riwayat epilepsi, bicaralah dulu dengan dokter. Jangan arahkan ponsel yang berkedip ke wajah orang lain.",
+  "settingsBetaSent": "Dikirim: cara kerja lampu dan deteksi ketukan, model ponsel, versi sistem dan aplikasi, laporan error.",
+  "settingsBetaNotSent": "Tidak pernah dikirim: suara, namamu, kontak, atau lokasi."
 }

@@ -295,8 +295,9 @@
   "safetyCareBody": "Treperava svjetla mogu kod ljudi s fotosenzitivnom epilepsijom izazvati napadaj, a ova ograničenja ne čine show sigurnim za sve. Ako ti ili netko blizu tebe može biti osjetljiv, izbjegni efekt Flash, drži zaslon dalje od očiju ili preskoči ovaj show.",
   "settingsBetaStateOn": "Uključeno: telefon nakon svakog showa šalje anonimno izvješće.",
   "settingsBetaStateOff": "Isključeno: telefon ne šalje ništa.",
-  "settingsBetaNoteShort": "Zvuk se nikada ne snima. Izvješća imaju nasumičnu oznaku, ne tvoje ime.",
   "settingsTorch": "Dopusti svjetiljku",
   "safetySymptomsTitle": "Ako se osjećaš loše",
-  "safetySymptomsBody": "Odmah prestani koristiti aplikaciju i posavjetuj se s liječnikom ako osjetiš vrtoglavicu, smetnje vida, trzanje očiju ili mišića, dezorijentaciju, gubitak svijesti ili nehotične pokrete. Ako imaš epilepsiju, prvo se posavjetuj s liječnikom. Ne usmjeravaj treperavi telefon u lica drugih."
+  "safetySymptomsBody": "Odmah prestani koristiti aplikaciju i posavjetuj se s liječnikom ako osjetiš vrtoglavicu, smetnje vida, trzanje očiju ili mišića, dezorijentaciju, gubitak svijesti ili nehotične pokrete. Ako imaš epilepsiju, prvo se posavjetuj s liječnikom. Ne usmjeravaj treperavi telefon u lica drugih.",
+  "settingsBetaSent": "Šalje se: kako su radila svjetla i prepoznavanje ritma, model telefona, verzija sustava i aplikacije, izvješća o rušenju.",
+  "settingsBetaNotSent": "Nikada se ne šalje: zvuk, tvoje ime, kontakti ili lokacija."
 }

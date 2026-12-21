@@ -130,6 +130,7 @@ final _screens = <String, _Builder>{
   'home': () => const HomeScreen(),
   'settings': () => const SettingsPage(),
   'about': () => const AboutPage(),
+  'safety': () => const SafetyPage(),
   'audio': () => const AudioPage(),
   'setup': () => const SetupScreen(),
   'event': () => const EventInfoScreen(directCode: 'K7Q2XM'),

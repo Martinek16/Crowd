@@ -917,10 +917,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsBetaStateOff => 'Off: nothing is sent from your phone.';
 
   @override
-  String get settingsBetaNoteShort =>
-      'Sound is never recorded. Reports use a random ID, not your name.';
-
-  @override
   String get settingsTorch => 'Allow flashlight';
 
   @override
@@ -929,4 +925,12 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get safetySymptomsBody =>
       'Stop using the app immediately and consult a doctor if you feel dizziness, altered vision, eye or muscle twitching, disorientation, loss of awareness or involuntary movements. If you have a history of epilepsy, talk to your doctor first. Do not point a flashing phone at other people\'s faces.';
+
+  @override
+  String get settingsBetaSent =>
+      'Sent: how the lights and beat detection worked, phone model, system and app version, crash reports.';
+
+  @override
+  String get settingsBetaNotSent =>
+      'Never sent: sound, your name, contacts or location.';
 }

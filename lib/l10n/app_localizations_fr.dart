@@ -933,10 +933,6 @@ class AppLocalizationsFr extends AppLocalizations {
       'Désactivé : votre téléphone n’envoie rien.';
 
   @override
-  String get settingsBetaNoteShort =>
-      'Le son n’est jamais enregistré. Les rapports utilisent un ID aléatoire, pas votre nom.';
-
-  @override
   String get settingsTorch => 'Autoriser la lampe torche';
 
   @override
@@ -945,4 +941,12 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get safetySymptomsBody =>
       'Arrêtez immédiatement l’app et consultez un médecin en cas de vertiges, troubles de la vue, tics des yeux ou des muscles, désorientation, perte de conscience ou mouvements involontaires. Si vous avez des antécédents d’épilepsie, parlez-en d’abord à votre médecin. Ne dirigez pas un téléphone clignotant vers le visage des autres.';
+
+  @override
+  String get settingsBetaSent =>
+      'Envoyé : le fonctionnement des lumières et de la détection du rythme, le modèle du téléphone, les versions du système et de l’app, les rapports de plantage.';
+
+  @override
+  String get settingsBetaNotSent =>
+      'Jamais envoyé : le son, votre nom, vos contacts ni votre position.';
 }

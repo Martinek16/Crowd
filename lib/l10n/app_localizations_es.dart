@@ -926,10 +926,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get settingsBetaStateOff => 'Desactivado: tu teléfono no envía nada.';
 
   @override
-  String get settingsBetaNoteShort =>
-      'El sonido nunca se graba. Los informes usan un ID aleatorio, no tu nombre.';
-
-  @override
   String get settingsTorch => 'Permitir linterna';
 
   @override
@@ -938,4 +934,12 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get safetySymptomsBody =>
       'Deja de usar la app de inmediato y consulta a un médico si notas mareo, alteraciones de la visión, espasmos en ojos o músculos, desorientación, pérdida de consciencia o movimientos involuntarios. Si tienes antecedentes de epilepsia, habla antes con tu médico. No apuntes un teléfono parpadeante a la cara de otras personas.';
+
+  @override
+  String get settingsBetaSent =>
+      'Se envía: cómo funcionaron las luces y la detección del ritmo, modelo del teléfono, versión del sistema y de la app, informes de fallos.';
+
+  @override
+  String get settingsBetaNotSent =>
+      'Nunca se envía: sonido, tu nombre, contactos ni ubicación.';
 }

@@ -463,8 +463,9 @@
   "safetyCareBody": "Flashing lights can trigger seizures in people with photosensitive epilepsy, and these limits do not make a show safe for everyone. If you or someone near you may be sensitive, skip the Flash effect, keep the screen away from your eyes, or sit this show out.",
   "settingsBetaStateOn": "On: your phone sends an anonymous report after each show.",
   "settingsBetaStateOff": "Off: nothing is sent from your phone.",
-  "settingsBetaNoteShort": "Sound is never recorded. Reports use a random ID, not your name.",
   "settingsTorch": "Allow flashlight",
   "safetySymptomsTitle": "If you feel unwell",
-  "safetySymptomsBody": "Stop using the app immediately and consult a doctor if you feel dizziness, altered vision, eye or muscle twitching, disorientation, loss of awareness or involuntary movements. If you have a history of epilepsy, talk to your doctor first. Do not point a flashing phone at other people's faces."
+  "safetySymptomsBody": "Stop using the app immediately and consult a doctor if you feel dizziness, altered vision, eye or muscle twitching, disorientation, loss of awareness or involuntary movements. If you have a history of epilepsy, talk to your doctor first. Do not point a flashing phone at other people's faces.",
+  "settingsBetaSent": "Sent: how the lights and beat detection worked, phone model, system and app version, crash reports.",
+  "settingsBetaNotSent": "Never sent: sound, your name, contacts or location."
 }

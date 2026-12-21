@@ -631,25 +631,34 @@ class _SettingRow extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s8),
               alignment: AlignmentDirectional.centerStart,
               // The detail drops under the label when both do not fit.
-              child: SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  spacing: CrowdTokens.s16,
-                  runSpacing: 2,
-                  children: [
-                    Text(label, style: style),
-                    if (detail case final d?)
-                      Text(
-                        d,
-                        style: style.copyWith(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w400,
-                          color: t.textMuted,
-                        ),
-                      ),
-                  ],
-                ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: CrowdTokens.s16,
+                      runSpacing: 2,
+                      children: [
+                        Text(label, style: style),
+                        if (detail case final d?)
+                          Text(
+                            d,
+                            style: style.copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w400,
+                              color: t.textMuted,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: CrowdTokens.s8),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 22,
+                    color: t.textMuted,
+                  ),
+                ],
               ),
             ),
           ),
@@ -707,6 +716,7 @@ class AboutPage extends StatelessWidget {
       ),
       bottomActionGap: CrowdTokens.s24,
       children: [
+        const SizedBox(height: 56),
         Center(
           child: Column(
             children: [
@@ -726,7 +736,7 @@ class AboutPage extends StatelessWidget {
                   maxLines: 1,
                 ),
               ),
-              const SizedBox(height: CrowdTokens.s12),
+              const SizedBox(height: CrowdTokens.s24),
               Text(
                 l10n.aboutTagline,
                 textAlign: TextAlign.center,
@@ -744,10 +754,6 @@ class AboutPage extends StatelessWidget {
           children: [
             _SettingRow(label: l10n.aboutPrivacy, onTap: () => web('privacy')),
             _SettingRow(label: l10n.settingsTerms, onTap: () => web('terms')),
-            _SettingRow(
-              label: l10n.settingsSafety,
-              onTap: () => openHomePage(context, HomePage.safety),
-            ),
             _SettingRow(
               label: l10n.aboutLicences,
               onTap: () => openHomePage(context, HomePage.licences),

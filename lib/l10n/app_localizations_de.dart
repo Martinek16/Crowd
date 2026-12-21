@@ -932,10 +932,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get settingsBetaStateOff => 'Aus: Dein Handy sendet nichts.';
 
   @override
-  String get settingsBetaNoteShort =>
-      'Ton wird nie aufgezeichnet. Berichte nutzen eine zufällige ID, nicht deinen Namen.';
-
-  @override
   String get settingsTorch => 'Taschenlampe erlauben';
 
   @override
@@ -944,4 +940,12 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get safetySymptomsBody =>
       'Beende die Nutzung sofort und suche ärztlichen Rat bei Schwindel, Sehstörungen, Zucken von Augen oder Muskeln, Orientierungslosigkeit, Bewusstseinsverlust oder unwillkürlichen Bewegungen. Bei Epilepsie sprich zuerst mit deinem Arzt. Richte ein blinkendes Handy nicht auf die Gesichter anderer.';
+
+  @override
+  String get settingsBetaSent =>
+      'Gesendet wird: wie Lichter und Beat-Erkennung funktioniert haben, Handymodell, System- und App-Version, Absturzberichte.';
+
+  @override
+  String get settingsBetaNotSent =>
+      'Nie gesendet: Ton, dein Name, Kontakte oder Standort.';
 }

@@ -295,8 +295,9 @@
   "safetyCareBody": "Blinkende Lichter können bei Menschen mit photosensibler Epilepsie Anfälle auslösen, und diese Grenzen machen eine Show nicht für alle sicher. Wenn du oder jemand in deiner Nähe empfindlich sein könnte, verzichte auf den Flash-Effekt, halte den Bildschirm von den Augen fern oder lass diese Show aus.",
   "settingsBetaStateOn": "An: Dein Handy sendet nach jeder Show einen anonymen Bericht.",
   "settingsBetaStateOff": "Aus: Dein Handy sendet nichts.",
-  "settingsBetaNoteShort": "Ton wird nie aufgezeichnet. Berichte nutzen eine zufällige ID, nicht deinen Namen.",
   "settingsTorch": "Taschenlampe erlauben",
   "safetySymptomsTitle": "Wenn dir unwohl wird",
-  "safetySymptomsBody": "Beende die Nutzung sofort und suche ärztlichen Rat bei Schwindel, Sehstörungen, Zucken von Augen oder Muskeln, Orientierungslosigkeit, Bewusstseinsverlust oder unwillkürlichen Bewegungen. Bei Epilepsie sprich zuerst mit deinem Arzt. Richte ein blinkendes Handy nicht auf die Gesichter anderer."
+  "safetySymptomsBody": "Beende die Nutzung sofort und suche ärztlichen Rat bei Schwindel, Sehstörungen, Zucken von Augen oder Muskeln, Orientierungslosigkeit, Bewusstseinsverlust oder unwillkürlichen Bewegungen. Bei Epilepsie sprich zuerst mit deinem Arzt. Richte ein blinkendes Handy nicht auf die Gesichter anderer.",
+  "settingsBetaSent": "Gesendet wird: wie Lichter und Beat-Erkennung funktioniert haben, Handymodell, System- und App-Version, Absturzberichte.",
+  "settingsBetaNotSent": "Nie gesendet: Ton, dein Name, Kontakte oder Standort."
 }

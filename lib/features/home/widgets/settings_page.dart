@@ -251,15 +251,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ],
     );
 
-    // First on the page: the one thing here that asks something of the user.
+    // Last on the page, under the settings: the one thing here that asks
+    // something of the user.
     final improve = BetaTile(
       palette: palette,
       title: l10n.settingsBetaTitle,
       body: l10n.settingsBetaBody,
       status: optIn ? l10n.settingsBetaStateOn : l10n.settingsBetaStateOff,
-      note: l10n.settingsBetaNoteShort,
-      enableLabel: l10n.betaConfirmEnableCta,
-      disableLabel: l10n.betaConfirmDisableCta,
+      sent: l10n.settingsBetaSent,
+      notSent: l10n.settingsBetaNotSent,
       value: optIn,
       onChanged: _setOptIn,
     );
@@ -275,15 +275,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: improve),
-              const SizedBox(width: CrowdTokens.s24),
               Expanded(child: rows),
+              const SizedBox(width: CrowdTokens.s24),
+              Expanded(child: improve),
             ],
           )
         else ...[
-          improve,
-          const SizedBox(height: CrowdTokens.s24),
           rows,
+          const SizedBox(height: CrowdTokens.s24),
+          improve,
         ],
       ],
     );

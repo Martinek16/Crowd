@@ -482,20 +482,18 @@ class QrTile extends StatelessWidget {
   );
 }
 
-/// The "help improve" card, the one card in Settings: in the palette's main
-/// colour like Home's Start button, so it carries the page. What is shared in
-/// one line, what the switch does now ([status]), a short privacy note and one
-/// button. Only the button is a target: consent is not given by brushing
-/// against a paragraph.
+/// The "help improve" card: in the palette's main colour like Home's Start
+/// button, with the one switch for it top right. What is shared and what never
+/// is stays in plain words under the title. Only the switch is a target:
+/// consent is not given by brushing against a paragraph.
 class BetaTile extends StatelessWidget {
   const BetaTile({
     super.key,
     required this.palette,
     required this.title,
     required this.body,
-    required this.note,
-    required this.enableLabel,
-    required this.disableLabel,
+    required this.sent,
+    required this.notSent,
     required this.value,
     required this.onChanged,
     this.status,
@@ -504,9 +502,10 @@ class BetaTile extends StatelessWidget {
   final HomePalette palette;
   final String title;
   final String body;
-  final String note;
-  final String enableLabel;
-  final String disableLabel;
+
+  /// What leaves the phone, and what never does.
+  final String sent;
+  final String notSent;
   final bool value;
   final ValueChanged<bool> onChanged;
 
@@ -518,105 +517,83 @@ class BetaTile extends StatelessWidget {
     // The palette's own text colour for its main colour, so the copy stays
     // readable on a light accent too.
     final ink = palette.onStart;
+    TextStyle small(double alpha) => CrowdTokens.body.copyWith(
+      fontSize: 13,
+      height: 18 / 13,
+      color: ink.withValues(alpha: alpha),
+    );
     return MatteGlassSurface(
       topColor: palette.start,
       bottomColor: palette.start,
       radius: homeRadius(double.infinity),
       specularAlpha: 0,
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+      padding: const EdgeInsets.fromLTRB(20, 16, 12, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          WordSafeText(
-            title,
-            style: CrowdTokens.tileTitle.copyWith(
-              fontSize: 22,
-              height: 28 / 22,
-              fontWeight: FontWeight.w500,
-              letterSpacing: -0.4,
-              color: ink,
-            ),
-          ),
-          const SizedBox(height: CrowdTokens.s8),
-          Text(
-            body,
-            style: CrowdTokens.body.copyWith(
-              fontSize: 14,
-              height: 20 / 14,
-              color: ink,
-            ),
-          ),
-          if (status != null) ...[
-            const SizedBox(height: CrowdTokens.s12),
-            Text(
-              status!,
-              style: CrowdTokens.body.copyWith(
-                fontSize: 14,
-                height: 20 / 14,
-                fontWeight: FontWeight.w600,
-                color: ink,
+          Row(
+            children: [
+              Expanded(
+                child: WordSafeText(
+                  title,
+                  style: CrowdTokens.tileTitle.copyWith(
+                    fontSize: 20,
+                    height: 26 / 20,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: -0.4,
+                    color: ink,
+                  ),
+                ),
               ),
-            ),
-          ],
-          const SizedBox(height: CrowdTokens.s4),
-          Text(
-            note,
-            style: CrowdTokens.tileMeta.copyWith(
-              fontSize: 12,
-              height: 16 / 12,
-              color: ink.withValues(alpha: 0.78),
-            ),
+              const SizedBox(width: CrowdTokens.s8),
+              Semantics(
+                toggled: value,
+                label: title,
+                child: CrowdPressable(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      onChanged(!value);
+                    },
+                    // A 48 target around the 40 x 24 switch.
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: CrowdTokens.s4,
+                        vertical: CrowdTokens.s12,
+                      ),
+                      child: CrowdToggle(
+                        value: value,
+                        foreground: ink,
+                        knob: palette.start,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: CrowdTokens.s12),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: _button(context, value ? disableLabel : enableLabel),
+          Padding(
+            padding: const EdgeInsets.only(right: CrowdTokens.s8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(body, style: small(1)),
+                if (status != null) ...[
+                  const SizedBox(height: CrowdTokens.s8),
+                  Text(
+                    status!,
+                    style: small(1).copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ],
+                const SizedBox(height: CrowdTokens.s8),
+                Text(sent, style: small(0.8)),
+                const SizedBox(height: CrowdTokens.s4),
+                Text(notSent, style: small(0.8)),
+              ],
+            ),
           ),
         ],
-      ),
-    );
-  }
-
-  /// Filled while it invites, an outline once there is nothing left to ask.
-  Widget _button(BuildContext context, String label) {
-    return Semantics(
-      button: true,
-      child: CrowdPressable(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onChanged(!value);
-          },
-          // A 48 target around a 40 button.
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s4),
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 40),
-              padding: const EdgeInsets.symmetric(
-                horizontal: CrowdTokens.s16,
-                vertical: CrowdTokens.s8,
-              ),
-              decoration: BoxDecoration(
-                color: value ? null : palette.onStart,
-                border: Border.all(
-                  color: palette.onStart.withValues(alpha: value ? 0.6 : 1.0),
-                  width: 1.5,
-                ),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: CrowdTokens.body.copyWith(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: value ? palette.onStart : palette.start,
-                ),
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

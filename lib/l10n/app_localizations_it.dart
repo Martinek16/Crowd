@@ -928,10 +928,6 @@ class AppLocalizationsIt extends AppLocalizations {
       'Disattivato: il telefono non invia nulla.';
 
   @override
-  String get settingsBetaNoteShort =>
-      'L’audio non viene mai registrato. I rapporti usano un ID casuale, non il tuo nome.';
-
-  @override
   String get settingsTorch => 'Consenti la torcia';
 
   @override
@@ -940,4 +936,12 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get safetySymptomsBody =>
       'Smetti subito di usare l’app e consulta un medico se avverti vertigini, disturbi della vista, contrazioni di occhi o muscoli, disorientamento, perdita di coscienza o movimenti involontari. Se hai una storia di epilessia, parlane prima con il tuo medico. Non puntare un telefono lampeggiante sul viso degli altri.';
+
+  @override
+  String get settingsBetaSent =>
+      'Viene inviato: come hanno funzionato le luci e il rilevamento del ritmo, modello del telefono, versione di sistema e app, rapporti di arresto anomalo.';
+
+  @override
+  String get settingsBetaNotSent =>
+      'Non viene mai inviato: audio, il tuo nome, contatti o posizione.';
 }

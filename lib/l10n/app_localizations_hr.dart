@@ -920,10 +920,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get settingsBetaStateOff => 'Isključeno: telefon ne šalje ništa.';
 
   @override
-  String get settingsBetaNoteShort =>
-      'Zvuk se nikada ne snima. Izvješća imaju nasumičnu oznaku, ne tvoje ime.';
-
-  @override
   String get settingsTorch => 'Dopusti svjetiljku';
 
   @override
@@ -932,4 +928,12 @@ class AppLocalizationsHr extends AppLocalizations {
   @override
   String get safetySymptomsBody =>
       'Odmah prestani koristiti aplikaciju i posavjetuj se s liječnikom ako osjetiš vrtoglavicu, smetnje vida, trzanje očiju ili mišića, dezorijentaciju, gubitak svijesti ili nehotične pokrete. Ako imaš epilepsiju, prvo se posavjetuj s liječnikom. Ne usmjeravaj treperavi telefon u lica drugih.';
+
+  @override
+  String get settingsBetaSent =>
+      'Šalje se: kako su radila svjetla i prepoznavanje ritma, model telefona, verzija sustava i aplikacije, izvješća o rušenju.';
+
+  @override
+  String get settingsBetaNotSent =>
+      'Nikada se ne šalje: zvuk, tvoje ime, kontakti ili lokacija.';
 }

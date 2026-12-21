@@ -1756,12 +1756,6 @@ abstract class AppLocalizations {
   /// **'Off: nothing is sent from your phone.'**
   String get settingsBetaStateOff;
 
-  /// No description provided for @settingsBetaNoteShort.
-  ///
-  /// In en, this message translates to:
-  /// **'Sound is never recorded. Reports use a random ID, not your name.'**
-  String get settingsBetaNoteShort;
-
   /// No description provided for @settingsTorch.
   ///
   /// In en, this message translates to:
@@ -1779,6 +1773,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stop using the app immediately and consult a doctor if you feel dizziness, altered vision, eye or muscle twitching, disorientation, loss of awareness or involuntary movements. If you have a history of epilepsy, talk to your doctor first. Do not point a flashing phone at other people\'s faces.'**
   String get safetySymptomsBody;
+
+  /// No description provided for @settingsBetaSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent: how the lights and beat detection worked, phone model, system and app version, crash reports.'**
+  String get settingsBetaSent;
+
+  /// No description provided for @settingsBetaNotSent.
+  ///
+  /// In en, this message translates to:
+  /// **'Never sent: sound, your name, contacts or location.'**
+  String get settingsBetaNotSent;
 }
 
 class _AppLocalizationsDelegate
