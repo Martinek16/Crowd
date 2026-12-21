@@ -1,17 +1,15 @@
-import 'dart:math' as math;
 import 'dart:ui';
 
+import '../../common/crowd_color_math.dart';
+
 /// Panel-brightness floor with the rest of the dim done in the pixels
-/// (issue-105, dark `brt_os_floor`).
+/// (issue-105, upgraded in issue-142 for full 0.85–1.0 PWM lock).
 ///
 /// Motivation: OLED panels dim with PWM; the lower the panel brightness, the
 /// shorter the ON pulses, and a phone camera filming the crowd catches dark
-/// bands across the screens (rolling shutter against PWM). The show used to
-/// run the panel at 15–22 % in quiet parts. With a floor the panel never goes
-/// below [floor] and the remaining dim is painted over the frame
-/// ([modulateGrey], applied by `VisualizerPainter` after the effect), so the
-/// light the eye gets is the same while the panel keeps a long duty cycle.
-/// OLED power follows pixel level, so the battery cost is close to unchanged.
+/// bands across the screens (rolling shutter against PWM). With a high floor
+/// the panel stays at or above [floor] and the remaining dim is painted over
+/// the frame ([modulateGrey], applied by `VisualizerPainter` after the effect).
 ///
 /// Pure Dart, deterministic.
 class ContentDim {
@@ -30,11 +28,7 @@ class ContentDim {
   /// linear light by about [gain]: modulate multiplies the stored (sRGB
   /// encoded) values, so the grey is the encoded form of [gain].
   static Color modulateGrey(double gain) {
-    final v = _encode(gain.clamp(0.0, 1.0));
+    final v = CrowdColorMath.linearToSrgb(gain.clamp(0.0, 1.0));
     return Color.from(alpha: 1.0, red: v, green: v, blue: v);
   }
-
-  static double _encode(double v) => v <= 0.0031308
-      ? v * 12.92
-      : 1.055 * math.pow(v, 1 / 2.4).toDouble() - 0.055;
 }

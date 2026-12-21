@@ -24,7 +24,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.light(useMaterial3: true).copyWith(
-          extensions: const [CrowdTokens.light],
+          extensions: const [CrowdTokens.dark],
         ),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -78,7 +78,7 @@ void main() {
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             theme: ThemeData.light(useMaterial3: true).copyWith(
-              extensions: const [CrowdTokens.light],
+              extensions: const [CrowdTokens.dark],
             ),
             home: CrowdErrorSurface(
               details: FlutterErrorDetails(exception: StateError('err')),

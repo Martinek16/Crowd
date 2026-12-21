@@ -68,6 +68,14 @@ the previous one:
       has had two at least once since adoption; the held value follows its backers. Adopted after
       `tsg_grace_ms` without that backing or at `tsg_max_hold_ms`. Skipped while htg is folded;
       reset on a track-gap flush. Bit-exact when off.
+   11. **`btl_tempo_src` + `native_btl_enabled`** (`BeatThisLiveTracker`, issue-140, dark) —
+      on-device Beat This! Live (MIT) running on Android (`BeatThisLiveEngine.kt`, INT8 ONNX
+      `assets/models/beat_this_live_int8.onnx`, 3.3 MB, `onnxruntime-android`) and iOS
+      (`BeatThisLiveEngine` in `AudioReactivePlugin.swift`, built-in Apple CoreML FP16
+      `BeatThisLive.mlmodelc` compiled in `ios-ipa.yml`, zero third-party pods) every 240 ms over
+      a 5 s Slaney log-mel window. Lazy-loaded only when `native_btl_enabled = 1` (0 audio-thread
+      CPU when off). With `btl_tempo_src = 1`, overrides `effectiveBpm`, `effectiveConf`, and
+      `effectivePhase` in `AudioAnalyzer` while preserving Crowd's `PulseState` (`NO PULSE`) gate.
 
 The **phase** does not come from this chain: it is the native PLL phase (`aa_unified_clock`
 is off), and the PLL runs at the *bank's* tempo. BarCadence therefore picks its own phase
@@ -249,7 +257,13 @@ fallback, and (3) Android 13+ (API 33) enables NAN Instant Communication Mode on
 Lock ownership: `NetworkLockService` is refcounted; Home/discovery `acquire()` = multicast lock,
 the non-solo visualizer `acquire(show: true)` adds the Wi-Fi locks (`net_wifi_locks_enabled`);
 `MainActivity` drops the Wi-Fi locks in onPause, retakes them in onResume, releases all in onDestroy.
-Details: work/issue-23.md, work/issue-29.md.
+With `ts2_skew_enabled` (issue-139, default 0), `TimeSync` (`lib/audio/time_sync.dart`) fits a
+linear clock-drift slope (`ts2_max_skew_ppm`, default 300 ppm) via OLS over low-RTT samples in
+the sliding window so `hostTime()` stays accurate across pong outages; with `native_ts_lpf_enabled`
+(issue-139, default 0), `AudioReactivePlugin.kt` filters `AudioTimestamp` capture-latency readings
+through a 16-sample lower-quartile ring (zero audio-thread allocations) to reject OS scheduling
+jitter.
+Details: work/issue-23.md, work/issue-29.md, work/issue-139.md.
 
 ### Tethering LAN & USB offline sync (issue-69)
 

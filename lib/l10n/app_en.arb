@@ -32,7 +32,6 @@
   "usernameErrNotFound": "Username not found. Contact support to get access.",
   "actionContinue": "Continue",
   "betaTitle": "Join the Beta Programme",
-  "betaBody": "Help us improve Crowd by sharing anonymous device and performance data. No personal info — just the stats we need to make the app better for everyone.",
   "betaInfoDevice": "Device model and OS version",
   "betaInfoNetwork": "Network type (Wi-Fi / NAN / BLE)",
   "betaInfoPerformance": "App performance and sync quality",
@@ -205,6 +204,10 @@
   "settingsColor2": "Color 2",
   "settingsSwapColors": "Swap colors",
   "settingsColorsMustDiffer": "Pick two clearly different colors",
+  "settingsLightness": "Lightness",
+  "settingsAutoContrast": "Auto contrast",
+  "settingsCvdWarning": "Low contrast for color blindness",
+  "settingsCvdFix": "Adjust",
   "effectBasic": "Basic",
   "effectPulse": "Pulse",
   "effectFlow": "Flow",
@@ -364,7 +367,6 @@
   "visRaffleWinner": "Winner",
   "visIsWinner": "is the winner!",
   "betaConfirmEnableTitle": "Help improve Crowd?",
-  "betaConfirmEnableBody": "Your phone will send us anonymous info when something goes wrong and which features you use — so we can fix problems and make the lights follow the music better. We never hear your audio and never know who you are.",
   "betaConfirmDisableTitle": "Stop sharing?",
   "betaConfirmDisableBody": "Your phone will no longer send anything. That's completely fine — you can turn it back on whenever you like.",
   "betaConfirmEnableCta": "Yes, help",
@@ -497,11 +499,9 @@
   "settingsDeleteData": "Delete my data",
   "settingsBetaTitle": "Help make Crowd better",
   "settingsBetaBody": "After each show your phone sends us a short, anonymous report on how the lights worked.",
-  "settingsBetaGetBeat": "Whether the lights followed the beat",
-  "settingsBetaGetCrash": "Whether the app froze or closed",
-  "settingsBetaGetPhone": "Your phone model and system version",
-  "settingsBetaNever": "Never your sound, name or location",
-  "settingsBetaDeleteAsk": "Want it deleted? ",
+  "settingsBetaNote": "Sound is never recorded. The data is stored under a random ID, not your name. You can turn this off at any time.",
+  "settingsSectionShow": "Light show",
+  "settingsSectionGeneral": "General",
   "settingsDeleteBody": "Permanently deletes anonymous session and crash logs linked to this phone and turns off sharing.",
   "settingsDeleteConfirmCta": "Delete permanently",
   "settingsDeleteSuccess": "Your data has been deleted.",
@@ -708,5 +708,72 @@
   "homeNearbyHowTo": "Tap to see what to do",
   "@homeNearbyHowTo": {
     "description": "Home nearby card subtitle: tap opens a how-to dialog"
-  }
+  },
+  "betaConfirmEnableBody": "Your phone will send us anonymous info when something goes wrong and which features you use — so we can fix problems and make the lights follow the music better. We never hear your audio and never know who you are.",
+  "settingsBetaGetBeat": "Whether the lights followed the beat",
+  "settingsBetaGetCrash": "Whether the app froze or closed",
+  "settingsBetaGetPhone": "Your phone model and system version",
+  "settingsBetaNever": "Never your sound, name or location",
+  "settingsBetaDeleteAsk": "Want it deleted? ",
+  "homeEventName": "Event name",
+  "@homeEventName": {
+    "description": "Home events block: placeholder title until real events exist"
+  },
+  "homeEventYours": "Your event here",
+  "@homeEventYours": {
+    "description": "Home events block: last slide, an offer to organisers"
+  },
+  "notifReminderTitle": "Crowd.",
+  "notifReminderBody1": "Tonight’s crowd needs a light.",
+  "notifReminderBody2": "One beat. Every light.",
+  "notifReminderBody3": "Going out tonight? Bring the lights.",
+  "notifChannelName": "Daily reminder",
+  "notifChannelDesc": "Short evening reminder before tonight’s show.",
+  "settingsTestNotification": "Test notification (10 s)",
+  "settingsTestNotificationScheduled": "Notification scheduled in 10 s. Lock your phone to preview.",
+  "settingsHideNotifications": "Hide notifications during show",
+  "iosShowDndTip": "For a clean screen, swipe from top-right and tap Do Not Disturb.",
+  "settingsIosStageSilence": "Auto Do Not Disturb (Shortcuts)",
+  "settingsIosStageSilenceHint": "If alerts still appear, set Settings → Focus → Do Not Disturb → Options → Silence Notifications to Always.",
+  "preJoinCta": "Join show",
+  "hostLeaveTitle": "Show is still live",
+  "hostLeaveBody": "{count, plural, =1{1 guest is connected.} other{{count} guests are connected.}}",
+  "@hostLeaveBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hostLeaveKeepLive": "Keep live in background",
+  "hostLeaveEndShow": "End show",
+  "guestLimitTitle": "Guest limit",
+  "guestLimitSub": "Safe limit for this connection: up to {max} guests.",
+  "@guestLimitSub": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "homeReturnToShow": "Return to your show",
+  "homeNearbyNoneCalm": "No shows yet",
+  "homeNearbyRejoin": "Back to {name}",
+  "@homeNearbyRejoin": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "homeNearbyRejoinMeta": "Tap to rejoin",
+  "homeNearbyManyCount": "{count} shows nearby",
+  "@homeNearbyManyCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareLink": "Share link"
 }

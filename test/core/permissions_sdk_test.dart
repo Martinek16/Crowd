@@ -187,7 +187,7 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             locale: const Locale('en'),
             theme: ThemeData.light(useMaterial3: true).copyWith(
-              extensions: const [CrowdTokens.light],
+              extensions: const [CrowdTokens.dark],
             ),
             home: const SetupScreen(),
           ),

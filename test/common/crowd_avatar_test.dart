@@ -113,15 +113,15 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.light().copyWith(
-          extensions: const <ThemeExtension<dynamic>>[CrowdTokens.light],
+          extensions: const <ThemeExtension<dynamic>>[CrowdTokens.dark],
         ),
         home: Scaffold(
-          backgroundColor: CrowdTokens.light.surface,
+          backgroundColor: CrowdTokens.dark.surface,
           body: Center(
             child: RepaintBoundary(
               key: const ValueKey('sheet'),
               child: ColoredBox(
-                color: CrowdTokens.light.surface,
+                color: CrowdTokens.dark.surface,
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Column(

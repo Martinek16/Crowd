@@ -49,16 +49,16 @@ extension ColorPaletteTelemetry on ColorPalette {
   /// stays the persistence and wire key (saved settings, org presets, org
   /// dashboard controls), so it cannot follow a rename in the UI.
   String get telemetryId => switch (this) {
-    ColorPalette.monochrome => 'mono',
-    ColorPalette.nature => 'fire_ice',
-    ColorPalette.opulence => 'barca',
-    ColorPalette.prestige => 'electric',
-    ColorPalette.tenderness => 'berry',
+    ColorPalette.monochrome => 'acid_rave',
+    ColorPalette.nature => 'ember_champagne',
+    ColorPalette.opulence => 'sunset_arena',
+    ColorPalette.prestige => 'festival_pulse',
+    ColorPalette.tenderness => 'neon_club',
     ColorPalette.energy => 'watermelon',
     ColorPalette.sunset => 'sunset',
     ColorPalette.aurora => 'aurora',
-    ColorPalette.coral => 'coral',
-    ColorPalette.lagoon => 'lagoon',
+    ColorPalette.coral => 'crimson_voltage',
+    ColorPalette.lagoon => 'aurora_bloom',
     ColorPalette.custom => 'custom',
   };
 }
@@ -177,61 +177,97 @@ class VisualizerSettings {
   }
 }
 
-/// The seven presets, and what the show actually draws — the palette grid reads
-/// this same table, so a swatch is the output colour bit for bit.
-///
-/// MATTE SET, owner's decision of 2026-09-28. It replaces the fully saturated
-/// table and, with it, spec v3.6 §11.3's HSV-value floor of 0.85: every colour
-/// here is deliberately below it, because matte is what the brand is. The floor
-/// existed to stop palettes from looking washed out on a phone, which is a
-/// taste rule, and the owner has made the opposite call.
-///
-/// What did NOT move, and must not: the 334 ms swap floor (invariant 2, WCAG
-/// 2.3.1's three-per-second boundary), §11.4's reduced-flashing mode, and the
-/// saturated-red ratio — no colour here reaches R/(R+G+B) 0.8, and the two reds
-/// measure 0.57 and 0.67. Those are viewer-safety rules, not taste.
-///
-/// The luminance-gap ceiling of 0.45 survives with two named exemptions, Mono
-/// and Electric; see `test/audio/grid_engine_test.dart` test 27, which is what
-/// stops that list from growing.
+/// Paired stage + matte-UI colour specification for a curated concert palette
+/// (issue-142). Stage colours drive the full-screen show in sRGB; matte UI
+/// twins (-14 to -18 % OKLCH chroma) keep menus calm in dark venues.
+class PaletteSpec {
+  const PaletteSpec({
+    required this.concert,
+    required this.uiTwin,
+    required this.uiAccentStart,
+  });
+
+  final List<Color> concert;
+  final List<Color> uiTwin;
+  final Color uiAccentStart;
+}
+
+/// Seven locked concert palettes (14 unique colours, OKLab ΔE >= 0.106 across
+/// all 91 pairs, H-K balanced in the dark, Machado CVD ΔE >= 0.170, OLED load
+/// index 0.22–0.52) mapped onto the existing wire-compatible [ColorPalette]
+/// enum slots so group-sync indices never shift (issue-142).
+const Map<ColorPalette, PaletteSpec> curatedPaletteSpecs = {
+  // 1. Ember & Champagne — Crowd Signature, default on new installs.
+  ColorPalette.nature: PaletteSpec(
+    concert: [Color(0xFFF5641E), Color(0xFFFFECC4)],
+    uiTwin: [Color(0xFFD7612E), Color(0xFFDFCFAF)],
+    uiAccentStart: Color(0xFFCA5825),
+  ),
+  // 2. Sunset Arena — Mainstage warm/cool contrast (Golden Amber + Royal Blue).
+  ColorPalette.opulence: PaletteSpec(
+    concert: [Color(0xFFFFAE19), Color(0xFF1E56FF)],
+    uiTwin: [Color(0xFFE3A036), Color(0xFF2151D9)],
+    uiAccentStart: Color(0xFFE4A33E),
+  ),
+  // 3. Neon Club — EDM / Techno (Laser Cyan + Hot Magenta).
+  ColorPalette.tenderness: PaletteSpec(
+    concert: [Color(0xFF10DCEB), Color(0xFFF0209A)],
+    uiTwin: [Color(0xFF3BC6D2), Color(0xFFD02F88)],
+    uiAccentStart: Color(0xFF44C8D4),
+  ),
+  // 4. Festival Pulse — Stadium / Funk (Solar Yellow + Ultraviolet).
+  ColorPalette.prestige: PaletteSpec(
+    concert: [Color(0xFFF8E41E), Color(0xFF7832FF)],
+    uiTwin: [Color(0xFFDFCF41), Color(0xFF6937D9)],
+    uiAccentStart: Color(0xFFD5C63B),
+  ),
+  // 5. Acid Rave — DnB / Underground (Acid Lime + Electric Lavender).
+  ColorPalette.monochrome: PaletteSpec(
+    concert: [Color(0xFF8AE81C), Color(0xFFD466FF)],
+    uiTwin: [Color(0xFF83D13B), Color(0xFFBA61DD)],
+    uiAccentStart: Color(0xFF8DD156),
+  ),
+  // 6. Crimson Voltage — Rock / Hip-Hop (Crimson Red + Arctic Ice).
+  // Linear red ratio ~0.96, Δu'v' ~0.267 → strictly capped <= 3/s by FlashLimiter.
+  ColorPalette.coral: PaletteSpec(
+    concert: [Color(0xFFDC142C), Color(0xFFA8D4FF)],
+    uiTwin: [Color(0xFFC02830), Color(0xFF99BDE1)],
+    uiAccentStart: Color(0xFFC33D3E),
+  ),
+  // 7. Aurora Bloom — House / Indie (Emerald Mint + Deep Berry, lowest OLED load).
+  ColorPalette.lagoon: PaletteSpec(
+    concert: [Color(0xFF14D880), Color(0xFFA61C62)],
+    uiTwin: [Color(0xFF38C179), Color(0xFF902357)],
+    uiAccentStart: Color(0xFF4BCC84),
+  ),
+};
+
+/// Stage-mode output colours for every [ColorPalette] (including retired slots
+/// kept for backward wire/storage compatibility).
 final Map<ColorPalette, List<Color>> paletteColors = {
-  // Mono. Was pure #000000/#FFFFFF (owner, 2026-09-14) and is now the app's own
-  // near-black against its cream: the palette that used to be a torch is now
-  // the brand's two neutrals. dL 0.907 — the largest gap of any palette, which
-  // is why it keeps the exemption it has always had.
-  ColorPalette.monochrome: const [Color(0xFF1C1B19), Color(0xFFF6F4E7)],
-  // Fire & Ice — teal against orange, and the default a new install opens on.
-  // dL 0.044, the tightest pair in the set.
-  ColorPalette.nature: const [Color(0xFF0F95B0), Color(0xFFF26838)],
-  // Barça — the club's blue and garnet, at last close to the real ones. dL
-  // 0.004: the two read as one brightness, which is exactly the point.
-  ColorPalette.opulence: const [Color(0xFF3A5BA8), Color(0xFFA8324F)],
-  // Electric — violet against soft yellow. dL 0.575, over the 0.45 ceiling:
-  // the second exemption, granted with the matte set because the pair is what
-  // "electric" means here. Still far inside the mono gap that ships today, and
-  // the 334 ms floor is untouched.
-  ColorPalette.prestige: const [Color(0xFF6B4FA8), Color(0xFFF4D864)],
-  // Berry — magenta against a dusty lime. dL 0.299.
-  ColorPalette.tenderness: const [Color(0xFFC04E8A), Color(0xFFA9C44A)],
-  // Watermelon — flesh green against rind red. dL 0.266.
+  ColorPalette.monochrome: curatedPaletteSpecs[ColorPalette.monochrome]!.concert,
+  ColorPalette.nature: curatedPaletteSpecs[ColorPalette.nature]!.concert,
+  ColorPalette.opulence: curatedPaletteSpecs[ColorPalette.opulence]!.concert,
+  ColorPalette.prestige: curatedPaletteSpecs[ColorPalette.prestige]!.concert,
+  ColorPalette.tenderness: curatedPaletteSpecs[ColorPalette.tenderness]!.concert,
+  // Retired palettes kept for stored/synced backward compatibility.
   ColorPalette.energy: const [Color(0xFF6FBF98), Color(0xFFD13631)],
-  // Sunset — amber against the deep plum the hero already uses. dL 0.412, the
-  // widest gap in the set that still clears the ceiling.
   ColorPalette.sunset: const [Color(0xFFE7A72C), Color(0xFF602238)],
-  // Aurora — the app's near-black against the mint the avatars use. dL 0.430,
-  // inside the 0.45 ceiling without an exemption. Replaced Watermelon and
-  // Sunset in the "Your show" grid and the org dashboard on 2026-09-28; both
-  // stay in this table only for stored values ([retiredPalettes]).
   ColorPalette.aurora: const [Color(0xFF14201A), Color(0xFF6FBF98)],
-  // Coral — deep indigo against warm coral. dL 0.295; the coral's red share
-  // is 0.51, far from the 0.8 wall. Took Aurora's place in the grid on
-  // 2026-09-30; Aurora stays here for the same reason Sunset did.
-  ColorPalette.coral: const [Color(0xFF2E3A8C), Color(0xFFF0806A)],
-  // Lagoon — deep emerald against soft pink. dL 0.251; the pink's red share is
-  // 0.41. Filled the grid's empty seventh cell on 2026-10-02: the set had no
-  // green and no pink.
-  ColorPalette.lagoon: const [Color(0xFF1F8A70), Color(0xFFEE9AB6)],
+  ColorPalette.coral: curatedPaletteSpecs[ColorPalette.coral]!.concert,
+  ColorPalette.lagoon: curatedPaletteSpecs[ColorPalette.lagoon]!.concert,
   ColorPalette.custom: const [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
+};
+
+/// Matte UI preview twins for the palette grid and Dark Matte Home theme
+/// (issue-142). Calmed ~14–18 % in OKLCH chroma so menus never glare in dark
+/// clubs; transitions to full [paletteColors] on Go Live.
+final Map<ColorPalette, List<Color>> paletteUiColors = {
+  for (final e in curatedPaletteSpecs.entries) e.key: e.value.uiTwin,
+  ColorPalette.energy: paletteColors[ColorPalette.energy]!,
+  ColorPalette.sunset: paletteColors[ColorPalette.sunset]!,
+  ColorPalette.aurora: paletteColors[ColorPalette.aurora]!,
+  ColorPalette.custom: paletteColors[ColorPalette.custom]!,
 };
 
 /// Convert a [Color] to a CSS hex string, e.g. '#FF6F61'.
@@ -240,8 +276,9 @@ String colorToHex(Color color) {
   return '#${hex.substring(2).toUpperCase()}';
 }
 
-/// Resolve the actual colors for settings, using custom colors when palette is custom.
-/// Returns 2 colors for normal palettes, 3 for custom when a third color is set.
+/// Resolve the stage-mode output colors for settings, using custom colors when
+/// palette is custom. Returns 2 colors for normal palettes, 3 for custom when
+/// a third color is set.
 List<Color> resolveColors(VisualizerSettings settings) {
   if (settings.palette == ColorPalette.custom) {
     final c1 = settings.customColor1 ?? const Color(0xFFFFFFFF);
@@ -250,7 +287,16 @@ List<Color> resolveColors(VisualizerSettings settings) {
     return c3 != null ? [c1, c2, c3] : [c1, c2];
   }
   return paletteColors[settings.palette] ??
-      [const Color(0xFF00E5FF), const Color(0xFFFF4081)];
+      curatedPaletteSpecs[ColorPalette.nature]!.concert;
+}
+
+/// Resolve the matte UI preview colors for Setup swatches and Home Living Brand.
+List<Color> resolveUiColors(VisualizerSettings settings) {
+  if (settings.palette == ColorPalette.custom) {
+    return resolveColors(settings);
+  }
+  return paletteUiColors[settings.palette] ??
+      curatedPaletteSpecs[ColorPalette.nature]!.uiTwin;
 }
 
 /// Type-safe keys for [OrgEventRepository.saveSettings] / [loadSettings].

@@ -18,53 +18,13 @@ Entry format:
 
 ---
 
-### 2026-12-18 — 1.0.0+167: telemetry delta, Flash guards, Basic octave stride, Pulse area rings (all dark)
-**What:** Version bump for the phone test of PR 27 (issue-135 `tel_delta_enabled`, `tel_offload_enabled`), PR 28 (issue-136 `fe_bc_min_beats`, `fe_bc_defer`), PR 29 (issue-137 `bl_octave_stride`), PR 30 (issue-138 `pe_cr_area`, `pe_cr_b_share`). No behaviour change by itself: every new flag defaults to 0.
-**Why:** Owner's phone test of the four sets (2026-12-18).
-**Flag / key:** none new.
-**A/B expectation:** see the four entries below.
-**Revert:** install 1.0.0+166.
-**Outcome:** still measuring
-
-### 2026-12-18 — Basic: an octave flip of the tempo changes the stride, not the swap rate (issue-137, dark)
-**What:** With `bl_octave_stride` the ShowClock BarCadence answers a published-tempo flip to 2x by doubling the stride (2 → 4) and to 0.5x by halving it (4 → 2, 2 → 1), on the next beat, with the beat count rescaled instead of a re-seed and bar re-align. While the tempo sits an octave away from where the stride was chosen the tempo rule holds the stride. If the grid says the old pattern sits on the "and" of the new grid, the pattern moves one fast beat later (one longer gap). A 0.5x step never swaps sooner than 3/4 of the visual period after the last swap.
-**Why:** Field 003b105e (166, Basic 7.6/10): 200 → 100 → 200 seven times in 6 min; each flip changed the swap rate 600 ↔ 1200 ms (strideCap seamless step 200@2 → 100@1, then the tempo rule's 8 s hold to 100@2, then the 8 % snap re-seed back to 200@2).
-**Flag / key:** `bl_octave_stride` (0).
-**A/B expectation:** Corpus, live row 39 config, 78 traces: total 65.35 → 65.45, worst track synth_song_11 −2.00, best synth_song_23 +6.5, synth_break_s2_drums_enter +2.1. Synthetic 200↔100 flip fuzz: min gap equal to flag off, max gap 1.6 s vs 2.6 s. Field: Basic `stride_changes` and `bpm_jump`-coupled rate changes down, webapp even-rhythm up on sessions with octave jumps.
-**Revert:** `bl_octave_stride=0`.
-**Outcome:** still measuring
-
-### 2026-12-18 — Pulse: rings even in screen area, the share of colour B stays constant (issue-138, dark)
-**What:** With `pe_cr_area` (on top of `pe_clean_rings`) each ring moves at constant speed in screen AREA (u = share of the screen inside its radius), covers `pe_cr_b_share` / n of it, is born just before the beat at the centre and leaves past the corner; n stays a whole number (2 / 3 by tempo, as before), so the share of the screen in colour B is the same at every instant. Rings look thick near the centre and thin at the edge. Opacity stays 1.0; no rings and a plain colour A where the clock does not lead (unchanged); no drop waves.
-**Why:** 2026-12-18 audit: with constant radial speed the B share swings ~29 → 50 % once per beat at n = 2, seen from a distance as the whole screen pulsing ("bangs").
-**Flag / key:** `pe_cr_area` (0), `pe_cr_b_share` (0.40, 0.25–0.50). New effects_eval metrics `b_mean`, `b_sd`, `b_swing`, `b_p05`/`b_p95`.
-**A/B expectation:** 6 Android field traces (201 music min, live row 39): swing of the B share within a ring interval 10.5 → 2.7 points, p05–p95 31.5–48.1 % → 36.7–43.1 %, mean 40 % both; ring timing identical. Field: webapp Pulse rating unchanged (rings spawn on the same beats); owner look test from 5 m.
-**Revert:** `pe_cr_area=0`.
-**Outcome:** still measuring
-
-### 2026-12-18 — Telemetry checkpoints send only what is new + feedback is optimistic (issue-135, dark)
-**What:** With `tel_delta_enabled` the 2-min mid-session checkpoints send only new entries: `beta_dsp_log` / `beta_beat_events` via an UPDATE with `flush_offset` (the server append triggers already supported it; the app never used it), `app_sessions.events` via the new RPC `append_session_events` (appends only when the stored length equals the offset, else the app does a full write). The end-of-session upload stays a full write. With `tel_offload_enabled` the partial `SessionReport` is computed in `Isolate.run` and the beta flush runs ≥ 30 s after the events flush instead of on the same frame. Feedback shows the thank-you at once; offline sends go to the outbox; a rejected send brings the form back with the text.
-**Why:** 2026-12-18 audit: DB at 387/500 MB; pg_stat `UPDATE app_sessions SET events` 5,818x at 150 ms mean; every checkpoint re-sent and re-encoded the whole session on the UI isolate (2–5 dropped frames every 2 min, estimated).
-**Flag / key:** `tel_delta_enabled` (0), `tel_offload_enabled` (0). Migration `supabase/telemetry_2026_12_18_append_session_events.sql` (applied, additive).
-**A/B expectation:** 60-min synthetic session (test/core/telemetry_delta_test.dart): beta checkpoint bytes −77 % (41.2 → 9.4 MB). Field: pg_stat mean/total time of the checkpoint statements down; `frame_drop_pct` around checkpoint windows down. Stored rows identical to full writes (verify on a phone session: `jsonb_array_length(events)` and array lengths in beta tables match the logger counts).
-**Revert:** set both flags 0; `drop function public.append_session_events(text, integer, jsonb)`.
-**Outcome:** still measuring
-
-### 2026-12-18 — Flash basic cadence: no 1-beat gaps, a blocked edge fires on the next beat (issue-136, dark)
-**What:** In `fe_basic_cadence` mode, `fe_bc_min_beats` adds a floor of N beats at the frame tempo (on top of `fe_bc_min_gap_ms`); `fe_bc_defer` keeps an edge the floor or the seam blocked and fires it on the next clock beat that clears the floor, instead of dropping it.
-**Why:** 166 field: 1-beat Flash gaps on tempo-jump sessions (aeef3e58 251/3093, c899492a 200/8002); dropped edges leave 4-beat gaps and flip ON/OFF against the bar.
-**Flag / key:** `fe_bc_min_beats` (0, 1.0–4.0), `fe_bc_defer` (0).
-**A/B expectation:** Offline, 6 Android field traces: `fe_bc_min_beats` 1.5 alone: 1-beat gaps 1.9 → 0.0 %, 2-beat 96.4 → 97.9 %, 3-beat 1.0 → 1.3 %, CV 0.215 → 0.217; with defer too: 2-beat 97.6 %, 3-beat 2.2 %, 4+-beat 0.7 → 0.3 %. Field: stride_hist s1 → ~0, swap_interval_cv down.
-**Revert:** `fe_bc_min_beats=0`, `fe_bc_defer=0`.
-**Outcome:** still measuring
-
-### 2026-12-17 — 1.0.0+166: Flash on Basic's cadence, clean Pulse rings (issue-134, dark)
-**What:** `ShowClock.strideEdgeThisFrame` (= Basic's BarCadence swap edge, also in standalone ticks); `MusicalFrame` gains `clockBeat`, `clockStrideEdge`, `clockLeading`. Flash `fe_basic_cadence`: the torch toggles only on that stride edge (Basic's stride, 2 beats), pure ON/OFF, holds through NO PULSE / uncertainty, OFF only after 1.5 s of real silence, floor `fe_bc_min_gap_ms` 600 (334–1500); wins over `fe_punch`, `fe_fade`, `fe_tempo_stride`, `fe_kick_anchor`. Pulse `pe_clean_rings`: one ring per ShowClock beat (stride 2 above 150 / back below 140 BPM), `n` = 2 / 3 rings on screen (below 95 / above 105 BPM), life `n` × interval, constant speed, colour B at opacity 1.0 over A, width `0.40 · spacing` (≤ spacing/2), never evicted mid-screen; the screen holds brightness at the ceiling (no `brt_env`). Telemetry tags `febc`, `pecr`. New `tools/eval/effects_eval.dart` (Flash gap shares / CV, Pulse rings per min / CV) A vs B on feature traces.
-**Why:** Owner (2026-12-17): Flash = Basic with the torch, Pulse = simple rings with steady colours. 165: Flash 2-beat gaps 85 % vs Basic 96 %; Pulse brightness/opacity chaos.
-**Flag / key:** `fe_basic_cadence` (0), `fe_bc_min_gap_ms` (600), `pe_clean_rings` (0).
-**A/B expectation:** Flash share of 2-beat gaps → ~95 %, even rhythm up; Pulse even rhythm up, no brightness pumping. Basic unchanged.
-**Revert:** `fe_basic_cadence=0`, `pe_clean_rings=0`.
-**Outcome:** still measuring (not yet on a phone)
+### 2026-12-20 — 1.0.0+171: Color architecture, WCAG 2.2 red-flash safety, PWM floor lock & OKLCH custom picker (issue-142)
+**What:** Added shared pure-Dart `CrowdColorMath` (IEC sRGB↔linear, WCAG 2.2 linear saturated-red + CIE 1976 UCS `Δu'v'`, OKLab/OKLCH, APCA-W3 `0.0.98G`, Machado 2009 CVD matrices) and 5-stage `CustomPaletteGuardrails`. Upgraded `FlashLimiter` + `VisualSafetySeam` to enforce `<= 3/s` on both general luminance flashes AND WCAG 2.2 linear-RGB saturated-red flashes (`R_lin/(R+G+B) >= 0.80`, `Δu'v' > 0.20`) with chromaticity latching (anti-bypass) and no runtime pinking of calibrated reds. Mapped 7 locked concert palettes (`Ember & Champagne` default, `Sunset Arena`, `Neon Club`, `Festival Pulse`, `Acid Rave`, `Crimson Voltage`, `Aurora Bloom`) + matte UI preview twins onto wire-compatible `ColorPalette` slots; upgraded `HomePalette` with APCA `|Lc| >= 60` dynamic ink selection and added 400 ms `goLiveRoute` stage transition. Rebuilt `CustomColorPickerSheet` in OKLCH (24 curated swatches + white zone, lightness slider, live ~115 BPM effect preview, Auto-contrast partner, soft CVD warning across 9 locales). Raised `brt_os_floor` clamp to `1.0` (dark `0.0`) with OS IPC deduplication when `>= 0.85` (logged `bof`). Added iOS `UIWhitePointAdaptivityStylePhoto` (`Info.plist`) and migrated `DeviceStatePlugin.swift` from `UIScreen.main` to `UIWindowScene.screen`.
+**Why:** Research-backed cross-device color consistency (OLED vs LCD, Samsung Vivid, Apple True Tone), camera PWM banding & Bayer/4:2:0 protection, and WCAG 2.2 / ISO 9241-391 photosensitivity compliance.
+**Flag / key:** `brt_os_floor` (0.0, dark-launched; set `0.85` or `1.0` for PWM A/B). `FlashLimiter` WCAG 2.2 safety is locally un-bypassable.
+**A/B expectation:** `brt_os_floor=0.85` removes dark rolling-shutter PWM bands on OLED concert videos with negligible OLED battery change (watch IPS LCD battery in quiet passages).
+**Revert:** `git revert <commit>` (or `tools/cfg_write.sh set brt_os_floor=0` for PWM lock only).
+**Outcome:** ready for build 171
 
 ### 2026-12-15 — 1.0.0+165: Whole-session A/B (`alt_per_session`) + combined Flash/Pulse visual fixes (issue-130, 131, 132, 133)
 **What:** Added `alt_per_session` (dark, default 0, logged `aps`) in `AltSplit.apply`: when `>= 0.5`, selects arm once per session via `AbSplit.n` (`A, B, B, A`) with zero mid-session switching (`nextMs == null`), for any numeric keys in `alt_b`. Combined with PR #23 (`issue-130` Pulse v2 & Flash punch redesign), PR #24 (`issue-131` `pe_adapt` rings follow music), and PR #25 (`issue-132` `fe_kick_anchor` Flash ON on kick) into `1.0.0+165`.

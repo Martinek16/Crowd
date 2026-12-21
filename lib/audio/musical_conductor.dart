@@ -90,6 +90,10 @@ class MusicalFrame {
   /// issue-134: the ShowClock leads this frame (in scope or coasting).
   final bool clockLeading;
 
+  /// issue-143: true during a pre-drop breath / micro-silence from
+  /// [BuildupDropDetector] (`bdd_enabled`). Always false when off.
+  final bool isPreDropBreath;
+
   const MusicalFrame({
     required this.nowMs,
     required this.isSilent,
@@ -120,6 +124,7 @@ class MusicalFrame {
     this.clockBeat = false,
     this.clockStrideEdge = false,
     this.clockLeading = false,
+    this.isPreDropBreath = false,
   });
 }
 
@@ -499,6 +504,7 @@ class MusicalConductor {
       clockStrideEdge:
           !hostBeats && useClock && !isSilent && clock.strideEdgeThisFrame,
       clockLeading: useClock,
+      isPreDropBreath: !isSilent && a.isPreDropBreath,
     );
     _lastFrame = frame;
     return frame;

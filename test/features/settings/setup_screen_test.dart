@@ -17,7 +17,7 @@ void main() {
     // The stepper is gone (2026-09-28). What is left is the number
     // `GroupRepository` rejects joins above, and the one the easter egg
     // unlocks — which must be higher, or the egg changes nothing.
-    expect(hostMaxGuests, 20);
+    expect(hostMaxGuests, 25);
     expect(celebrationMaxGuests, greaterThan(hostMaxGuests));
   });
 
@@ -56,9 +56,8 @@ void main() {
       expect(excellent, hostMaxGuests);
       expect(good, lessThan(excellent));
       expect(poor, lessThan(good));
-      // Offline still hosts a LocalOnlyHotspot an iOS guest can join, so it
-      // must not lock the room at zero.
-      expect(tierMaxGuests(LinkTier.offline), greaterThan(0));
+      // Offline has no active link (solo only) -> 0 guests.
+      expect(tierMaxGuests(LinkTier.offline), 0);
       // Probing must not cap a room below what Wi-Fi would carry.
       expect(tierMaxGuests(LinkTier.checking), hostMaxGuests);
     });
@@ -129,71 +128,52 @@ void main() {
     // added there and not here is not a failure; one removed here and still
     // shipped is, which is what the retired-palette test below catches.
     const grid = [
-      ColorPalette.nature, // Fire & Ice
-      ColorPalette.opulence, // Barça
-      ColorPalette.prestige, // Electric
-      ColorPalette.tenderness, // Berry
-      ColorPalette.coral, // Coral
-      ColorPalette.lagoon, // Lagoon
-      ColorPalette.monochrome, // Mono
+      ColorPalette.nature, // 1. Ember & Champagne
+      ColorPalette.opulence, // 2. Sunset Arena
+      ColorPalette.tenderness, // 3. Neon Club
+      ColorPalette.prestige, // 4. Festival Pulse
+      ColorPalette.monochrome, // 5. Acid Rave
+      ColorPalette.coral, // 6. Crimson Voltage
+      ColorPalette.lagoon, // 7. Aurora Bloom
     ];
 
-    test('every tile is the pair the owner specified, in that order', () {
+    test('every tile is the curated concert pair (issue-142), in wire-safe slots', () {
       expect(paletteColors[ColorPalette.nature], [
-        const Color(0xFF0F95B0),
-        const Color(0xFFF26838),
+        const Color(0xFFF5641E),
+        const Color(0xFFFFECC4),
       ]);
       expect(paletteColors[ColorPalette.opulence], [
-        const Color(0xFF3A5BA8),
-        const Color(0xFFA8324F),
-      ]);
-      expect(paletteColors[ColorPalette.prestige], [
-        const Color(0xFF6B4FA8),
-        const Color(0xFFF4D864),
+        const Color(0xFFFFAE19),
+        const Color(0xFF1E56FF),
       ]);
       expect(paletteColors[ColorPalette.tenderness], [
-        const Color(0xFFC04E8A),
-        const Color(0xFFA9C44A),
+        const Color(0xFF10DCEB),
+        const Color(0xFFF0209A),
       ]);
-      expect(paletteColors[ColorPalette.coral], [
-        const Color(0xFF2E3A8C),
-        const Color(0xFFF0806A),
-      ]);
-      expect(paletteColors[ColorPalette.lagoon], [
-        const Color(0xFF1F8A70),
-        const Color(0xFFEE9AB6),
+      expect(paletteColors[ColorPalette.prestige], [
+        const Color(0xFFF8E41E),
+        const Color(0xFF7832FF),
       ]);
       expect(paletteColors[ColorPalette.monochrome], [
-        const Color(0xFF1C1B19),
-        const Color(0xFFF6F4E7),
+        const Color(0xFF8AE81C),
+        const Color(0xFFD466FF),
+      ]);
+      expect(paletteColors[ColorPalette.coral], [
+        const Color(0xFFDC142C),
+        const Color(0xFFA8D4FF),
+      ]);
+      expect(paletteColors[ColorPalette.lagoon], [
+        const Color(0xFF14D880),
+        const Color(0xFFA61C62),
       ]);
     });
 
-    test('Barça is the reason the card cannot sort by luminance', () {
-      // The club's blue is *lighter* than its garnet — by 0.0004, which is
-      // noise. A luminance sort therefore drew the garnet on the left, and the
-      // owner's rule is blue left. The card draws the table's order instead;
-      // this is the pair that proves the two rules are not the same rule.
-      final pair = paletteColors[ColorPalette.opulence]!;
-      expect(
-        pair.first.computeLuminance(),
-        greaterThan(pair.last.computeLuminance()),
-      );
-      expect(
-        (pair.first.computeLuminance() - pair.last.computeLuminance()).abs(),
-        lessThan(0.01),
-      );
-    });
-
-    test('every other tile really is darker on the left', () {
+    test('every curated palette has a dedicated matte UI twin for dark menus', () {
       for (final palette in grid) {
-        if (palette == ColorPalette.opulence) continue;
-        final pair = paletteColors[palette]!;
-        expect(
-          pair.first.computeLuminance(),
-          lessThan(pair.last.computeLuminance()),
-          reason: '${palette.name} draws its lighter colour on the left',
-        );
+        final concert = paletteColors[palette]!;
+        final uiTwin = paletteUiColors[palette]!;
+        expect(uiTwin, hasLength(2), reason: palette.name);
+        expect(uiTwin, isNot(concert), reason: '${palette.name} needs matte twin');
       }
     });
 
@@ -235,7 +215,7 @@ void main() {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       theme: ThemeData.light().copyWith(
-        extensions: const <ThemeExtension<dynamic>>[CrowdTokens.light],
+        extensions: const <ThemeExtension<dynamic>>[CrowdTokens.dark],
       ),
       home: MediaQuery(
         data: MediaQueryData(

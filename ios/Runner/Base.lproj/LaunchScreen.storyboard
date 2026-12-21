@@ -18,11 +18,8 @@
                         <subviews>
                             <imageView opaque="NO" clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="center" image="LaunchImage" translatesAutoresizingMaskIntoConstraints="NO" id="YRO-k0-Ey4"></imageView>
                         </subviews>
-                        <!-- CrowdTokens.bg (#EFE9D3). The LaunchBackground image
-                             view is deliberately gone: it stretched a 1x1 PNG the
-                             splash generator writes, which still held the old
-                             cream. The view's own colour needs no asset. -->
-                        <color key="backgroundColor" red="0.93725490" green="0.91372549" blue="0.82745098" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <!-- CrowdTokens.dark.bg (#161513). Dark-only launch canvas. -->
+                        <color key="backgroundColor" red="0.08627451" green="0.08235294" blue="0.07450980" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                         <constraints>
                             <constraint firstItem="YRO-k0-Ey4" firstAttribute="leading" secondItem="Ze5-6b-2t3" secondAttribute="leading" id="3T2-ad-Qdv"/>
                             <constraint firstAttribute="trailing" secondItem="YRO-k0-Ey4" secondAttribute="trailing" id="TQA-XW-tRk"/>

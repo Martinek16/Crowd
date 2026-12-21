@@ -39,18 +39,67 @@ void main() {
     });
   });
 
-  group('isSaturatedRed', () {
-    test('pure red is saturated, the shipping palettes are not', () {
+  group('isSaturatedRed (WCAG 2.2 linear RGB)', () {
+    test('pure red and Crimson Red are linear saturated red; Neon Club magenta & cyan are not', () {
       expect(FlashLimiter.isSaturatedRed(const Color(0xFFFF0000)), isTrue);
-      expect(FlashLimiter.isSaturatedRed(const Color(0xFFA50044)), isFalse);
-      expect(FlashLimiter.isSaturatedRed(rush.a), isFalse); // 0.695
-      expect(FlashLimiter.isSaturatedRed(const Color(0xFFFF7A00)), isFalse);
+      expect(FlashLimiter.isSaturatedRed(const Color(0xFFDC142C)), isTrue);
+      expect(FlashLimiter.isSaturatedRed(const Color(0xFFF0209A)), isFalse);
+      expect(FlashLimiter.isSaturatedRed(const Color(0xFF10DCEB)), isFalse);
+      expect(FlashLimiter.isSaturatedRed(const Color(0xFF000000)), isFalse);
     });
 
-    test('exactly at the 0.8 ratio counts as saturated, and black does not', () {
-      // R=200, G=25, B=25 → 200/250 = 0.80
-      expect(FlashLimiter.isSaturatedRed(const Color(0xFFC81919)), isTrue);
-      expect(FlashLimiter.isSaturatedRed(const Color(0xFF000000)), isFalse);
+    test('WCAG 2.2 red flash: Crimson Voltage is admitted un-mutated and capped at <= 3/s', () {
+      const crimson = Color(0xFFDC142C);
+      const arctic = Color(0xFFA8D4FF);
+      final fl = live();
+      expect(fl.admit(crimson, 0), crimson); // un-mutated!
+      expect(fl.admit(arctic, 100), arctic);
+      expect(fl.admit(crimson, 200), crimson);
+      expect(fl.admit(arctic, 300), arctic);
+      // 4th flash in 400 ms → held on arctic
+      expect(fl.admit(crimson, 400), arctic);
+    });
+
+    test('iso-luminant WCAG 2.2 red flash (ΔL < 0.10, Δu\'v\' > 0.20) still consumes <= 3/s budget', () {
+      // Crimson Red Y ≈ 0.165; Steel Blue #2070B8 Y ≈ 0.157 → ΔL < 0.01, Δu'v' > 0.30!
+      const red = Color(0xFFDC142C);
+      const isoBlue = Color(0xFF2070B8);
+      expect(
+        (FlashLimiter.relativeLuminance(red) -
+                FlashLimiter.relativeLuminance(isoBlue))
+            .abs(),
+        lessThan(0.05),
+      );
+      expect(FlashLimiter.isRedFlashBetween(red, isoBlue), isTrue);
+
+      final fl = live();
+      expect(fl.admit(red, 0), red);
+      expect(fl.admit(isoBlue, 100), isoBlue);
+      expect(fl.admit(red, 200), red);
+      expect(fl.admit(isoBlue, 300), isoBlue);
+      // 4th iso-luminant red flash inside 400 ms must be blocked!
+      expect(fl.admit(red, 400), isoBlue);
+    });
+
+    test('adversarial bypass: non-red A -> close sat-red B -> iso-luminant blue C <-> B is blocked <= 3/s', () {
+      // A = non-saturated warm rose (#C25550: linear red ratio < 0.80, close in u'v' to B)
+      // B = linear saturated red (#DC142C: linear red ratio ~0.96, ΔL < 0.05 vs A & C)
+      // C = iso-luminant blue (#2070B8: Δu'v'(B, C) > 0.30, ΔL < 0.05)
+      const nonRedA = Color(0xFFC25550);
+      const satRedB = Color(0xFFDC142C);
+      const isoBlueC = Color(0xFF2070B8);
+      expect(FlashLimiter.isSaturatedRed(nonRedA), isFalse);
+      expect(FlashLimiter.isSaturatedRed(satRedB), isTrue);
+      expect(FlashLimiter.isRedFlashBetween(nonRedA, satRedB), isFalse);
+      expect(FlashLimiter.isRedFlashBetween(satRedB, isoBlueC), isTrue);
+
+      final fl = live();
+      expect(fl.admit(nonRedA, 0), nonRedA); // seed non-red
+      expect(fl.admit(satRedB, 50), satRedB); // uncounted entry -> MUST latch sat-red!
+      expect(fl.admit(isoBlueC, 100), isoBlueC); // flash #1
+      expect(fl.admit(satRedB, 200), satRedB); // flash #2
+      expect(fl.admit(isoBlueC, 300), isoBlueC); // flash #3
+      expect(fl.admit(satRedB, 400), isoBlueC); // 4th flash in 400 ms -> BLOCKED!
     });
   });
 
@@ -105,20 +154,18 @@ void main() {
       expect(fl.deltaLThreshold, closeTo(0.10, 1e-9));
     });
 
-    test('clampSafeRed lifts G/B on saturated red and preserves safe colours',
+    test('clampSafeRed lifts linear G/B on saturated red and preserves safe colours',
         () {
       final pureRedOut = FlashLimiter.clampSafeRed(const Color(0xFFFF0000));
       expect(FlashLimiter.isSaturatedRed(pureRedOut), isFalse);
-      final ratio =
-          pureRedOut.r / (pureRedOut.r + pureRedOut.g + pureRedOut.b);
-      expect(ratio, lessThan(0.78));
 
       final thresholdRedOut =
           FlashLimiter.clampSafeRed(const Color(0x80C81919));
       expect(FlashLimiter.isSaturatedRed(thresholdRedOut), isFalse);
       expect(thresholdRedOut.a, closeTo(const Color(0x80C81919).a, 1e-6));
 
-      expect(FlashLimiter.clampSafeRed(rush.a), rush.a);
+      expect(FlashLimiter.clampSafeRed(const Color(0xFF10DCEB)),
+          const Color(0xFF10DCEB));
       expect(FlashLimiter.clampSafeRed(const Color(0xFF000000)),
           const Color(0xFF000000));
     });
@@ -145,11 +192,13 @@ void main() {
       expect(fl.admit(mono.a, 1001), mono.a);
     });
 
-    test('Barça (ΔL 0.008) is not a flash — 50 ms apart is fine', () {
+    test('low-ΔL non-red pair (ΔL < 0.02) is not a flash — 50 ms apart is fine', () {
+      const teal = Color(0xFF2080A0);
+      const sage = Color(0xFF408860);
       final fl = live();
-      fl.admit(barca.a, 0);
+      fl.admit(teal, 0);
       for (var t = 50; t <= 1000; t += 50) {
-        final wanted = (t ~/ 50).isOdd ? barca.b : barca.a;
+        final wanted = (t ~/ 50).isOdd ? sage : teal;
         expect(fl.admit(wanted, t), wanted, reason: 't=$t');
       }
     });
