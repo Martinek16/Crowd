@@ -74,6 +74,22 @@ class VisualSafetySeam {
   int get minTorchGapMs => _minTorchGapMs;
   FlashLimiter get limiter => _screenLimiter;
 
+  /// One fast brightness step (issue-148) counts like a flash.
+  bool chargeBrightnessStep(int nowMs) {
+    _prune(nowMs);
+    if (_sharedFlashesMs.length >= maxFlashesPerSecond ||
+        !_screenLimiter.charge(nowMs)) {
+      return false;
+    }
+    _sharedFlashesMs.add(nowMs);
+    return true;
+  }
+
+  /// Careful mode: the screen budget tightens (see [FlashLimiter]) and the
+  /// rear torch never fires (the caller also switches Flash off).
+  bool get carefulMode => _screenLimiter.carefulMode;
+  set carefulMode(bool on) => _screenLimiter.carefulMode = on;
+
   Color? get currentScreenColor => _screenLimiter.current;
   Color? get currentWashColor => _washCurrent;
 

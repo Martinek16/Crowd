@@ -276,6 +276,15 @@ String colorToHex(Color color) {
   return '#${hex.substring(2).toUpperCase()}';
 }
 
+/// The first two colours of a custom palette as `RRGGBBRRGGBB`, for a host's
+/// announcement; null for a curated palette, which its index describes.
+String? customColorsHex(VisualizerSettings settings) {
+  if (settings.palette != ColorPalette.custom) return null;
+  return resolveColors(
+    settings,
+  ).take(2).map((c) => colorToHex(c).substring(1)).join();
+}
+
 /// Resolve the stage-mode output colors for settings, using custom colors when
 /// palette is custom. Returns 2 colors for normal palettes, 3 for custom when
 /// a third color is set.

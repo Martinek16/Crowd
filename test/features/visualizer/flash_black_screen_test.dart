@@ -1,0 +1,323 @@
+// Flash keeps the whole screen pure black (owner, 2026-12-22), not just the
+// effect's canvas: no banner, hint or badge may light a pixel while the show
+// runs. Only the double tap shows the status.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:crowd/app/app.dart';
+import 'package:crowd/app/di.dart';
+import 'package:crowd/audio/session_clock.dart';
+import 'package:crowd/common/app_state.dart';
+import 'package:crowd/common/crowd_tokens.dart';
+import 'package:crowd/common/models.dart';
+import 'package:crowd/features/visualizer/show_status_overlay.dart';
+import 'package:crowd/features/visualizer/visualizer_screen.dart';
+import 'package:crowd/l10n/app_localizations.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+var _micBusy = false;
+var _hasTorch = false;
+final _torch = <bool>[];
+var _slow = false;
+final _panel = <double>[];
+final _shot = GlobalKey();
+
+void _mockPhone(WidgetTester tester) {
+  final messenger = tester.binding.defaultBinaryMessenger;
+  void mock(String name, Object? Function(MethodCall) reply) {
+    final channel = MethodChannel(name);
+    messenger.setMockMethodCallHandler(channel, (c) async => reply(c));
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  }
+
+  mock('crowd/audio_reactive', (c) {
+    if (c.method == 'start' && _micBusy) {
+      throw PlatformException(code: 'busy', message: 'mic busy');
+    }
+    return null;
+  });
+  mock('crowd/audio_reactive_stream', (c) => null);
+  mock(
+    'com.crowd.lightshow/platform',
+    (c) {
+      if (c.method == 'setTorch') _torch.add(c.arguments['enabled'] as bool);
+      if (c.method == 'hasTorch') return _hasTorch;
+      return _slow ? Future<Object?>.delayed(const Duration(seconds: 1)) : null;
+    },
+  );
+  mock('flutter.baseflow.com/permissions/methods', (c) => 1);
+  mock('plugins.flutter.io/path_provider', (c) => '/tmp/crowd_flash_test');
+  messenger.setMockMessageHandler(
+    'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle',
+    (_) async => const StandardMessageCodec().encodeMessage(<Object?>[null]),
+  );
+  mock('github.com/aaassseee/screen_brightness', (c) {
+    final args = c.arguments;
+    if (c.method.startsWith('setApplication') && args is Map) {
+      _panel.add((args['brightness'] as num).toDouble());
+    }
+    return null;
+  });
+}
+
+Future<void> _settle(WidgetTester tester, [int seconds = 1]) async {
+  for (var i = 0; i < seconds * 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+    if (i % 10 == 0) await tester.runAsync(() => Future<void>.value());
+  }
+}
+
+/// Number of pixels of the whole screen that are not pure black.
+Future<int> _litPixels(WidgetTester tester) async {
+  final boundary =
+      _shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  return (await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final p = data!.buffer.asUint8List();
+    var lit = 0;
+    for (var i = 0; i < p.length; i += 4) {
+      if (p[i] != 0 || p[i + 1] != 0 || p[i + 2] != 0) lit++;
+    }
+    image.dispose();
+    return lit;
+  }))!;
+}
+
+Widget _app(
+  SharedPreferences prefs, [
+  VisualizerRole role = VisualizerRole.host,
+]) => RepaintBoundary(
+  key: _shot,
+  child: ProviderScope(
+    overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      locale: const Locale('en'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      theme: buildCrowdTheme(CrowdTokens.dark),
+      home: VisualizerScreen(role: role),
+    ),
+  ),
+);
+
+void main() {
+  testWidgets('the Flash screen is pure black, also when the mic fails',
+      (tester) async {
+    _micBusy = false;
+    _panel.clear();
+    _mockPhone(tester);
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'visualizer_intro_host_shown': true,
+      AppStateNotifier.showSettingsKey: jsonEncode({
+        'style': EffectStyle.flash.index,
+      }),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(_app(prefs));
+
+    // Show start (where the gesture hint used to sit), then steady running.
+    for (var second = 1; second <= 12; second++) {
+      await _settle(tester);
+      expect(await _litPixels(tester), 0, reason: 'second $second');
+    }
+
+    // Another app takes the microphone: the audio banner used to appear.
+    _micBusy = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    for (var second = 1; second <= 8; second++) {
+      await _settle(tester);
+      expect(await _litPixels(tester), 0, reason: 'mic busy, second $second');
+    }
+
+    // Leaving the app and coming back keeps the panel at minimum.
+    _micBusy = false;
+    _panel.clear();
+    for (final s in [
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await _settle(tester, 2);
+    expect(await _litPixels(tester), 0, reason: 'after resume');
+    expect(_panel, isNotEmpty);
+    expect(_panel.where((v) => v != 0), isEmpty, reason: 'panel: $_panel');
+
+    // The double tap is the one thing that shows something.
+    await tester.tapAt(const Offset(400, 300));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tapAt(const Offset(400, 300));
+    await _settle(tester);
+    expect(find.byType(ShowStatusOverlay), findsOneWidget);
+    // This mocked phone has no flashlight: the status says so.
+    expect(find.text('No flashlight on this device'), findsOneWidget);
+    expect(await _litPixels(tester), greaterThan(0));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _settle(tester, 10);
+  });
+
+  testWidgets('with the shared engine on, Flash switches the light, not the '
+      'screen', (tester) async {
+    _micBusy = true; // the controller then plays its demo beat
+    _hasTorch = true;
+    _torch.clear();
+    _mockPhone(tester);
+    // The switches of the live row (48), through the debug-only override file.
+    final marker = File('/tmp/crowd_flash_test/probe_on')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        [
+          'sst_enabled=1',
+          'tempo_sure_enabled=1',
+          'fe_steady_pace=1',
+          'fe_basic_cadence=1',
+          'fe_bc_drop_on=1',
+          'fe_no_pulse_off=1',
+          'fe_punch=0',
+        ].join('\n'),
+      );
+    addTearDown(marker.deleteSync);
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'visualizer_intro_host_shown': true,
+      AppStateNotifier.showSettingsKey: jsonEncode({
+        'style': EffectStyle.flash.index,
+      }),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(_app(prefs));
+    for (var i = 0; i < 80; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      if (i % 20 == 19) expect(await _litPixels(tester), 0);
+    }
+    expect(_torch, containsAllInOrder([true, false, true, false]));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _settle(tester);
+  });
+
+  // Comfort mode (owner 2026-12-22): Flash stays Flash, alone, hosting and as a
+  // guest; only the light slows down to one change per two seconds.
+  for (final role in VisualizerRole.values) {
+    testWidgets('comfort mode: Flash stays black and blinks slowly, '
+        '${role.name}', (tester) async {
+    _micBusy = true; // the controller then plays its demo beat
+    _hasTorch = true;
+    _torch.clear();
+    _mockPhone(tester);
+    // The switches of the live row (48), through the debug-only override file.
+    final marker = File('/tmp/crowd_flash_test/probe_on')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        [
+          'sst_enabled=1',
+          'tempo_sure_enabled=1',
+          'fe_steady_pace=1',
+          'fe_basic_cadence=1',
+          'fe_bc_drop_on=1',
+          'fe_no_pulse_off=1',
+          'fe_punch=0',
+        ].join('\n'),
+      );
+    addTearDown(marker.deleteSync);
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'visualizer_intro_host_shown': true,
+      'visualizer_intro_client_shown': true,
+      'visualizer_intro_solo_shown': true,
+      carefulModeKey: true,
+      AppStateNotifier.showSettingsKey: jsonEncode({
+        'style': EffectStyle.flash.index,
+      }),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(_app(prefs, role));
+    final changes = <int>[]; // session-clock time of every switch
+    var seen = 0;
+    for (var i = 0; i < 90; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      for (; seen < _torch.length; seen++) {
+        changes.add(SessionClock.nowMs);
+      }
+      // A guest with no host shows the waiting message, not the show.
+      if (i % 30 == 29 && role != VisualizerRole.client) {
+        expect(await _litPixels(tester), 0);
+      }
+    }
+    final styles = tester
+        .state<ConsumerState>(find.byType(VisualizerScreen))
+        .ref
+        .read(appStateProvider)
+        .settings
+        .style;
+    expect(styles, EffectStyle.flash);
+    // A guest follows the host's light, and there is no host here.
+    if (role != VisualizerRole.client) {
+      expect(_torch, containsAllInOrder([true, false]));
+    }
+    for (var i = 1; i < changes.length; i++) {
+      // 200 ms of slack for the test's own sampling.
+      expect(changes[i] - changes[i - 1], greaterThan(1800), reason: '$_torch');
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _settle(tester);
+  });
+  }
+
+  testWidgets('leaving while the light is on does not relight it',
+      (tester) async {
+    _micBusy = true;
+    _hasTorch = true;
+    _torch.clear();
+    _mockPhone(tester);
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'visualizer_intro_host_shown': true,
+      carefulModeKey: true,
+      AppStateNotifier.showSettingsKey: jsonEncode({
+        'style': EffectStyle.flash.index,
+      }),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(_app(prefs));
+    Future<void> tick() async {
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+    }
+
+    for (var i = 0; i < 80 && !(_torch.isNotEmpty && _torch.last); i++) {
+      await tick();
+    }
+    expect(_torch.last, isTrue);
+    _slow = true; // the platform takes its time while the show closes
+    addTearDown(() => _slow = false);
+    final before = _torch.length;
+    await tester.binding.handlePopRoute();
+    await tick();
+    await tester.binding.handlePopRoute();
+    for (var i = 0; i < 40; i++) {
+      await tick();
+    }
+    final after = _torch.sublist(before);
+    expect(after, isNotEmpty);
+    expect(after, everyElement(isFalse));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _settle(tester, 12);
+  });
+}

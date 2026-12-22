@@ -98,9 +98,8 @@ Widget _harness({
                   palette: _palette,
                   title: 'Help improve Crowd',
                   body: 'A short, anonymous report.',
-                  note: 'Sound is never recorded.',
-                  enableLabel: 'Yes, help',
-                  disableLabel: 'Turn off',
+                  points: const ['Better beat detection'],
+                  never: '* Never sent: sound.',
                   value: true,
                   onChanged: (_) {},
                 ),
@@ -180,31 +179,38 @@ void main() {
     expect(node.flagsCollection.isEnabled.toBoolOrNull(), isFalse);
   });
 
-  testWidgets('events block shows only a photo per slide and turns on tap', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 237,
-            child: HomeEventCarousel(palette: _palette, height: 236),
+  testWidgets(
+    'events block shows only a photo per slide, turns on swipe and ignores taps',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 237,
+              child: HomeEventCarousel(palette: _palette, height: 236),
+            ),
           ),
         ),
-      ),
-    );
-    expect(find.byType(Text), findsNothing);
-    expect(_photo(0), findsOneWidget);
-    for (final next in [1, 2, 0]) {
+      );
+      expect(find.byType(Text), findsNothing);
+      expect(_photo(0), findsOneWidget);
       await tester.tap(find.byType(HomeEventCarousel));
       await tester.pumpAndSettle();
-      expect(_photo(next), findsOneWidget);
-    }
-    // And on its own.
-    await tester.pump(const Duration(seconds: 7));
-    await tester.pumpAndSettle();
-    expect(_photo(1), findsOneWidget);
-  });
+      expect(_photo(0), findsOneWidget);
+      for (final next in [1, 2, 0]) {
+        await tester.drag(
+          find.byType(HomeEventCarousel),
+          const Offset(-200, 0),
+        );
+        await tester.pumpAndSettle();
+        expect(_photo(next), findsOneWidget);
+      }
+      // And on its own.
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
+      expect(_photo(1), findsOneWidget);
+    },
+  );
 
   testWidgets('events block stands still under Reduce motion', (tester) async {
     await tester.pumpWidget(

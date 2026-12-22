@@ -18,6 +18,77 @@ Entry format:
 
 ---
 
+### 2026-12-22 — nothing of the show stays over the page that comes in (issue-151)
+**What:** the effect painter clips to the screen, so rings and glows leave together with the show's page.
+**Why:** owner on build 185: the Pulse ring stayed over Your Show during the swipe back.
+**Flag / key:** none.
+**A/B expectation:** n/a.
+**Revert:** revert the commit.
+**Outcome:** not yet seen on a phone.
+
+### 2026-12-22 — comfort mode keeps Flash, with a slow light (issue-151)
+**What:** comfort mode no longer swaps Flash for Basic (alone, host or guest). The screen stays black; the flashlight changes on the effect's beat edges at most once per 2 s, plain on/off. The comfort switch text and the line under the effect picker say so.
+**Why:** owner: when everyone plays Flash, one phone must not blink with colours.
+**Flag / key:** none (only phones with comfort mode on).
+**A/B expectation:** n/a.
+**Revert:** revert the commit.
+**Outcome:** not yet seen on a phone.
+
+### 2026-12-22 — Flash light stops only at critical heat; status says why it is off (issue-151)
+**What:** the rear torch keeps flashing on a warm phone and stops only at thermal critical (was serious). If iOS itself withholds the torch, the app no longer tries to force it. The two-tap status shows a crossed-out light and one line (too warm, or no flashlight).
+**Why:** owner's own fix; with a black screen a dark torch looked like a broken app.
+**Flag / key:** none (owner's choice).
+**A/B expectation:** none; fewer Flash shows going dark.
+**Revert:** `allowRearTorch` back to L0/L1 only.
+**Outcome:** not yet seen on a phone.
+
+### 2026-12-22 — Flash screen always pure black (issue-151)
+**What:** Flash paints only black, in every state. The white screen flash on a warm phone (thermal L2+) is gone, and no banner, hint, badge or hidden mark is drawn over it; the two-tap status still opens. The panel stays at minimum, also after returning to the app.
+**Why:** owner: the screen must not change while Flash runs.
+**Flag / key:** none (owner asked for it always); `fe_screen_black` is no longer read.
+**A/B expectation:** n/a.
+**Revert:** revert the commit.
+**Outcome:** not yet checked on a phone.
+
+### 2026-12-22 — one engine for all effects (build 185, not switched on yet)
+**What:** shared show state; Flash is Basic with a light; three brightness steps; one steady pace.
+**Why:** owner: Flash inconsistent, brightness moved all the time, pace must not jump.
+**Flag / key:** `sst_enabled`, `tempo_sure_enabled`, `fe_steady_pace`, `btl_half_fix`, `btl_bridge`
+**A/B expectation:** Flash odd steps down, brightness changes down.
+**Revert:** deactivate the row in `supabase/dsp_config_2026_12_22_sst_migration.sql`
+**Outcome:** still measuring
+
+### 2026-12-22 — one shared show state for all effects (issue-150, not merged)
+**What:** `ShowStateEngine` gives one mode (normal / quiet before a drop / drop / calm), how sure it is, and one brightness level (usual music 70 %). All screen effects use that brightness; Basic and Flash hold before a drop and slow down when calm; Pulse ring width follows it and rings keep a fixed minimum gap. An unsure tempo (`TempoSureness`) raises the bar for a change. While the beat is gone the effects wait; the first hit lands on the primary colour and light.
+**Why:** owner: one engine that feeds every effect, and no flashing through talk.
+**Flag / key:** `sst_enabled`, `tempo_sure_enabled` (both off).
+**A/B expectation:** no colour changes and lower light in talk / song end; brightness visibly lower before a drop and higher at it.
+**Revert:** both keys 0.
+**Outcome:** bench only, not measured on a phone.
+
+### 2026-12-22 — show status on two taps, exit from inside it (issue-147)
+**What:** 2 taps (or Back) open a status overlay: mic bars, connected phones and link (host) or link (guest), shown as one row of icons on top, and "Tap 3× to exit" in the screen centre. 3 quick taps inside it (or Back again) leave. Replaces the Continue / Exit card and the corner badges.
+**Why:** owner: accidental exits, and one calm status instead of small badges.
+**Flag / key:** none (UI).
+**A/B expectation:** n/a.
+**Revert:** `git revert <commit>`.
+**Outcome:** ready for the next test build
+
+### 2026-12-22 — force update can be revoked; wrong-type config values (issue-147)
+**What:** the update sheet re-reads `remote_config` and closes when the server lifts it; config values that are not numbers are converted or dropped.
+**Why:** a mistaken `force_update` locked phones for good; one text value aborted the whole config fan-out.
+**Flag / key:** none (repairs the config path itself).
+**A/B expectation:** none; identical behaviour for a valid row.
+**Revert:** revert the commit.
+
+### 2026-12-22 — Microphone: stays off in the background, comes back after a refusal (issue-149)
+**What:** Leaving the app now cancels the audio watchdog, and nothing opens the mic while backgrounded. A show on demo frames asks for the real mic again: on Retry, on return to the app, and every 15 s. Overlapping starts no longer leave two frame listeners.
+**Why:** The watchdog restarted the mic 4 s after leaving the app; Retry did nothing because `start()` returned early on demo frames.
+**Flag / key:** none (bug fix).
+**A/B expectation:** fewer sessions stuck on `source=fallback`; no `audio_watchdog` restarts while paused.
+**Revert:** `git revert` of the fix commit.
+**Outcome:** not yet checked on a phone.
+
 ### 2026-12-20 — 1.0.0+171: Color architecture, WCAG 2.2 red-flash safety, PWM floor lock & OKLCH custom picker (issue-142)
 **What:** Added shared pure-Dart `CrowdColorMath` (IEC sRGB↔linear, WCAG 2.2 linear saturated-red + CIE 1976 UCS `Δu'v'`, OKLab/OKLCH, APCA-W3 `0.0.98G`, Machado 2009 CVD matrices) and 5-stage `CustomPaletteGuardrails`. Upgraded `FlashLimiter` + `VisualSafetySeam` to enforce `<= 3/s` on both general luminance flashes AND WCAG 2.2 linear-RGB saturated-red flashes (`R_lin/(R+G+B) >= 0.80`, `Δu'v' > 0.20`) with chromaticity latching (anti-bypass) and no runtime pinking of calibrated reds. Mapped 7 locked concert palettes (`Ember & Champagne` default, `Sunset Arena`, `Neon Club`, `Festival Pulse`, `Acid Rave`, `Crimson Voltage`, `Aurora Bloom`) + matte UI preview twins onto wire-compatible `ColorPalette` slots; upgraded `HomePalette` with APCA `|Lc| >= 60` dynamic ink selection and added 400 ms `goLiveRoute` stage transition. Rebuilt `CustomColorPickerSheet` in OKLCH (24 curated swatches + white zone, lightness slider, live ~115 BPM effect preview, Auto-contrast partner, soft CVD warning across 9 locales). Raised `brt_os_floor` clamp to `1.0` (dark `0.0`) with OS IPC deduplication when `>= 0.85` (logged `bof`). Added iOS `UIWhitePointAdaptivityStylePhoto` (`Info.plist`) and migrated `DeviceStatePlugin.swift` from `UIScreen.main` to `UIWindowScene.screen`.
 **Why:** Research-backed cross-device color consistency (OLED vs LCD, Samsung Vivid, Apple True Tone), camera PWM banding & Bayer/4:2:0 protection, and WCAG 2.2 / ISO 9241-391 photosensitivity compliance.

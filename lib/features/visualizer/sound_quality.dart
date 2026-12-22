@@ -58,3 +58,13 @@ double soundQuality(
   final health = ((rmsEma - rmsLow) / (rmsHigh - rmsLow)).clamp(0.0, 1.0);
   return b * health;
 }
+
+/// Mic bars (0..3) from the smoothed local-mic RMS, calibrated to the measured
+/// point where the swap engine starves (see [soundQuality]): 3 strong,
+/// 2 usable, 1 marginal, 0 no usable signal.
+int micBars(double rmsEma) {
+  if (rmsEma >= 0.018) return 3;
+  if (rmsEma >= 0.0127) return 2;
+  if (rmsEma >= 0.009) return 1;
+  return 0;
+}

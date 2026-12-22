@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:crowd/l10n/app_localizations.dart';
 import '../../../common/crowd_button.dart';
@@ -49,12 +51,18 @@ class _FeedbackFormState extends State<FeedbackForm> {
   final _contactController = TextEditingController();
   bool _sending = false;
   bool _sent = false;
+  bool _closed = false;
+  Timer? _closeTimer;
+
+  /// How long the "sent" confirmation stays before the page closes itself.
+  static const _confirmationTime = Duration(milliseconds: 1000);
 
   /// Null until a send fails, then the reason to show under the fields.
   String? _errorText;
 
   @override
   void dispose() {
+    _closeTimer?.cancel();
     _messageController.dispose();
     _contactController.dispose();
     super.dispose();
@@ -86,11 +94,14 @@ class _FeedbackFormState extends State<FeedbackForm> {
     // issue-135: optimistic — the thank-you shows at once; a rejected send
     // (not an offline one, which the outbox keeps) brings the form back with
     // the text still in it and the error under it.
+    // The keyboard goes away with the form, so the confirmation has the room.
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _sending = true;
       _sent = true;
       _errorText = null;
     });
+    final shownAt = DateTime.now();
 
     final sendFn = widget.onSend ?? SupabaseService.sendFeedback;
     final success = await sendFn(
@@ -108,9 +119,17 @@ class _FeedbackFormState extends State<FeedbackForm> {
       _sent = success;
       _errorText = success ? null : l10n.feedbackErrorNetwork;
     });
+    if (success) {
+      // Back to Home by itself once the confirmation has been readable for
+      // a moment (counted from when it appeared, not from the server answer).
+      final left = _confirmationTime - DateTime.now().difference(shownAt);
+      _closeTimer = Timer(left.isNegative ? Duration.zero : left, _done);
+    }
   }
 
   void _done() {
+    if (_closed || !mounted) return;
+    _closed = true;
     if (widget.onSent != null) {
       widget.onSent!();
     } else {
@@ -124,19 +143,33 @@ class _FeedbackFormState extends State<FeedbackForm> {
     final l10n = AppLocalizations.of(context);
 
     if (_sent) {
+      // Same page, the fields replaced by the confirmation. No button: the
+      // page closes itself once the send has succeeded.
       return CrowdSubpage(
         title: l10n.homeTileFeedback,
-        bottomAction: CrowdButton(
-          label: l10n.reportDone,
-          variant: CrowdButtonVariant.quiet,
-          fillColor: t.optionCard,
-          onFillColor: t.text,
-          // Not until the server answered: a rejection must still find the
-          // form to come back to (issue-135).
-          onTap: _sending ? null : _done,
-        ),
-        intro: l10n.reportSentBody,
-        children: const [],
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: CrowdTokens.s32),
+            child: Center(
+              child: Column(
+                children: [
+                  _DrawnTick(color: t.text),
+                  const SizedBox(height: CrowdTokens.s16),
+                  Text(
+                    l10n.reportSentTitle,
+                    style: CrowdTokens.pageTitle.copyWith(color: t.text),
+                  ),
+                  const SizedBox(height: CrowdTokens.s8),
+                  Text(
+                    l10n.reportSentBody,
+                    textAlign: TextAlign.center,
+                    style: CrowdTokens.body.copyWith(color: t.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       );
     }
 
@@ -225,4 +258,93 @@ class _FeedbackFormState extends State<FeedbackForm> {
       ),
     );
   }
+}
+
+/// A circle and a tick that draw themselves once, well inside the second the
+/// confirmation stays up. Drawn complete at once when the system asks for
+/// reduced motion.
+class _DrawnTick extends StatefulWidget {
+  const _DrawnTick({required this.color});
+
+  final Color color;
+
+  @override
+  State<_DrawnTick> createState() => _DrawnTickState();
+}
+
+class _DrawnTickState extends State<_DrawnTick>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 550),
+  );
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _c.value = 1;
+    } else {
+      _c.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: const Size.square(56),
+      painter: _TickPainter(_c, widget.color),
+    );
+  }
+}
+
+class _TickPainter extends CustomPainter {
+  _TickPainter(this.progress, this.color) : super(repaint: progress);
+
+  final Animation<double> progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final v = Curves.easeOutCubic.transform(progress.value);
+    // First 60 % of the motion draws the ring, the rest the tick.
+    final ring = (v / 0.6).clamp(0.0, 1.0);
+    final tick = ((v - 0.6) / 0.4).clamp(0.0, 1.0);
+    final r = size.width / 2 - paint.strokeWidth / 2;
+    final ringPath = Path()
+      ..addArc(
+        Rect.fromCircle(center: size.center(Offset.zero), radius: r),
+        -1.5708,
+        6.28319 * ring,
+      );
+    canvas.drawPath(ringPath, paint);
+    if (tick > 0) {
+      final w = size.width;
+      final path = Path()
+        ..moveTo(w * 0.30, w * 0.52)
+        ..lineTo(w * 0.45, w * 0.67)
+        ..lineTo(w * 0.72, w * 0.37);
+      for (final m in path.computeMetrics()) {
+        canvas.drawPath(m.extractPath(0, m.length * tick), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TickPainter old) => old.color != color;
 }

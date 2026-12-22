@@ -39,6 +39,7 @@ class ShowCard extends StatelessWidget {
     this.trailing,
     this.chevron = true,
     this.filled = false,
+    this.avatarInk,
   });
 
   final String name;
@@ -93,6 +94,9 @@ class ShowCard extends StatelessWidget {
 
   final bool chevron;
 
+  /// The avatar's dot colour; null keeps the seed's own hue.
+  final Color? avatarInk;
+
   /// Draws the card on its own fill, the way the join screen's rows do. The
   /// host's own card is the same object as the one a guest taps in the list,
   /// so it is the same picture on the same paper.
@@ -131,13 +135,13 @@ class ShowCard extends StatelessWidget {
     final body = Row(
       children: [
         if (onAvatarTap == null && onAvatarDoubleTap == null)
-          CrowdAvatar(seed: avatarSeed, size: avatar)
+          CrowdAvatar(seed: avatarSeed, size: avatar, ink: avatarInk)
         else
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onAvatarTap,
             onDoubleTap: onAvatarDoubleTap,
-            child: CrowdAvatar(seed: avatarSeed, size: avatar),
+            child: CrowdAvatar(seed: avatarSeed, size: avatar, ink: avatarInk),
           ),
         const SizedBox(width: CrowdTokens.s12),
         Expanded(

@@ -14,6 +14,11 @@ name: ios-ipa
 # tag push starts it from any branch: git tag ios-153 && git push origin ios-153
 on:
   workflow_dispatch:
+    inputs:
+      demo_shows:
+        description: 'Add 4 pretend shows to Home (look-only test build, never for release)'
+        type: boolean
+        default: true
   push:
     tags: ['ios-*']
 
@@ -68,7 +73,8 @@ jobs:
           SHA=$(git rev-parse --short HEAD)
           flutter build ios --release --no-codesign \
             --dart-define-from-file=dart_defines/prod.json \
-            --dart-define=GIT_SHA="$SHA"
+            --dart-define=GIT_SHA="$SHA" \
+            --dart-define=DEMO_SHOWS=${{ (inputs.demo_shows == true || contains(github.ref_name, 'demo')) && 'true' || 'false' }}
       - name: Build CoreML BeatThisLive.mlmodelc (issue-140)
         run: |
           PY=$(command -v python3.12 || command -v python3.11 || command -v python3)

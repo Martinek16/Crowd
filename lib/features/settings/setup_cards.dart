@@ -7,6 +7,7 @@ import '../../common/crowd_tokens.dart';
 import '../../common/custom_palette_guardrails.dart';
 import '../../common/models.dart';
 import '../home/widgets/home_pages.dart' show SubpageButton, fitWidest;
+import '../../common/crowd_sheet.dart';
 
 /// The pickers on the Setup page, in Home's design language.
 ///
@@ -68,12 +69,7 @@ Gradient buildPaletteGradient(List<Color> colors) {
   }
   if (colors.length == 2) {
     return LinearGradient(
-      colors: [
-        colors[0],
-        colors[0],
-        colors[1],
-        colors[1],
-      ],
+      colors: [colors[0], colors[0], colors[1], colors[1]],
       stops: const [0.0, 0.5, 0.5, 1.0],
       begin: const Alignment(-1.0, -0.35),
       end: const Alignment(1.0, 0.35),
@@ -129,7 +125,15 @@ class _PaletteCardState extends State<PaletteCard> {
                       ),
                     )
                   else
-                    ColoredBox(color: t.surface),
+                    // Lighter than the page's cards: on [surface] the empty
+                    // tile sat so close to the ground that it read as smaller
+                    // than the colour swatches beside it.
+                    ColoredBox(
+                      color: Color.alphaBlend(
+                        t.text.withValues(alpha: 0.16),
+                        t.surface,
+                      ),
+                    ),
                   if (widget.isCustom)
                     widget.customSet
                         ? const Positioned(
@@ -413,47 +417,53 @@ class _EffectCardState extends State<EffectCard>
                     ),
                   ),
                 ),
-              const SizedBox(height: CrowdTokens.s4),
-              ExcludeSemantics(
-                // Shrinks rather than ellipsizes ("Pulsati…", "Osnov…" on a
-                // 320 dp phone hid the name the card is there to show), and by
-                // the factor the longest of the four names needs, so the row
-                // keeps one size instead of one name standing out smaller.
-                child: LayoutBuilder(
-                  builder: (context, c) {
-                    final base = CrowdTokens.tileMeta.copyWith(
-                      // Unselected is the page ink at 60 %, not the muted grey: the
-                      // four labels then read as one set with one of them lit,
-                      // rather than as one label and three disabled ones.
-                      color: selected ? t.text : t.text.withValues(alpha: 0.6),
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    );
-                    final f = fitWidest(
-                      [
-                        for (final s in EffectStyle.values)
-                          effectStyleLabel(context, s),
-                      ],
-                      // Measured bold (the selected name is the widest one)
-                      // and merged onto the inherited style, as Text draws it.
-                      DefaultTextStyle.of(
-                        context,
-                      ).style.merge(base.copyWith(fontWeight: FontWeight.w700)),
-                      MediaQuery.textScalerOf(context),
-                      c.maxWidth,
-                    );
-                    return Text(
-                      effectStyleLabel(context, widget.effectStyle),
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.clip,
-                      textAlign: TextAlign.center,
-                      style: base.copyWith(fontSize: (base.fontSize ?? 12) * f),
-                    );
-                  },
+                const SizedBox(height: CrowdTokens.s4),
+                ExcludeSemantics(
+                  // Shrinks rather than ellipsizes ("Pulsati…", "Osnov…" on a
+                  // 320 dp phone hid the name the card is there to show), and by
+                  // the factor the longest of the four names needs, so the row
+                  // keeps one size instead of one name standing out smaller.
+                  child: LayoutBuilder(
+                    builder: (context, c) {
+                      final base = CrowdTokens.tileMeta.copyWith(
+                        // Unselected is the page ink at 60 %, not the muted grey: the
+                        // four labels then read as one set with one of them lit,
+                        // rather than as one label and three disabled ones.
+                        color: selected
+                            ? t.text
+                            : t.text.withValues(alpha: 0.6),
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      );
+                      final f = fitWidest(
+                        [
+                          for (final s in EffectStyle.values)
+                            effectStyleLabel(context, s),
+                        ],
+                        // Measured bold (the selected name is the widest one)
+                        // and merged onto the inherited style, as Text draws it.
+                        DefaultTextStyle.of(context).style.merge(
+                          base.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        MediaQuery.textScalerOf(context),
+                        c.maxWidth,
+                      );
+                      return Text(
+                        effectStyleLabel(context, widget.effectStyle),
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.clip,
+                        textAlign: TextAlign.center,
+                        style: base.copyWith(
+                          fontSize: (base.fontSize ?? 12) * f,
+                        ),
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           ),
         ),
       ),
@@ -577,7 +587,8 @@ class _FlowWavesPainter extends CustomPainter {
       const steps = 20;
       for (var i = 0; i <= steps; i++) {
         final x = w * (i / steps);
-        final y = baseY + sin((i / steps) * 2.0 * pi + phase + phaseShift) * amp;
+        final y =
+            baseY + sin((i / steps) * 2.0 * pi + phase + phaseShift) * amp;
         path.lineTo(x, y);
       }
       path
@@ -687,18 +698,8 @@ class CustomColorPickerSheet extends StatefulWidget {
     required void Function(Color, Color) onConfirm,
     EffectStyle effectStyle = EffectStyle.basic,
   }) {
-    final t = CrowdTokens.of(context);
-    return showModalBottomSheet<void>(
+    return showCrowdSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (_) => CustomColorPickerSheet(
         initialColor1: color1,
         initialColor2: color2,
@@ -761,7 +762,8 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet>
     final color = CustomPaletteGuardrails.offPrimaryCalibrate(rawColor);
     final other = _editingIndex == 0 ? _color2 : _color1;
     if (!CustomPaletteGuardrails.isVisibleAndPure(color) ||
-        (other != null && CustomPaletteGuardrails.areTooSimilar(other, color))) {
+        (other != null &&
+            CustomPaletteGuardrails.areTooSimilar(other, color))) {
       HapticFeedback.lightImpact();
       return;
     }
@@ -833,8 +835,9 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet>
         : null;
     final canApply =
         _color1 != null && _color2 != null && (pairCheck?.isValid ?? false);
-    final activeOklch =
-        _activeColor != null ? CrowdColorMath.toOklch(_activeColor!) : null;
+    final activeOklch = _activeColor != null
+        ? CrowdColorMath.toOklch(_activeColor!)
+        : null;
     final currentL = (activeOklch?.l ?? 0.72).clamp(
       CustomPaletteGuardrails.minLightness,
       CustomPaletteGuardrails.maxLightness,
@@ -903,8 +906,8 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet>
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount:
                     CrowdTokens.sizeClassOf(context) == CrowdSizeClass.compact
-                        ? 4
-                        : 6,
+                    ? 4
+                    : 6,
                 crossAxisSpacing: CrowdTokens.s8,
                 mainAxisSpacing: CrowdTokens.s8,
                 childAspectRatio: 1.55,
@@ -912,9 +915,11 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet>
               itemCount: swatches.length,
               itemBuilder: (context, index) {
                 final color = swatches[index];
-                final isActive = _activeColor != null &&
+                final isActive =
+                    _activeColor != null &&
                     CrowdColorMath.oklabDeltaE(_activeColor!, color) < 0.03;
-                final taken = other != null &&
+                final taken =
+                    other != null &&
                     CustomPaletteGuardrails.areTooSimilar(other, color);
                 return Semantics(
                   button: true,
@@ -967,11 +972,7 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet>
                     MediaQuery.textScalerOf(context).scale(13) > 18;
                 final sliderRow = Row(
                   children: [
-                    Icon(
-                      Icons.wb_sunny_outlined,
-                      size: 18,
-                      color: t.textMuted,
-                    ),
+                    Icon(Icons.wb_sunny_outlined, size: 18, color: t.textMuted),
                     const SizedBox(width: CrowdTokens.s8),
                     Expanded(
                       child: Semantics(
@@ -1001,10 +1002,9 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet>
                   button: true,
                   label: l10n.settingsAutoContrast,
                   child: TextButton.icon(
-                    onPressed:
-                        (_editingIndex == 0 ? _color2 : _color1) == null
-                            ? null
-                            : _applyAutoContrast,
+                    onPressed: (_editingIndex == 0 ? _color2 : _color1) == null
+                        ? null
+                        : _applyAutoContrast,
                     style: TextButton.styleFrom(
                       foregroundColor: t.text,
                       backgroundColor: t.optionCard,
@@ -1131,9 +1131,14 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet>
 
   /// APCA-selected dark or light ink, whichever reads better on [color].
   static Color _inkOn(Color color) {
-    final lcDark = CrowdColorMath.apcaContrast(CrowdTokens.darkInk, color).abs();
-    final lcLight =
-        CrowdColorMath.apcaContrast(CrowdTokens.dark.onHero, color).abs();
+    final lcDark = CrowdColorMath.apcaContrast(
+      CrowdTokens.darkInk,
+      color,
+    ).abs();
+    final lcLight = CrowdColorMath.apcaContrast(
+      CrowdTokens.dark.onHero,
+      color,
+    ).abs();
     return lcDark >= lcLight ? CrowdTokens.darkInk : CrowdTokens.dark.onHero;
   }
 
@@ -1240,8 +1245,8 @@ class _CustomColorPickerSheetState extends State<CustomColorPickerSheet>
   Widget _slot(int index, Color? color, String label) {
     final t = CrowdTokens.of(context);
     final isActive = _editingIndex == index;
-    final fill = color ??
-        (t.isDark ? t.optionCard : t.text.withValues(alpha: 0.04));
+    final fill =
+        color ?? (t.isDark ? t.optionCard : t.text.withValues(alpha: 0.04));
     final ink = color == null ? t.text : _inkOn(fill);
     final radius = BorderRadius.circular(CrowdTokens.r8);
     return Expanded(

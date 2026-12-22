@@ -12,7 +12,7 @@ phones in the same room, leaks data, or blocks a rollback:
 - With the flag OFF, behaviour is not identical to before (defaults, call order, side effects,
   timers, allocations on a hot path).
 - A `CLAUDE.md` hard rule or owner rule broken (any of them counts as Important).
-- Visual can go dark or static during music (never-freeze, rule 7), or the colour watchdog /
+- Visual can go dark or static during music (never-freeze), or the colour watchdog /
   forced swaps are weakened in CONFIDENT PULSE, or made to fire in NO PULSE.
 - Received bytes (UDP, BLE, NAN, deep links, QR, remote config) read without bounds or type checks.
 - Secrets, service-role key, PII or raw audio in code, logs, telemetry or `dart_defines/`.

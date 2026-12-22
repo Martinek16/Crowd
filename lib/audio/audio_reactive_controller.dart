@@ -144,7 +144,9 @@ class AudioReactiveController {
 
   /// Start audio capture and feature stream.
   Future<void> start() async {
-    if (_state == AudioReadinessState.running) {
+    // On demo frames the state is also `running`: a new start() (Retry, or
+    // the watchdog) must ask for the real mic again.
+    if (_state == AudioReadinessState.running && !_isUsingFallback) {
       return; // Already running
     }
 
@@ -153,6 +155,15 @@ class AudioReactiveController {
       return _startCompleter!.future;
     }
     _startCompleter = Completer<void>();
+
+    // Leaving demo frames: drop the source and what the analyzer learnt from it.
+    if (_isUsingFallback) {
+      _simulatedSubscription?.cancel().ignore();
+      _simulatedSubscription = null;
+      _simulatedSource?.dispose();
+      _simulatedSource = null;
+      if (!featuresOnly) _analyzer.reset();
+    }
 
     try {
       _state = AudioReadinessState.initializing;

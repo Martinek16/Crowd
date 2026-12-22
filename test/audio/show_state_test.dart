@@ -1,0 +1,227 @@
+import 'package:crowd/audio/show_state.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Drives the engine at 50 Hz and keeps the last state.
+class _Run {
+  final engine = ShowStateEngine()..applyRemoteConfig({'sst_enabled': 1});
+  double now = 0;
+  late ShowState s;
+  int hits = 0; // in the last play()
+  double maxStep = 0; // largest level change between two frames
+
+  void play(
+    double seconds, {
+    double rms = 0.2,
+    double? low, // raw bass; follows the loudness unless given
+    bool silent = false,
+    bool breath = false,
+    double sureness = 1,
+  }) {
+    hits = 0;
+    for (var t = 0.0; t < seconds * 1000; t += 20) {
+      final before = now == 0 ? ShowStateEngine.normalLevel : s.level;
+      s = engine.update(
+        nowMs: now,
+        rms: rms,
+        silent: silent,
+        low: low ?? rms * 500,
+        breath: breath,
+        bpm: 128,
+        sureness: sureness,
+      );
+      if (s.hit) hits++;
+      final d = (s.level - before).abs();
+      if (d > maxStep) maxStep = d;
+      now += 20;
+    }
+  }
+}
+
+void main() {
+  test('off by default, on by sst_enabled', () {
+    expect(ShowStateEngine().enabled, isFalse);
+    expect(_Run().engine.enabled, isTrue);
+  });
+
+  test('starts at 70 %, not at full, and stays there on steady music', () {
+    final r = _Run()..play(0.02);
+    expect(r.s.level, closeTo(0.70, 0.001));
+    r.play(30);
+    expect(r.s.mode, ShowMode.normal);
+    expect(r.s.level, closeTo(0.70, 0.01));
+  });
+
+  test('a much louder section goes to full slowly and stays there', () {
+    final r = _Run()..play(10);
+    r.maxStep = 0;
+    r.play(12, rms: 0.3);
+    expect(r.s.level, closeTo(ShowStateEngine.fullLevel, 1e-9));
+    expect(r.maxStep, lessThanOrEqualTo(0.15 * 0.02 + 1e-9));
+  });
+
+  test('small differences in loudness do not move the light at all', () {
+    final r = _Run()..play(20);
+    r.maxStep = 0;
+    for (var i = 0; i < 40; i++) {
+      r.play(1 + (i % 3), rms: 0.2 * (0.85 + 0.075 * (i % 5)));
+    }
+    expect(r.maxStep, 0);
+    expect(r.s.level, ShowStateEngine.normalLevel);
+  });
+
+  test('the beat goes: rest low and wait; the first hit changes at once, '
+      'the drop light follows 0.6 s later', () {
+    final r = _Run()..play(20);
+    r.play(3, rms: 0.05);
+    expect(r.s.mode, ShowMode.quietBeforeDrop);
+    expect(r.s.holds, isTrue);
+    expect(r.s.level, lessThan(0.60));
+    expect(r.s.allowsChange(r.now, r.now - 60000), isFalse);
+    final before = r.s.level;
+    r.play(0.02, rms: 0.3);
+    expect(r.hits, 1);
+    expect(r.s.holds, isFalse);
+    expect(r.s.showsDrop, isFalse, reason: 'not confirmed yet');
+    r.play(0.4, rms: 0.3);
+    expect(r.s.level, lessThan(before + 0.1));
+    r.play(0.8, rms: 0.3);
+    expect(r.s.showsDrop, isTrue);
+    expect(r.s.level, greaterThan(0.92));
+  });
+
+  test('a loud riser without low end is waited out too', () {
+    final r = _Run()..play(20);
+    r.play(4, rms: 0.25, low: 2);
+    expect(r.s.holds, isTrue);
+    expect(r.hits, 0);
+    r.play(0.02);
+    expect(r.hits, 1);
+  });
+
+  test('a stray hit costs one change and no drop light', () {
+    final r = _Run()..play(20);
+    r.play(3, rms: 0.05);
+    r.play(0.1, rms: 0.3);
+    expect(r.hits, 1);
+    r.play(0.7, rms: 0.05);
+    expect(r.s.showsDrop, isFalse);
+    expect(r.s.level, lessThan(0.70));
+  });
+
+  test('a stray hit does not spend the real one', () {
+    final r = _Run()..play(20);
+    r.play(3, rms: 0.05);
+    r.play(0.1, rms: 0.3);
+    r.play(1.5, rms: 0.05);
+    r.play(0.02, rms: 0.3);
+    expect(r.hits, 1);
+  });
+
+  test('gaps between kicks are not a wait', () {
+    final r = _Run()..play(20);
+    var hits = 0;
+    for (var i = 0; i < 20; i++) {
+      r.play(0.3, rms: 0.3);
+      hits += r.hits;
+      r.play(0.2, rms: 0.02);
+      hits += r.hits;
+    }
+    expect(hits, 0);
+    expect(r.s.mode, ShowMode.normal);
+  });
+
+  test('after a change to a quieter song no drop light appears', () {
+    for (final gain in [0.4, 0.3]) {
+      final r = _Run()..play(60);
+      for (var i = 0; i < 200; i++) {
+        r.play(0.1, rms: 0.3 * gain);
+        r.play(0.4, rms: 0.18 * gain);
+        expect(r.s.showsDrop, isFalse, reason: 'gain $gain');
+      }
+    }
+  });
+
+  test('a beat that does not come back ends the wait in calm, not in the dark',
+      () {
+    final r = _Run()..play(20);
+    r.play(10, rms: 0.05);
+    expect(r.s.holds, isTrue);
+    r.play(8, rms: 0.05);
+    expect(r.s.mode, ShowMode.calm);
+    expect(r.s.holds, isFalse);
+    expect(r.s.level, greaterThan(0.4));
+    expect(r.s.allowsChange(r.now, r.now - 8000), isTrue);
+  });
+
+  test('a breath without a quieter sound does nothing', () {
+    final r = _Run()..play(20);
+    r.play(3, breath: true);
+    expect(r.s.mode, ShowMode.normal);
+    expect(r.s.holds, isFalse);
+  });
+
+  test('silence turns calm, dims, and still lets a change through', () {
+    final r = _Run()..play(20);
+    r.play(20, rms: 0.001, silent: true);
+    expect(r.s.mode, ShowMode.calm);
+    expect(r.s.level, closeTo(ShowStateEngine.calmLevel, 0.001));
+    expect(r.s.allowsChange(r.now, r.now - 2000), isFalse);
+    expect(r.s.allowsChange(r.now, r.now - 8000), isTrue);
+  });
+
+  test('an unsure tempo raises the bar, never stops; sure again is free', () {
+    final r = _Run()..play(20);
+    r.play(20, sureness: 0);
+    expect(r.s.mode, ShowMode.normal);
+    expect(r.s.level, closeTo(0.50, 0.02));
+    expect(r.s.allowsChange(r.now, r.now - 7000), isFalse);
+    expect(r.s.allowsChange(r.now, r.now - 8000), isTrue);
+    r.play(0.02, sureness: 0.45);
+    expect(r.s.allowsChange(r.now, r.now - 4100), isFalse, reason: 'no flip');
+    r.play(0.02, sureness: 0.8);
+    expect(r.s.allowsChange(r.now, r.now - 100), isTrue);
+  });
+
+  test('the wait and the first hit win over an unsure tempo', () {
+    final r = _Run()..play(20);
+    r.play(3, rms: 0.05, sureness: 0);
+    expect(r.s.holds, isTrue);
+    r.play(0.02, rms: 0.3, sureness: 0);
+    expect(r.hits, 1);
+    expect(r.s.allowsChange(r.now, r.now - 100), isTrue);
+    r.play(2, rms: 0.3, sureness: 0);
+    expect(r.s.allowsChange(r.now, r.now - 100), isTrue, reason: 'just back');
+  });
+
+  test('a refused flash budget leaves only the slow glide', () {
+    final r = _Run()..play(20);
+    r.engine.chargeFast = (_) => false;
+    r.play(3, rms: 0.05);
+    r.maxStep = 0;
+    r.play(1.5, rms: 0.3);
+    expect(r.maxStep, lessThanOrEqualTo(0.15 * 0.02 + 1e-9));
+  });
+
+  test('fast moves are at least 2 s apart whatever the sound does', () {
+    final r = _Run();
+    final charged = <int>[];
+    r.engine.chargeFast = (t) {
+      charged.add(t);
+      return true;
+    };
+    r.play(20);
+    for (var i = 0; i < 40; i++) {
+      r.play(0.3, rms: i.isEven ? 0.6 : 0.01);
+    }
+    for (var i = 1; i < charged.length; i++) {
+      expect(charged[i] - charged[i - 1], greaterThanOrEqualTo(2000));
+    }
+  });
+
+  test('bad numbers do not reach the level', () {
+    final r = _Run()..play(1);
+    r.play(1, rms: double.nan);
+    expect(r.s.level.isFinite, isTrue);
+    expect(r.s.level, inInclusiveRange(0.0, 1.0));
+  });
+}

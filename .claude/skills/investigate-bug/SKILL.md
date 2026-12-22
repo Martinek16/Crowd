@@ -45,4 +45,4 @@ retired A/B arm came back (`docs/ab_flags.md` Retired table).
 ## 6. Hand over to the fix
 
 Record in `work/issue-<n>.md`: symptom, evidence (numbers, trace rows, `path:line`), root cause,
-the failing test. Then continue with `crowd-dev-workflow` (and `dsp-change` for audio).
+the failing test. Then fix it (with `dsp-change` for audio).

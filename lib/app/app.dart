@@ -26,14 +26,14 @@ ThemeData buildCrowdTheme(CrowdTokens tokens) {
   final brightness = isDark ? Brightness.dark : Brightness.light;
   final colorScheme =
       ColorScheme.fromSeed(
-        seedColor: tokens.brandTeal,
+        seedColor: tokens.accentStart,
         brightness: brightness,
         surface: tokens.bg,
       ).copyWith(
         primary: tokens.accentStart,
         onPrimary: tokens.onAccentStart,
-        secondary: tokens.brandTeal,
-        onSecondary: tokens.onAccentJoin,
+        secondary: tokens.accentQr,
+        onSecondary: tokens.onAccentQr,
         surface: tokens.surface,
         onSurface: tokens.text,
         error: tokens.statusError,
@@ -126,7 +126,7 @@ ThemeData buildCrowdTheme(CrowdTokens tokens) {
       contentTextStyle: CrowdTokens.body.copyWith(color: tokens.textMuted),
     ),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor: isDark ? tokens.optionCard : tokens.heroBg,
+      backgroundColor: isDark ? tokens.surface2Top : tokens.heroBg,
       contentTextStyle: CrowdTokens.body.copyWith(color: tokens.onHero),
       actionTextColor: tokens.statusWarn,
       behavior: SnackBarBehavior.floating,
@@ -206,7 +206,7 @@ ThemeData buildCrowdTheme(CrowdTokens tokens) {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
-        borderSide: BorderSide(color: tokens.brandTeal, width: 1.5),
+        borderSide: BorderSide(color: tokens.accentStart, width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(CrowdTokens.r12),
@@ -226,11 +226,11 @@ ThemeData buildCrowdTheme(CrowdTokens tokens) {
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith(
         (states) =>
-            states.contains(WidgetState.selected) ? tokens.surface : null,
+            states.contains(WidgetState.selected) ? tokens.onAccentQr : null,
       ),
       trackColor: WidgetStateProperty.resolveWith(
         (states) =>
-            states.contains(WidgetState.selected) ? tokens.brandTeal : null,
+            states.contains(WidgetState.selected) ? tokens.accentQr : null,
       ),
     ),
   );

@@ -34,6 +34,15 @@ class TorchService {
   /// logged once instead of ~1.4 times a second for the whole show.
   static String? _lastFailure;
 
+  /// True while the phone itself withholds the torch (iOS, too hot): set by a
+  /// refused "on" and cleared by the next accepted one. The next beat retries.
+  static bool refusedByPhone = false;
+
+  static void _noteOnResult(String status) {
+    if (status == 'torch_unavailable') refusedByPhone = true;
+    if (status == 'ok') refusedByPhone = false;
+  }
+
   /// Session-scoped Dart-side telemetry counters (issue-128).
   static int _sessionCalls = 0;
   static int _sessionErrors = 0;
@@ -49,6 +58,7 @@ class TorchService {
     _sessionCalls = 0;
     _sessionErrors = 0;
     _torchActivated = false;
+    refusedByPhone = false;
     try {
       await _channel.invokeMethod<Object?>('torchTelemetry', {'reset': true});
     } on MissingPluginException {
@@ -153,6 +163,7 @@ class TorchService {
         .invokeMethod<Object?>('setTorchLevel', {'level': l})
         .then((status) {
       final st = status is String ? status : 'ok';
+      _noteOnResult(st);
       if (st == 'ok') {
         _lastFailure = null;
         _pollHalLatency();
@@ -201,6 +212,7 @@ class TorchService {
         .then((status) {
       // Older platform builds answered with a bool; treat true as "ok".
       final s = status is String ? status : (status == true ? 'ok' : 'false');
+      if (enabled) _noteOnResult(s);
       if (s == 'ok') {
         _lastFailure = null;
         return;

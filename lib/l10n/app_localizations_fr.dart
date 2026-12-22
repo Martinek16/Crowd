@@ -15,9 +15,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get homeStartSubtitle => 'Transforme la musique en couleur';
 
   @override
-  String get actionContinue => 'Continuer';
-
-  @override
   String get betaSkip => 'Plus tard';
 
   @override
@@ -188,8 +185,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get netConnectingBest => 'Connexion au meilleur réseau…';
 
   @override
-  String get groupPrivateDescOn =>
-      'Rejoindre uniquement via code QR ou saisie manuelle du code';
+  String get groupPrivateDescOn => 'Rejoindre uniquement via code QR';
 
   @override
   String get groupEventName => 'Nom du show';
@@ -220,10 +216,7 @@ class AppLocalizationsFr extends AppLocalizations {
       'Aucun réseau — connecte-toi au même Wi-Fi que l\'hôte, ou garde les téléphones proches pour le mode hors ligne';
 
   @override
-  String get eventErrWrongPin => 'PIN incorrect — réessayez';
-
-  @override
-  String get eventErrNotFound => 'Groupe introuvable — vérifie le code';
+  String get eventErrNotFound => 'Groupe introuvable — scannez à nouveau le QR';
 
   @override
   String get eventErrFull => 'Ce groupe est complet';
@@ -252,12 +245,6 @@ class AppLocalizationsFr extends AppLocalizations {
       'Ce spectacle peut comporter des lumières clignotantes. Déconseillé en cas d\'épilepsie photosensible.';
 
   @override
-  String get eventPinRequired => 'PIN requis';
-
-  @override
-  String get eventEnterPin => 'Saisis le PIN à 4 chiffres';
-
-  @override
   String get visSessionAutoClose =>
       'La session se fermera automatiquement dans 5 minutes (limite de 4 h).';
 
@@ -269,6 +256,13 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get visTapToExit => 'Appuie 3× pour quitter';
+
+  @override
+  String get visLightTooWarm =>
+      'Téléphone trop chaud. La lumière reviendra toute seule.';
+
+  @override
+  String get visTapForStatus => 'Appuie 2× : état et sortie';
 
   @override
   String get visHoldToExit => 'Maintiens pour quitter';
@@ -352,7 +346,8 @@ class AppLocalizationsFr extends AppLocalizations {
   String get introGuestTitle => 'Tu es connecté';
 
   @override
-  String get introTapExit => 'Tape 3 fois sur l\'écran pour quitter';
+  String get introTapExit =>
+      'Appuie 2 fois sur l’écran pour voir l’état et quitter';
 
   @override
   String get introTapToStart => 'Tape n\'importe où pour commencer';
@@ -472,12 +467,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String get feedbackSend => 'Envoyer';
 
   @override
-  String get feedbackHint =>
-      'Que s\'est-il passé ? Plus de détails, mieux c\'est.';
+  String get feedbackHint => 'Décris le problème ou ton idée…';
 
   @override
-  String get feedbackContactHint =>
-      'E-mail (facultatif, si tu veux une réponse)';
+  String get feedbackContactHint => 'E-mail (facultatif)';
 
   @override
   String get homeHeadline => 'Un battement.\nToutes les lumières.';
@@ -523,7 +516,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Après chaque show, ton téléphone nous envoie un court rapport anonyme sur le fonctionnement des lumières.';
+      'Les données anonymes de vos shows nous aident à améliorer Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -587,9 +580,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get settingsMusicBrightness => 'La luminosité suit la musique';
 
   @override
-  String get settingsTorch => 'Autoriser la lampe torche';
-
-  @override
   String get feedbackErrorNetwork =>
       'Envoi impossible — vérifie ta connexion et réessaie.';
 
@@ -603,18 +593,64 @@ class AppLocalizationsFr extends AppLocalizations {
   String get betaPointOff => 'Désactivable à tout moment';
 
   @override
-  String get reportIntro =>
-      'Dites-nous ce qui s’est passé ou ce qu’il faut améliorer.';
+  String get reportIntro => 'Un bug ou une idée ? Dis-le-nous.';
 
   @override
   String get reportSentBody => 'Ton retour est bien envoyé. Merci !';
+
+  @override
+  String get reportSentTitle => 'Envoyé';
 
   @override
   String get reportDone => 'Terminé';
 
   @override
   String get audioIntro =>
-      'Crowd s\'adapte tout seul à ton téléphone. Ici tu vois si les lumières ont bien suivi la musique, et tu peux corriger un éventuel décalage.';
+      'À quel point les lumières suivent la musique sur ce téléphone.';
+
+  @override
+  String get audioPageTitle => 'Audio du téléphone';
+
+  @override
+  String get audioResetTitle => 'Réinitialiser les données audio ?';
+
+  @override
+  String get audioResetConfirm => 'Réinitialiser';
+
+  @override
+  String get audioShowsTitle => 'Shows jusqu\'ici';
+
+  @override
+  String get audioShowsHint => 'Crowd s\'ajuste un peu après chaque show.';
+
+  @override
+  String get audioResetBody =>
+      'Efface ce que ce téléphone a appris. Les données déjà envoyées restent ; supprime-les dans Réglages.';
+
+  @override
+  String get audioMeasureTitle => 'Mesurer le décalage du haut-parleur';
+
+  @override
+  String get audioMeasureBody =>
+      'Joue quelques clics et mesure le retard du haut-parleur. Il faut une pièce calme, sans écouteurs ni musique.';
+
+  @override
+  String get audioMeasureStart => 'Démarrer';
+
+  @override
+  String get audioAdvPhone => 'Téléphone';
+
+  @override
+  String get audioAdvModel => 'Modèle';
+
+  @override
+  String get audioAdvMic => 'Micro';
+
+  @override
+  String get audioAdvScreen => 'Écran';
+
+  @override
+  String get audioAdvClass => 'Performances';
 
   @override
   String get audioStatusNone => 'Pas encore';
@@ -627,8 +663,8 @@ class AppLocalizationsFr extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count téléphones',
-      one: '1 téléphone',
+      other: '$count appareils',
+      one: '1 appareil',
     );
     return '$_temp0';
   }
@@ -689,35 +725,46 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get netExcellentBody =>
-      'Les téléphones sur le même réseau que celui-ci trouvent le show tout seuls. Certains réseaux invités le bloquent.';
+  String netExplainExcellent(int max) {
+    return 'La connexion est excellente : les téléphones du même réseau se trouvent seuls, donc jusqu\'à $max invités peuvent se joindre.';
+  }
 
   @override
-  String get netGoodBody =>
-      'Pas besoin de réseau : les téléphones parlent directement à celui-ci. Les premiers sont les plus rapides. Téléphones Android à proximité uniquement.';
+  String get netDoExcellent =>
+      'Tous sur le même réseau et au plus près du routeur. Plus les téléphones sont proches, plus c\'est stable.';
 
   @override
-  String get netPoorBody =>
-      'Pas besoin de réseau : les téléphones parlent directement à celui-ci, mais lentement. Seulement quelques téléphones Android à proximité.';
+  String netExplainGood(int max) {
+    return 'La connexion est bonne : les téléphones Android proches se relient directement, sans réseau. Un téléphone ne tient qu\'un nombre limité de liaisons directes, donc jusqu\'à $max invités peuvent se joindre.';
+  }
 
   @override
-  String get netOfflineBody2 =>
-      'Les autres téléphones ne trouvent pas encore celui-ci. Le show tourne quand même sur ce téléphone.';
+  String netExplainPoor(int max) {
+    return 'La connexion est faible : les téléphones Android proches se relient directement, mais lentement, et chaque téléphone en plus la ralentit. Donc jusqu\'à $max invités peuvent se joindre.';
+  }
+
+  @override
+  String get netDoLink =>
+      'Pour plus d\'invités, mettez tous les téléphones sur le même réseau. Gardez-les le plus près possible.';
+
+  @override
+  String get netExplainOfflineIos =>
+      'Cet iPhone ne trouve pas d\'autres téléphones pour l\'instant, donc personne ne peut se joindre. Le show sur ce téléphone fonctionne quand même.';
+
+  @override
+  String get netDoOfflineIos =>
+      'Mettez tous les téléphones sur le même réseau : à la maison, sur place ou sur le point d\'accès d\'un téléphone.';
+
+  @override
+  String get netExplainOfflineAndroid =>
+      'Ce téléphone ne trouve pas d\'autres téléphones pour l\'instant, donc personne ne peut se joindre. Le show sur ce téléphone fonctionne quand même.';
+
+  @override
+  String get netDoOfflineAndroid =>
+      'Si tu vois le bouton Activer, appuie dessus et bascule l\'interrupteur ; pas besoin de te connecter à quoi que ce soit. Sinon, mettez tous les téléphones sur le même réseau.';
 
   @override
   String get netImproveTitle => 'Pour l’améliorer';
-
-  @override
-  String get netTipsExcellent =>
-      'Les invités utilisent le même réseau que toi.';
-
-  @override
-  String get netTipsLink =>
-      'Pour plus d\'invités, mets tous les téléphones sur un même réseau : à la maison, sur place ou le partage de connexion d\'un téléphone.\nGarde les téléphones près du tien.\nAutorise « Appareils à proximité » pour Crowd.';
-
-  @override
-  String get netTipsOffline =>
-      'Mets tous les téléphones sur un même réseau : à la maison, sur place ou le partage de connexion d\'un téléphone.';
 
   @override
   String get netHeadChecking => 'Vérification de la connexion…';
@@ -743,19 +790,6 @@ class AppLocalizationsFr extends AppLocalizations {
       'Impossible de créer un point d\'accès pour les invités sans Wi-Fi. Active le Wi-Fi (sans routeur requis) et réessaie.';
 
   @override
-  String get enterCodeTitle => 'Entrer le code';
-
-  @override
-  String get enterCodeHint => 'Code à 6 caractères';
-
-  @override
-  String get enterCodeInvalid =>
-      'Saisis un code valide à 6 caractères (A–Z, 2–9).';
-
-  @override
-  String get enterCodeJoinCta => 'Rejoindre';
-
-  @override
   String get startupUpdateOpenStore => 'Mettre à jour';
 
   @override
@@ -776,11 +810,8 @@ class AppLocalizationsFr extends AppLocalizations {
   String get actionOpenSettings => 'Ouvrir les réglages';
 
   @override
-  String get settingsFlashDisabled =>
-      'La lampe torche est désactivée dans les réglages';
-
-  @override
-  String get settingsFlashEnable => 'Activer';
+  String get settingsFlashComfort =>
+      'Mode confort : le flash clignote lentement.';
 
   @override
   String get settingsFlashNoHardware => 'Aucun flash sur cet appareil';
@@ -857,7 +888,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'Astuce : activez Ne pas déranger ou le mode Avion pour éviter les notifications pendant le show.';
+      'Activez **Ne pas déranger** ou le **mode Avion** pour éviter les notifications pendant le show.';
 
   @override
   String get preJoinCta => 'Join show';
@@ -916,4 +947,79 @@ class AppLocalizationsFr extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Soirée $code';
   }
+
+  @override
+  String get settingsSafety => 'Mode confort';
+
+  @override
+  String get settingsTorch => 'Autoriser la lampe torche';
+
+  @override
+  String get settingsBetaPoint1 => 'Meilleure détection du rythme';
+
+  @override
+  String get settingsBetaPoint2 => 'Lumières plus fluides sur chaque téléphone';
+
+  @override
+  String get settingsBetaPoint3 => 'Moins de plantages';
+
+  @override
+  String get settingsBetaNever =>
+      '* Jamais envoyé : son, données personnelles ni position.';
+
+  @override
+  String get safetyIntro => 'Adaptez le show à ce que vous ressentez.';
+
+  @override
+  String get carefulTitle => 'Activer le mode confort';
+
+  @override
+  String get carefulBody => 'Couleurs plus calmes ; Flash clignote lentement.';
+
+  @override
+  String get safetyNotSafe =>
+      'La lumière clignotante peut déclencher des crises chez certaines personnes, même dans ce mode.';
+
+  @override
+  String get safetyUnwell =>
+      'Si vous en avez déjà eu, demandez d’abord à un médecin. En cas de vertige ou de malaise, arrêtez et détournez le regard.';
+
+  @override
+  String get homeNearbyWaiting => 'En attente d\'un show';
+
+  @override
+  String get homeNearbyWaitingMeta => 'Il apparaît ici tout seul';
+
+  @override
+  String get demoShowNoConnect =>
+      'Ceci est un show de démonstration, il n\'y a rien à rejoindre.';
+
+  @override
+  String get homeNearbyTitle => 'Rejoindre un show';
+
+  @override
+  String get homeNearbyNoneYet => 'Aucun à proximité pour l\'instant';
+
+  @override
+  String homeNearbyManyShort(int count) {
+    return '$count à proximité';
+  }
+
+  @override
+  String get comfortLightTitle => 'Lumière plus douce';
+
+  @override
+  String get comfortLightBody => 'L’écran est plus sombre et plus chaud';
+
+  @override
+  String get comfortMotionTitle => 'Aucun motif en mouvement';
+
+  @override
+  String get comfortMotionBody => 'Une couleur calme, sans anneaux ni vagues';
+
+  @override
+  String get comfortColoursTitle => 'Couleurs plus nettes';
+
+  @override
+  String get comfortColoursBody => 'Des couleurs bien distinctes';
 }
