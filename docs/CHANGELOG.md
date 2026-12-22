@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-22 — Microphone: stays off in the background, comes back after a refusal (issue-146)
+**What:** Leaving the app now cancels the audio watchdog, and nothing opens the mic while backgrounded. A show on demo frames asks for the real mic again: on Retry, on return to the app, and every 15 s. Overlapping starts no longer leave two frame listeners.
+**Why:** The watchdog restarted the mic 4 s after leaving the app; Retry did nothing because `start()` returned early on demo frames.
+**Flag / key:** none (bug fix).
+**A/B expectation:** fewer sessions stuck on `source=fallback`; no `audio_watchdog` restarts while paused.
+**Revert:** `git revert` of the fix commit.
+**Outcome:** not yet checked on a phone.
+
 ### 2026-12-20 — 1.0.0+171: Color architecture, WCAG 2.2 red-flash safety, PWM floor lock & OKLCH custom picker (issue-142)
 **What:** Added shared pure-Dart `CrowdColorMath` (IEC sRGB↔linear, WCAG 2.2 linear saturated-red + CIE 1976 UCS `Δu'v'`, OKLab/OKLCH, APCA-W3 `0.0.98G`, Machado 2009 CVD matrices) and 5-stage `CustomPaletteGuardrails`. Upgraded `FlashLimiter` + `VisualSafetySeam` to enforce `<= 3/s` on both general luminance flashes AND WCAG 2.2 linear-RGB saturated-red flashes (`R_lin/(R+G+B) >= 0.80`, `Δu'v' > 0.20`) with chromaticity latching (anti-bypass) and no runtime pinking of calibrated reds. Mapped 7 locked concert palettes (`Ember & Champagne` default, `Sunset Arena`, `Neon Club`, `Festival Pulse`, `Acid Rave`, `Crimson Voltage`, `Aurora Bloom`) + matte UI preview twins onto wire-compatible `ColorPalette` slots; upgraded `HomePalette` with APCA `|Lc| >= 60` dynamic ink selection and added 400 ms `goLiveRoute` stage transition. Rebuilt `CustomColorPickerSheet` in OKLCH (24 curated swatches + white zone, lightness slider, live ~115 BPM effect preview, Auto-contrast partner, soft CVD warning across 9 locales). Raised `brt_os_floor` clamp to `1.0` (dark `0.0`) with OS IPC deduplication when `>= 0.85` (logged `bof`). Added iOS `UIWhitePointAdaptivityStylePhoto` (`Info.plist`) and migrated `DeviceStatePlugin.swift` from `UIScreen.main` to `UIWindowScene.screen`.
 **Why:** Research-backed cross-device color consistency (OLED vs LCD, Samsung Vivid, Apple True Tone), camera PWM banding & Bayer/4:2:0 protection, and WCAG 2.2 / ISO 9241-391 photosensitivity compliance.

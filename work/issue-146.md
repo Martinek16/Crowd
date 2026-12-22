@@ -7,12 +7,13 @@ rest is compiling one file at a time.
 - `test/features/visualizer/show_lifecycle_test.dart`: start, call banner, background, exit.
 - `test/features/visualizer/mic_recovery_test.dart`: busy mic, demo frames, recovery.
 
-## Known bugs, tests written and skipped
-1. Mic restarts while the app is in the background: the paused branch of
-   `didChangeAppLifecycleState` does not cancel `_audioWatchdog`. Fix: cancel it there
-   (checked: the skipped test passes with that one line).
-2. Retry after a failed mic start does nothing: `AudioReactiveController.start()` returns early
-   while `running`, also on demo frames. Fix: do not return early when `_isUsingFallback`.
+## Fixed (proved by tests that fail before the change)
+1. Mic restarted while the app was in the background (watchdog not cancelled on pause).
+2. Retry after a failed mic start did nothing (`start()` returned early on demo frames). The screen
+   now also retries on return to the app and every 15 s while on demo frames.
+3. Pause and resume during a start left two frame listeners.
+
+Not checked on a phone.
 
 ## The 5 tests failing since 59aeb14 (1.0.0+182)
 `draw_gate_test` (3), `pure_two_color_test`, `section_level_test`. `SwapEffect.paint` now takes the

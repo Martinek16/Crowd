@@ -15,6 +15,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 final _calls = <String>[];
 
+/// Another app holds the microphone: native start fails.
+var _micBusy = false;
+
 int _count(String call) => _calls.where((c) => c == call).length;
 
 void _mockPhone(WidgetTester tester) {
@@ -27,6 +30,9 @@ void _mockPhone(WidgetTester tester) {
 
   mock('crowd/audio_reactive', (c) {
     _calls.add('audio.${c.method}');
+    if (c.method == 'start' && _micBusy) {
+      throw PlatformException(code: 'busy', message: 'mic busy');
+    }
     return null;
   });
   mock('crowd/audio_reactive_stream', (c) => null);
@@ -49,6 +55,7 @@ Future<void> _settle(WidgetTester tester, [int seconds = 1]) async {
 
 Future<void> _startShow(WidgetTester tester) async {
   _calls.clear();
+  _micBusy = false;
   _mockPhone(tester);
   SharedPreferences.setMockInitialValues(<String, Object>{
     'visualizer_intro_host_shown': true,
@@ -133,8 +140,43 @@ void main() {
     await _settle(tester, 30);
     expect(_count('audio.start'), 1, reason: 'restarted in the background');
     _lifecycle(tester, _toForeground);
+    await _settle(tester);
+    expect(_count('audio.start'), 2, reason: 'back by itself on return');
     await _leaveShow(tester);
-    // KNOWN BUG: the paused branch of didChangeAppLifecycleState does not cancel
-    // _audioWatchdog, which restarts the mic 4 s later. Remove `skip` with the fix.
-  }, skip: true);
+  });
+
+  testWidgets('a mic lost to a call comes back when the call ends',
+      (tester) async {
+    await _startShow(tester);
+    _micBusy = true;
+    _lifecycle(tester, [AppLifecycleState.inactive]);
+    // No frames for 4 s: the watchdog restarts, is refused, plays demo frames.
+    await _settle(tester, 6);
+    final refused = _count('audio.start');
+    expect(refused, greaterThan(1));
+
+    _micBusy = false;
+    _lifecycle(tester, [AppLifecycleState.resumed]);
+    await _settle(tester);
+    final controller = ProviderScope.containerOf(
+      tester.element(find.byType(VisualizerScreen)),
+    ).read(audioControllerProvider);
+    expect(_count('audio.start'), greaterThan(refused));
+    expect(controller.isUsingFallback, isFalse);
+    await _leaveShow(tester);
+  });
+
+  testWidgets('a mic freed with no lifecycle event comes back by itself',
+      (tester) async {
+    await _startShow(tester);
+    _micBusy = true;
+    await _settle(tester, 6);
+    _micBusy = false;
+    await _settle(tester, 20);
+    final controller = ProviderScope.containerOf(
+      tester.element(find.byType(VisualizerScreen)),
+    ).read(audioControllerProvider);
+    expect(controller.isUsingFallback, isFalse);
+    await _leaveShow(tester);
+  });
 }

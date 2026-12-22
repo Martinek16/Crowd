@@ -51,9 +51,6 @@ void main() {
     expect(controller.isUsingFallback, isFalse);
   });
 
-  // KNOWN BUG: start() returns early while the state is `running`, which it
-  // also is on demo frames, so Retry never asks for the mic again. Remove
-  // `skip` with the fix.
   test('Retry (a second start) gets the real mic back', () async {
     final controller = AudioReactiveController();
     addTearDown(controller.dispose);
@@ -64,5 +61,17 @@ void main() {
 
     expect(micStarts, 2);
     expect(controller.isUsingFallback, isFalse);
-  }, skip: true);
+  });
+
+  test('a retry while the mic is still busy stays on demo frames', () async {
+    final controller = AudioReactiveController();
+    addTearDown(controller.dispose);
+    await controller.start();
+
+    await controller.start();
+
+    expect(micStarts, 2);
+    expect(controller.state, AudioReadinessState.running);
+    expect(controller.isUsingFallback, isTrue);
+  });
 }
