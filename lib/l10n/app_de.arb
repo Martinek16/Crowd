@@ -73,6 +73,7 @@
   "visHostNotFound": "Host nicht gefunden",
   "visHostDisconnected": "Host getrennt",
   "visTapToExit": "3× tippen zum Beenden",
+  "visLightTooWarm": "Handy zu warm. Das Licht kommt von selbst zurück.",
   "visTapForStatus": "2× tippen: Status und Beenden",
   "visHoldToExit": "Halten zum Beenden",
   "visPaused": "Pausiert",

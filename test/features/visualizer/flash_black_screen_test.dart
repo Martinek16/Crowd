@@ -38,7 +38,10 @@ void _mockPhone(WidgetTester tester) {
     return null;
   });
   mock('crowd/audio_reactive_stream', (c) => null);
-  mock('com.crowd.lightshow/platform', (c) => null);
+  mock(
+    'com.crowd.lightshow/platform',
+    (c) => c.method == 'hasTorch' ? false : null,
+  );
   mock('flutter.baseflow.com/permissions/methods', (c) => 1);
   mock('plugins.flutter.io/path_provider', (c) => '/tmp/crowd_flash_test');
   messenger.setMockMessageHandler(
@@ -143,6 +146,8 @@ void main() {
     await tester.tapAt(const Offset(400, 300));
     await _settle(tester);
     expect(find.byType(ShowStatusOverlay), findsOneWidget);
+    // This mocked phone has no flashlight: the status says so.
+    expect(find.text('No flashlight on this device'), findsOneWidget);
     expect(await _litPixels(tester), greaterThan(0));
 
     await tester.pumpWidget(const SizedBox.shrink());

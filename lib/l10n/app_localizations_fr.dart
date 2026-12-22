@@ -258,6 +258,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String get visTapToExit => 'Appuie 3× pour quitter';
 
   @override
+  String get visLightTooWarm =>
+      'Téléphone trop chaud. La lumière reviendra toute seule.';
+
+  @override
   String get visTapForStatus => 'Appuie 2× : état et sortie';
 
   @override

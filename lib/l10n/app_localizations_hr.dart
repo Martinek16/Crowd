@@ -256,6 +256,9 @@ class AppLocalizationsHr extends AppLocalizations {
   String get visTapToExit => 'Dodirni 3× za izlaz';
 
   @override
+  String get visLightTooWarm => 'Mobitel je pretopao. Svjetlo se vraća samo.';
+
+  @override
   String get visTapForStatus => 'Dodirni 2× za stanje i izlaz';
 
   @override

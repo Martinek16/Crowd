@@ -574,6 +574,12 @@ abstract class AppLocalizations {
   /// **'Tap 3× to exit'**
   String get visTapToExit;
 
+  /// No description provided for @visLightTooWarm.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone too warm. The light comes back by itself.'**
+  String get visLightTooWarm;
+
   /// No description provided for @visTapForStatus.
   ///
   /// In en, this message translates to:

@@ -5918,7 +5918,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final guest = widget.role == VisualizerRole.client;
     final ageMs =
         DateTime.now().millisecondsSinceEpoch - _lastPacketReceivedMs;
+    final flash = _currentStyle == EffectStyle.flash;
+    final hasTorch = !flash || (ref.read(hasTorchProvider).valueOrNull ?? true);
+    final rearTorchAllowed = ThermalGuardLevel.fromThermalState(
+      _brandRuntime?.thermalState ?? ThermalState.nominal,
+    ).allowRearTorch;
     return ShowStatus(
+      noLight: !hasTorch
+          ? NoLight.noFlashlight
+          : flash && !rearTorchAllowed
+          ? NoLight.tooWarm
+          : null,
       mic: guest
           ? null
           : _audioController.isUsingFallback
