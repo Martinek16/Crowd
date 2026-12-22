@@ -28,6 +28,23 @@ picked after seeing them, and its refractory is 8 s (live 4 s). The honest figur
 cross-generator one, with no real drop proven.
 Needs real labelled drops and phone-mic traces. Script: project files dropwork/drop_model.
 
+## Drops on real tracks (2026-12-22)
+14 CC netlabel EDM tracks, 23 drops labelled by eye from spectrograms (about +-1 s), first
+200 s each, 43 minutes, clean and through a simulated room + phone mic (which may be harsher
+than a real phone). Window: -1 to +2.5 s.
+
+| rule | clean caught / false | room + phone caught / false |
+|---|---|---|
+| live config (bdd on) | 18/23, 405 | 4/23, 48 |
+| bdd_enabled=0 | 3/23, 50 | 2/23, 13 |
+| legacy detector only | 1/23, 8 | 0/23, 2 |
+| learned rule fitted on synthetic corpus, th .7 | 5/23, 1.2 per 10 min | 0/23 |
+| learned rule with real tracks, held out, th .7 | 12/23, 7 per 10 min | 2/23, 3 per 10 min |
+| low end gone >= 2 s then back (tuned on 7, tested on 7) | 5/11, 3 per 10 min | 2/11, 2 per 10 min |
+
+None is good enough to switch on. Live fires about 9 false drops a minute on this music
+(clean). Labels, scripts: project files dropwork/v11; audio on the PC (C:\Crowd\crowd_drop).
+
 ## hcx (SwapEffect only, `hcx_enabled`)
 No audible pulse (PulsePeriodicity clarity of the OSF < hcx_weak_clarity) and a live
 harmonic branch: colour changes on HarmonicChangeGate's edge (>= hcx_min_gap_ms apart)
