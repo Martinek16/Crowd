@@ -67,8 +67,10 @@ thread's 14 real tracks (audio on the PC). Mean 7 % of a track is spent waiting;
 a room 33-40 %. Speech can trigger a wait.
 
 ## Open
-- "How sure is a steady tempo" (owner: replaces talk detection) comes from the drops thread and
-  goes into the shared state in place of the calm input.
+- Done: `TempoSureness` (eabef0a, `tempo_sure_enabled`) replaces talk detection. Under 0.7 the
+  next change waits 8 s x (1 - s/0.7), the light sinks up to 0.2, Basic blends under 0.35; off for
+  4 s after a first hit. Bench with it: changes/min outside music 45 -> 29, speech tracks 60 ->
+  15-40, on-beat unchanged (Basic .81 -> .80). The InterludeDetector rows above are obsolete.
 - Whether it looks right: phone only.
 - False sure drops remain possible; needs the better drop detector.
 - Calm clips bench for `InterludeDetector` through this engine.

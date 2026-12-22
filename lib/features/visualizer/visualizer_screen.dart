@@ -40,7 +40,7 @@ import '../../audio/latency_calibration.dart';
 import '../../audio/swap_scheduler.dart';
 import '../../audio/host_grid_steer.dart';
 import '../../audio/grid_descriptor.dart';
-import '../../audio/interlude_detector.dart';
+import '../../audio/tempo_sureness.dart';
 import '../../audio/musical_conductor.dart';
 import '../../audio/show_state.dart';
 import '../../audio/section_level.dart';
@@ -737,8 +737,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _safetySeam.chargeBrightnessStep(SessionClock.nowMs));
   ShowState? _show;
 
-  /// Song end, silence and talking (`interlude_enabled`); feeds [_showEngine].
-  final InterludeDetector _interlude = InterludeDetector();
+  /// Is a steady tempo playing (`tempo_sure_enabled`); feeds [_showEngine].
+  final TempoSureness _tempoSureness = TempoSureness();
 
   late final MusicalConductor _conductor = MusicalConductor()
     ..showClock = _showClock
@@ -1437,7 +1437,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _adaptiveThresh.reset();
     _conductor.reset();
     _showEngine.reset();
-    _interlude.reset();
+    _tempoSureness.reset();
     _showClock.reset();
     _showClock.adaptiveLead.reset();
     _sectionLevel.reset();
@@ -1722,7 +1722,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _grpInvertEnabled = cfgBool(cfg, 'grp_invert_enabled') ?? _grpInvertEnabled;
     _conductor.applyRemoteConfig(cfg);
     _showEngine.applyRemoteConfig(cfg);
-    _interlude.applyRemoteConfig(cfg);
+    _tempoSureness.applyRemoteConfig(cfg);
     _showClock.applyRemoteConfig(cfg);
     _sectionLevel.applyRemoteConfig(cfg);
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
@@ -4105,14 +4105,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         widget.role == VisualizerRole.client &&
         _syncHostShcBeat &&
         _showClock.enabled;
-    final interlude = _interlude.onFrame(
+    final sureness = _tempoSureness.onFrame(
       nowMs: audioNowMs.toDouble(),
       rms: analyzed.raw.rms,
       bands: analyzed.raw.bands,
       nativeOsf: analyzed.raw.nativeOsf ?? analyzed.gatedOsf,
-      chromaEntropy: analyzed.raw.chromaEntropy,
-      harmonicFlux: analyzed.raw.harmonicFlux,
-      spectralCentroid: analyzed.spectralCentroid,
     );
     // A group client keeps following its host; it decides nothing itself.
     _show = _showEngine.enabled && widget.role != VisualizerRole.client
@@ -4127,8 +4124,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                     : 0.0),
             breath: analyzed.isPreDropBreath,
             bpm: analyzed.bpm,
-            calm: interlude.calm,
-            calmSure: interlude.confidence,
+            sureness: sureness,
           )
         : null;
     _conductor.showState = _show;

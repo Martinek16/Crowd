@@ -1,5 +1,5 @@
 -- issue-150: switch the shared show state on for the phone test of 1.0.0+187.
--- NOT APPLIED. Run only after Miha's OK. interlude_enabled stays unset (off).
+-- NOT APPLIED. Run only after Miha's OK. tempo_sure_enabled stays unset (off).
 --
 -- Builds cannot be told apart here: the app matches min_app_version against
 -- "1.0.0" only (the build number is never compared). Older builds are safe

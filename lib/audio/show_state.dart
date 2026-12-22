@@ -14,7 +14,17 @@ class ShowState {
     required this.level,
     required this.sinceMs,
     this.hit = false,
+    this.sureness = 1,
   });
+
+  /// How sure we are that a steady tempo plays, 0..1 (`TempoSureness`). Lower
+  /// = a higher bar for a change: fewer and softer, never stopped.
+  final double sureness;
+
+  /// Shortest time between two changes that [sureness] asks for.
+  double get barGapMs =>
+      ShowStateEngine.calmGapMs *
+      (1 - sureness / ShowStateEngine.sureEnough).clamp(0.0, 1.0);
 
   /// True on the one frame where the sound comes back after a real quiet
   /// part: the first beat. Effects change on it, whatever their cadence says.
@@ -37,7 +47,7 @@ class ShowState {
   /// [ShowStateEngine.maxQuietMs].
   bool get holds => mode == ShowMode.quietBeforeDrop && sure >= 0.5;
 
-  /// Talking, a song's end, silence: changes continue, but slowly.
+  /// Silence, or a beat that did not come back: changes continue, but slowly.
   bool get calm => mode == ShowMode.calm && sure >= 0.5;
 
   /// Whether the effects may show a drop now. A doubtful one is not shown.
@@ -47,8 +57,9 @@ class ShowState {
   /// Calm never freezes: after [ShowStateEngine.calmGapMs] a change passes.
   bool allowsChange(num nowMs, num lastChangeMs) {
     if (holds) return false;
-    if (!calm || lastChangeMs <= 0) return true;
-    return nowMs - lastChangeMs >= ShowStateEngine.calmGapMs;
+    if (hit || lastChangeMs <= 0) return true;
+    return nowMs - lastChangeMs >=
+        (calm ? ShowStateEngine.calmGapMs : barGapMs);
   }
 }
 
@@ -75,6 +86,13 @@ class ShowStateEngine {
   /// Longest wait for the beat; then the show is calm (slow changes).
   static const double maxQuietMs = 16000;
   static const double calmGapMs = 8000;
+
+  /// Sureness from here up asks for no bar at all.
+  static const double sureEnough = 0.7;
+
+  /// After the first hit the bar is off for this long: the measure looks back
+  /// some seconds and has not caught up with the returned beat yet.
+  static const double _afterHitMs = 4000;
   static const double dropGapMs = 8000;
   static const double confirmMs = 600;
 
@@ -171,8 +189,7 @@ class ShowStateEngine {
     required bool silent,
     required bool breath,
     required double bpm,
-    bool calm = false,
-    double calmSure = 0,
+    double sureness = 1,
   }) {
     final dt = _lastMs < 0 ? 0.0 : ((nowMs - _lastMs) / 1000).clamp(0.0, 0.25);
     _lastMs = nowMs;
@@ -222,10 +239,7 @@ class ShowStateEngine {
             (breath && rel < 0.75));
     final loud = !silent && r >= _hitRel * _ref && l >= _hitLow * _lowRef;
     var hit = false;
-    if (calm) {
-      _gone = false;
-      _confirming = false;
-    } else if (_gone) {
+    if (_gone) {
       if (loud) {
         _gone = false;
         _deepSinceMs = -1;
@@ -267,10 +281,13 @@ class ShowStateEngine {
     final ShowMode mode;
     final double sure;
     final double target;
-    if (calm || longSilent) {
+    final steady = nowMs - _hitMs < _afterHitMs || !sureness.isFinite
+        ? 1.0
+        : sureness.clamp(0.0, 1.0);
+    if (longSilent) {
       mode = ShowMode.calm;
-      sure = longSilent ? 1.0 : calmSure.clamp(0.0, 1.0);
-      target = normalLevel - 0.30 * sure;
+      sure = 1;
+      target = normalLevel - 0.30;
     } else if (_gone && waited < maxQuietMs) {
       mode = ShowMode.quietBeforeDrop;
       sure = 1;
@@ -288,10 +305,12 @@ class ShowStateEngine {
       mode = ShowMode.normal;
       sure = 1;
       final arc = _ref > 0 && !warm ? _slow / _ref - 1 : 0.0;
-      target = normalLevel + (arc * 0.5).clamp(-0.20, 0.15);
+      target = normalLevel +
+          (arc * 0.5).clamp(-0.20, 0.15) -
+          0.20 * (1 - steady / sureEnough).clamp(0.0, 1.0);
     }
-    // Only a real calm (talk, silence) spoils the next drop, not a long wait.
-    if (calm || longSilent) _calmMs = nowMs;
+    // Only real silence spoils the next drop, not a long wait.
+    if (longSilent) _calmMs = nowMs;
     if (mode != _mode) _sinceMs = nowMs;
     _mode = mode;
 
@@ -323,7 +342,12 @@ class ShowStateEngine {
     _level = _level.clamp(0.0, 1.0);
 
     return ShowState(
-        mode: mode, sure: sure, level: _level, sinceMs: _sinceMs, hit: hit);
+        mode: mode,
+        sure: sure,
+        level: _level,
+        sinceMs: _sinceMs,
+        hit: hit,
+        sureness: steady);
   }
 
   static double _alpha(double dt, double tau) => 1 - math.exp(-dt / tau);

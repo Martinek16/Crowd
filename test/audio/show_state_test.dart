@@ -15,8 +15,7 @@ class _Run {
     double? low, // raw bass; follows the loudness unless given
     bool silent = false,
     bool breath = false,
-    bool calm = false,
-    double calmSure = 0,
+    double sureness = 1,
   }) {
     hits = 0;
     for (var t = 0.0; t < seconds * 1000; t += 20) {
@@ -28,8 +27,7 @@ class _Run {
         low: low ?? rms * 500,
         breath: breath,
         bpm: 128,
-        calm: calm,
-        calmSure: calmSure,
+        sureness: sureness,
       );
       if (s.hit) hits++;
       final d = (s.level - before).abs();
@@ -162,11 +160,28 @@ void main() {
     expect(r.s.allowsChange(r.now, r.now - 8000), isTrue);
   });
 
-  test('a doubtful calm neither holds nor slows', () {
-    final r = _Run()..play(10);
-    r.play(5, calm: true, calmSure: 0.3);
-    expect(r.s.calm, isFalse);
+  test('an unsure tempo raises the bar, never stops; sure again is free', () {
+    final r = _Run()..play(20);
+    r.play(20, sureness: 0);
+    expect(r.s.mode, ShowMode.normal);
+    expect(r.s.level, closeTo(0.50, 0.02));
+    expect(r.s.allowsChange(r.now, r.now - 7000), isFalse);
+    expect(r.s.allowsChange(r.now, r.now - 8000), isTrue);
+    r.play(0.02, sureness: 0.35);
+    expect(r.s.allowsChange(r.now, r.now - 4100), isTrue);
+    r.play(0.02, sureness: 0.8);
     expect(r.s.allowsChange(r.now, r.now - 100), isTrue);
+  });
+
+  test('the wait and the first hit win over an unsure tempo', () {
+    final r = _Run()..play(20);
+    r.play(3, rms: 0.05, sureness: 0);
+    expect(r.s.holds, isTrue);
+    r.play(0.02, rms: 0.3, sureness: 0);
+    expect(r.hits, 1);
+    expect(r.s.allowsChange(r.now, r.now - 100), isTrue);
+    r.play(2, rms: 0.3, sureness: 0);
+    expect(r.s.allowsChange(r.now, r.now - 100), isTrue, reason: 'just back');
   });
 
   test('a refused flash budget leaves only the slow glide', () {

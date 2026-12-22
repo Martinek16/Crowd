@@ -4003,11 +4003,13 @@ class SwapEffect extends VisualizerEffect {
     // The first hit after a wait is a clean cut.
     final cut = _cutMs > 0;
     if (cut) _cutMs -= deltaTimeMs;
+    // An unsure tempo changes softly.
+    final unsure = (showState?.sureness ?? 1) < 0.35;
     final slowBlendMode = !cut &&
-        (_umsActive
+        (unsure || (_umsActive
             ? _umsCalmActive
             : (_calmNow ||
-                (!_clock.leading && !_fsActive && _texturalNoveltyEnabled)));
+                (!_clock.leading && !_fsActive && _texturalNoveltyEnabled))));
     if (slowBlendMode) {
       final targetMix = _showingA ? 0.0 : 1.0;
       final step = (deltaTimeMs / 1800.0).clamp(0.0, 1.0);
@@ -4299,7 +4301,9 @@ class PulseEffectV2 extends VisualizerEffect {
     final ring = _CleanRing(lifeMs, n);
     if (show != null) {
       // Calm, or the breath before a drop: fewer rings, never none.
-      final slowMs = show.calm || show.holds ? 4000 : 0;
+      final slowMs = show.calm || show.holds
+          ? 4000
+          : min(4000, show.barGapMs ~/ 2);
       if (_cleanRings.isNotEmpty && _cleanRings.last.ageMs < slowMs) {
         return false;
       }
