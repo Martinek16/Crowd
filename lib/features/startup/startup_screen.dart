@@ -13,6 +13,7 @@ import '../../core/app_health_diagnostics.dart';
 import '../../core/app_info.dart';
 import '../../core/device/device_checker.dart';
 import '../../core/supabase_service.dart';
+import '../../common/crowd_sheet.dart';
 
 /// Central coordinator for startup checks (force-update, config cache, profiling).
 /// Home calls these directly so cold start displays the main screen immediately
@@ -133,19 +134,10 @@ abstract final class StartupCoordinator {
     if (!context.mounted) return;
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
-    await showModalBottomSheet<void>(
+    await showCrowdSheet<void>(
       context: context,
-      isScrollControlled: true,
       isDismissible: false,
       enableDrag: false,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (ctx) => PopScope(
         canPop: false,
         child: SafeArea(

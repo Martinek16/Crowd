@@ -1203,7 +1203,7 @@ class _DemoPromptSheet extends StatelessWidget {
                 Expanded(
                   child: SubpageButton(
                     label: l10n.betaSkip,
-                    fillColor: t.optionCard,
+                    fillColor: t.surface2Top,
                     onFillColor: t.text,
                     onTap: () => Navigator.pop(context, false),
                   ),

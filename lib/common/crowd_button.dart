@@ -12,6 +12,11 @@ enum CrowdButtonVariant {
   /// Page-ink CTA by default, or quiet surface fill when [fillColor] is set.
   quiet,
 
+  /// The quiet second button next to a primary one: one step lighter than the
+  /// sheet or page it sits on (`surface2Top`), ink text. Never the same colour
+  /// as its ground, so it cannot vanish on a sheet.
+  soft,
+
   /// Outlined red destructive action (`statusError` ink & border).
   destructive,
 }
@@ -62,6 +67,10 @@ class CrowdButton extends StatelessWidget {
         resolvedTone = tone ?? t.accentJoin;
         defaultFill = t.accentJoin;
         defaultOnFill = t.onAccentJoin;
+      case CrowdButtonVariant.soft:
+        resolvedTone = tone ?? t.text;
+        defaultFill = t.surface2Top;
+        defaultOnFill = t.text;
       case CrowdButtonVariant.destructive:
         resolvedTone = tone ?? t.statusError;
         defaultFill = null;
