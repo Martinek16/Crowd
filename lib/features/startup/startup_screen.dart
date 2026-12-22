@@ -161,56 +161,63 @@ abstract final class StartupCoordinator {
       // Only a real answer lifts the gate; a failed fetch leaves it up.
       if (fresh == null || isUpdateRequired(fresh)) return;
       if (closed || ctx == null || !ctx.mounted) return;
+      // Remove the sheet itself: a deep link may have pushed a screen over it.
+      final route = ModalRoute.of(ctx);
+      if (route == null || !route.isActive) return;
       closed = true;
-      Navigator.pop(ctx);
+      Navigator.of(ctx).removeRoute(route);
     }
 
     final onResume = AppLifecycleListener(onResume: () => unawaited(recheck()));
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(recheck()));
-    await showCrowdSheet<void>(
-      context: context,
-      isDismissible: false,
-      enableDrag: false,
-      builder: (ctx) {
-        sheetContext = ctx;
-        return PopScope(
-          canPop: false,
-          child: SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(CrowdTokens.s24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    l10n.startupUpdateTitle,
-                    style: CrowdTokens.pageTitle.copyWith(color: t.text),
-                  ),
-                  const SizedBox(height: CrowdTokens.s12),
-                  Text(
-                    message,
-                    style: CrowdTokens.intro.copyWith(color: t.textMuted),
-                  ),
-                  const SizedBox(height: CrowdTokens.s24),
-                  CrowdButton(
-                    label: l10n.startupUpdateOpenStore,
-                    variant: CrowdButtonVariant.primary,
-                    onTap: () => unawaited(() async {
-                      await _openStore(
-                        config: config,
-                        launchStore: launchStore,
-                      );
-                      await recheck();
-                    }()),
-                  ),
-                ],
+    // Anything else that removes the sheet (a reminder tap pops to the first
+    // route) does not lift the gate: show it again.
+    do {
+      await showCrowdSheet<void>(
+        context: context,
+        isDismissible: false,
+        enableDrag: false,
+        builder: (ctx) {
+          sheetContext = ctx;
+          return PopScope(
+            canPop: false,
+            child: SafeArea(
+              top: false,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(CrowdTokens.s24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      l10n.startupUpdateTitle,
+                      style: CrowdTokens.pageTitle.copyWith(color: t.text),
+                    ),
+                    const SizedBox(height: CrowdTokens.s12),
+                    Text(
+                      message,
+                      style: CrowdTokens.intro.copyWith(color: t.textMuted),
+                    ),
+                    const SizedBox(height: CrowdTokens.s24),
+                    CrowdButton(
+                      label: l10n.startupUpdateOpenStore,
+                      variant: CrowdButtonVariant.primary,
+                      onTap: () => unawaited(() async {
+                        await _openStore(
+                          config: config,
+                          launchStore: launchStore,
+                        );
+                        await recheck();
+                      }()),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        );
-      },
-    );
+          );
+        },
+      );
+    } while (!closed && context.mounted);
     onResume.dispose();
   }
 
