@@ -141,7 +141,6 @@ class ShowStateEngine {
   ///  * The wait for the beat ends after `sst_wait_ms` (a riser's length), or
   ///    after [_earlyMs] when it is loud with a clear beat again. The first
   ///    returning hit still counts.
-  static const double _sureMemoryMs = 30000;
   static const double _earlyMs = 4000;
   static const double _earlyHeldMs = 2000;
   static const double _playRel = 0.7;
@@ -151,6 +150,7 @@ class ShowStateEngine {
   bool get enabled => _enabled;
   bool _flow = false;
   double _waitMs = 8000;
+  double _sureMemoryMs = 30000; // `sst_sure_memory_ms`
   double _lastSureMs = -1;
   double _clearSinceMs = -1;
   bool _waitOver = false; // this wait has ended, a hit is still awaited
@@ -197,6 +197,9 @@ class ShowStateEngine {
     _flow = cfgBool(cfg, 'sst_flow_enabled') ?? _flow;
     _waitMs =
         cfgDouble(cfg, 'sst_wait_ms')?.clamp(4000.0, maxQuietMs) ?? _waitMs;
+    _sureMemoryMs =
+        cfgDouble(cfg, 'sst_sure_memory_ms')?.clamp(5000.0, 60000.0) ??
+            _sureMemoryMs;
   }
 
   void reset() {
@@ -358,7 +361,8 @@ class ShowStateEngine {
 
     // With `sst_flow_enabled`: is the wait over although no hit came?
     final loudNow = !silent && rel >= _hitRel;
-    _clearSinceMs = loudNow && rel >= 0.8 && sureRaw >= sureEnough
+    // A snare-roll riser is loud and clear too: the low end tells them apart.
+    _clearSinceMs = rel >= 0.8 && lowRel >= 0.5 && sureRaw >= sureEnough
         ? (_clearSinceMs < 0 ? nowMs : _clearSinceMs)
         : -1;
     if (!_gone) {

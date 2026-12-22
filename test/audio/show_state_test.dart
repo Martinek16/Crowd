@@ -271,11 +271,22 @@ void main() {
       expect(r.hits, 1);
     });
 
-    test('a clear beat at full loudness ends the wait after 4 s', () {
+    test('a clear beat with some low end back ends the wait after 4 s', () {
       final r = flow()..play(20);
-      r.play(6, low: 5);
+      r.play(2, low: 5);
+      r.play(4, low: 60);
       expect(r.s.holds, isFalse);
       expect(r.s.mode, ShowMode.normal);
+    });
+
+    test('a 15 s riser with a snare roll is waited for until sst_wait_ms', () {
+      final r = flow()..play(20);
+      r.play(7, low: 5, sureness: 0.9);
+      expect(r.s.holds, isTrue);
+      r.play(8, low: 5, sureness: 0.9);
+      expect(r.s.holds, isFalse);
+      r.play(0.5);
+      expect(r.hits, 1);
     });
 
     test('a riser with no clear beat is still waited for', () {
@@ -288,6 +299,12 @@ void main() {
       final r = flow()..play(20);
       r.play(10, rms: 0.05, sureness: 0);
       expect(r.s.mode, ShowMode.calm);
+    });
+
+    test('a shorter sst_sure_memory_ms brings the bar back sooner', () {
+      final r = flow({'sst_sure_memory_ms': 8000})..play(20);
+      r.play(20, sureness: 0);
+      expect(r.s.barGapMs, ShowStateEngine.calmGapMs);
     });
 
     test('sst_wait_ms is clamped', () {
