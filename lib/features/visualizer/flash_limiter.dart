@@ -214,6 +214,20 @@ class FlashLimiter {
     return false;
   }
 
+  /// Books one fast brightness step (issue-148) into the same window as the
+  /// colour flashes; false = no room, do not make the step. Only tightens.
+  bool charge(int nowMs) {
+    _prune(nowMs);
+    if (_flashesMs.length >= maxFlashesPerSecond ||
+        (minOppositeCycleGapMs > 0 &&
+            _flashesMs.isNotEmpty &&
+            (nowMs - _flashesMs.last) < minOppositeCycleGapMs)) {
+      return false;
+    }
+    _flashesMs.add(nowMs);
+    return true;
+  }
+
   /// WCAG 2.x relative luminance of [c] in sRGB, 0.0 (black) – 1.0 (white).
   static double relativeLuminance(Color c) =>
       CrowdColorMath.relativeLuminance(c);

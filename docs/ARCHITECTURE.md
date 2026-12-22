@@ -223,6 +223,10 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   (`hostTimeMs + msToNextBeat` from each syncTick). The session-end `alag` event carries the
   median/IQR; nothing is drawn from it yet.
 
+### Shared show state (issue-150, `sst_enabled`, off)
+
+`lib/audio/show_state.dart`. Once per audio frame the screen builds one `ShowState` (mode, sureness, brightness level) from the loudness, the analyzer's drop edge and pre-drop breath, silence and `InterludeDetector` (`interlude_enabled`). It goes to `SwapEffect.showState` (Basic) and `MusicalFrame.show` (Pulse, Flash, later effects). Beat and cadence stay with `ShowClock` / `BarCadence`. While on, it replaces the brightness paths above on every screen effect (not Flash's torch, not group clients, not with "brightness follows the music" off). Fast brightness steps are charged to the `FlashLimiter` budget (`chargeBrightnessStep`). Off = `null` everywhere, behaviour unchanged.
+
 ## 6. Config flow
 
 `_fetchAndApplyRemoteConfig` (visualizer_screen) fetches the newest active `dsp_config` v2

@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-22 — one shared show state for all effects (issue-150, not merged)
+**What:** `ShowStateEngine` gives one mode (normal / quiet before a drop / drop / calm), how sure it is, and one brightness level (usual music 70 %). All screen effects use that brightness; Basic and Flash hold before a drop and slow down when calm; Pulse ring width follows it and rings keep a fixed minimum gap. Calm comes from `InterludeDetector`.
+**Why:** owner: one engine that feeds every effect, and no flashing through talk.
+**Flag / key:** `sst_enabled`, `interlude_enabled` (both off).
+**A/B expectation:** no colour changes and lower light in talk / song end; brightness visibly lower before a drop and higher at it.
+**Revert:** both keys 0.
+**Outcome:** bench only, not measured on a phone.
+
 ### 2026-12-22 — show status on two taps, exit from inside it (issue-147)
 **What:** 2 taps (or Back) open a status overlay: mic bars, connected phones and link (host) or link (guest), and "Tap 3× to exit". 3 quick taps inside it (or Back again) leave. Replaces the Continue / Exit card and the corner badges.
 **Why:** owner: accidental exits, and one calm status instead of small badges.

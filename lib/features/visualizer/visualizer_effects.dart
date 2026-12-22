@@ -10,6 +10,7 @@ import '../../common/models.dart';
 import '../../common/color_safety.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../audio/musical_conductor.dart';
+import '../../audio/show_state.dart';
 import '../../audio/unified_musical_state.dart';
 import 'flash_limiter.dart';
 import '../../core/beat_probe.dart';
@@ -677,7 +678,14 @@ class SwapEffect extends VisualizerEffect {
   bool _prevCalmNow = false;
   DynRate _prevDyn = DynRate.normal;
 
+  /// The shared show state (issue-148); null while `sst_enabled` is off.
+  ShowState? showState;
+
   bool _calmBlocks(int nowMs, String path) {
+    final shared = showState;
+    if (shared != null && !shared.allowsChange(nowMs, _lastColorSwapMs)) {
+      return true;
+    }
     // bl_dh_rate below the tempo level holds the off-grid paths like the calm
     // path does — but only while the grid leads: a slower rate with random
     // swaps on top is not slower, and with no grid running those paths are
@@ -4096,6 +4104,8 @@ class _PulseWave {
 class _CleanRing {
   final int lifeMs; // centre to past the corner, constant speed
   final int n; // rings on screen at spawn: width = 0.40 · spacing
+  /// Width as a share of the spacing, frozen at spawn (issue-148).
+  double widthFrac = 0.40;
   double ageMs = 0.0;
   /// Normalized travel progress [0, 1] used by `pe_cr_smooth` so all active
   /// rings advance at the same shared speed and can never overtake each other.
@@ -4227,6 +4237,35 @@ class PulseEffectV2 extends VisualizerEffect {
   static const double cleanWidthFrac = 0.40;
   static const int cleanMaxRings = 8; // safety: skip a spawn, never evict
 
+  /// Smallest gap between two rings, share of the way to the corner
+  /// (issue-148, shared state on): a ring that would come closer is skipped.
+  static const double cleanMinGapFrac = 0.10;
+
+  /// Adds one ring. With the shared state: width follows the music's power and
+  /// the gap to the ring before never drops under [cleanMinGapFrac]; all
+  /// rings share one speed (`pe_cr_smooth`), so the gap then stays. False =
+  /// skipped.
+  bool _addCleanRing(int lifeMs, int n, ShowState? show) {
+    final ring = _CleanRing(lifeMs, n);
+    if (show != null) {
+      if (show.calm &&
+          _cleanRings.isNotEmpty &&
+          _cleanRings.last.ageMs < 4000) {
+        return false;
+      }
+      ring.widthFrac = (0.20 + 0.30 * show.level).clamp(0.30, 0.50);
+      if (_crSmooth && _cleanRings.isNotEmpty) {
+        final last = _cleanRings.last;
+        final lastW = last.widthFrac / last.n;
+        // Inner edge of the last ring, in shares of the way to the corner.
+        final inner = last.p * (1 + lastW / 2) - lastW / 2;
+        if (inner < ring.widthFrac / n / 2 + cleanMinGapFrac) return false;
+      }
+    }
+    _cleanRings.add(ring);
+    return true;
+  }
+
   // `pe_cr_area` (2026-12-18, issue-138, dark, needs pe_clean_rings): rings
   // move at constant speed in SCREEN AREA, not in radius. Audit of 166:
   // with rings at constant radial speed the share of the screen in colour B
@@ -4261,6 +4300,17 @@ class PulseEffectV2 extends VisualizerEffect {
   bool get cleanActive => _clean;
   @visibleForTesting
   int get debugCleanRingCount => _cleanRings.length;
+
+  /// Each ring's (inner edge, outer edge) as shares of the way to the corner
+  /// (`pe_cr_smooth`).
+  @visibleForTesting
+  List<(double, double)> get debugCleanRingEdges => [
+        for (final r in _cleanRings)
+          (
+            r.p * (1 + r.widthFrac / r.n / 2) - r.widthFrac / r.n / 2,
+            r.p * (1 + r.widthFrac / r.n / 2) + r.widthFrac / r.n / 2,
+          ),
+      ];
   @visibleForTesting
   List<int> get debugCleanRingLives =>
       [for (final r in _cleanRings) r.lifeMs];
@@ -4610,6 +4660,7 @@ class PulseEffectV2 extends VisualizerEffect {
     if (frame.isSilent || (!frame.clockBeat && !(_crStride2 && frame.dropEdge))) {
       return;
     }
+    if (frame.show?.holds ?? false) return;
     final bpm = frame.bpm;
     if (!bpm.isFinite || bpm <= 0) return;
     if (_crStride2) {
@@ -4644,8 +4695,10 @@ class PulseEffectV2 extends VisualizerEffect {
     // Area mode travels 1 + 2h in u at 1/n per interval: (1 + 2h) · n.
     final travel = (_crArea && !_crSmooth) ? 1 + _crShare / _cleanN : 1.0;
     final lifeMs = (intervalMs * _cleanN * travel).round().clamp(600, 6000);
-    _cleanCurrentLifeMs = (intervalMs * _cleanN).clamp(600.0, 6000.0);
-    _cleanRings.add(_CleanRing(lifeMs, _cleanN));
+    // The speed follows the tempo only when a ring is really added.
+    final life = (intervalMs * _cleanN).clamp(600.0, 6000.0);
+    if (!_addCleanRing(lifeMs, _cleanN, frame.show)) return;
+    _cleanCurrentLifeMs = life;
     BetaTelemetryService.onColorSwap();
     emitVisualEvent('pu', frame.leadMs);
   }
@@ -4671,7 +4724,7 @@ class PulseEffectV2 extends VisualizerEffect {
         // a newer ring to overtake or overlap an older ring on tempo changes.
         ring.p += stepMs / _cleanCurrentLifeMs;
         if (ring.p >= 1.0) return true;
-        final fullW = cleanRingWidth(exitR, ring.n);
+        final fullW = cleanRingWidth(exitR, ring.n) * ring.widthFrac / cleanWidthFrac;
         final r = ring.p * (exitR + fullW * 0.5);
         // Smooth width ramp from center, clamped <= 1.35 * r so inner radius
         // stays strictly > 0 (clean hollow ring from birth, never a solid dot
@@ -6624,6 +6677,14 @@ class FlashEffect extends VisualizerEffect {
         active = _screenOn;
         return;
       }
+    }
+    // issue-148: the shared state holds the torch before a drop and slows it
+    // in a calm part; the drop itself always passes.
+    if (!frame.dropEdge &&
+        !(frame.show?.allowsChange(nowMs, _lastToggleMs) ?? true)) {
+      _bcPending = false;
+      active = _screenOn;
+      return;
     }
     final floorMs = bcFloorMs(_bcMinGapMs, _bcMinBeats, frame.bpm);
     if (frame.clockStrideEdge || (_bcPending && frame.clockBeat)) {
