@@ -6,6 +6,7 @@ import 'package:crowd/common/crowd_tokens.dart';
 import 'package:crowd/app/di.dart';
 import 'package:crowd/features/visualizer/visualizer_screen.dart';
 import 'package:crowd/l10n/app_localizations.dart';
+import 'package:crowd/platform/torch_service.dart';
 import 'package:crowd/app/app.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +18,9 @@ final _calls = <String>[];
 
 /// Another app holds the microphone: native start fails.
 var _micBusy = false;
+
+String _lastTorch() =>
+    _calls.lastWhere((c) => c.startsWith('platform.setTorch'), orElse: () => '');
 
 int _count(String call) => _calls.where((c) => c == call).length;
 
@@ -178,5 +182,30 @@ void main() {
     ).read(audioControllerProvider);
     expect(controller.isUsingFallback, isFalse);
     await _leaveShow(tester);
+  });
+
+  // The torch is the one thing that must never stay lit on its own.
+  Future<void> lightTorch(WidgetTester tester) async {
+    _calls.clear();
+    TorchService.setTorch(true);
+    await tester.pump();
+    expect(_lastTorch(), contains('enabled: true'));
+  }
+
+  testWidgets('leaving the app puts the torch out', (tester) async {
+    await _startShow(tester);
+    await lightTorch(tester);
+    _lifecycle(tester, _toBackground);
+    await _settle(tester, 10);
+    expect(_lastTorch(), contains('enabled: false'));
+    _lifecycle(tester, _toForeground);
+    await _leaveShow(tester);
+  });
+
+  testWidgets('leaving the show puts the torch out', (tester) async {
+    await _startShow(tester);
+    await lightTorch(tester);
+    await _leaveShow(tester);
+    expect(_lastTorch(), contains('enabled: false'));
   });
 }
