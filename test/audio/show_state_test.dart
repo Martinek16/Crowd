@@ -224,4 +224,77 @@ void main() {
     expect(r.s.level.isFinite, isTrue);
     expect(r.s.level, inInclusiveRange(0.0, 1.0));
   });
+
+  group('sst_flow_enabled: no waiting while music plays', () {
+    _Run flow([Map<String, dynamic> cfg = const {}]) =>
+        _Run()..engine.applyRemoteConfig({'sst_flow_enabled': 1, ...cfg});
+
+    test('off by default: an unsure tempo still raises the bar', () {
+      final r = _Run()..play(20);
+      r.play(10, sureness: 0);
+      expect(r.s.barGapMs, ShowStateEngine.calmGapMs);
+    });
+
+    test('loud music with bass keeps its pace through an unsure tempo', () {
+      final r = flow()..play(20);
+      r.play(12, sureness: 0);
+      expect(r.s.barGapMs, 0);
+    });
+
+    test('talk (no low end) after music still raises the bar', () {
+      final r = flow()..play(20);
+      r.play(30, low: 5, sureness: 0);
+      expect(r.s.allowsChange(r.now, r.now - 3000), isFalse);
+    });
+
+    test('talk that was never a tempo raises the bar', () {
+      final r = flow()..play(20, sureness: 0);
+      expect(r.s.barGapMs, ShowStateEngine.calmGapMs);
+    });
+
+    test('without a sure tempo for 30 s the bar comes back', () {
+      final r = flow()..play(20);
+      r.play(45, sureness: 0);
+      expect(r.s.barGapMs, ShowStateEngine.calmGapMs);
+    });
+
+    test('the wait ends at sst_wait_ms; loud music is normal again, and the '
+        'returning bass still counts', () {
+      final r = flow()..play(20);
+      r.play(4, low: 5, sureness: 0.4);
+      expect(r.s.holds, isTrue);
+      r.play(7, low: 5, sureness: 0.4);
+      r.play(0.1, low: 5, sureness: 0.7);
+      expect(r.s.holds, isFalse);
+      expect(r.s.mode, ShowMode.normal);
+      r.play(0.5);
+      expect(r.hits, 1);
+    });
+
+    test('a clear beat at full loudness ends the wait after 4 s', () {
+      final r = flow()..play(20);
+      r.play(6, low: 5);
+      expect(r.s.holds, isFalse);
+      expect(r.s.mode, ShowMode.normal);
+    });
+
+    test('a riser with no clear beat is still waited for', () {
+      final r = flow()..play(20);
+      r.play(7, low: 5, sureness: 0.3);
+      expect(r.s.holds, isTrue);
+    });
+
+    test('a quiet wait that runs out is calm, not normal', () {
+      final r = flow()..play(20);
+      r.play(10, rms: 0.05, sureness: 0);
+      expect(r.s.mode, ShowMode.calm);
+    });
+
+    test('sst_wait_ms is clamped', () {
+      final r = flow({'sst_wait_ms': 10})..play(20);
+      r.play(3.5, low: 5, sureness: 0.3);
+      expect(r.s.holds, isTrue);
+    });
+  });
+
 }

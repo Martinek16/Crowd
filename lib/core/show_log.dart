@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../audio/audio_analyzer.dart';
+import '../audio/show_state.dart';
 
 /// The show log: one JSON row per visual event, the SAME schema on the phone
 /// and in the offline eval (`tools/eval/run_eval.dart` drives this class too),
@@ -26,6 +27,7 @@ import '../audio/audio_analyzer.dart';
 /// |---|---|
 /// | `lconf` | `tick` rows: RAW tempo confidence (`AnalyzedAudio.liveConf`). `conf` is `bpmConfidence`, which is `max(raw, 0.85 locked / 0.55 drifting / 0.20 searching)` and therefore reads 0.85 whenever the clock is locked |
 /// | `np` | `tick` rows: 1 = NO PULSE, 0 = CONFIDENT PULSE (SPEC R1) as the running effect decides it; absent when not known |
+/// | `sm`, `su` | `tick` rows: the shared engine's mode (0 normal, 1 waiting for the beat, 2 drop, 3 calm) and 0 while it holds changes back for an unsure tempo, else 1 (issue-156); absent without the engine |
 /// | `why: held:<r>` | a swap the effect withheld, `r` = its block reason (`gap`, `pg`, `fl`, …). Max one row per 250 ms, or per 100 ms when the reason changes |
 /// | `why: onset` | a REGULAR onset (`BeatPresence.regularEdge`) — at most the tempo rate |
 /// | `why: swap:pu` / `swap:fx` / `swap:fxk` | Pulse ring / Flash beat change / Flash keep-alive (issue-118). Pulse rows add `life` (ring ms) and `s` (strength 0–1); on Flash `c` is the torch, 1 = on |
@@ -142,6 +144,9 @@ class ShowLog {
   /// null when not known. Written on the next `tick` row.
   set noPulse(bool? v) => _noPulse = v;
 
+  /// The shared engine's state, for the `tick` rows.
+  ShowState? showState;
+
   /// A swap the effect withheld, with its block reason. Throttled on audio
   /// time like `SessionEventLogger.logSwapBlocked`: blocks can fire every frame.
   void held(String reason) {
@@ -168,6 +173,8 @@ class ShowLog {
       'pk': _rmsPeak > 0 ? _rmsPeakT : _t,
       'lconf': _lconf.isFinite ? (_lconf * 100).round() / 100 : null,
       'np': ?(np == null ? null : (np ? 1 : 0)),
+      'sm': ?showState?.mode.index,
+      'su': ?(showState == null ? null : (showState!.sureness < 0.35 ? 0 : 1)),
     });
     _rms = frameRms;
     _rmsPeak = 0;
