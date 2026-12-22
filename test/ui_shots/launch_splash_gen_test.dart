@@ -8,7 +8,6 @@
 // Each image is 256 x 256 points (the size the asset catalogue already has), the
 // wordmark centred, on a transparent ground.
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:crowd/features/home/widgets/launch_overlay.dart';
