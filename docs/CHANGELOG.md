@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-22 — Flash screen always pure black (issue-151)
+**What:** Flash paints only black, in every state. The white screen flash on a warm phone (thermal L2+) is gone, and no banner, hint, badge or hidden mark is drawn over it; the two-tap status still opens. The panel stays at minimum, also after returning to the app.
+**Why:** owner: the screen must not change while Flash runs.
+**Flag / key:** none (owner asked for it always); `fe_screen_black` is no longer read.
+**A/B expectation:** n/a.
+**Revert:** revert the commit.
+**Outcome:** not yet checked on a phone.
+
 ### 2026-12-22 — one shared show state for all effects (issue-150, not merged)
 **What:** `ShowStateEngine` gives one mode (normal / quiet before a drop / drop / calm), how sure it is, and one brightness level (usual music 70 %). All screen effects use that brightness; Basic and Flash hold before a drop and slow down when calm; Pulse ring width follows it and rings keep a fixed minimum gap. Calm comes from `InterludeDetector`.
 **Why:** owner: one engine that feeds every effect, and no flashing through talk.

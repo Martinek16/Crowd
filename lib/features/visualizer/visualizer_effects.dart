@@ -5972,26 +5972,15 @@ class FlashEffect extends VisualizerEffect {
   // moves WHEN the edge arrives, not which edges Flash chooses to act on.
   final BeatAnticipator _anticipator = BeatAnticipator();
   double _energy = 0.0;   // smoothed section energy — drives flash brightness
-  double _lum = 0.0;      // rendered luminance: 1.0 on attack, exp decay to 0
-  double _peakHold = 0.5; // peak brightness captured at the ON attack — the
-                          // afterglow decays from THIS value, so a drop flash
-                          // fades from its full 0.85 instead of stepping down
-                          // to the normal peak the moment the state toggles off
-  bool _dropFlash = false; // current ON state was punched in by a drop edge
   bool _togglePending = false; // stride hit blocked by the gap — fire on next beat
   int _beatCount = 0;
   int _lastToggleMs = 0;
   int _lastFrameMs = 0;
   int _silentMs = 0;
 
-  // Entering Flash pins the OS screen brightness to 0 (see
-  // _updateActiveEffect): the phone is meant to look switched off and the
-  // torch is the light. Everything that used to be painted for the eye here —
-  // a 0.15-alpha CROWD wordmark and a 12 % tint of colour A in the white — was
-  // therefore invisible by construction, so it is gone. The white rect stays:
-  // it is what the front-facing camera and any photo of the crowd picks up.
+  // The screen is always pure black (owner, 2026-12-22): the torch is the only
+  // light, and nothing on the panel may change while the show runs.
   static final _blackPaint = Paint()..color = const Color(0xFF000000);
-  final _flashPaint = Paint();
 
   // ── Tunable parameters (remotely configurable via dsp_version_config) ─
   // Toggle the flash state every N qualifying beats. 2 = on for one beat,
@@ -6058,9 +6047,8 @@ class FlashEffect extends VisualizerEffect {
   // dark during a pre-drop breath so drops always explode from dark -> ON.
   bool _bcDropOn = false;
   bool get basicCadenceDropOn => _bcDropOn;
-  // issue-145: unified continuous torch level (0..1) and thermal L2+ screen fallback.
+  // issue-145: unified continuous torch level (0..1).
   double? unifiedTorchLevel;
-  bool thermalScreenFallback = false;
   int _umsFlashBeatCounter = 0;
   bool _umsAwaitingFirstBeat = true;
   bool _umsPreferStride2 = false;
@@ -6247,7 +6235,6 @@ class FlashEffect extends VisualizerEffect {
       );
       _pendingTorchLevel = lvl;
       _screenOn = true;
-      _dropFlash = drop;
     }
     BetaTelemetryService.onColorSwap();
     emitVisualEvent('fx', leadMs);
@@ -6277,18 +6264,11 @@ class FlashEffect extends VisualizerEffect {
     _lastAttackMs = nowMs;
     _fadeLevel = _fade.level(nowMs);
     _screenOn = true;
-    _dropFlash = drop;
     _lastToggleMs = nowMs;
     _togglePending = false;
     BetaTelemetryService.onColorSwap();
     emitVisualEvent('fx', leadMs);
   }
-
-  // Black screen (issue-113, dark `fe_screen_black`): owner 2026-12-12 —
-  // "zaslon izklopljen, čisto črn brez da se spreminja". With it on, Flash
-  // paints only black; the torch alone carries the light. Off keeps the
-  // white screen flash that the front camera / crowd photos pick up.
-  bool _screenBlack = false;
 
   bool get noPulseOff => _noPulseOff;
 
@@ -6313,7 +6293,6 @@ class FlashEffect extends VisualizerEffect {
       if (!inGrace) {
         _forceOff(nowMs);
       } else {
-        _dropFlash = false;
         _togglePending = false;
         active = _screenOn;
       }
@@ -6328,7 +6307,6 @@ class FlashEffect extends VisualizerEffect {
     } else {
       if (inGrace) {
         // No drop burst or pending stride hit may outlive the beat it was for.
-        _dropFlash = false;
         _togglePending = false;
       }
       _keepAliveToggle(nowMs);
@@ -6339,9 +6317,6 @@ class FlashEffect extends VisualizerEffect {
   /// The torch state as decided this instant (telemetry, issue-118). Unlike
   /// [active] it is already updated when a visual event is emitted.
   bool get torchOn => _screenOn;
-
-  /// True while `fe_screen_black` keeps the screen solid black.
-  bool get screenBlack => _screenBlack;
 
   /// True while the tempo-adaptive hold (`fe_tempo_stride`) is on.
   bool get tempoStrideEnabled => _stride.enabled;
@@ -6363,10 +6338,6 @@ class FlashEffect extends VisualizerEffect {
     final grace = (cfg['fe_no_pulse_grace_ms'] as num?)?.toDouble();
     if (grace != null && grace.isFinite) {
       _noPulseGraceMs = grace.round().clamp(0, 20000);
-    }
-    final screenBlack = cfg['fe_screen_black'];
-    if (screenBlack is num && !screenBlack.isNaN) {
-      _screenBlack = screenBlack >= 0.5;
     }
     final bc = cfg['fe_basic_cadence'];
     if (bc is num && bc.isFinite) {
@@ -6422,7 +6393,6 @@ class FlashEffect extends VisualizerEffect {
       _lastToggleMs = nowMs;
       safetySeam.recordTorchToggle(nowMs);
     }
-    _dropFlash = false;
     _togglePending = false;
     active = false;
   }
@@ -6445,7 +6415,6 @@ class FlashEffect extends VisualizerEffect {
     final ums = frame.unifiedState;
     if (ums != null && !frame.isHostBeat) {
       _silentMs = 0;
-      _dropFlash = false;
       final minGap = VisualSafetySeam.strictOppositeCycleGapMs; // 360 ms (<=2.8 Hz)
       switch (ums.section) {
         case UnifiedSection.silence:
@@ -6462,8 +6431,6 @@ class FlashEffect extends VisualizerEffect {
           if (ums.isDropEdge || frame.dropEdge) {
             unifiedTorchLevel = 1.0;
             _screenOn = true;
-            _dropFlash = true;
-            _lum = 1.0;
             _lastToggleMs = nowMs;
             _umsFlashBeatCounter = 0;
             _umsAwaitingFirstBeat = false;
@@ -6500,7 +6467,6 @@ class FlashEffect extends VisualizerEffect {
           _umsFlashBeatCounter = 0;
           _screenOn = nextOn;
           unifiedTorchLevel = nextOn ? 1.0 : 0.0;
-          if (nextOn) _lum = 1.0;
           _lastToggleMs = nowMs;
           BetaTelemetryService.onColorSwap();
           emitVisualEvent('fx', frame.leadMs);
@@ -6608,7 +6574,6 @@ class FlashEffect extends VisualizerEffect {
           safetySeam.admitTorchToggle(nowMs, minGapMs: _minToggleGapMs)) {
         // issue-145 CRITICAL drop polarity fix: NEVER turn torch OFF on a drop!
         _screenOn = frame.dropEdge ? true : !_screenOn;
-        _dropFlash = frame.dropEdge;
         _lastToggleMs = nowMs;
         _togglePending = false;
         BetaTelemetryService.onColorSwap();
@@ -6633,7 +6598,6 @@ class FlashEffect extends VisualizerEffect {
       return;
     }
     _silentMs = 0;
-    _dropFlash = false;
     _togglePending = false;
     if (_bcDropOn) {
       // Pre-drop breath: dip dark (respecting WCAG 334 ms floor) and HOLD dark
@@ -6665,7 +6629,6 @@ class FlashEffect extends VisualizerEffect {
               minGapMs: VisualSafetySeam.hardMinTorchGapMs,
             )) {
           _screenOn = true;
-          _dropFlash = true;
           _lastToggleMs = nowMs;
           _bcPending = false;
           _bcLastDeferred = false;
@@ -6673,7 +6636,6 @@ class FlashEffect extends VisualizerEffect {
           emitVisualEvent('fx', frame.leadMs);
         } else if (_screenOn) {
           // Already ON: hold ON through the drop impact instead of flipping OFF.
-          _dropFlash = true;
           _lastToggleMs = nowMs;
           _bcPending = false;
           _bcLastDeferred = false;
@@ -6763,7 +6725,6 @@ class FlashEffect extends VisualizerEffect {
       return;
     }
     _screenOn = want;
-    _dropFlash = want && drop;
     _lastToggleMs = nowMs;
     _togglePending = false;
     BetaTelemetryService.onColorSwap();
@@ -6861,7 +6822,6 @@ class FlashEffect extends VisualizerEffect {
       return false;
     }
     _screenOn = wantedOn;
-    _dropFlash = false;
     _lastToggleMs = nowMs;
     _togglePending = false;
     active = _screenOn;
@@ -6880,7 +6840,6 @@ class FlashEffect extends VisualizerEffect {
       _lastAttackMs = nowMs;
       _fadeLevel = _fade.level(nowMs);
       _screenOn = true;
-      _dropFlash = false;
       _lastToggleMs = nowMs;
       _togglePending = false;
       BetaTelemetryService.onColorSwap();
@@ -6888,7 +6847,6 @@ class FlashEffect extends VisualizerEffect {
       return;
     }
     _screenOn = !_screenOn;
-    _dropFlash = false;
     _lastToggleMs = nowMs;
     _togglePending = false;
     BetaTelemetryService.onColorSwap();
@@ -7022,7 +6980,6 @@ class FlashEffect extends VisualizerEffect {
         _screenOn = a.isDropEdge ? true : !_screenOn;
         // A flash that lands on the drop transition gets extra brightness —
         // the biggest musical moment reads as the biggest visual one.
-        _dropFlash = a.isDropEdge;
         _lastToggleMs = nowMs;
         _togglePending = false;
         // Flash's visual-delivery event (each on/off state change) — feeds the
@@ -7038,40 +6995,7 @@ class FlashEffect extends VisualizerEffect {
   @override
   void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings,
       double deltaTimeMs) {
-    // Solid black base.
     c.drawRect(Offset.zero & s, _blackPaint);
-    if (_screenBlack && !thermalScreenFallback) {
-      // Torch-only Flash: nothing but black, no afterglow left to fade in
-      // when the flag flips off mid-session (overridden on ThermalGuard L2+
-      // so rear-LED-disabled devices fall back to full-screen Flash).
-      _lum = 0.0;
-      return;
-    }
-
-    // Luminance envelope: instant attack (strobe punch preserved), short
-    // exponential afterglow on release (~250 ms tail) — reads as a real lamp
-    // cooling down instead of a hard binary cut. A decay adds no extra
-    // luminance transitions, so the photosensitivity cadence is unchanged.
-    final dt = (deltaTimeMs / 1000.0).clamp(0.0, 0.1);
-    if (_screenOn) {
-      _lum = 1.0;
-    } else {
-      _lum *= _expDecay(9.0, dt);
-      if (_lum < 0.01) _lum = 0.0;
-    }
-
-    if (_lum > 0.0) {
-      // Peak brightness scales with section energy; a drop-edge flash gets a
-      // clearly brighter burst so the climax stands out from the pattern. The
-      // peak is captured while ON and held through the afterglow decay.
-      if (_screenOn) {
-        _peakHold =
-            _dropFlash ? 0.85 : (0.50 + _energy * 0.15).clamp(0.40, 0.65);
-      }
-      _flashPaint.color =
-          const Color(0xFFFFFFFF).withValues(alpha: _peakHold * _lum);
-      c.drawRect(Offset.zero & s, _flashPaint);
-    }
   }
 
   @override
@@ -7081,9 +7005,6 @@ class FlashEffect extends VisualizerEffect {
     _anticipator.reset();
     _lastConfidentMs = -1;
     _energy = 0.0;
-    _lum = 0.0;
-    _peakHold = 0.5;
-    _dropFlash = false;
     _togglePending = false;
     _beatCount = 0;
     _stride.reset();
