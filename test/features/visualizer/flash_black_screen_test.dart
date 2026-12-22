@@ -1,0 +1,151 @@
+// Flash keeps the whole screen pure black (owner, 2026-12-22), not just the
+// effect's canvas: no banner, hint or badge may light a pixel while the show
+// runs. Only the double tap shows the status.
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:crowd/app/app.dart';
+import 'package:crowd/app/di.dart';
+import 'package:crowd/common/app_state.dart';
+import 'package:crowd/common/crowd_tokens.dart';
+import 'package:crowd/common/models.dart';
+import 'package:crowd/features/visualizer/show_status_overlay.dart';
+import 'package:crowd/features/visualizer/visualizer_screen.dart';
+import 'package:crowd/l10n/app_localizations.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+var _micBusy = false;
+final _panel = <double>[];
+final _shot = GlobalKey();
+
+void _mockPhone(WidgetTester tester) {
+  final messenger = tester.binding.defaultBinaryMessenger;
+  void mock(String name, Object? Function(MethodCall) reply) {
+    final channel = MethodChannel(name);
+    messenger.setMockMethodCallHandler(channel, (c) async => reply(c));
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  }
+
+  mock('crowd/audio_reactive', (c) {
+    if (c.method == 'start' && _micBusy) {
+      throw PlatformException(code: 'busy', message: 'mic busy');
+    }
+    return null;
+  });
+  mock('crowd/audio_reactive_stream', (c) => null);
+  mock('com.crowd.lightshow/platform', (c) => null);
+  mock('flutter.baseflow.com/permissions/methods', (c) => 1);
+  mock('plugins.flutter.io/path_provider', (c) => '/tmp/crowd_flash_test');
+  messenger.setMockMessageHandler(
+    'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle',
+    (_) async => const StandardMessageCodec().encodeMessage(<Object?>[null]),
+  );
+  mock('github.com/aaassseee/screen_brightness', (c) {
+    final args = c.arguments;
+    if (c.method.startsWith('setApplication') && args is Map) {
+      _panel.add((args['brightness'] as num).toDouble());
+    }
+    return null;
+  });
+}
+
+Future<void> _settle(WidgetTester tester, [int seconds = 1]) async {
+  for (var i = 0; i < seconds * 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+    if (i % 10 == 0) await tester.runAsync(() => Future<void>.value());
+  }
+}
+
+/// Number of pixels of the whole screen that are not pure black.
+Future<int> _litPixels(WidgetTester tester) async {
+  final boundary =
+      _shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  return (await tester.runAsync(() async {
+    final image = await boundary.toImage();
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final p = data!.buffer.asUint8List();
+    var lit = 0;
+    for (var i = 0; i < p.length; i += 4) {
+      if (p[i] != 0 || p[i + 1] != 0 || p[i + 2] != 0) lit++;
+    }
+    image.dispose();
+    return lit;
+  }))!;
+}
+
+void main() {
+  testWidgets('the Flash screen is pure black, also when the mic fails',
+      (tester) async {
+    _micBusy = false;
+    _panel.clear();
+    _mockPhone(tester);
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'visualizer_intro_host_shown': true,
+      AppStateNotifier.showSettingsKey: jsonEncode({
+        'style': EffectStyle.flash.index,
+      }),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(RepaintBoundary(
+      key: _shot,
+      child: ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: buildCrowdTheme(CrowdTokens.dark),
+          home: const VisualizerScreen(),
+        ),
+      ),
+    ));
+
+    // Show start (where the gesture hint used to sit), then steady running.
+    for (var second = 1; second <= 12; second++) {
+      await _settle(tester);
+      expect(await _litPixels(tester), 0, reason: 'second $second');
+    }
+
+    // Another app takes the microphone: the audio banner used to appear.
+    _micBusy = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    for (var second = 1; second <= 8; second++) {
+      await _settle(tester);
+      expect(await _litPixels(tester), 0, reason: 'mic busy, second $second');
+    }
+
+    // Leaving the app and coming back keeps the panel at minimum.
+    _micBusy = false;
+    _panel.clear();
+    for (final s in [
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await _settle(tester, 2);
+    expect(await _litPixels(tester), 0, reason: 'after resume');
+    expect(_panel, isNotEmpty);
+    expect(_panel.where((v) => v != 0), isEmpty, reason: 'panel: $_panel');
+
+    // The double tap is the one thing that shows something.
+    await tester.tapAt(const Offset(400, 300));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tapAt(const Offset(400, 300));
+    await _settle(tester);
+    expect(find.byType(ShowStatusOverlay), findsOneWidget);
+    expect(await _litPixels(tester), greaterThan(0));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _settle(tester, 10);
+  });
+}

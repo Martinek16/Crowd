@@ -1421,7 +1421,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     // 4-hour hard limit: warn user 5 min before, then auto-close.
     _sessionWarnTimer = Timer(_sessionMaxDuration - _sessionWarnBefore, () {
-      if (mounted && !_isDisposed) {
+      if (mounted && !_isDisposed && _currentStyle != EffectStyle.flash) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(AppLocalizations.of(context).visSessionAutoClose),
@@ -2110,12 +2110,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     try {
       // Force fresh OS write on entry/resume/exit-from-flash (issue-142).
       _lastWrittenPanel = double.nan;
-      // Don't override brightness in Flash mode — screen should stay dark
-      if (_currentStyle == EffectStyle.flash) return;
+      // Flash keeps the panel at minimum. Written again here because the OS
+      // may drop the override while the app is away. The battery / thermal
+      // reading still runs: it decides whether the rear torch may light.
+      if (_currentStyle == EffectStyle.flash) {
+        await ScreenBrightness.instance.setApplicationScreenBrightness(0.0);
+      }
       await _loadDeviceBrightnessFactor();
       // Compute battery/thermal cap and SwapEffect quality multiplier.
       await _recomputeBrightnessCap();
-      if (!mounted || _isDisposed || _currentStyle == EffectStyle.flash) return;
+      if (!mounted || _isDisposed) return;
+      if (_currentStyle == EffectStyle.flash) {
+        _startBrightnessRecheck();
+        return;
+      }
       // Seed both the energy average and smoothBrightness to the midpoint of
       // the palette-aware range so the first frame isn't jarring.
       final (seedFloor, seedCeiling) = _brightnessRange();
@@ -2223,9 +2231,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _brightnessRecheckTimer = Timer.periodic(const Duration(seconds: 90), (
       _,
     ) async {
-      if (_isDisposed || !mounted || _currentStyle == EffectStyle.flash) return;
+      if (_isDisposed || !mounted) return;
       try {
         await _recomputeBrightnessCap();
+        // Flash only needs the thermal reading; its panel stays at 0.
         if (_isDisposed || !mounted || _currentStyle == EffectStyle.flash) return;
         // Auto-brightness OFF won't re-apply on its own, so push the updated
         // manual level now. When ON, _updateAutoBrightness re-clamps to the
@@ -4385,7 +4394,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       final thermal = ThermalGuardLevel.fromThermalState(
         _brandRuntime?.thermalState ?? ThermalState.nominal,
       );
-      flash.thermalScreenFallback = !thermal.allowRearTorch;
       if (!thermal.allowRearTorch) {
         TorchService.setTorch(false);
       } else if (flash.unifiedTorchLevel != null) {
@@ -5502,6 +5510,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         ScreenBrightness.instance.setApplicationScreenBrightness(0.0);
       } catch (_) {}
     }
+    // What is drawn over the show depends on whether it is Flash, and on a
+    // guest the style changes outside a rebuild.
+    if ((_currentStyle == EffectStyle.flash) != (style == EffectStyle.flash)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_isDisposed) setState(() {});
+      });
+    }
     // An effect switch IS visual variety — reset the boredom timer so a
     // pending force hint doesn't immediately fire a swap in the new effect.
     if (_currentStyle != style) {
@@ -6073,6 +6088,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // delta more reliably). Read here where MediaQuery is already resolved.
     _devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
 
+    // Also in Flash, where no banner is drawn: it reports the problem once.
+    final audioStatus = _diagnoseAudioStatus(audioController.isUsingFallback);
+
     // Show permission error view if needed
     if (_hasPermissionError) {
       return PopScope(
@@ -6145,7 +6163,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                 child: ValueListenableBuilder<bool>(
                   valueListenable: _repaintNotifier,
                   builder: (context, _, child) {
-                    if (!_brandActive) return const SizedBox.shrink();
+                    if (!_brandActive || _currentStyle == EffectStyle.flash) {
+                      return const SizedBox.shrink();
+                    }
                     return IgnorePointer(
                       child: CustomPaint(
                         size: Size.infinite,
@@ -6192,7 +6212,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   child: ValueListenableBuilder<int>(
                     valueListenable: _slowTicker,
                     builder: (context, value, child) =>
-                        _coastingThroughLoss
+                        _coastingThroughLoss &&
+                            _currentStyle != EffectStyle.flash
                         ? _ClientSignalBadge(
                             lastPacketMs: _lastPacketReceivedMs,
                             isNan: _groupRepo.isNanReady,
@@ -6211,7 +6232,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   child: ValueListenableBuilder<int>(
                     valueListenable: _slowTicker,
                     builder: (context, value, child) =>
-                        _showLossOverlay ? const SizedBox.shrink() : child!,
+                        _showLossOverlay ||
+                            (_currentStyle == EffectStyle.flash &&
+                                _guestPhase == 3)
+                        ? const SizedBox.shrink()
+                        : child!,
                     child: AnimatedOpacity(
                       opacity: _guestPhase == 1 ? 0.0 : 1.0,
                       duration: const Duration(milliseconds: 700),
@@ -6240,6 +6265,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   builder: (context, value, child) {
                     final show =
                         widget.role == VisualizerRole.client &&
+                        _currentStyle != EffectStyle.flash &&
                         _showLossOverlay;
                     return AnimatedOpacity(
                       opacity: show ? 1.0 : 0.0,
@@ -6375,7 +6401,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
               // before playing 81 minutes into a session that will not exist.
               // Deliberately a thin strip, not the full-screen banner: the
               // light show itself is fine, only its telemetry is void.
-              if (SessionEventLogger.buildUnidentified)
+              if (SessionEventLogger.buildUnidentified &&
+                  _currentStyle != EffectStyle.flash)
                 Positioned(
                   top: 0,
                   left: 0,
@@ -6405,13 +6432,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                     ),
                   ),
                 ),
-              Positioned.fill(
+              // Flash stays pure black: how well the phone hears is only in
+              // the status overlay (two taps).
+              if (_currentStyle != EffectStyle.flash)
+                Positioned.fill(
                 // The banner swallows taps; count them too, so 3 taps can
                 // still leave while the mic is failing (iOS has no Back).
                 child: Listener(
                   onPointerUp: (_) => _handleTap(),
                   child: AudioStatusBanner(
-                    status: _diagnoseAudioStatus(audioController.isUsingFallback),
+                    status: audioStatus,
                     onRetry: () {
                       setState(() {
                         _audioBackendFailed = false;
@@ -6443,7 +6473,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                 ),
               ),
               // Gesture hint pill — compact, non-blocking, auto-dismisses after 5s
-              if (_showHint)
+              if (_showHint && _currentStyle != EffectStyle.flash)
                 Positioned(
                   bottom: bottomInset + 36,
                   left: 0,
@@ -6522,6 +6552,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
               // the group link, and how to leave (3 more taps).
               if (_statusVisible)
                 Positioned.fill(
+                  key: const ValueKey('show-status'),
                   child: ShowStatusOverlay(
                     read: _readShowStatus,
                     edgeWidth: _edgeGuardEnabled ? _edgeGuardWidth : 0,
