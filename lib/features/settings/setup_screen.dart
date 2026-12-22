@@ -1350,8 +1350,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   }
 
   /// The height the subpage reserves for its pinned action, and therefore the
-  /// height this bar must declare for itself (matches Home's 56 dp bar).
-  static const double _barHeight = 56;
+  /// height this bar must declare for itself. Taller than Home's 56 dp: at 56 the
+  /// QR button read as a low, wide strip (owner, 2026-12-22).
+  static const double _barHeight = 64;
 
   /// The pinned action: full width (3/3) when solo; when group show is ON,
   /// smoothly splits into 1/3 QR on the left + 2/3 Start on the right.
