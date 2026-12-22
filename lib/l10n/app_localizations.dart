@@ -574,17 +574,11 @@ abstract class AppLocalizations {
   /// **'Tap 3× to exit'**
   String get visTapToExit;
 
-  /// No description provided for @visExitAgain.
+  /// No description provided for @visTapForStatus.
   ///
   /// In en, this message translates to:
-  /// **'Tap again to exit'**
-  String get visExitAgain;
-
-  /// No description provided for @visExitWait.
-  ///
-  /// In en, this message translates to:
-  /// **'Or wait to stay'**
-  String get visExitWait;
+  /// **'Tap 2× for status and exit'**
+  String get visTapForStatus;
 
   /// No description provided for @visHoldToExit.
   ///
@@ -745,7 +739,7 @@ abstract class AppLocalizations {
   /// Intro overlay: gesture hint for exiting the room
   ///
   /// In en, this message translates to:
-  /// **'Tap the screen 3 times to exit'**
+  /// **'Tap the screen twice for status and exit'**
   String get introTapExit;
 
   /// Intro overlay: dismiss hint at the bottom

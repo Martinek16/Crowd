@@ -1,23 +1,18 @@
 import 'dart:async';
 
-/// Stage Mode tap gesture hierarchy (accidental-touch protection).
+/// Stage Mode tap gesture (accidental-touch protection).
 ///
-/// - **1× tap:** Does nothing (no UI, no feedback).
-/// - **2× tap:** Briefly reveals status only (active session / connection),
-///   fired after [tapWindow] expires without a 3rd tap.
-/// - **3× tap:** Immediately opens Stage Mode session controls / exit overlay.
+/// One tap does nothing. Two quick taps open the status overlay; leaving the
+/// show is decided there (three more taps, see `ShowStatusOverlay`), so no
+/// single burst of taps can end a show.
 class StageGestureController {
   StageGestureController({
-    required this.onShowStatus,
-    required this.onOpenControls,
+    required this.onOpenStatus,
     this.tapWindow = const Duration(milliseconds: 450),
-    this.controlsTapCount = 3,
-  }) : assert(controlsTapCount >= 3);
+  });
 
-  final void Function() onShowStatus;
-  final void Function() onOpenControls;
+  final void Function() onOpenStatus;
   final Duration tapWindow;
-  final int controlsTapCount;
 
   int _tapCount = 0;
   Timer? _windowTimer;
@@ -28,25 +23,12 @@ class StageGestureController {
   void recordTap() {
     _tapCount++;
     _windowTimer?.cancel();
-
-    if (_tapCount >= controlsTapCount) {
+    if (_tapCount >= 2) {
       _tapCount = 0;
-      onOpenControls();
+      onOpenStatus();
       return;
     }
-
-    _windowTimer = Timer(tapWindow, _onWindowExpired);
-  }
-
-  void _onWindowExpired() {
-    final count = _tapCount;
-    _tapCount = 0;
-    _windowTimer = null;
-
-    if (count == 2) {
-      onShowStatus();
-    }
-    // count == 1 intentionally does nothing.
+    _windowTimer = Timer(tapWindow, reset);
   }
 
   /// Clears any in-flight tap sequence without firing callbacks.
@@ -56,7 +38,5 @@ class StageGestureController {
     _windowTimer = null;
   }
 
-  void dispose() {
-    reset();
-  }
+  void dispose() => reset();
 }

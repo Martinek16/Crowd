@@ -258,10 +258,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get visTapToExit => 'Appuie 3× pour quitter';
 
   @override
-  String get visExitAgain => 'Touche encore pour quitter';
-
-  @override
-  String get visExitWait => 'Ou attends pour rester';
+  String get visTapForStatus => 'Appuie 2× : état et sortie';
 
   @override
   String get visHoldToExit => 'Maintiens pour quitter';
@@ -345,7 +342,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get introGuestTitle => 'Tu es connecté';
 
   @override
-  String get introTapExit => 'Tape 3 fois sur l\'écran pour quitter';
+  String get introTapExit => 'Tape 2 fois sur l’écran pour l’état et quitter';
 
   @override
   String get introTapToStart => 'Tape n\'importe où pour commencer';

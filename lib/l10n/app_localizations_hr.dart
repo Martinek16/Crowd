@@ -256,10 +256,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get visTapToExit => 'Dodirni 3× za izlaz';
 
   @override
-  String get visExitAgain => 'Dodirni još jednom za izlaz';
-
-  @override
-  String get visExitWait => 'Ili pričekaj i ostani';
+  String get visTapForStatus => 'Dodirni 2× za stanje i izlaz';
 
   @override
   String get visHoldToExit => 'Drži za izlaz';
@@ -343,7 +340,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get introGuestTitle => 'Unutra si';
 
   @override
-  String get introTapExit => 'Dodirni zaslon 3 puta za izlaz';
+  String get introTapExit => 'Dodirni zaslon 2 puta za stanje i izlaz';
 
   @override
   String get introTapToStart => 'Dodirni bilo gdje za početak';

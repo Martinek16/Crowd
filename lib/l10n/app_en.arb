@@ -97,8 +97,7 @@
   "visHostNotFound": "Host not found",
   "visHostDisconnected": "Host disconnected",
   "visTapToExit": "Tap 3× to exit",
-  "visExitAgain": "Tap again to exit",
-  "visExitWait": "Or wait to stay",
+  "visTapForStatus": "Tap 2× for status and exit",
   "visHoldToExit": "Hold to exit",
   "visPaused": "Paused",
   "visUntilShowStarts": "until show starts",
@@ -137,7 +136,7 @@
   "@introGuestTitle": {
     "description": "Intro overlay title shown to a joining guest on first visualizer launch"
   },
-  "introTapExit": "Tap the screen 3 times to exit",
+  "introTapExit": "Tap the screen twice for status and exit",
   "@introTapExit": {
     "description": "Intro overlay: gesture hint for exiting the room"
   },

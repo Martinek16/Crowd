@@ -260,10 +260,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get visTapToExit => 'Tocca 3× per uscire';
 
   @override
-  String get visExitAgain => 'Tocca ancora per uscire';
-
-  @override
-  String get visExitWait => 'Oppure aspetta per restare';
+  String get visTapForStatus => 'Tocca 2×: stato e uscita';
 
   @override
   String get visHoldToExit => 'Tieni premuto per uscire';
@@ -348,7 +345,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get introGuestTitle => 'Sei dentro';
 
   @override
-  String get introTapExit => 'Tocca lo schermo 3 volte per uscire';
+  String get introTapExit => 'Tocca lo schermo 2 volte per stato e uscita';
 
   @override
   String get introTapToStart => 'Tocca ovunque per iniziare';

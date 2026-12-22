@@ -257,10 +257,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get visTapToExit => 'Tapni 3× za izhod';
 
   @override
-  String get visExitAgain => 'Tapni še enkrat za izhod';
-
-  @override
-  String get visExitWait => 'Ali počakaj in ostani';
+  String get visTapForStatus => 'Tapni 2× za stanje in izhod';
 
   @override
   String get visHoldToExit => 'Pridrži za izhod';
@@ -344,7 +341,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get introGuestTitle => 'Notri si';
 
   @override
-  String get introTapExit => '3-krat tapni zaslon za izhod';
+  String get introTapExit => 'Dvakrat tapni zaslon za stanje in izhod';
 
   @override
   String get introTapToStart => 'Tapni kamor koli za začetek';
