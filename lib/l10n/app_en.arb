@@ -370,7 +370,7 @@
   "permissionNearbyTitle": "Nearby devices needed",
   "permissionNearbyBody": "Crowd uses Nearby devices and Bluetooth to find and sync with phones around you. Enable it in Settings.",
   "actionOpenSettings": "Open Settings",
-  "settingsFlashComfort": "Comfort mode is on, so Flash plays as Basic.",
+  "settingsFlashComfort": "Comfort mode: the flashlight blinks slowly.",
   "settingsFlashNoHardware": "No flashlight on this device",
   "@settingsFlashNoHardware": {
     "description": "Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware"
@@ -497,7 +497,7 @@
   "settingsBetaNever": "* Never sent: sound, personal data or location.",
   "safetyIntro": "Adapt the show to how you feel.",
   "carefulTitle": "Turn on comfort mode",
-  "carefulBody": "No Flash or flashlight, calmer colour changes.",
+  "carefulBody": "Calmer colour changes; Flash blinks slowly.",
   "safetyNotSafe": "Flashing light can trigger seizures in some people, even in this mode.",
   "safetyUnwell": "If you have ever had one, ask a doctor before using Crowd. If you feel dizzy or unwell, stop and look away.",
   "homeNearbyWaiting": "Waiting for a show",

@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:crowd/app/app.dart';
 import 'package:crowd/app/di.dart';
+import 'package:crowd/audio/session_clock.dart';
 import 'package:crowd/common/app_state.dart';
 import 'package:crowd/common/crowd_tokens.dart';
 import 'package:crowd/common/models.dart';
@@ -87,7 +88,10 @@ Future<int> _litPixels(WidgetTester tester) async {
   }))!;
 }
 
-Widget _app(SharedPreferences prefs) => RepaintBoundary(
+Widget _app(
+  SharedPreferences prefs, [
+  VisualizerRole role = VisualizerRole.host,
+]) => RepaintBoundary(
   key: _shot,
   child: ProviderScope(
     overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
@@ -97,7 +101,7 @@ Widget _app(SharedPreferences prefs) => RepaintBoundary(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       theme: buildCrowdTheme(CrowdTokens.dark),
-      home: const VisualizerScreen(),
+      home: VisualizerScreen(role: role),
     ),
   ),
 );
@@ -202,4 +206,74 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await _settle(tester);
   });
+
+  // Comfort mode (owner 2026-12-22): Flash stays Flash, alone, hosting and as a
+  // guest; only the light slows down to one change per two seconds.
+  for (final role in VisualizerRole.values) {
+    testWidgets('comfort mode: Flash stays black and blinks slowly, '
+        '${role.name}', (tester) async {
+    _micBusy = true; // the controller then plays its demo beat
+    _hasTorch = true;
+    _torch.clear();
+    _mockPhone(tester);
+    // The switches of the live row (48), through the debug-only override file.
+    final marker = File('/tmp/crowd_flash_test/probe_on')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        [
+          'sst_enabled=1',
+          'tempo_sure_enabled=1',
+          'fe_steady_pace=1',
+          'fe_basic_cadence=1',
+          'fe_bc_drop_on=1',
+          'fe_no_pulse_off=1',
+          'fe_punch=0',
+        ].join('\n'),
+      );
+    addTearDown(marker.deleteSync);
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'visualizer_intro_host_shown': true,
+      'visualizer_intro_client_shown': true,
+      'visualizer_intro_solo_shown': true,
+      carefulModeKey: true,
+      AppStateNotifier.showSettingsKey: jsonEncode({
+        'style': EffectStyle.flash.index,
+      }),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(_app(prefs, role));
+    final changes = <int>[]; // session-clock time of every switch
+    var seen = 0;
+    for (var i = 0; i < 90; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      for (; seen < _torch.length; seen++) {
+        changes.add(SessionClock.nowMs);
+      }
+      // A guest with no host shows the waiting message, not the show.
+      if (i % 30 == 29 && role != VisualizerRole.client) {
+        expect(await _litPixels(tester), 0);
+      }
+    }
+    final styles = tester
+        .state<ConsumerState>(find.byType(VisualizerScreen))
+        .ref
+        .read(appStateProvider)
+        .settings
+        .style;
+    expect(styles, EffectStyle.flash);
+    // A guest follows the host's light, and there is no host here.
+    if (role != VisualizerRole.client) {
+      expect(_torch, containsAllInOrder([true, false]));
+    }
+    for (var i = 1; i < changes.length; i++) {
+      // 200 ms of slack for the test's own sampling.
+      expect(changes[i] - changes[i - 1], greaterThan(1800), reason: '$_torch');
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _settle(tester);
+  });
+  }
 }

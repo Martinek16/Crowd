@@ -1561,7 +1561,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsFlashComfort.
   ///
   /// In en, this message translates to:
-  /// **'Comfort mode is on, so Flash plays as Basic.'**
+  /// **'Comfort mode: the flashlight blinks slowly.'**
   String get settingsFlashComfort;
 
   /// Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware
@@ -1837,7 +1837,7 @@ abstract class AppLocalizations {
   /// No description provided for @carefulBody.
   ///
   /// In en, this message translates to:
-  /// **'No Flash or flashlight, calmer colour changes.'**
+  /// **'Calmer colour changes; Flash blinks slowly.'**
   String get carefulBody;
 
   /// No description provided for @safetyNotSafe.

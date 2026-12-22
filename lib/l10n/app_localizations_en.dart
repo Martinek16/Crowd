@@ -803,7 +803,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsFlashComfort =>
-      'Comfort mode is on, so Flash plays as Basic.';
+      'Comfort mode: the flashlight blinks slowly.';
 
   @override
   String get settingsFlashNoHardware => 'No flashlight on this device';
@@ -965,7 +965,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get carefulTitle => 'Turn on comfort mode';
 
   @override
-  String get carefulBody => 'No Flash or flashlight, calmer colour changes.';
+  String get carefulBody => 'Calmer colour changes; Flash blinks slowly.';
 
   @override
   String get safetyNotSafe =>

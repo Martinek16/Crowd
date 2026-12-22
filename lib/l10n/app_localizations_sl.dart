@@ -803,8 +803,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get actionOpenSettings => 'Odpri nastavitve';
 
   @override
-  String get settingsFlashComfort =>
-      'Udobni način je vklopljen, zato se Flash predvaja kot Basic.';
+  String get settingsFlashComfort => 'Udobni način: svetilka utripa počasi.';
 
   @override
   String get settingsFlashNoHardware => 'Ta naprava nima svetilke';
@@ -968,7 +967,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get carefulTitle => 'Vklopi udobni način';
 
   @override
-  String get carefulBody => 'Brez Flasha in svetilke, mirnejše menjave barv.';
+  String get carefulBody => 'Mirnejše menjave barv, Flash utripa počasi.';
 
   @override
   String get safetyNotSafe =>

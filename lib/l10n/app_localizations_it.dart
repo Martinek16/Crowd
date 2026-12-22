@@ -809,7 +809,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsFlashComfort =>
-      'Modalità comfort è attivo, quindi Flash funziona come Basic.';
+      'Modalità comfort: la torcia lampeggia lentamente.';
 
   @override
   String get settingsFlashNoHardware => 'Nessuna torcia su questo dispositivo';
@@ -972,8 +972,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get carefulTitle => 'Attiva la modalità comfort';
 
   @override
-  String get carefulBody =>
-      'Niente Flash né torcia, cambi di colore più calmi.';
+  String get carefulBody => 'Colori più calmi; Flash lampeggia lentamente.';
 
   @override
   String get safetyNotSafe =>

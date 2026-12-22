@@ -1,5 +1,5 @@
-// Comfort mode plays Flash as Basic. Where Flash is picked, the page says so —
-// without it a tester took the calmed show for a broken Flash (2026-12-22).
+// Comfort mode slows Flash's light right down. Where Flash is picked, the page
+// says so.
 import 'dart:convert';
 
 import 'package:crowd/app/app.dart';
@@ -37,7 +37,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 500));
       expect(
-        find.text('Comfort mode is on, so Flash plays as Basic.'),
+        find.text('Comfort mode: the flashlight blinks slowly.'),
         careful ? findsOneWidget : findsNothing,
       );
       await tester.pumpWidget(const SizedBox.shrink());

@@ -805,8 +805,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get actionOpenSettings => 'Buka Pengaturan';
 
   @override
-  String get settingsFlashComfort =>
-      'Mode nyaman aktif, jadi Flash diputar sebagai Basic.';
+  String get settingsFlashComfort => 'Mode nyaman: senter berkedip pelan.';
 
   @override
   String get settingsFlashNoHardware => 'Perangkat ini tidak memiliki senter';
@@ -970,7 +969,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get carefulBody =>
-      'Tanpa Flash dan senter, pergantian warna lebih tenang.';
+      'Pergantian warna lebih tenang; Flash berkedip pelan.';
 
   @override
   String get safetyNotSafe =>

@@ -811,7 +811,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsFlashComfort =>
-      'Mode confort est activé, Flash se joue donc comme Basic.';
+      'Mode confort : le flash clignote lentement.';
 
   @override
   String get settingsFlashNoHardware => 'Aucun flash sur cet appareil';
@@ -974,7 +974,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get carefulTitle => 'Activer le mode confort';
 
   @override
-  String get carefulBody => 'Ni Flash ni lampe torche, couleurs plus calmes.';
+  String get carefulBody => 'Couleurs plus calmes ; Flash clignote lentement.';
 
   @override
   String get safetyNotSafe =>

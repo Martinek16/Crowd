@@ -18,10 +18,10 @@ Entry format:
 
 ---
 
-### 2026-12-22 — say that comfort mode plays Flash as Basic (issue-151)
-**What:** with comfort mode on and Flash picked, Your Show says Flash plays as Basic.
-**Why:** on build 185 the calmed show was taken for a broken Flash (telemetry: flash -> basic 0.3 s after start).
-**Flag / key:** none (text only).
+### 2026-12-22 — comfort mode keeps Flash, with a slow light (issue-151)
+**What:** comfort mode no longer swaps Flash for Basic (alone, host or guest). The screen stays black; the flashlight changes on the effect's beat edges at most once per 2 s, plain on/off. The comfort switch text and the line under the effect picker say so.
+**Why:** owner: when everyone plays Flash, one phone must not blink with colours.
+**Flag / key:** none (only phones with comfort mode on).
 **A/B expectation:** n/a.
 **Revert:** revert the commit.
 **Outcome:** not yet seen on a phone.

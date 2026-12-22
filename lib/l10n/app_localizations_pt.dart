@@ -806,8 +806,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get actionOpenSettings => 'Abrir definições';
 
   @override
-  String get settingsFlashComfort =>
-      'O Modo conforto está ligado, por isso o Flash funciona como Basic.';
+  String get settingsFlashComfort => 'Modo conforto: a lanterna pisca devagar.';
 
   @override
   String get settingsFlashNoHardware => 'Este dispositivo não tem lanterna';
@@ -971,7 +970,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get carefulBody =>
-      'Sem Flash nem lanterna, mudanças de cor mais calmas.';
+      'Mudanças de cor mais calmas; o Flash pisca devagar.';
 
   @override
   String get safetyNotSafe =>

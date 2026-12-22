@@ -61,6 +61,7 @@ import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
 import 'content_dim.dart';
 import 'visualizer_effects.dart';
+import 'calm_torch.dart';
 import 'flash_fade.dart';
 import 'brightness_env.dart';
 import 'brightness_breathing.dart';
@@ -368,6 +369,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // Careful mode (epilepsy switch): this phone's own switch only. Only ever
   // calmer, never looser. Not passed on to other phones in the show.
   bool _careful = false;
+  final CalmTorch _calmTorch = CalmTorch();
   Timer? _heartbeatTimeoutTimer;
 
   // Clock sync (group client): estimates this device's offset to the host clock
@@ -3182,6 +3184,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       _isBackgrounded = true;
       _cancelHold();
       Analytics.appBackgrounded(wasInGroup: widget.role != VisualizerRole.solo);
+      _calmTorch.forceOff(SessionClock.nowMs);
       TorchService.off();
       // Fire-and-forget checkpoint before the OS potentially kills us: swipe-away
       // from the recents tray triggers paused with no further callbacks. Without
@@ -4399,7 +4402,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _brandRuntime?.thermalState ?? ThermalState.nominal,
       );
       if (!thermal.allowRearTorch) {
+        _calmTorch.forceOff(SessionClock.nowMs);
         TorchService.setTorch(false);
+      } else if (_careful) {
+        // Comfort mode: plain on/off, slowed. No fades or punch levels.
+        TorchService.setTorch(
+          _calmTorch.step(flash.torchOn, SessionClock.nowMs),
+        );
       } else if (flash.unifiedTorchLevel != null) {
         final lvl = flash.unifiedTorchLevel!;
         if (lvl <= 0.0) {
@@ -4428,7 +4437,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   }
 
   void _applyPunchTorchLevel(double level) {
-    if (_careful || level <= 0.0) {
+    // Comfort mode's torch is driven only by the slowed on/off above.
+    if (_careful) return;
+    if (level <= 0.0) {
       TorchService.setTorch(false);
       return;
     }
@@ -5478,9 +5489,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   }
 
   void _updateActiveEffect(EffectStyle style) {
-    // Careful mode: no Flash (screen dark + flashlight). Basic is the calmest
-    // neighbour and rides the same limiter, now tightened.
-    if (_careful && style == EffectStyle.flash) style = EffectStyle.basic;
     _invalidateStaleEffectCacheIfNeeded();
     // Analytics: fire visualization_duration + effect_changed for the outgoing style
     if (_analyticsLastStyle != null && _analyticsLastStyle != style) {
@@ -5504,6 +5512,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     // Turn off torch and restore brightness when switching away from Flash mode
     if (_currentStyle == EffectStyle.flash && style != EffectStyle.flash) {
+      _calmTorch.forceOff(SessionClock.nowMs);
       TorchService.off();
       _setupBrightness(); // Restore normal brightness
     }

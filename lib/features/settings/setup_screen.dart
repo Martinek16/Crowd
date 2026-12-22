@@ -583,7 +583,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final torchUnavailable = !hasTorch;
     final isFlashBlocked = activeStyle == EffectStyle.flash && torchUnavailable;
 
-    // Comfort mode turns Flash into Basic when the show starts: say so here.
+    // Comfort mode slows Flash's light right down: say so where it is picked.
     final flashIsCalmed =
         activeStyle == EffectStyle.flash && ref.watch(carefulModeProvider);
 

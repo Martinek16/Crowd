@@ -813,7 +813,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get settingsFlashComfort =>
-      'Komfortmodus ist an, daher läuft Flash als Basic.';
+      'Komfortmodus: Die Taschenlampe blinkt langsam.';
 
   @override
   String get settingsFlashNoHardware => 'Dieses Gerät hat keine Taschenlampe';
@@ -976,8 +976,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get carefulTitle => 'Komfortmodus einschalten';
 
   @override
-  String get carefulBody =>
-      'Kein Flash, keine Taschenlampe, ruhigere Farbwechsel.';
+  String get carefulBody => 'Ruhigere Farbwechsel, Flash blinkt langsam.';
 
   @override
   String get safetyNotSafe =>
