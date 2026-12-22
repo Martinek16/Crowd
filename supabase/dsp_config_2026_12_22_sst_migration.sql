@@ -1,5 +1,6 @@
 -- issue-150: the switches for the phone test of build 185.
--- NOT APPLIED. Run only after Miha's OK.
+-- APPLIED 2026-12-22 as row 48 (Miha's OK). Way back:
+--   update dsp_config set active = false where id = 48;
 --
 -- ON: sst_enabled, tempo_sure_enabled, fe_steady_pace, btl_half_fix,
 -- btl_bridge. Everything else is a copy of row 46. fe_fast_pace stays off
