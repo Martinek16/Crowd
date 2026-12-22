@@ -4107,7 +4107,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _showClock.enabled;
     final sureness = _tempoSureness.onFrame(
       nowMs: audioNowMs.toDouble(),
-      rms: analyzed.raw.rms,
       bands: analyzed.raw.bands,
       nativeOsf: analyzed.raw.nativeOsf ?? analyzed.gatedOsf,
     );
