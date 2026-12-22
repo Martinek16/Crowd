@@ -15,10 +15,6 @@ class ShowLook {
 
   final HomePalette palette;
 
-  /// The list card and Connect: the app's own soft primary, quietened toward
-  /// the page ground only until white text reads on it (3:1).
-  Color get fill => _quieten(palette.start, HomePalette.ink, 3);
-
   /// The tile behind the icon: the second colour, quietened the same way until
   /// the dots in the primary colour show on it.
   Color get tile => _quieten(palette.secondary, palette.start, 2.2);

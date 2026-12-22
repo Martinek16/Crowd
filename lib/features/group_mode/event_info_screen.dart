@@ -626,7 +626,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
                         data: Theme.of(context).copyWith(
                           extensions: <ThemeExtension<dynamic>>[
                             palette.tokens().copyWith(
-                              accentJoin: look.fill,
+                              accentJoin: look.palette.start,
                               onAccentJoin: HomePalette.ink,
                             ),
                           ],

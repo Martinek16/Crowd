@@ -135,7 +135,7 @@ class NearbyShowCard extends StatelessWidget {
     // Large text grows the card instead of clipping it.
     final grow = math.max(1.0, MediaQuery.textScalerOf(context).scale(1));
     return CrowdTile(
-      color: look.fill,
+      color: look.palette.start,
       height: height * grow,
       semanticLabel: '$name. $countLabel',
       onTap: onTap,
