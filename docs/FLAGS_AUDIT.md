@@ -429,7 +429,6 @@ Plus **31** ACTIVE/DEFAULT keys marked *inert* because their parent flag is off 
 | `brt_os_floor` | DARK |  |  | visualizer_screen, content_dim | issue-105, default 0 |
 | `fe_tempo_stride` | DARK |  |  | flash_stride | issue-104, default 0 |
 | `fe_screen_black` | DARK |  |  | visualizer_effects (FlashEffect) | issue-113, default 0 |
-| `fe_fade` | DARK |  |  | flash_fade | issue-119, default 0 (+ fe_fade_beats/min_ms/max_ms/gap_ms) |
 | `fe_kick_anchor` | DARK |  |  | accent_selector, musical_conductor, flash_stride, visualizer_effects | issue-132, default 0, logged `feka` (+ fe_kick_margin) |
 | `fe_basic_cadence` | DARK |  |  | show_clock, musical_conductor, visualizer_effects (FlashEffect) | issue-134, default 0, logged `febc` (+ fe_bc_min_gap_ms) |
 | `fe_bc_min_beats` | DARK |  |  | visualizer_effects (FlashEffect) | issue-136, default 0 (off), 1.0–4.0 beats, logged `febcb` |

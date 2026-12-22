@@ -14,8 +14,8 @@
 ///
 /// **The absolute floor is first because it is cheapest and removes the most.**
 /// Without it every clause is relative, and when `median(before) ≈ 0` the
-/// `> 1.6 ×` test passes anything. Measured with
-/// `tool/measure_attack_robustness.dart`: a clean 128 BPM click in a dry room
+/// `> 1.6 ×` test passes anything. Measured on synthetic audio (2026-09): a
+/// clean 128 BPM click in a dry room
 /// produced **2.60 false attacks/s** without the floor and 0.00 with it, and
 /// one club kick produced 17 detections across 832 ms without it and 1 with it.
 /// The worst case is CLEAN audio, which is the opposite of the intuition and

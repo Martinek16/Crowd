@@ -43,9 +43,7 @@ import '../../audio/beat_twin_detector.dart';
 import 'acoustic_evidence.dart';
 import 'main_beat_gate.dart';
 import 'swap_cadence.dart';
-import 'timing/beat_scheduler_gate.dart';
 import 'visual_safety_seam.dart';
-import 'flash_fade.dart';
 import 'flash_punch.dart';
 import 'pulse_ring_plan.dart';
 import 'flash_stride.dart';
@@ -1137,15 +1135,6 @@ class SwapEffect extends VisualizerEffect {
   // beyond the perceptual lock-loss floor, we drop cadence to full so the
   // visual stops chasing the old grid. Updated once per real beat fire.
   final BeatDriftMonitor _driftMonitor = BeatDriftMonitor();
-  // ── v1.1.0 Phase 2: predict-correct beat scheduler (shadow mode) ──────────
-  // Observes BPM + onset edges from AnalyzedAudio and runs the new phase-
-  // locked scheduler **in parallel** with the existing swap pipeline.  Its
-  // ticks are reported to BetaTelemetryService.onV2WouldSwap so we can
-  // compare gate cadence against actual swaps in session reports.  The gate
-  // does NOT block, force, or otherwise alter the visual — pure observation.
-  // Promoted to the active path once telemetry confirms gate cadence ≪
-  // current swap_count under octave-error conditions.
-  final BeatSchedulerGate _v2Gate = BeatSchedulerGate();
   // Last frame's predicted beat-fire time (nowMs + msToNextBeat). 0 means
   // we have no current prediction (searching, between beats, or right
   // after a beat fired — reset on edge so we don't double-count).
@@ -3208,9 +3197,6 @@ class SwapEffect extends VisualizerEffect {
         a.beatClockState == BeatConfidence.searching) {
       _cadence.notifyLockLost(nowMs);
       _driftMonitor.reset();
-      // v1.1.0 Phase 2: reset shadow gate on lock-loss so a stale anchor from
-      // the previous song doesn't poison the next groove's tick cadence.
-      _v2Gate.reset();
       _predictedNextBeatMs = 0;
       // Phase guard: a parked swap from the lost grid is meaningless now.
       _pgPending = false;
@@ -3272,16 +3258,6 @@ class SwapEffect extends VisualizerEffect {
       }
     } else {
       _peakGoff.reset();
-    }
-
-    // v1.1.0 Phase 2 predict-correct gate.  Ingests BPM + onset edges and
-    // decides — using TempoLock + BeatPhasePredictor — when a "clean" tick
-    // fires.  Telemetry records every tick; the tick is additionally used
-    // below as the v2 grid rescue path while BeatClock is drifting (see the
-    // block after LGDP).  Cheap: one EMA-style update + one int compare.
-    final v2Tick = _v2Gate.onFrame(a, nowMs);
-    if (v2Tick != null) {
-      BetaTelemetryService.onV2WouldSwap();
     }
 
     // Sample drift on the PLL beat rising edge: compare the prediction we
@@ -4060,7 +4036,6 @@ class SwapEffect extends VisualizerEffect {
     _mainBeatGate.reset();
     _twinDetector.reset();
     _driftMonitor.reset();
-    _v2Gate.reset();
     _predictedNextBeatMs = 0;
     _recentGaps.clear();
     _prevSwapMsForSpacing = 0;
@@ -6074,16 +6049,10 @@ class FlashEffect extends VisualizerEffect {
   @visibleForTesting
   bool get basicCadencePending => _bcPending;
 
-  // Beat flash + slow fade (issue-119, dark `fe_fade`): needs a dimmable
-  // torch, which the screen reports through [setTorchDimmable]. Without one
-  // the on/off behaviour above stays.
-  final FlashFade _fade = FlashFade();
   // Concert blinder / punch envelope with precomputed step schedule
   // (issue-128, dark `fe_punch`): works on both dimmable and ON/OFF torches.
   final FlashPunch _punch = FlashPunch();
-  bool _torchDimmable = false;
   int _torchSteps = 1;
-  double _fadeLevel = 0;
   double? _pendingTorchLevel;
   bool _extTorchLast = false;
 
@@ -6117,36 +6086,21 @@ class FlashEffect extends VisualizerEffect {
           _lastFrameMs >= _lastAttackMs &&
           _lastFrameMs - _lastAttackMs < 340;
     }
-    if (!fadeActive) return active;
-    return _screenOn &&
-        _lastAttackMs >= 0 &&
-        _lastFrameMs >= _lastAttackMs &&
-        _lastFrameMs - _lastAttackMs < 350;
+    return active;
   }
 
   /// True while the issue-128 punch mode drives the torch (dark `fe_punch`).
   bool get punchActive => _punch.enabled && !_basicCadence;
 
-  /// True while the fade mode drives the torch (flag on AND dimmable torch).
-  bool get fadeActive =>
-      !_basicCadence && !punchActive && _fade.enabled && _torchDimmable;
-
-  /// The screen reports whether the torch can be dimmed (issue-119).
-  void setTorchDimmable(bool v) {
-    _torchDimmable = v;
-    _torchSteps = v ? 8 : 1;
-  }
-
   /// The screen reports the exact hardware torch level steps (issue-128).
   void setTorchLevelSteps(int steps) {
     _torchSteps = steps < 1 ? 1 : steps;
-    _torchDimmable = _torchSteps > 1;
   }
 
   /// Torch level 0–1 for this frame.
   double get torchLevel => punchActive
       ? _punch.currentLevel
-      : (fadeActive ? _fadeLevel : (_screenOn ? 1.0 : 0.0));
+      : (_screenOn ? 1.0 : 0.0);
 
   /// Take the latest scheduled torch level change (issue-128), or null when no
   /// native torch call is needed. Consumes the pending value.
@@ -6249,37 +6203,6 @@ class FlashEffect extends VisualizerEffect {
       _screenOn = true;
       _dropFlash = drop;
     }
-    BetaTelemetryService.onColorSwap();
-    emitVisualEvent('fx', leadMs);
-  }
-
-  /// Fade mode, once per frame: the torch is "on" while the fade is above 0.
-  void _tickFade(int nowMs) {
-    if (!fadeActive) return;
-    _fadeLevel = _fade.level(nowMs);
-    _screenOn = _fadeLevel > 0;
-  }
-
-  /// Fade mode: a beat edge. Flashes on main beats, gap and seam permitting.
-  void _fadeBeat(int nowMs,
-      {required double bpm,
-      required bool downbeat,
-      required bool drop,
-      double leadMs = 0}) {
-    final main = _fade.isMainBeat(bpm: bpm, downbeat: downbeat);
-    if (!main && !drop) return;
-    if (!_fade.gapOk(nowMs) ||
-        !safetySeam.admitTorchToggle(nowMs, minGapMs: _fade.minGapMs)) {
-      return;
-    }
-    _fade.attack(nowMs,
-        bpm: bpm, energy: _energy, downbeat: downbeat, drop: drop);
-    _lastAttackMs = nowMs;
-    _fadeLevel = _fade.level(nowMs);
-    _screenOn = true;
-    _dropFlash = drop;
-    _lastToggleMs = nowMs;
-    _togglePending = false;
     BetaTelemetryService.onColorSwap();
     emitVisualEvent('fx', leadMs);
   }
@@ -6401,7 +6324,6 @@ class FlashEffect extends VisualizerEffect {
     }
     _anticipator.applyRemoteConfig(cfg);
     _stride.applyRemoteConfig(cfg);
-    _fade.applyRemoteConfig(cfg);
     _punch.applyRemoteConfig(cfg);
     _trustConfMin =
         ((cfg['fe_trust_conf_min'] as num?)?.toDouble() ?? _trustConfMin)
@@ -6412,8 +6334,6 @@ class FlashEffect extends VisualizerEffect {
   }
 
   void _forceOff(int nowMs) {
-    _fade.off();
-    _fadeLevel = 0;
     if (_punch.off()) {
       _pendingTorchLevel = 0.0;
     }
@@ -6518,7 +6438,6 @@ class FlashEffect extends VisualizerEffect {
       return;
     }
     _tickPunch(nowMs);
-    _tickFade(nowMs);
 
     if (frame.isSilent) {
       _energy += (0.0 - _energy) * 0.06;
@@ -6566,17 +6485,6 @@ class FlashEffect extends VisualizerEffect {
       } else if (!frame.hasSharedAccent && hasBands && _pendingBandPos >= 0) {
         if (frame.lowBand > _pendingLowPeak) _pendingLowPeak = frame.lowBand;
         if (frame.highBand > _pendingHighPeak) _pendingHighPeak = frame.highBand;
-      }
-      active = _screenOn;
-      return;
-    }
-    if (fadeActive) {
-      if (frame.beatEdge || frame.dropEdge) {
-        _fadeBeat(nowMs,
-            bpm: frame.bpm,
-            downbeat: frame.downbeatEdge,
-            drop: frame.dropEdge,
-            leadMs: frame.leadMs);
       }
       active = _screenOn;
       return;
@@ -6835,25 +6743,6 @@ class FlashEffect extends VisualizerEffect {
       active = true;
       return true;
     }
-    if (fadeActive) {
-      // Fade mode: the host's rising edge starts a local fade; the falling
-      // edge is the host's fade ending and needs nothing.
-      final rising = wantedOn && !_extTorchLast;
-      _extTorchLast = wantedOn;
-      _tickFade(nowMs);
-      if (!rising ||
-          !_fade.gapOk(nowMs) ||
-          !safetySeam.admitTorchToggle(nowMs, minGapMs: _fade.minGapMs)) {
-        active = _screenOn;
-        return false;
-      }
-      _fade.attack(nowMs, bpm: 0, energy: _energy);
-      _fadeLevel = _fade.level(nowMs);
-      _screenOn = true;
-      _lastToggleMs = nowMs;
-      active = true;
-      return true;
-    }
     if (wantedOn == _screenOn) return false;
     final minGap =
         wantedOn ? _minToggleGapMs : VisualSafetySeam.hardMinTorchGapMs;
@@ -6874,19 +6763,6 @@ class FlashEffect extends VisualizerEffect {
   void _keepAliveToggle(int nowMs) {
     if (nowMs - _lastToggleMs < _untrustedGapMs) return;
     if (!safetySeam.admitTorchToggle(nowMs, minGapMs: _untrustedGapMs)) return;
-    if (fadeActive) {
-      // Fade mode: a soft, slow glow instead of a hard toggle.
-      _fade.attack(nowMs, bpm: 0, peak: 0.45);
-      _lastAttackMs = nowMs;
-      _fadeLevel = _fade.level(nowMs);
-      _screenOn = true;
-      _dropFlash = false;
-      _lastToggleMs = nowMs;
-      _togglePending = false;
-      BetaTelemetryService.onColorSwap();
-      emitVisualEvent('fxk', 0);
-      return;
-    }
     _screenOn = !_screenOn;
     _dropFlash = false;
     _lastToggleMs = nowMs;
@@ -6900,7 +6776,6 @@ class FlashEffect extends VisualizerEffect {
     final dt = _lastFrameMs == 0 ? 0 : (nowMs - _lastFrameMs).clamp(0, 250);
     _lastFrameMs = nowMs;
     _tickPunch(nowMs);
-    _tickFade(nowMs);
 
     // Silence watchdog: when the music stops, decay energy and after 1.5 s
     // force the flash OFF — the torch must never stay lit in silence.
@@ -6973,17 +6848,6 @@ class FlashEffect extends VisualizerEffect {
           hasBandData: bands.length >= 2,
           leadMs: flashLeadMs,
         );
-        active = _screenOn;
-        return;
-      }
-      if (fadeActive) {
-        _fadeBeat(nowMs,
-            bpm: a.bpm,
-            downbeat: a.isDownbeat &&
-                a.beatClockState != BeatConfidence.searching &&
-                a.bpmConfidence >= 0.35,
-            drop: a.isDropEdge,
-            leadMs: flashLeadMs);
         active = _screenOn;
         return;
       }
@@ -7087,9 +6951,7 @@ class FlashEffect extends VisualizerEffect {
     _togglePending = false;
     _beatCount = 0;
     _stride.reset();
-    _fade.reset();
     _punch.reset();
-    _fadeLevel = 0;
     _pendingTorchLevel = null;
     _extTorchLast = false;
     _punchBarIndex = 0;

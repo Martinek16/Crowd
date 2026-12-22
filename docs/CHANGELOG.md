@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-22 — Removed code the app does not use (issue-155)
+**What:** Deleted the shadow beat scheduler (`lib/features/visualizer/timing`, only fed the `v2_would_swap` counter), the never-enabled Flash fade (`fe_fade`), the golden-audio generator with `measure_attack_robustness`, and their tests.
+**Why:** Owner (2026-12-22): old, unused things go.
+**Flag / key:** `fe_fade*` no longer read.
+**A/B expectation:** none; same behaviour on the live config. `v2_would_swap` is no longer sent.
+**Revert:** `git revert` of the commit.
+**Outcome:** not yet checked on a phone.
+
 ### 2026-12-22 — one shared show state for all effects (issue-150, not merged)
 **What:** `ShowStateEngine` gives one mode (normal / quiet before a drop / drop / calm), how sure it is, and one brightness level (usual music 70 %). All screen effects use that brightness; Basic and Flash hold before a drop and slow down when calm; Pulse ring width follows it and rings keep a fixed minimum gap. Calm comes from `InterludeDetector`.
 **Why:** owner: one engine that feeds every effect, and no flashing through talk.

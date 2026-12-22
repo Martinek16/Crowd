@@ -152,12 +152,10 @@ void main() {
       expect(fx.torchOn, !s);
     });
 
-    test('wins over punch and fade', () {
+    test('wins over punch', () {
       final fx = FlashEffect()
-        ..applyRemoteConfig(
-            {'fe_basic_cadence': 1, 'fe_punch': 1, 'fe_fade': 1});
+        ..applyRemoteConfig({'fe_basic_cadence': 1, 'fe_punch': 1});
       expect(fx.punchActive, isFalse);
-      expect(fx.fadeActive, isFalse);
     });
 
     test('a host-beat frame (group client) does not use the clock edges', () {

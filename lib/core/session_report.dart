@@ -281,7 +281,6 @@ class SessionReport {
     final driftingPct  = _avg(lockRows, 'drifting_pct');
     final searchingPct = _avg(lockRows, 'searching_pct');
     final swapsTotal   = snapshots.fold<int>(0, (s, e) => s + (e['swap_count'] as int? ?? 0));
-    final v2WouldSwap  = snapshots.fold<int>(0, (s, e) => s + (e['v2_would_swap'] as int? ?? 0));
     final freezeEscapes = snapshots.fold<int>(0, (s, e) => s + (e['freeze_escapes'] as int? ?? 0));
 
     // Effective lock accounts for active flywheel tracking during drifting state:
@@ -300,11 +299,6 @@ class SessionReport {
       'searching_pct': _r3(searchingPct),
       'effective_lock_pct': _r3(effectiveLock),
       'swaps_total':   swapsTotal,
-      // v1.1.0 Phase 2 shadow telemetry: ticks the new BeatScheduler-based
-      // gate would emit if it were driving the visual.  Ratio v2_would_swap /
-      // swaps_total < 1 means the gate is calmer than the current pipeline
-      // (target during octave-error sessions) — see CLAUDE notes.
-      'v2_would_swap': v2WouldSwap,
       'freeze_escapes': freezeEscapes,
       'quality':       quality,
     };

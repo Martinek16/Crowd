@@ -171,8 +171,7 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
   with shc fires on the host's `isBeat` (`MusicalConductor.update(hostBeats: true)`) instead of
   ticking its own clock.
   issue-118/119/120: Pulse rings and Flash torch changes go into the show log
-  (`ShowLog.effectEvent`, `torch` rows); `flash_fade.dart` (`FlashFade`, dark `fe_fade`) gives
-  Flash a beat flash with a slow fade on a dimmable torch — platform channel
+  (`ShowLog.effectEvent`, `torch` rows); a dimmable torch uses platform channel
   `torchLevelSteps` / `setTorchLevel` (`TorchService.levelSteps/setLevel`), the screen drives
   the level, `FlashEffect.syncTorchBit` is the group host bit; `flash_punch.dart` (`FlashPunch` +
   `FlashAccentSelector`, dark `fe_punch`, issue-128) learns standout beat positions across low

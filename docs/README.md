@@ -42,8 +42,7 @@ compare the rework against.
 
 ## Not in git
 
-`Diploma_*.docx` is personal and gitignored (`docs/*.docx`). Generated golden audio lives in
-`test/assets/` and is gitignored too — run `dart run tool/generate_golden_audio.dart`.
+`Diploma_*.docx` is personal and gitignored (`docs/*.docx`).
 
 `dart_defines/prod.json` holds the Supabase keys and is gitignored, which means **a fresh
 `git worktree add` cannot build** — `scripts/build_apk.sh` dies on

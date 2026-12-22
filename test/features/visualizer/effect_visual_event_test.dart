@@ -213,9 +213,6 @@ void main() {
         ..applyRemoteConfig({'fe_no_pulse_off': 0, 'ant_enabled': 1}),
       'Flash stride': () => FlashEffect()
         ..applyRemoteConfig({'fe_no_pulse_off': 0, 'fe_tempo_stride': 1}),
-      'Flash fade': () => FlashEffect()
-        ..applyRemoteConfig({'fe_no_pulse_off': 0, 'fe_fade': 1})
-        ..setTorchDimmable(true),
     };
     for (final c in cases.entries) {
       test('${c.key}: every beat event carries frame.leadMs exactly', () {

@@ -61,7 +61,6 @@ import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
 import 'content_dim.dart';
 import 'visualizer_effects.dart';
-import 'flash_fade.dart';
 import 'brightness_env.dart';
 import 'brightness_breathing.dart';
 import 'unified_brightness_envelope.dart';
@@ -4404,11 +4403,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         if (pending != null) {
           _applyPunchTorchLevel(pending);
         }
-      } else if (flash.fadeActive) {
-        // issue-119: beat flash + slow fade on a dimmable torch.
-        TorchService.setLevel(
-          quantiseTorchLevel(flash.torchLevel, _torchLevelSteps),
-        );
       } else {
         TorchService.setTorch(flash.active);
       }
