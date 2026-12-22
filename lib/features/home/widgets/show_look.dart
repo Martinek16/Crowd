@@ -15,27 +15,29 @@ class ShowLook {
 
   final HomePalette palette;
 
-  /// The list card and Connect: the show's primary colour, deepened just
-  /// enough for white text to read on it (3:1, the large-text floor).
-  Color get fill => _deepen(palette.start, HomePalette.ink, 3);
+  /// The list card and Connect: the app's own soft primary, quietened toward
+  /// the page ground only until white text reads on it (3:1).
+  Color get fill => _quieten(palette.start, HomePalette.ink, 3);
 
-  /// The tile behind the icon: the second colour, deepened so the dots in the
-  /// primary colour stand out on it.
-  Color get tile => _deepen(palette.secondary, palette.start, 2.2);
+  /// The tile behind the icon: the second colour, quietened the same way until
+  /// the dots in the primary colour show on it.
+  Color get tile => _quieten(palette.secondary, palette.start, 2.2);
 
   static double _contrast(Color a, Color b) {
     final la = a.computeLuminance(), lb = b.computeLuminance();
     return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
   }
 
-  /// [color] with its lightness lowered until [against] reaches [ratio] on it.
-  /// Hue and saturation stay, so it is still the same colour.
-  static Color _deepen(Color color, Color against, double ratio) {
-    var hsl = HSLColor.fromColor(color);
-    while (_contrast(hsl.toColor(), against) < ratio && hsl.lightness > 0.08) {
-      hsl = hsl.withLightness(hsl.lightness - 0.02);
+  /// [color] mixed into the dark page ground until [against] reaches [ratio]
+  /// on it. Mixing only ever darkens and calms; it never adds saturation.
+  Color _quieten(Color color, Color against, double ratio) {
+    var mix = 0.0;
+    var out = color;
+    while (_contrast(out, against) < ratio && mix < 0.9) {
+      mix += 0.04;
+      out = Color.lerp(color, palette.bg, mix)!;
     }
-    return hsl.toColor();
+    return out;
   }
 
   /// Picks the photo behind the show page.
