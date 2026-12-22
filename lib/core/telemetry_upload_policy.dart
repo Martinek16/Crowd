@@ -36,7 +36,9 @@ enum TelemetryUpload {
       sha256.convert(utf8.encode(deviceId.trim().toLowerCase())).toString();
 
   static TelemetryUpload resolve(Map<String, dynamic> cfg, String? deviceId) {
-    final level = int.tryParse(cfg['telemetry_upload_level']?.toString() ?? '');
+    final level = num.tryParse(
+      cfg['telemetry_upload_level']?.toString() ?? '',
+    )?.toInt();
     if (level == null || level < 1) return full;
     final raw = cfg['telemetry_full_devices'];
     final testPhones = {
