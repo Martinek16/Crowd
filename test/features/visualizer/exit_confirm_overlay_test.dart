@@ -60,6 +60,28 @@ void main() {
     expect(exits, 1);
   });
 
+  testWidgets('a finger resting through the timeout does not exit', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.pump(const Duration(milliseconds: 3800));
+    final finger = await tester.startGesture(middle);
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await finger.up();
+    expect(dismissals, 1);
+    expect(exits, 0);
+  });
+
+  testWidgets('a slower impatient tapper still gets out', (tester) async {
+    await pump(tester);
+    for (var i = 0; i < 2; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tapAt(middle);
+    }
+    expect(exits, 1);
+  });
+
   testWidgets('doing nothing dismisses it without exiting', (tester) async {
     await pump(tester);
     await tester.pump(ExitConfirmOverlay.timeout);

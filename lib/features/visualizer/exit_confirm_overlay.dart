@@ -7,8 +7,8 @@ import 'visualizer_overlay_theme.dart';
 /// "Tap once more to exit", shown over the running show after a triple tap.
 ///
 /// One deliberate tap anywhere confirms; doing nothing dismisses it. A confirm
-/// tap has to start after [armDelay] without other taps (so a burst of taps
-/// never runs straight through), be a single finger, short and still, and stay
+/// tap has to start after [armDelay], and a burst of taps keeps pushing that
+/// back (so it never runs straight through), be a single finger, short and still, and stay
 /// off the screen edges where a gripping hand rests.
 class ExitConfirmOverlay extends StatefulWidget {
   const ExitConfirmOverlay({
@@ -27,6 +27,9 @@ class ExitConfirmOverlay extends StatefulWidget {
   final double edgeWidth;
 
   static const Duration armDelay = Duration(milliseconds: 600);
+  /// Quiet time needed after a too-early tap. Shorter than [armDelay], so an
+  /// impatient but deliberate tapper still gets out.
+  static const Duration rearmDelay = Duration(milliseconds: 350);
   static const Duration timeout = Duration(seconds: 4);
   static const Duration maxTap = Duration(milliseconds: 350);
   static const double maxMove = 22;
@@ -47,14 +50,18 @@ class _ExitConfirmOverlayState extends State<ExitConfirmOverlay> {
   @override
   void initState() {
     super.initState();
-    _startArming();
-    _timeoutTimer = Timer(ExitConfirmOverlay.timeout, widget.onDismiss);
+    _startArming(ExitConfirmOverlay.armDelay);
+    _timeoutTimer = Timer(ExitConfirmOverlay.timeout, () {
+      // A finger still down must not exit after the message is gone.
+      _dropCandidate();
+      widget.onDismiss();
+    });
   }
 
-  void _startArming() {
+  void _startArming(Duration delay) {
     _armed = false;
     _armTimer?.cancel();
-    _armTimer = Timer(ExitConfirmOverlay.armDelay, () => _armed = true);
+    _armTimer = Timer(delay, () => _armed = true);
   }
 
   void _dropCandidate() {
@@ -75,7 +82,7 @@ class _ExitConfirmOverlayState extends State<ExitConfirmOverlay> {
       return;
     }
     if (!_armed) {
-      _startArming();
+      _startArming(ExitConfirmOverlay.rearmDelay);
       return;
     }
     _candidate = e.pointer;
@@ -92,7 +99,7 @@ class _ExitConfirmOverlayState extends State<ExitConfirmOverlay> {
 
   void _onUp(PointerUpEvent e) {
     _down.remove(e.pointer);
-    if (e.pointer != _candidate) return;
+    if (!mounted || e.pointer != _candidate) return;
     _dropCandidate();
     widget.onExit();
   }

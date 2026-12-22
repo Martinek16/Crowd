@@ -6335,35 +6335,40 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   ),
                 ),
               Positioned.fill(
-                child: AudioStatusBanner(
-                  status: _diagnoseAudioStatus(audioController.isUsingFallback),
-                  onRetry: () {
-                    setState(() {
-                      _audioBackendFailed = false;
-                      _backendBannerDismissedForSession = false;
-                      _silenceDismissedForSession = false;
-                    });
-                    // Fresh restart budget — the user explicitly asked to retry,
-                    // so don't hold prior watchdog failures against this attempt.
-                    _watchdogRestartCount = 0;
-                    _stableAudioFrames = 0;
-                    _silenceDetector.reset();
-                    _startAudio();
-                  },
-                  onDismiss: () {
-                    final status = _diagnoseAudioStatus(
-                      audioController.isUsingFallback,
-                    );
-                    if (status == AudioStatusKind.silent) {
-                      _silenceDetector.dismiss();
+                // The banner swallows taps; count them too, so 3 taps can
+                // still leave while the mic is failing (iOS has no Back).
+                child: Listener(
+                  onPointerUp: (_) => _handleTap(),
+                  child: AudioStatusBanner(
+                    status: _diagnoseAudioStatus(audioController.isUsingFallback),
+                    onRetry: () {
                       setState(() {
-                        _isSilent = false;
-                        _silenceDismissedForSession = true;
+                        _audioBackendFailed = false;
+                        _backendBannerDismissedForSession = false;
+                        _silenceDismissedForSession = false;
                       });
-                    } else if (status == AudioStatusKind.backendFailed) {
-                      setState(() => _backendBannerDismissedForSession = true);
-                    }
-                  },
+                      // Fresh restart budget — the user explicitly asked to retry,
+                      // so don't hold prior watchdog failures against this attempt.
+                      _watchdogRestartCount = 0;
+                      _stableAudioFrames = 0;
+                      _silenceDetector.reset();
+                      _startAudio();
+                    },
+                    onDismiss: () {
+                      final status = _diagnoseAudioStatus(
+                        audioController.isUsingFallback,
+                      );
+                      if (status == AudioStatusKind.silent) {
+                        _silenceDetector.dismiss();
+                        setState(() {
+                          _isSilent = false;
+                          _silenceDismissedForSession = true;
+                        });
+                      } else if (status == AudioStatusKind.backendFailed) {
+                        setState(() => _backendBannerDismissedForSession = true);
+                      }
+                    },
+                  ),
                 ),
               ),
               // Gesture hint pill — compact, non-blocking, auto-dismisses after 5s
