@@ -225,7 +225,7 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
 
 ### Shared show state (issue-150, `sst_enabled`, off)
 
-`lib/audio/show_state.dart`. Once per audio frame the screen builds one `ShowState` (mode, sureness, brightness level) from the loudness, the analyzer's drop edge and pre-drop breath, silence and `InterludeDetector` (`interlude_enabled`). It goes to `SwapEffect.showState` (Basic) and `MusicalFrame.show` (Pulse, Flash, later effects). Beat and cadence stay with `ShowClock` / `BarCadence`. While on, it replaces the brightness paths above on every screen effect (not Flash's torch, not group clients, not with "brightness follows the music" off). Fast brightness steps are charged to the `FlashLimiter` budget (`chargeBrightnessStep`). Off = `null` everywhere, behaviour unchanged.
+`lib/audio/show_state.dart`. Once per audio frame the screen builds one `ShowState` (mode, sureness, brightness level) from the loudness, the raw bass, the pre-drop breath, silence and `InterludeDetector` (`interlude_enabled`). When the beat goes it says wait (effects rest on their low side); the first hit is flagged (`ShowState.hit`) and a drop counts only after 0.6 s of low end. The analyzer's drop edge shows nothing while this is on. It goes to `SwapEffect.showState` (Basic) and `MusicalFrame.show` (Pulse, Flash, later effects). Beat and cadence stay with `ShowClock` / `BarCadence`. While on, it replaces the brightness paths above on every screen effect (not Flash's torch, not group clients, not with "brightness follows the music" off). Fast brightness steps are charged to the `FlashLimiter` budget (`chargeBrightnessStep`). Off = `null` everywhere, behaviour unchanged.
 
 ## 6. Config flow
 
