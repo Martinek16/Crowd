@@ -45,6 +45,22 @@ than a real phone). Window: -1 to +2.5 s.
 None is good enough to switch on. Live fires about 9 false drops a minute on this music
 (clean). Labels, scripts: project files dropwork/v11; audio on the PC (C:\Crowd\crowd_drop).
 
+## "Beat gone, beat back" on the same tracks
+17 of the 23 labelled drops have a beat gap before them (from the clean audio), 6 do not.
+"Gone": low end under a share of its 30 s level for most of the last 1.5 s. "Back": low end
+at that level again. Reference time = first strong low hit at the drop.
+
+| variant | gap drops | other drops | false (clean + phone) | late, median / 90 % |
+|---|---|---|---|---|
+| fire on the first strong hit | 1/17 | 0-1/6 | 0-0.8 per min | about 0.05 s |
+| wait for 0.6 s of low end, strict | 7/17 | 1/6 | 0.3 per min | 0.8 / 1.4 s |
+| wait for 0.6 s of low end, loose | 10/17 | 4/6 | 0.8 per min | 0.6 / 1.5 s |
+
+Parameters chosen on 7 tracks; the last two columns' split by test half is in the script
+output (project files dropwork/v11/beat_gone_back.py). Firing on the first hit fails because
+risers and stray hits inside the break look like the return. Not built into the app: the
+target was under 0.1 s late. Beat This! was not tried (no model output in these traces).
+
 ## hcx (SwapEffect only, `hcx_enabled`)
 No audible pulse (PulsePeriodicity clarity of the OSF < hcx_weak_clarity) and a live
 harmonic branch: colour changes on HarmonicChangeGate's edge (>= hcx_min_gap_ms apart)
