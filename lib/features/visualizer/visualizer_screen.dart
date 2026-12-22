@@ -4120,7 +4120,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             nowMs: audioNowMs.toDouble(),
             rms: analyzed.raw.rms,
             silent: _isSilent || analyzed.raw.rms < 0.004,
-            dropEdge: analyzed.isDropEdge,
+            // Raw bass; the normalised bands where a platform sends none.
+            low: analyzed.raw.nativeBassRaw ??
+                (analyzed.raw.bands.length > 1
+                    ? analyzed.raw.bands[0] + analyzed.raw.bands[1]
+                    : 0.0),
             breath: analyzed.isPreDropBreath,
             bpm: analyzed.bpm,
             calm: interlude.calm,

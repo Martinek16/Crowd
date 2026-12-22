@@ -11,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 const _hold = ShowState(
     mode: ShowMode.quietBeforeDrop, sure: 1, level: 0.5, sinceMs: 0);
+const _hit = ShowState(
+    mode: ShowMode.normal, sure: 1, level: 0.6, sinceMs: 0, hit: true);
 const _calm =
     ShowState(mode: ShowMode.calm, sure: 1, level: 0.4, sinceMs: 0);
 
@@ -110,6 +112,50 @@ void main() {
     }
     fx.showState = null;
     expect(fx.debugCalmBlocks(20000, 'bl'), isFalse);
+  });
+
+  test('Flash: off while waiting for the beat, on at the first hit', () {
+    final fx = FlashEffect()..applyRemoteConfig({'fe_basic_cadence': 1});
+    var t = 10000;
+    while (!fx.torchOn && t < 30000) {
+      fx.onMusicalFrame(_f(t += 500, idx: t ~/ 500, beat: true), _flash);
+    }
+    expect(fx.torchOn, isTrue);
+    fx.onMusicalFrame(_f(t += 500, show: _hold), _flash);
+    expect(fx.torchOn, isFalse);
+    fx.onMusicalFrame(_f(t += 2000, show: _hit), _flash);
+    expect(fx.torchOn, isTrue);
+  });
+
+  test('Flash with fe_bc_drop_grid: the steps after the hit stay on the grid',
+      () {
+    List<int> run(bool hit) {
+      final fx = FlashEffect()
+        ..applyRemoteConfig({
+          'fe_basic_cadence': 1,
+          'fe_bc_drop_on': 1,
+          'fe_bc_drop_grid': 1
+        });
+      final on = <int>[];
+      var was = fx.torchOn;
+      for (var i = 0; i < 60; i++) {
+        final t = 10000 + i * 500;
+        final show = i >= 20 && i < 26 ? _hold : null;
+        // The first hit falls between two grid beats.
+        if (hit && i == 26) {
+          fx.onMusicalFrame(_f(t - 250, idx: i, bpm: 120, show: _hit), _flash);
+          expect(fx.torchOn, isTrue);
+          was = true;
+        }
+        fx.onMusicalFrame(
+            _f(t, idx: i, bpm: 120, beat: true, show: show), _flash);
+        if (fx.torchOn != was && i > 36) on.add(t * (fx.torchOn ? 1 : -1));
+        was = fx.torchOn;
+      }
+      return on;
+    }
+
+    expect(run(true), run(false));
   });
 
   test('Flash: still before a drop, slow but not stuck when calm', () {

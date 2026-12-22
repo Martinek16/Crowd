@@ -681,10 +681,15 @@ class SwapEffect extends VisualizerEffect {
   /// The shared show state (issue-148); null while `sst_enabled` is off.
   ShowState? showState;
 
-  /// A drop this effect may show. The beat alignment still follows every raw
-  /// drop edge (issue-150: hiding those cost on-beat on the bench).
-  bool _shownDrop(AnalyzedAudio a) =>
-      a.isDropEdge && (showState?.showsDrop ?? true);
+  /// A drop this effect may show. With the shared state on, the detector's
+  /// edge shows nothing; the beat alignment still follows every raw edge
+  /// (issue-150: hiding those cost on-beat on the bench).
+  bool _shownDrop(AnalyzedAudio a) => a.isDropEdge && showState == null;
+
+  /// Already moved to the low side for this wait; and, after the first hit,
+  /// how long the colour is cut instead of blended.
+  bool _restingLow = false;
+  double _cutMs = 0;
 
   bool _calmBlocks(int nowMs, String path) {
     final shared = showState;
@@ -2610,6 +2615,7 @@ class SwapEffect extends VisualizerEffect {
     if ((_evidence.isSilent || (!isGridSwap && _silentFrame)) &&
         path != 'wd' &&
         path != 'blh' &&
+        path != 'hit' &&
         path != 'wk' &&
         path != 'fs' &&
         path != 'ums_bl' &&
@@ -2620,6 +2626,7 @@ class SwapEffect extends VisualizerEffect {
     if (_heard.enabled &&
         path != 'wd' &&
         path != 'blh' &&
+        path != 'hit' &&
         path != 'wk' &&
         path != 'bl' &&
         path != 'fs' &&
@@ -2658,7 +2665,8 @@ class SwapEffect extends VisualizerEffect {
     // to prevent unwanted stuttering double swaps on every second beat.
     // When stride == 1, swaps closer than 0.75 * beatPeriodMs are strictly blocked so each
     // color change is held solidly until the NEXT beat arrives.
-    final isSpecialSwap = path == 'wd' || path == 'wk' || isUmsPath;
+    final isSpecialSwap =
+        path == 'wd' || path == 'wk' || path == 'hit' || isUmsPath;
     final effBpm = a.bpm > 0 ? a.bpm : a.dartBpm;
     if (_barLock &&
         _barCadence.symmetryGuard &&
@@ -3355,6 +3363,35 @@ class SwapEffect extends VisualizerEffect {
         _lastColorSwapMs > 0 &&
         hasSwapDrought &&
         ((_heardOnset && _heard.gapBeforeMs >= 1000.0) || isDrumlessBreakHit);
+    // issue-150: the beat is gone — one calm change to the second colour, then
+    // wait; the returning first hit lands on the main colour, on the grid or
+    // not.
+    final shared = showState;
+    if (shared != null) {
+      if (!shared.holds) {
+        _restingLow = false;
+      } else if (!_restingLow && !_showingA) {
+        _restingLow = true;
+      } else if (!_restingLow &&
+          _commitUnifiedSwap(nowMs, a, forced: true, path: 'hit')) {
+        _restingLow = true;
+        return;
+      }
+      if (shared.hit) {
+        _cutMs = 1000;
+        if (!_showingA &&
+            _commitUnifiedSwap(nowMs, a, forced: true, path: 'hit')) {
+          _noteBlSwap(nowMs, 'hit', 'hit');
+          _metronome.notePhaseAnchor();
+        }
+        _barCadence.snapNextObservation(phaseOnly: false);
+        _unifiedChain.notePriorFire(nowMs.toDouble());
+        _wasSilent = false;
+        _texturalNovelty.reset();
+        return;
+      }
+    }
+
     final bool allowBlh =
         !_blhGridLock || !barCadenceLeads(nowMs) || _shownDrop(a);
     if (allowBlh &&
@@ -3957,14 +3994,20 @@ class SwapEffect extends VisualizerEffect {
     // its intensity here is what makes pulse-without-colour-swap visible at
     // all (previously the intensity was advanced but discarded, so brightness
     // pulses did nothing on screen).
-    final pulse = _vsm.advance(deltaTimeMs);
+    // Before a drop the colour stands still: no brightness pulse on it either.
+    final advanced = _vsm.advance(deltaTimeMs);
+    final pulse = (showState?.holds ?? false) ? 0.0 : advanced;
     // Smooth 1.8 s cosine crossfade ONLY in slow/beatless music (never during
     // rhythmic cuts, which stay crisp A<->B). When v180 UMS is active, only
     // _umsCalmActive decides slow blend so legacy calm flags never leak in.
-    final slowBlendMode = _umsActive
-        ? _umsCalmActive
-        : (_calmNow ||
-            (!_clock.leading && !_fsActive && _texturalNoveltyEnabled));
+    // The first hit after a wait is a clean cut.
+    final cut = _cutMs > 0;
+    if (cut) _cutMs -= deltaTimeMs;
+    final slowBlendMode = !cut &&
+        (_umsActive
+            ? _umsCalmActive
+            : (_calmNow ||
+                (!_clock.leading && !_fsActive && _texturalNoveltyEnabled)));
     if (slowBlendMode) {
       final targetMix = _showingA ? 0.0 : 1.0;
       final step = (deltaTimeMs / 1800.0).clamp(0.0, 1.0);
@@ -4000,6 +4043,8 @@ class SwapEffect extends VisualizerEffect {
     _umsCalmActive = false;
     _umsCalmMix = 0.0;
     _umsLastCalmGlideMs = -10000;
+    _restingLow = false;
+    _cutMs = 0;
     _umsBeatCounter = 0;
     if (_ownsSectionLevel) _sectionLevel.reset();
     _hostJump = null;
@@ -4254,7 +4299,7 @@ class PulseEffectV2 extends VisualizerEffect {
     final ring = _CleanRing(lifeMs, n);
     if (show != null) {
       // Calm, or the breath before a drop: fewer rings, never none.
-      final slowMs = show.calm ? 4000 : (show.holds ? 2000 : 0);
+      final slowMs = show.calm || show.holds ? 4000 : 0;
       if (_cleanRings.isNotEmpty && _cleanRings.last.ageMs < slowMs) {
         return false;
       }
@@ -4665,6 +4710,17 @@ class PulseEffectV2 extends VisualizerEffect {
       _cleanRings.add(_CleanRing(lifeMs, _cleanN));
       BetaTelemetryService.onColorSwap();
       emitVisualEvent('pu', frame.leadMs);
+      return;
+    }
+    // issue-150: a ring starts on the first beat after a quiet part.
+    if (frame.show?.hit ?? false) {
+      final n = _cleanN == 0 ? 2 : _cleanN;
+      final life = _cleanCurrentLifeMs.round();
+      if (_cleanRings.length < cleanMaxRings &&
+          _addCleanRing(life, n, frame.show)) {
+        BetaTelemetryService.onColorSwap();
+        emitVisualEvent('pu', frame.leadMs);
+      }
       return;
     }
     final dropRing = _crStride2 && frame.dropEdge && !_dropGrid;
@@ -6451,6 +6507,37 @@ class FlashEffect extends VisualizerEffect {
     final nowMs = frame.nowMs;
     final dt = _lastFrameMs == 0 ? 0 : (nowMs - _lastFrameMs).clamp(0, 250);
     _lastFrameMs = nowMs;
+
+    // issue-150: the torch goes out once for the quiet before a drop and comes
+    // on with the first beat.
+    final shared = frame.show;
+    if (shared != null && (shared.hit || shared.holds)) {
+      _togglePending = false;
+      _bcPending = false;
+      _bcLastDeferred = false;
+      final want = shared.hit;
+      _dropFlash = want;
+      // issue-147: the stride pattern runs on underneath, so the steps after
+      // the hit stay on the shared grid.
+      if (_bcDropGrid) {
+        if (frame.clockStrideEdge) _bcGridOn = !_bcGridOn;
+        if (want) {
+          _bcGridOn = frame.clockStrideEdge;
+          _bcDropHoldAt = frame.clockStrideEdge ? -1 : nowMs;
+        }
+      }
+      if (_screenOn != want &&
+          nowMs - _lastToggleMs >= VisualSafetySeam.hardMinTorchGapMs &&
+          safetySeam.admitTorchToggle(nowMs,
+              minGapMs: VisualSafetySeam.hardMinTorchGapMs)) {
+        _screenOn = want;
+        _lastToggleMs = nowMs;
+        BetaTelemetryService.onColorSwap();
+        emitVisualEvent('fx', frame.leadMs);
+      }
+      active = _screenOn;
+      return;
+    }
 
     // ── issue-145: UnifiedMusicalState + SingleMasterClock torch path ─────
     // Pure main-beat ON/OFF toggle on the exact same rhythmic step as Basic:
