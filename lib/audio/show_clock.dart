@@ -1,3 +1,4 @@
+import 'fast_pace.dart';
 import 'dart:math';
 
 import 'package:crowd/core/dsp_params.dart';
@@ -46,6 +47,12 @@ class ShowClock {
     ..strideCap = true
     ..symmetryGuard = true;
   final AntiphaseGuard _antiphase = AntiphaseGuard();
+
+  /// `fe_fast_pace` (issue-147, dark): every beat in loud, fast, sure music,
+  /// for whichever effect is on screen.
+  final FastPace _fastPace = FastPace();
+  bool _fastSet = false;
+  bool get fastPace => _fastPace.active;
   final OnsetPhaseTracker _onsetPhase = OnsetPhaseTracker();
   // Shadow candidates for the onset signal (2026-09-26), never steer:
   // gated OSF, native isBeat impulses, native raw bass magnitude.
@@ -370,6 +377,7 @@ class ShowClock {
   /// clock is configured whichever effect was created first.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     _enabled = cfgBool(cfg, 'shc_enabled') ?? _enabled;
+    _fastPace.applyRemoteConfig(cfg);
     _scopeDrifting = cfgBool(cfg, 'cm_drifting') ?? _scopeDrifting;
     _scopeMinConf = _num(cfg, 'cm_min_conf', 0.0, 1.0) ?? _scopeMinConf;
     _fireLeadMs = _num(cfg, 'se_fire_lead_ms', 0.0, 120.0) ?? _fireLeadMs;
@@ -752,6 +760,24 @@ class ShowClock {
           : (live
               ? liveSrc != PhaseSourceSelector.none
               : onsetSteer || !_bar.srcConsistency || pllOk);
+      _fastPace.update(
+        nowMs: nowMs.toDouble(),
+        rms: a.raw.rms,
+        bpm: a.bpm,
+        confidence: a.bpmConfidence,
+      );
+      if (_fastPace.active && !calm) {
+        // Basic rewrites both every frame; the standalone path keeps what was
+        // last set, so it is taken back below.
+        if (_bar.strideOverride == null) {
+          _bar.sectionStride = true;
+          _bar.strideOverride = 1;
+          _fastSet = true;
+        }
+      } else if (_fastSet) {
+        _fastSet = false;
+        if (_bar.strideOverride == 1) _bar.strideOverride = null;
+      }
       final edge = _bar.onFrame(
         pllTrusted: pllTrusted,
         nowMs: nowMs.toDouble(),
@@ -819,6 +845,8 @@ class ShowClock {
   /// Clear all evidence (session reset, a clock jump back). Config stays.
   /// Never called on an effect switch: the beat carries across effects.
   void reset() {
+    _fastPace.reset();
+    _fastSet = false;
     _bar.reset();
     _antiphase.reset();
     _onsetPhase.reset();

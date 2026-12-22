@@ -1,3 +1,4 @@
+import '../../audio/fast_pace.dart';
 import '../../audio/grid_flip_floor.dart';
 import '../../audio/basic_show.dart';
 import '../../audio/session_clock.dart';
@@ -2674,8 +2675,10 @@ class SwapEffect extends VisualizerEffect {
         effBpm > 0 &&
         !isSpecialSwap) {
       final beatPeriodMs = 60000.0 / effBpm;
+      // fe_fast_pace runs every beat on purpose.
       final wantStride2 = _barCadence.stride >= 2 ||
-          (_barCadence.preferStride2 &&
+          (!_clock.fastPace &&
+              _barCadence.preferStride2 &&
               effBpm >= _barCadence.preferStride2MinBpm);
       final strideMult = wantStride2 ? 1.35 : 0.75;
       final minColorGap = max(
@@ -4757,6 +4760,7 @@ class PulseEffectV2 extends VisualizerEffect {
     }
     final idx = frame.beatIdx >= 0 ? frame.beatIdx : _cleanBeatCount;
     if (frame.clockBeat) _cleanBeatCount++;
+    if (frame.fastPace && bpm <= FastPace.maxBpm) _cleanStride = 1;
     if (_cleanStride == 2 && idx.isOdd && !dropRing) {
       return;
     }
@@ -6840,7 +6844,10 @@ class FlashEffect extends VisualizerEffect {
       active = _screenOn;
       return;
     }
-    final floorMs = bcFloorMs(_bcMinGapMs, _bcMinBeats, frame.bpm);
+    // fe_fast_pace: every beat, so only the hard safety gap applies.
+    final floorMs = frame.fastPace
+        ? VisualSafetySeam.hardMinTorchGapMs
+        : bcFloorMs(_bcMinGapMs, _bcMinBeats, frame.bpm);
     if (frame.clockStrideEdge || (_bcPending && frame.clockBeat)) {
       final deferredFire = !frame.clockStrideEdge;
       // A fresh stride edge supersedes a kept one.
