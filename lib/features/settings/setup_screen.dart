@@ -36,6 +36,7 @@ import '../home/widgets/home_tiles.dart';
 import '../visualizer/visualizer_screen.dart';
 import 'setup_cards.dart';
 import '../../common/crowd_sheet.dart';
+import '../group_mode/connection_probe.dart';
 
 export '../group_mode/connection_plan.dart' show LinkTier;
 
@@ -296,36 +297,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   }
 
   Future<void> _checkSignal() async {
-    // Real Wi-Fi/LAN (a private IPv4 on wlan/en), not cellular: UDP broadcast
-    // only reaches peers on a shared LAN, so a cellular-only phone is not the
-    // strong case however many bars the system shows. issue-110: the probe
-    // also asks whether this build may broadcast at all (a free-Apple-ID
-    // iPhone may not) and, on Android, whether the radio is on; the plan
-    // turns that into the tier and the one step to show.
     try {
-      final isIos = Platform.isIOS;
-      final hasWifi = await ConnectivityChecker.hasWifiNetwork();
-      final radio = isIos ? null : await ConnectivityChecker.wifiRadioOn();
-      // Wi-Fi Aware only matters without Wi-Fi; iOS has none to offer.
-      final nan =
-          !hasWifi &&
-          !isIos &&
-          await ref.read(wifiAwareChannelProvider).isAvailable();
-      // Only an iPhone can lack broadcast; probing costs one datagram.
-      final broadcast =
-          !(isIos && hasWifi) || await ConnectivityChecker.maySendBroadcast();
-      if (!mounted) return;
-      final plan = planConnection(
-        ConnectionProbe(
-          isIos: isIos,
-          onLan: hasWifi,
-          wifiRadioOn: radio,
-          nanAvailable: nan,
-          nanDataPath: ref.read(groupRepositoryProvider).nanDataPathEnabled,
-          canBroadcast: broadcast,
-          lanDirect: AppHealthDiagnostics.instance.lanDirectEnabled,
-        ),
+      final plan = await probeConnectionPlan(
+        nanAvailable: () => ref.read(wifiAwareChannelProvider).isAvailable(),
+        nanDataPath: ref.read(groupRepositoryProvider).nanDataPathEnabled,
+        lanDirect: AppHealthDiagnostics.instance.lanDirectEnabled,
       );
+      if (!mounted) return;
       setState(() {
         _tier = plan.tier;
         _fix = plan.fix;

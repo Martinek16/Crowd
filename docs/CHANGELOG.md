@@ -18,9 +18,9 @@ Entry format:
 
 ---
 
-### 2026-12-22 — leaving the show: one clear confirmation (issue-147)
-**What:** 3 taps (or Back) now show "Tap again to exit" over the running show; one more tap anywhere exits, waiting 4 s keeps it. Replaces the Continue / Exit card.
-**Why:** owner: accidental exits and a card with small buttons that is easy to miss.
+### 2026-12-22 — show status on two taps, exit from inside it (issue-147)
+**What:** 2 taps (or Back) open a status overlay: mic bars, connected phones and link (host) or link (guest), and "Tap 3× to exit". 3 quick taps inside it (or Back again) leave. Replaces the Continue / Exit card and the corner badges.
+**Why:** owner: accidental exits, and one calm status instead of small badges.
 **Flag / key:** none (UI).
 **A/B expectation:** n/a.
 **Revert:** `git revert <commit>`.

@@ -97,8 +97,6 @@
   "visHostNotFound": "Host not found",
   "visHostDisconnected": "Host disconnected",
   "visTapToExit": "Tap 3× to exit",
-  "visExitAgain": "Tap again to exit",
-  "visExitWait": "Or wait to stay",
   "visHoldToExit": "Hold to exit",
   "visPaused": "Paused",
   "visUntilShowStarts": "until show starts",

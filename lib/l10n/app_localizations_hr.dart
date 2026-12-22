@@ -256,12 +256,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get visTapToExit => 'Dodirni 3× za izlaz';
 
   @override
-  String get visExitAgain => 'Dodirni još jednom za izlaz';
-
-  @override
-  String get visExitWait => 'Ili pričekaj i ostani';
-
-  @override
   String get visHoldToExit => 'Drži za izlaz';
 
   @override

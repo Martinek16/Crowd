@@ -258,12 +258,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get visTapToExit => 'Appuie 3× pour quitter';
 
   @override
-  String get visExitAgain => 'Touche encore pour quitter';
-
-  @override
-  String get visExitWait => 'Ou attends pour rester';
-
-  @override
   String get visHoldToExit => 'Maintiens pour quitter';
 
   @override

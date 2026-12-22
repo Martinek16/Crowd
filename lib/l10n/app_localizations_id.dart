@@ -257,12 +257,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get visTapToExit => 'Ketuk 3× untuk keluar';
 
   @override
-  String get visExitAgain => 'Ketuk lagi untuk keluar';
-
-  @override
-  String get visExitWait => 'Atau tunggu untuk tetap di sini';
-
-  @override
   String get visHoldToExit => 'Tahan untuk keluar';
 
   @override

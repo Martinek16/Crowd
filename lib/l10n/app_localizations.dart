@@ -574,18 +574,6 @@ abstract class AppLocalizations {
   /// **'Tap 3× to exit'**
   String get visTapToExit;
 
-  /// No description provided for @visExitAgain.
-  ///
-  /// In en, this message translates to:
-  /// **'Tap again to exit'**
-  String get visExitAgain;
-
-  /// No description provided for @visExitWait.
-  ///
-  /// In en, this message translates to:
-  /// **'Or wait to stay'**
-  String get visExitWait;
-
   /// No description provided for @visHoldToExit.
   ///
   /// In en, this message translates to:

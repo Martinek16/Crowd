@@ -254,12 +254,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visTapToExit => 'Tap 3× to exit';
 
   @override
-  String get visExitAgain => 'Tap again to exit';
-
-  @override
-  String get visExitWait => 'Or wait to stay';
-
-  @override
   String get visHoldToExit => 'Hold to exit';
 
   @override
