@@ -14,13 +14,18 @@ An earlier table with 8 drops recommended bdd_enabled=0; that is WITHDRAWN.
 | bdd_enabled=0 | 11/35 | 26 |
 | legacy detector alone | 7/35 | 2.8 |
 
-live's catches are mostly chance (an edge every ~4 s, window 4 s). Requiring legacy and
+Chance level (a random edge inside the 4 s window, 1-exp(-4*rate/600)): live ~48 %, strict
+~22 %, bdd0 ~16 %, legacy ~2 %. Read "caught" against that. Events closer than 2 s are merged;
+edges at re-entries after a breakdown are not counted as false (table above and prototype). Requiring legacy and
 drop_rec to agree catches 0; a minimum gap or 12 s warm-up does not rescue bdd_enabled=0.
 
 Prototype (not ported): small network on short-vs-long window ratios of bands/rms/flux,
 2-fold held-out by track: 26/35 at 1.1 false/10 min, 27/35 at 1.8, delay about 0.3 s.
 Trained on songs only and tested on the other generator + real tracks: 6/8, but 9-22 false
 /10 min, so it does not generalise yet. It missed the one real labelled drop (edm_running).
+Treat the 2-fold numbers as optimistic: one generator sits in both folds, the threshold was
+picked after seeing them, and its refractory is 8 s (live 4 s). The honest figure is the
+cross-generator one, with no real drop proven.
 Needs real labelled drops and phone-mic traces. Script: project files dropwork/drop_model.
 
 ## hcx (SwapEffect only, `hcx_enabled`)
@@ -39,3 +44,7 @@ path takes over (31-48 s), 10 on harmonic edges from the voice, the rest still-c
 Extra material (PC only, C:\Crowd\crowd_x; CC0 a cappella, CC BY-NC-SA rap from
 archive.org pn031), changes after 10 s of 90 s, off -> on: a cappella 64->51, 77->31,
 60->40; rap 103->103, 105->96, 66->66, 62->62 (longest hold 3.9 s).
+
+Caveats: hcx thresholds and arming were chosen on the same 78 tracks, so +0.18 total is not an
+improvement. Speech still changes (the goal is none). No large effect seen on rap. All inputs
+are Android-harness features from clean files, not an iPhone.
