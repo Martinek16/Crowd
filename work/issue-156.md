@@ -51,3 +51,15 @@ Run the same list on the final commit (`/mnt/project-files/prebuild/`, bench fro
 - `scripts/ios_mac_install.sh` does not mention the BeatThis model (only `ios-ipa.yml`);
   unverified on a device.
 - Next: read per-swap rows of those sessions, record one iPhone trace (`trace_on`) and replay it.
+
+## Full check on 65ad72f (1.0.0+185), 2026-12-22 19:30 UTC
+- analyze clean; full suite 3395 pass, 5 skipped (with the checks of this branch).
+- Config = row 46 + sst, tempo_sure, fe_steady_pace, btl_half_fix, btl_bridge (migration NOT applied).
+- Passed: whole show Basic/Flash/Pulse 100/128/170 (never frozen, never over 3 a second, torch
+  out after the song), guest Flash within 3 a second, song end on 13 real tracks (last change
+  0.9 s after), heat (critical cuts the torch; breaking it is caught), mic/torch on leaving.
+- Bench (78 tracks), odd steps: Flash 0.219 -> 0.027, Pulse 0.205 -> 0.024, Basic 0.015 -> 0.028.
+- Fail (old problem): speech still changes the show about once a second (145 changes in 149 s,
+  156 without the switches; ambient 139 -> 107).
+- Not checked: phone, two phones, video, look of soft/brightness changes, `make eval` (audio
+  only on the owner's PC), screen tests run with default config.

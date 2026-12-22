@@ -1,4 +1,5 @@
-// A whole show, all three effects, with the config the phones run (row 46,
+// A whole show, all three effects, with build 185's config (row 46 plus the
+// switches of supabase/dsp_config_2026_12_22_sst_migration.sql,
 // test/fixtures/live_dsp_config.json): steady music, then the song ends and
 // only room noise is left. Real analyzer, noise gate, conductor and effects,
 // driven on the audio clock. Synthetic kick (below 100 BPM it is too sparse to
@@ -14,6 +15,8 @@ import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/musical_conductor.dart';
 import 'package:crowd/audio/show_clock.dart';
+import 'package:crowd/audio/show_state.dart';
+import 'package:crowd/audio/tempo_sureness.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
@@ -26,7 +29,8 @@ const _stepMs = 20;
 
 /// Times (ms) of every visible change: Basic colour swap, Flash torch flip,
 /// Pulse ring; and for Flash whether the torch was lit on each frame.
-({List<int> changes, List<bool> torch}) _show(EffectStyle style, double bpm) {
+({List<int> changes, List<bool> torch}) _show(EffectStyle style, double bpm,
+    {bool guest = false}) {
   final cfg = jsonDecode(
           File('test/fixtures/live_dsp_config.json').readAsStringSync())
       as Map<String, dynamic>;
@@ -38,7 +42,12 @@ const _stepMs = 20;
     ..showClock = clock
     ..applyRemoteConfig(cfg);
   final basic = SwapEffect()..applyRemoteConfig(cfg);
-  final flash = FlashEffect()..applyRemoteConfig(cfg);
+  final flash = FlashEffect(basicClock: clock)..applyRemoteConfig(cfg);
+  // A group guest runs no shared engine of its own (issue-150).
+  final engine = ShowStateEngine()
+    ..chargeFast = ((_) => true)
+    ..applyRemoteConfig(guest ? const {'sst_enabled': 0} : cfg);
+  final sure = TempoSureness()..applyRemoteConfig(cfg);
   final pulse = PulseEffectV2()..applyRemoteConfig(cfg);
   final floor = noiseFloorFromConfig(cfg, kScreenNoiseFloorRms);
   final settings =
@@ -69,14 +78,32 @@ const _stepMs = 20;
         )),
         floor);
     final t = 1000 + now;
+    final sureness = sure.onFrame(
+        nowMs: t.toDouble(),
+        bands: a.raw.bands,
+        nativeOsf: a.raw.nativeOsf ?? a.gatedOsf);
+    final state = engine.enabled
+        ? engine.update(
+            nowMs: t.toDouble(),
+            rms: a.raw.rms,
+            silent: a.raw.rms < 0.004,
+            low: a.raw.bands[0] + a.raw.bands[1],
+            breath: a.isPreDropBreath,
+            bpm: a.bpm,
+            sureness: sureness)
+        : null;
+    conductor.showState = state;
+    basic.showState = state;
+    final asBasic = state != null && style == EffectStyle.flash;
     if (style == EffectStyle.basic) {
       basic.onAnalyzedAudio(a, t, settings);
       continue;
     }
-    final frame = conductor.update(a, t, tickClock: true);
+    final frame = conductor.update(a, t, tickClock: !asBasic);
+    if (asBasic) flash.followBasic(a, t, settings, state);
     if (frame != null) {
       if (style == EffectStyle.flash) {
-        flash.onMusicalFrame(frame, settings);
+        if (!asBasic) flash.onMusicalFrame(frame, settings);
       } else {
         pulse.onMusicalFrame(frame, settings);
         final recorder = ui.PictureRecorder();
@@ -115,9 +142,6 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   for (final style in [EffectStyle.basic, EffectStyle.flash, EffectStyle.pulse]) {
     for (final bpm in <double>[100, 128, 170]) {
-      // KNOWN FAULT on row 46: false drops make Flash uneven here (a 4.2 s hole).
-      // `fe_bc_drop_grid` = 1 (issue-147) fixes it; drop the skip when it is live.
-      final known = style == EffectStyle.flash && bpm == 100;
       test('${style.name} at $bpm BPM: keeps moving, never strobes, rests after',
           () {
         final show = _show(style, bpm);
@@ -134,7 +158,14 @@ void main() {
               everyElement(isFalse),
               reason: 'torch lit after the music ended');
         }
-      }, skip: known);
+      });
     }
+  }
+  for (final bpm in <double>[100, 128, 170]) {
+    test('guest Flash at $bpm BPM stays within 3 flashes a second', () {
+      final show = _show(EffectStyle.flash, bpm, guest: true);
+      expect(show.changes, isNotEmpty);
+      expect(_mostInOneSecond(show.changes), lessThanOrEqualTo(6));
+    });
   }
 }

@@ -106,7 +106,11 @@ void main() {
     expect(await _torchOns(tester, 'nominal'), greaterThan(0));
   });
 
-  testWidgets('a hot phone never lights the torch', (tester) async {
-    expect(await _torchOns(tester, 'serious'), 0);
+  testWidgets('a warm phone still flashes the torch', (tester) async {
+    expect(await _torchOns(tester, 'serious'), greaterThan(0));
+  });
+
+  testWidgets('a critically hot phone never lights the torch', (tester) async {
+    expect(await _torchOns(tester, 'critical'), 0);
   });
 }
