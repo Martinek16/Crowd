@@ -871,7 +871,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'Tip: turn on Do Not Disturb or Airplane Mode so notifications do not interrupt the show.';
+      'Turn on **Do Not Disturb** or **Airplane Mode** so notifications don\'t interrupt the show.';
 
   @override
   String get preJoinCta => 'Join show';
