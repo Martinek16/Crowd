@@ -3,8 +3,8 @@
 /// Owner, 2026-12-22: "we must follow the tempo, but not go slower, faster,
 /// slower in a short time". Steps are whole beats, never three; a new pace
 /// needs a reason that lasts, starts on a bar (the beat grid applies it there)
-/// and then stays for at least [_holdBeats] beats. While the tempo is unsure
-/// the old pace stays.
+/// and then stays for at least [_holdBeats] beats. An unsure tempo never makes
+/// the pace faster.
 library;
 
 class SteadyPace {
@@ -45,7 +45,10 @@ class SteadyPace {
     required double confidence,
   }) {
     if (!_enabled || !nowMs.isFinite) return _stride;
-    if (wanted == _stride || confidence < _minConf || bpm <= 0) {
+    // Going faster needs a sure tempo; going back to the calmer pace does not.
+    if (wanted == _stride ||
+        (wanted < _stride && confidence < _minConf) ||
+        bpm <= 0) {
       _wantSinceMs = -1;
       return _stride;
     }

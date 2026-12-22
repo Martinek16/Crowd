@@ -56,10 +56,13 @@ void main() {
     expect(changes(log), 0);
   });
 
-  test('unsure tempo keeps the old pace', () {
+  test('unsure tempo never speeds up, but does fall back after the hold', () {
     final p = on();
-    final t = feed(p, 0, 5, (_) => 1);
-    feed(p, t, 60, (_) => 2, conf: 0.4);
+    feed(p, 0, 60, (_) => 1, conf: 0.4);
+    expect(p.stride, 2);
+    final t = feed(p, 60000, 5, (_) => 1);
     expect(p.stride, 1);
+    feed(p, t, 20, (_) => 2, conf: 0.4);
+    expect(p.stride, 2);
   });
 }
