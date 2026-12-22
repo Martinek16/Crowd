@@ -211,7 +211,7 @@
   "audioAdvClass": "Performanse",
   "audioStatusNone": "Još ne",
   "audioTimingNone": "Nije izmjereno",
-  "homeNearbyPhones": "{count, plural, one{{count} telefon} other{{count} telefona}}",
+  "homeNearbyPhones": "{count, plural, one{{count} uređaj} few{{count} uređaja} other{{count} uređaja}}",
   "audioStatusLearned": "Nakon {count} šova",
   "audioTimingMs": "{ms} ms",
   "@homeNearbyPhones": {
@@ -305,10 +305,10 @@
   "settingsBetaPoint3": "Manje rušenja",
   "settingsBetaNever": "* Nikada se ne šalje: zvuk, osobni podaci ili lokacija.",
   "safetyIntro": "Prilagodi show tome kako se osjećaš.",
-  "carefulTitle": "Ugodni način",
+  "carefulTitle": "Uključi ugodni način",
   "carefulBody": "Bez Flasha i svjetiljke, mirnije izmjene boja.",
-  "safetyNotSafe": "Ne uklanja sav rizik i ne upravlja drugim svjetlima na mjestu.",
-  "safetyUnwell": "Ako se osjećaš loše, prestani i posjeti liječnika.",
+  "safetyNotSafe": "Trepćuća svjetlost kod nekih može izazvati napadaj, i u ovom načinu.",
+  "safetyUnwell": "Ako si ga ikad imao, prije korištenja pitaj liječnika. Ako ti se zavrti ili ti pozli, prestani i odvrati pogled.",
   "homeNearbyWaiting": "Čekam show",
   "homeNearbyWaitingMeta": "Pojavit će se ovdje sam",
   "demoShowNoConnect": "Ovo je demo show, nema se na što povezati.",
@@ -322,13 +322,10 @@
       }
     }
   },
-  "comfortFlashesTitle": "Manje treperenja",
-  "comfortFlashesBody": "Nježnije, sporije izmjene",
   "comfortLightTitle": "Mekše svjetlo",
-  "comfortLightBody": "Manje jako, manje plave",
-  "comfortMotionTitle": "Manje kretanja",
-  "comfortMotionBody": "Bez pomičnih prstenova i valova",
+  "comfortLightBody": "Zaslon je tamniji i topliji",
+  "comfortMotionTitle": "Bez pomičnih uzoraka",
+  "comfortMotionBody": "Mirna boja umjesto prstenova i valova",
   "comfortColoursTitle": "Jasnije boje",
-  "comfortColoursBody": "Parovi koje lako razlikuješ",
-  "comfortPreviewNote": "Testna verzija: četiri postavke ispod još ne rade."
+  "comfortColoursBody": "Boje koje se lako razlikuju"
 }

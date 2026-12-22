@@ -6,26 +6,27 @@ import 'package:crowd/features/home/widgets/home_hero.dart';
 import 'package:crowd/features/home/widgets/home_palette.dart';
 
 void main() {
-  testWidgets('the headline shrinks to fit a 360 dp phone, not past its floor', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Align(
-          alignment: Alignment.topLeft,
-          child: SizedBox(
-            width: 328,
-            height: 200,
-            child: HomeHero(headline: 'One beat.\nEvery light.'),
+  testWidgets(
+    'the headline shrinks to fit a 360 dp phone, not past its floor',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 328,
+              height: 200,
+              child: HomeHero(headline: 'One beat.\nEvery light.'),
+            ),
           ),
         ),
-      ),
-    );
-    final text = tester.widget<Text>(find.textContaining('Every light.'));
-    expect(text.style!.color, HomePalette.ink);
-    expect(text.style!.fontSize, greaterThanOrEqualTo(34));
-    expect(tester.takeException(), isNull);
-  });
+      );
+      final text = tester.widget<Text>(find.textContaining('Every light.'));
+      expect(text.style!.color, HomePalette.ink);
+      expect(text.style!.fontSize, greaterThanOrEqualTo(34));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('the backdrop paints and settles when animations are disabled', (
     tester,

@@ -94,6 +94,7 @@ import '../../core/alt_split.dart';
 import '../../core/adaptive_beat_threshold.dart';
 import '../../core/beta_telemetry_service.dart';
 import '../../core/device_param_store.dart';
+import '../../core/dsp_config_v2.dart';
 import '../../core/dsp_params.dart';
 import '../../core/session_event_logger.dart';
 import '../../core/sync_telemetry.dart';
@@ -1577,11 +1578,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // as the v2 row is complete (tools/eval/pull_config.py checks that).
     final v2 = results[1];
     final v2Only = v2 != null && (cfgBool(v2, 'cfg_source_v2_only') ?? false);
-    final cfg = <String, dynamic>{if (!v2Only) ...?results[0], ...?v2};
+    var cfg = <String, dynamic>{if (!v2Only) ...?results[0], ...?v2};
     // Debug-only, adb-only: the beat probe's marker file may carry `k=v` lines
     // that win over the row, so a probe sweep can move one flag across arms
     // without touching live config. No marker on a user device ⇒ no keys.
     cfg.addAll(await BeatProbe.readOverrides());
+    // The legacy row and probe overrides did not pass through selectParams.
+    cfg = DspConfigV2.sanitizeParams(cfg);
     if (cfg.isEmpty || !mounted || _isDisposed) return;
 
     // ── A/B split ───────────────────────────────────────────────────────────

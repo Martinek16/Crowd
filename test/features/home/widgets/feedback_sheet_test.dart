@@ -164,91 +164,98 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('shows the thank-you at once while onSend is pending (issue-135)', (tester) async {
-      final completer = Completer<bool>();
+    testWidgets(
+      'shows the thank-you at once while onSend is pending (issue-135)',
+      (tester) async {
+        final completer = Completer<bool>();
 
-      await tester.pumpWidget(
-        _makeTestApp(
-          FeedbackForm(
-            appVersion: '1.0.0',
-            onSend:
-                ({
-                  required message,
-                  String category = 'other',
-                  String? contact,
-                  required appVersion,
-                  sessionId,
-                }) => completer.future,
+        await tester.pumpWidget(
+          _makeTestApp(
+            FeedbackForm(
+              appVersion: '1.0.0',
+              onSend:
+                  ({
+                    required message,
+                    String category = 'other',
+                    String? contact,
+                    required appVersion,
+                    sessionId,
+                  }) => completer.future,
+            ),
           ),
-        ),
-      );
-      await _openSheet(tester);
+        );
+        await _openSheet(tester);
 
-      await tester.enterText(find.byType(TextField).first, 'test');
-      await tester.pump(); // button enabled
+        await tester.enterText(find.byType(TextField).first, 'test');
+        await tester.pump(); // button enabled
 
-      await tester.tap(find.text('Send'));
-      await tester.pump(); // optimistic: _sent = true before the server answers
+        await tester.tap(find.text('Send'));
+        await tester
+            .pump(); // optimistic: _sent = true before the server answers
 
-      expect(
-        find.text('Sent'),
-        findsOneWidget,
-        reason: 'The thank-you must not wait for the server',
-      );
-      expect(find.text('Send'), findsNothing);
+        expect(
+          find.text('Sent'),
+          findsOneWidget,
+          reason: 'The thank-you must not wait for the server',
+        );
+        expect(find.text('Send'), findsNothing);
 
-      // Complete and drain all timers
-      completer.complete(true);
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
-    });
+        // Complete and drain all timers
+        completer.complete(true);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+      },
+    );
 
-    testWidgets('confirms the send in place of the fields, then closes the page', (tester) async {
-      await tester.pumpWidget(
-        _makeTestApp(
-          FeedbackForm(
-            appVersion: '1.0.0',
-            onSend:
-                ({
-                  required message,
-                  String category = 'other',
-                  String? contact,
-                  required appVersion,
-                  sessionId,
-                }) async => true,
+    testWidgets(
+      'confirms the send in place of the fields, then closes the page',
+      (tester) async {
+        await tester.pumpWidget(
+          _makeTestApp(
+            FeedbackForm(
+              appVersion: '1.0.0',
+              onSend:
+                  ({
+                    required message,
+                    String category = 'other',
+                    String? contact,
+                    required appVersion,
+                    sessionId,
+                  }) async => true,
+            ),
           ),
-        ),
-      );
-      await _openSheet(tester);
+        );
+        await _openSheet(tester);
 
-      await tester.enterText(find.byType(TextField).first, 'Works great');
-      await tester.pump();
+        await tester.enterText(find.byType(TextField).first, 'Works great');
+        await tester.pump();
 
-      await tester.tap(find.text('Send'));
-      await tester.pumpAndSettle(); // send completes -> the form is replaced
+        await tester.tap(find.text('Send'));
+        await tester.pumpAndSettle(); // send completes -> the form is replaced
 
-      expect(
-        find.byType(TextField),
-        findsNothing,
-        reason: 'The form must be gone once the report is away',
-      );
-      expect(
-        find.textContaining('on its way'),
-        findsOneWidget,
-        reason: 'A confirmation must replace it',
-      );
+        expect(
+          find.byType(TextField),
+          findsNothing,
+          reason: 'The form must be gone once the report is away',
+        );
+        expect(
+          find.textContaining('on its way'),
+          findsOneWidget,
+          reason: 'A confirmation must replace it',
+        );
 
-      expect(find.text('Done'), findsNothing);
-      await tester.pump(const Duration(milliseconds: 1300));
-      await tester.pumpAndSettle();
+        expect(find.text('Done'), findsNothing);
+        await tester.pump(const Duration(milliseconds: 1300));
+        await tester.pumpAndSettle();
 
-      expect(
-        find.byType(FeedbackForm),
-        findsNothing,
-        reason: 'The page must close by itself',
-      );
-    });
+        expect(
+          find.byType(FeedbackForm),
+          findsNothing,
+          reason: 'The page must close by itself',
+        );
+      },
+    );
 
     testWidgets('closes itself about a second after a successful send', (
       tester,

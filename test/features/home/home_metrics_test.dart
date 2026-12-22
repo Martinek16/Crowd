@@ -59,42 +59,52 @@ void main() {
   ];
 
   for (final d in deviceClasses) {
-    test('${d.label}: zero dead void and zero bottom clipping in expanded state', () {
-      final m = homeMetrics(
-        screen: d.size,
-        topInset: d.top,
-        navBarInset: d.nav,
-        textGrow: 1.0,
-      );
+    test(
+      '${d.label}: zero dead void and zero bottom clipping in expanded state',
+      () {
+        final m = homeMetrics(
+          screen: d.size,
+          topInset: d.top,
+          navBarInset: d.nav,
+          textGrow: 1.0,
+        );
 
-      expect(m.bottomReserve, equals(d.expectedBottom));
-      expect(m.contentWidth, lessThanOrEqualTo(CrowdTokens.maxContentWidth + 0.01));
+        expect(m.bottomReserve, equals(d.expectedBottom));
+        expect(
+          m.contentWidth,
+          lessThanOrEqualTo(CrowdTokens.maxContentWidth + 0.01),
+        );
 
-      // Resting state: primary row sits above smartBottomPadding, fold hides 3x3.
-      final rowBottom = m.hero + m.start + homeGap + m.row;
-      expect(d.size.height - rowBottom, closeTo(d.expectedBottom, 0.01));
-      expect(rowBottom + m.fold, closeTo(d.size.height, 0.01));
+        // Resting state: primary row sits above smartBottomPadding, fold hides 3x3.
+        final rowBottom = m.hero + m.start + homeGap + m.row;
+        expect(d.size.height - rowBottom, closeTo(d.expectedBottom, 0.01));
+        expect(rowBottom + m.fold, closeTo(d.size.height, 0.01));
 
-      // Expanded state: one card gap under the wordmark, fills 100%.
-      final e = m.expanded;
-      expect(e.compactStart, equals(d.compact));
-      expect(e.topGap, equals(homeGap));
-      expect(e.fills, isTrue, reason: '${d.label} must fit expanded grid cleanly');
-      expect(e.bottomReserve, equals(d.expectedBottom));
+        // Expanded state: one card gap under the wordmark, fills 100%.
+        final e = m.expanded;
+        expect(e.compactStart, equals(d.compact));
+        expect(e.topGap, equals(homeGap));
+        expect(
+          e.fills,
+          isTrue,
+          reason: '${d.label} must fit expanded grid cleanly',
+        );
+        expect(e.bottomReserve, equals(d.expectedBottom));
 
-      final window = d.size.height - d.top - homeWordmarkBand(1);
-      final totalExpanded =
-          e.topGap +
-          e.start +
-          homeGap +
-          e.row +
-          e.sectionGap +
-          (2 * e.row + homeGap) +
-          homeGap +
-          e.option +
-          e.bottomReserve;
-      expect(totalExpanded, closeTo(window, 1.0));
-    });
+        final window = d.size.height - d.top - homeWordmarkBand(1);
+        final totalExpanded =
+            e.topGap +
+            e.start +
+            homeGap +
+            e.row +
+            e.sectionGap +
+            (2 * e.row + homeGap) +
+            homeGap +
+            e.option +
+            e.bottomReserve;
+        expect(totalExpanded, closeTo(window, 1.0));
+      },
+    );
   }
 
   test('the fold never collapses to nothing on tiny split-screen windows', () {

@@ -211,7 +211,7 @@
   "audioAdvClass": "Leistung",
   "audioStatusNone": "Noch nicht",
   "audioTimingNone": "Nicht gemessen",
-  "homeNearbyPhones": "{count, plural, =1{1 Handy} other{{count} Handys}}",
+  "homeNearbyPhones": "{count, plural, =1{1 Gerät} other{{count} Geräte}}",
   "audioStatusLearned": "Nach {count} Shows",
   "audioTimingMs": "{ms} ms",
   "@homeNearbyPhones": {
@@ -305,10 +305,10 @@
   "settingsBetaPoint3": "Weniger Abstürze",
   "settingsBetaNever": "* Nie gesendet: Ton, persönliche Daten oder Standort.",
   "safetyIntro": "Passe die Show an dein Befinden an.",
-  "carefulTitle": "Komfortmodus",
+  "carefulTitle": "Komfortmodus einschalten",
   "carefulBody": "Kein Flash, keine Taschenlampe, ruhigere Farbwechsel.",
-  "safetyNotSafe": "Er beseitigt nicht jedes Risiko und steuert keine anderen Lichter am Ort.",
-  "safetyUnwell": "Wenn dir unwohl ist, hör auf und geh zum Arzt.",
+  "safetyNotSafe": "Blinkendes Licht kann bei manchen Menschen Anfälle auslösen, auch in diesem Modus.",
+  "safetyUnwell": "Hattest du schon einmal einen, frag vorher einen Arzt. Wird dir schwindlig oder unwohl, hör auf und schau weg.",
   "homeNearbyWaiting": "Warte auf eine Show",
   "homeNearbyWaitingMeta": "Erscheint hier automatisch",
   "demoShowNoConnect": "Das ist eine Demo-Show, es gibt nichts zu verbinden.",
@@ -322,13 +322,10 @@
       }
     }
   },
-  "comfortFlashesTitle": "Weniger Blinken",
-  "comfortFlashesBody": "Sanftere, langsamere Wechsel",
   "comfortLightTitle": "Weicheres Licht",
-  "comfortLightBody": "Weniger hell, weniger Blau",
-  "comfortMotionTitle": "Weniger Bewegung",
-  "comfortMotionBody": "Keine bewegten Ringe oder Wellen",
+  "comfortLightBody": "Der Bildschirm ist dunkler und wärmer",
+  "comfortMotionTitle": "Keine bewegten Muster",
+  "comfortMotionBody": "Ruhige Farbe statt Ringen und Wellen",
   "comfortColoursTitle": "Klarere Farben",
-  "comfortColoursBody": "Gut unterscheidbare Paare",
-  "comfortPreviewNote": "Testversion: Die vier Einstellungen unten funktionieren noch nicht."
+  "comfortColoursBody": "Farben, die sich deutlich unterscheiden"
 }

@@ -54,6 +54,10 @@ class GroupSession {
   /// Null from a host that does not send it; the guest then keeps its own.
   final int? paletteIndex;
 
+  /// The two colours of a custom palette (`RRGGBBRRGGBB`); null for a curated
+  /// one, which the index alone describes.
+  final String? paletteColorsHex;
+
   GroupSession({
     required this.roomId,
     required this.role,
@@ -76,6 +80,7 @@ class GroupSession {
     this.groupSessionId,
     this.invertHalf = false,
     this.paletteIndex,
+    this.paletteColorsHex,
   });
 
   bool get isHost => role == VisualizerRole.host;

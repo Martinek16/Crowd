@@ -115,7 +115,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           StartupCoordinator.updateMessage(context, cachedConfig),
           config: cachedConfig,
         );
-        return;
+        // The sheet only closes once the server lifts the gate: carry on.
+        if (!mounted) return;
       }
 
       // Zero-screen cold start (issue-96): open Home immediately on launch #1
@@ -632,6 +633,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   animation: _scrollController,
                   builder: (context, _) => HeroBackground(
                     color: palette.bg,
+                    glow: palette.glow,
                     heroHeight: m.hero,
                     topInset: media.padding.top,
                     progress: progress(),

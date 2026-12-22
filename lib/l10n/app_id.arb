@@ -211,7 +211,7 @@
   "audioAdvClass": "Performa",
   "audioStatusNone": "Belum",
   "audioTimingNone": "Belum diukur",
-  "homeNearbyPhones": "{count, plural, other{{count} ponsel}}",
+  "homeNearbyPhones": "{count, plural, other{{count} perangkat}}",
   "audioStatusLearned": "Setelah {count} show",
   "audioTimingMs": "{ms} ms",
   "@homeNearbyPhones": {
@@ -305,10 +305,10 @@
   "settingsBetaPoint3": "Lebih sedikit error",
   "settingsBetaNever": "* Tidak pernah dikirim: suara, data pribadi, atau lokasi.",
   "safetyIntro": "Sesuaikan pertunjukan dengan kondisimu.",
-  "carefulTitle": "Mode nyaman",
+  "carefulTitle": "Aktifkan mode nyaman",
   "carefulBody": "Tanpa Flash dan senter, pergantian warna lebih tenang.",
-  "safetyNotSafe": "Tidak menghilangkan semua risiko dan tidak mengatur lampu lain di lokasi.",
-  "safetyUnwell": "Jika merasa tidak enak badan, berhenti dan temui dokter.",
+  "safetyNotSafe": "Cahaya berkedip dapat memicu kejang pada sebagian orang, juga dalam mode ini.",
+  "safetyUnwell": "Jika pernah mengalaminya, tanyakan dokter terlebih dahulu. Jika pusing atau tidak enak badan, berhenti dan alihkan pandangan.",
   "homeNearbyWaiting": "Menunggu show",
   "homeNearbyWaitingMeta": "Muncul di sini otomatis",
   "demoShowNoConnect": "Ini show demo, tidak ada yang bisa dihubungkan.",
@@ -322,13 +322,10 @@
       }
     }
   },
-  "comfortFlashesTitle": "Lebih sedikit kedipan",
-  "comfortFlashesBody": "Pergantian lebih lembut dan lambat",
   "comfortLightTitle": "Cahaya lebih lembut",
-  "comfortLightBody": "Kurang terang, kurang biru",
-  "comfortMotionTitle": "Lebih sedikit gerakan",
-  "comfortMotionBody": "Tanpa cincin atau gelombang bergerak",
+  "comfortLightBody": "Layar lebih redup dan hangat",
+  "comfortMotionTitle": "Tanpa pola bergerak",
+  "comfortMotionBody": "Warna tenang, tanpa cincin dan gelombang",
   "comfortColoursTitle": "Warna lebih jelas",
-  "comfortColoursBody": "Pasangan yang mudah dibedakan",
-  "comfortPreviewNote": "Versi uji: empat pengaturan di bawah belum berfungsi."
+  "comfortColoursBody": "Warna yang jelas berbeda"
 }

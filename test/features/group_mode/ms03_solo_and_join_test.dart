@@ -537,7 +537,7 @@ void main() {
         await tester.pump();
 
         expect(find.text('Main Stage'), findsOneWidget);
-        expect(find.text('4 phones'), findsOneWidget);
+        expect(find.bySemanticsLabel('4 devices'), findsOneWidget);
         expect(find.text('Connect'), findsOneWidget);
         expect(ctrl.joinRoomCalls, isEmpty);
         expect(ctrl.joinByCodeCalls, isEmpty);

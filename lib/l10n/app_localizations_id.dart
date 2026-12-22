@@ -656,7 +656,7 @@ class AppLocalizationsId extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count ponsel',
+      other: '$count perangkat',
     );
     return '$_temp0';
   }
@@ -958,7 +958,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get safetyIntro => 'Sesuaikan pertunjukan dengan kondisimu.';
 
   @override
-  String get carefulTitle => 'Mode nyaman';
+  String get carefulTitle => 'Aktifkan mode nyaman';
 
   @override
   String get carefulBody =>
@@ -966,11 +966,11 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get safetyNotSafe =>
-      'Tidak menghilangkan semua risiko dan tidak mengatur lampu lain di lokasi.';
+      'Cahaya berkedip dapat memicu kejang pada sebagian orang, juga dalam mode ini.';
 
   @override
   String get safetyUnwell =>
-      'Jika merasa tidak enak badan, berhenti dan temui dokter.';
+      'Jika pernah mengalaminya, tanyakan dokter terlebih dahulu. Jika pusing atau tidak enak badan, berhenti dan alihkan pandangan.';
 
   @override
   String get homeNearbyWaiting => 'Menunggu show';
@@ -994,30 +994,20 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get comfortFlashesTitle => 'Lebih sedikit kedipan';
-
-  @override
-  String get comfortFlashesBody => 'Pergantian lebih lembut dan lambat';
-
-  @override
   String get comfortLightTitle => 'Cahaya lebih lembut';
 
   @override
-  String get comfortLightBody => 'Kurang terang, kurang biru';
+  String get comfortLightBody => 'Layar lebih redup dan hangat';
 
   @override
-  String get comfortMotionTitle => 'Lebih sedikit gerakan';
+  String get comfortMotionTitle => 'Tanpa pola bergerak';
 
   @override
-  String get comfortMotionBody => 'Tanpa cincin atau gelombang bergerak';
+  String get comfortMotionBody => 'Warna tenang, tanpa cincin dan gelombang';
 
   @override
   String get comfortColoursTitle => 'Warna lebih jelas';
 
   @override
-  String get comfortColoursBody => 'Pasangan yang mudah dibedakan';
-
-  @override
-  String get comfortPreviewNote =>
-      'Versi uji: empat pengaturan di bawah belum berfungsi.';
+  String get comfortColoursBody => 'Warna yang jelas berbeda';
 }

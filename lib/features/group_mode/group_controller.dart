@@ -31,6 +31,36 @@ class GroupController extends StateNotifier<GroupState> {
     return rooms.where((r) => !r.lastSeen.isBefore(cutoff)).toList();
   }
 
+  /// [next] as it should replace [old]: when [next] is an older announcement of
+  /// the same room (a channel that was not updated mid-show), the newer name,
+  /// colours and guest count are kept and only the address and time move on.
+  static DiscoveredRoom newestAnnouncement(
+    DiscoveredRoom old,
+    DiscoveredRoom next,
+  ) {
+    int rev(DiscoveredRoom r) => int.tryParse(r.txtData['v'] ?? '') ?? 0;
+    if (rev(next) >= rev(old)) return next;
+    return DiscoveredRoom(
+      roomId: next.roomId,
+      name: old.name,
+      hostAddress: next.hostAddress,
+      port: next.port,
+      isLocked: next.isLocked,
+      isListable: next.isListable,
+      isNanPeer: next.isNanPeer,
+      lastSeen: next.lastSeen,
+      txtData: old.txtData,
+    );
+  }
+
+  /// Host: keep the announced name and colours in step with the running show.
+  void updateHostShow({String? name, int? paletteIndex, String? colors}) =>
+      _repository.updateHostShow(
+        name: name,
+        paletteIndex: paletteIndex,
+        colors: colors,
+      );
+
   /// The room list used to be append-only: Home's nearby card kept showing a
   /// host that had stopped (and joined into it on tap) until Home was left.
   void _pruneStaleRooms() {
@@ -54,7 +84,7 @@ class GroupController extends StateNotifier<GroupState> {
         final currentRooms = List<DiscoveredRoom>.from(state.discoveredRooms);
         final index = currentRooms.indexWhere((r) => r.roomId == room.roomId);
         if (index >= 0) {
-          currentRooms[index] = room;
+          currentRooms[index] = newestAnnouncement(currentRooms[index], room);
         } else {
           currentRooms.add(room);
         }

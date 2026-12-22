@@ -21,6 +21,7 @@ class CrowdAvatar extends StatelessWidget {
     this.size = 40,
     this.emptyColor,
     this.ink,
+    this.ground,
   });
 
   /// Six hex characters from `DeviceAvatar.seed()`. An empty or malformed seed
@@ -41,6 +42,9 @@ class CrowdAvatar extends StatelessWidget {
   /// host's own card passes it (the show's theme colour); a guest list cannot
   /// know a stranger's palette, so it keeps the seed's colour.
   final Color? ink;
+
+  /// The tile behind the dots; the page ground when null.
+  final Color? ground;
 
   /// The grid. Odd, so there is a centre column to mirror around.
   static const int cells = 5;
@@ -102,7 +106,7 @@ class CrowdAvatar extends StatelessWidget {
       height: size,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: t.bg,
+          color: ground ?? t.bg,
           borderRadius: BorderRadius.circular(size * 0.28),
         ),
         child: s == null || s.isEmpty

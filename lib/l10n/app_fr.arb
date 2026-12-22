@@ -211,7 +211,7 @@
   "audioAdvClass": "Performances",
   "audioStatusNone": "Pas encore",
   "audioTimingNone": "Non mesuré",
-  "homeNearbyPhones": "{count, plural, =1{1 téléphone} other{{count} téléphones}}",
+  "homeNearbyPhones": "{count, plural, =1{1 appareil} other{{count} appareils}}",
   "audioStatusLearned": "Après {count} shows",
   "audioTimingMs": "{ms} ms",
   "@homeNearbyPhones": {
@@ -305,10 +305,10 @@
   "settingsBetaPoint3": "Moins de plantages",
   "settingsBetaNever": "* Jamais envoyé : son, données personnelles ni position.",
   "safetyIntro": "Adaptez le show à ce que vous ressentez.",
-  "carefulTitle": "Mode confort",
+  "carefulTitle": "Activer le mode confort",
   "carefulBody": "Ni Flash ni lampe torche, couleurs plus calmes.",
-  "safetyNotSafe": "Il n’élimine pas tout risque et ne contrôle pas les autres lumières du lieu.",
-  "safetyUnwell": "Si vous vous sentez mal, arrêtez et consultez un médecin.",
+  "safetyNotSafe": "La lumière clignotante peut déclencher des crises chez certaines personnes, même dans ce mode.",
+  "safetyUnwell": "Si vous en avez déjà eu, demandez d’abord à un médecin. En cas de vertige ou de malaise, arrêtez et détournez le regard.",
   "homeNearbyWaiting": "En attente d'un show",
   "homeNearbyWaitingMeta": "Il apparaît ici tout seul",
   "demoShowNoConnect": "Ceci est un show de démonstration, il n'y a rien à rejoindre.",
@@ -322,13 +322,10 @@
       }
     }
   },
-  "comfortFlashesTitle": "Moins de flashs",
-  "comfortFlashesBody": "Changements plus doux et lents",
   "comfortLightTitle": "Lumière plus douce",
-  "comfortLightBody": "Moins vive, moins de bleu",
-  "comfortMotionTitle": "Moins de mouvement",
-  "comfortMotionBody": "Pas d’anneaux ni de vagues",
+  "comfortLightBody": "L’écran est plus sombre et plus chaud",
+  "comfortMotionTitle": "Aucun motif en mouvement",
+  "comfortMotionBody": "Une couleur calme, sans anneaux ni vagues",
   "comfortColoursTitle": "Couleurs plus nettes",
-  "comfortColoursBody": "Des paires faciles à distinguer",
-  "comfortPreviewNote": "Version test : les quatre réglages ci-dessous ne fonctionnent pas encore."
+  "comfortColoursBody": "Des couleurs bien distinctes"
 }

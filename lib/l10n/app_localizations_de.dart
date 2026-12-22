@@ -662,8 +662,8 @@ class AppLocalizationsDe extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count Handys',
-      one: '1 Handy',
+      other: '$count Geräte',
+      one: '1 Gerät',
     );
     return '$_temp0';
   }
@@ -966,7 +966,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get safetyIntro => 'Passe die Show an dein Befinden an.';
 
   @override
-  String get carefulTitle => 'Komfortmodus';
+  String get carefulTitle => 'Komfortmodus einschalten';
 
   @override
   String get carefulBody =>
@@ -974,10 +974,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get safetyNotSafe =>
-      'Er beseitigt nicht jedes Risiko und steuert keine anderen Lichter am Ort.';
+      'Blinkendes Licht kann bei manchen Menschen Anfälle auslösen, auch in diesem Modus.';
 
   @override
-  String get safetyUnwell => 'Wenn dir unwohl ist, hör auf und geh zum Arzt.';
+  String get safetyUnwell =>
+      'Hattest du schon einmal einen, frag vorher einen Arzt. Wird dir schwindlig oder unwohl, hör auf und schau weg.';
 
   @override
   String get homeNearbyWaiting => 'Warte auf eine Show';
@@ -1001,30 +1002,20 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get comfortFlashesTitle => 'Weniger Blinken';
-
-  @override
-  String get comfortFlashesBody => 'Sanftere, langsamere Wechsel';
-
-  @override
   String get comfortLightTitle => 'Weicheres Licht';
 
   @override
-  String get comfortLightBody => 'Weniger hell, weniger Blau';
+  String get comfortLightBody => 'Der Bildschirm ist dunkler und wärmer';
 
   @override
-  String get comfortMotionTitle => 'Weniger Bewegung';
+  String get comfortMotionTitle => 'Keine bewegten Muster';
 
   @override
-  String get comfortMotionBody => 'Keine bewegten Ringe oder Wellen';
+  String get comfortMotionBody => 'Ruhige Farbe statt Ringen und Wellen';
 
   @override
   String get comfortColoursTitle => 'Klarere Farben';
 
   @override
-  String get comfortColoursBody => 'Gut unterscheidbare Paare';
-
-  @override
-  String get comfortPreviewNote =>
-      'Testversion: Die vier Einstellungen unten funktionieren noch nicht.';
+  String get comfortColoursBody => 'Farben, die sich deutlich unterscheiden';
 }
