@@ -34,3 +34,30 @@ Not on a phone.
   is held to `sst_wait_ms`. A 15 s riser is still released at 8 s.
 - Applause or talk with strong low end right after music keeps the pace for up
   to `sst_sure_memory_ms` (30 s). At 10 s the bench waits 2.96 s/min, not 2.61.
+
+## Against 173 (2026-12-22, later)
+173's code with its live row (42), 185 and the head on the same recordings:
+78 clean traces plus 96 with a simulated hall, crowd noise and a far phone.
+`tools/bench/bench.dart` now runs `TempoSureness` + `ShowStateEngine` as the
+screen does. Held-aside recordings are `score.py`'s hold set, not tuned on.
+
+Cause of the odd steps: the engine took short dips for a wait and forced its two
+off-grid changes. New: `sst_wait_min_ms` (2000, under `sst_flow_enabled`), and a
+clear beat in very quiet music is not silence.
+
+Config taken back towards 173: `btl_bridge=0` (brought nothing),
+`se_lead_target_early_ms=90`, `pe_cr_stride_2=0` (Pulse: a ring every beat).
+
+Held-aside (38 runs), Basic / Flash / Pulse:
+| | 173 | 185 | head |
+|---|---|---|---|
+| waiting s/min | 0.65 / 0.76 / 0.33 | 1.06 / 1.06 / 0.68 | 0.90 / 0.88 / 0.45 |
+| odd steps % | 2.1 / 1.7 / (1-beat) | 4.1 / 4.1 / 3.0 | 1.7 / 1.7 / (1-beat) |
+| late % | 13.3 / 13.3 / 12.8 | 15.1 / 15.1 / 19.0 | 12.9 / 12.8 / 13.1 |
+| on beat % | 73.9 / 73.1 / 74.2 | 69.1 / 69.1 / 53.5 | 76.0 / 75.9 / 69.8 |
+| changes/min in no-pulse parts | 55 / 57 / 96 | 46 / 48 / 51 | 49 / 50 / 85 |
+
+Still behind 173, all 174 runs: waiting 0.71 / 0.72 / 0.28 against 0.52 / 0.37 /
+0.14 s/min (part is the asked riser hold: without the engine Basic is 0.55),
+Flash odd steps 1.9 against 0.7 % (Flash now follows Basic), Pulse on beat on
+the held-aside set. Not on a phone.

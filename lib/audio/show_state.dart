@@ -124,7 +124,8 @@ class ShowStateEngine {
   /// The first hit: low end and loudness of the raw frame, against the music's.
   static const double _hitLow = 0.8;
   static const double _hitRel = 0.6;
-  static const double _hitGapMs = 1000; // a stray hit must not spend the real one
+  static const double _hitGapMs =
+      1000; // a stray hit must not spend the real one
 
   /// Share of the music's mean low end the confirm window needs.
   static const double _confirmLow = 0.8;
@@ -141,6 +142,9 @@ class ShowStateEngine {
   ///  * The wait for the beat ends after `sst_wait_ms` (a riser's length), or
   ///    after [_earlyMs] when it is loud with a clear beat again. The first
   ///    returning hit still counts.
+  ///  * A gap shorter than `sst_wait_min_ms` is no wait at all: nothing is
+  ///    held and no hit is forced. On the bench with a poor microphone, short
+  ///    dips tripled the odd steps (173: 1.6 %, 185: 5.0 %, with this 1.8 %).
   static const double _earlyMs = 4000;
   static const double _earlyHeldMs = 2000;
   static const double _playRel = 0.7;
@@ -151,6 +155,7 @@ class ShowStateEngine {
   bool _flow = false;
   double _waitMs = 8000;
   double _sureMemoryMs = 30000; // `sst_sure_memory_ms`
+  double _minWaitMs = 2000; // `sst_wait_min_ms`
   double _lastSureMs = -1;
   double _clearSinceMs = -1;
   bool _waitOver = false; // this wait has ended, a hit is still awaited
@@ -197,9 +202,11 @@ class ShowStateEngine {
     _flow = cfgBool(cfg, 'sst_flow_enabled') ?? _flow;
     _waitMs =
         cfgDouble(cfg, 'sst_wait_ms')?.clamp(4000.0, maxQuietMs) ?? _waitMs;
+    _minWaitMs =
+        cfgDouble(cfg, 'sst_wait_min_ms')?.clamp(0.0, 3500.0) ?? _minWaitMs;
     _sureMemoryMs =
         cfgDouble(cfg, 'sst_sure_memory_ms')?.clamp(5000.0, 60000.0) ??
-            _sureMemoryMs;
+        _sureMemoryMs;
   }
 
   void reset() {
@@ -270,8 +277,7 @@ class ShowStateEngine {
     } else if (!silent) {
       final warm = nowMs - _startMs < _warmUpMs;
       _ref += (r - _ref) * _alpha(dt, warm ? 1 : (r > _ref ? 20 : 45));
-      _lowRef +=
-          (l - _lowRef) * _alpha(dt, warm ? 1 : (l > _lowRef ? 20 : 45));
+      _lowRef += (l - _lowRef) * _alpha(dt, warm ? 1 : (l > _lowRef ? 20 : 45));
     }
     _slow += (r - _slow) * _alpha(dt, 3);
     final rel = _ref > 0 ? _fast / _ref : 1.0;
@@ -284,23 +290,29 @@ class ShowStateEngine {
     _lowGoneSinceMs = lowRel < _goneLow
         ? (_lowGoneSinceMs < 0 ? nowMs : _lowGoneSinceMs)
         : -1;
-    _silentSinceMs = silent ? (_silentSinceMs < 0 ? nowMs : _silentSinceMs) : -1;
+    // Very quiet music is not silence: with a clear beat it stays music.
+    final still = silent && !(_flow && sureness >= sureEnough);
+    _silentSinceMs =
+        still ? (_silentSinceMs < 0 ? nowMs : _silentSinceMs) : -1;
     final longSilent =
         _silentSinceMs >= 0 && nowMs - _silentSinceMs >= _silenceCalmMs;
 
     // The beat goes: quiet, or no low end for a while.
-    final goes = !warm &&
+    final goes =
+        !warm &&
         ((_deepSinceMs >= 0 && nowMs - _deepSinceMs >= _goneMs) ||
             (_lowGoneSinceMs >= 0 && nowMs - _lowGoneSinceMs >= _goneLowMs) ||
             (breath && rel < 0.75));
     final loud = !silent && r >= _hitRel * _ref && l >= _hitLow * _lowRef;
     var hit = false;
+    final minWait = _flow ? _minWaitMs : 0.0;
+    final shown = _gone && nowMs - _goneSinceMs >= minWait;
     if (_gone) {
       if (loud) {
         _gone = false;
         _deepSinceMs = -1;
         _lowGoneSinceMs = -1;
-        if (nowMs - _hitMs >= _hitGapMs) {
+        if (shown && nowMs - _hitMs >= _hitGapMs) {
           hit = true;
           _hitMs = nowMs;
           _confirming = true;
@@ -338,7 +350,8 @@ class ShowStateEngine {
     // once, and then left down for a while.
     final sureRaw = sureness.isFinite ? sureness.clamp(0.0, 1.0) : 1.0;
     if (!warm && !silent && sureRaw >= sureEnough) _lastSureMs = nowMs;
-    final playing = _flow &&
+    final playing =
+        _flow &&
         !silent &&
         rel >= _playRel &&
         lowRel >= _playLow &&
@@ -381,9 +394,12 @@ class ShowStateEngine {
     var sure = 1.0;
     if (longSilent) {
       mode = ShowMode.calm;
-    } else if (_gone && !_waitOver && waited < maxQuietMs) {
+    } else if (_gone &&
+        waited >= minWait &&
+        !_waitOver &&
+        waited < maxQuietMs) {
       mode = ShowMode.quietBeforeDrop;
-    } else if (_gone && !(_waitOver && plays)) {
+    } else if (_gone && waited >= minWait && !(_waitOver && plays)) {
       // It did not come back: calm, so the show moves again, slowly.
       mode = ShowMode.calm;
     } else if (nowMs - _dropMs < 8 * beatMs) {
@@ -427,14 +443,16 @@ class ShowStateEngine {
         _Level.usual => (arc > 1.25, arc < 0.7 || _barred),
         _Level.full => (false, _slow < 0.8 * _stepRef || _barred),
         _Level.calm => (
-            !_barred && (_slow > 1.3 * _stepRef || arc > 0.95),
-            false
-          ),
+          !_barred && (_slow > 1.3 * _stepRef || arc > 0.95),
+          false,
+        ),
       };
-      _louderSinceMs =
-          louder ? (_louderSinceMs < 0 ? nowMs : _louderSinceMs) : -1;
-      _softerSinceMs =
-          softer ? (_softerSinceMs < 0 ? nowMs : _softerSinceMs) : -1;
+      _louderSinceMs = louder
+          ? (_louderSinceMs < 0 ? nowMs : _louderSinceMs)
+          : -1;
+      _softerSinceMs = softer
+          ? (_softerSinceMs < 0 ? nowMs : _softerSinceMs)
+          : -1;
       if (settled && held(_louderSinceMs, 2000)) {
         go(_step == _Level.calm ? _Level.usual : _Level.full);
       } else if (settled && held(_softerSinceMs, 4000)) {
@@ -464,12 +482,13 @@ class ShowStateEngine {
     _level = _level.clamp(0.0, 1.0);
 
     return ShowState(
-        mode: mode,
-        sure: sure,
-        level: _level,
-        sinceMs: _sinceMs,
-        hit: hit,
-        sureness: _barred ? 0 : 1);
+      mode: mode,
+      sure: sure,
+      level: _level,
+      sinceMs: _sinceMs,
+      hit: hit,
+      sureness: _barred ? 0 : 1,
+    );
   }
 
   static double _alpha(double dt, double tau) => 1 - math.exp(-dt / tau);

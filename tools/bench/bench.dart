@@ -16,6 +16,8 @@ import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/musical_conductor.dart';
 import 'package:crowd/audio/show_clock.dart';
+import 'package:crowd/audio/show_state.dart'; //SHOW
+import 'package:crowd/audio/tempo_sureness.dart'; //SHOW
 import 'package:crowd/common/models.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
@@ -92,6 +94,8 @@ Map<String, dynamic> _run(
   final swap = SwapEffect();
   final flash = FlashEffect();
   final pulse = PulseEffectV2();
+  final engine = ShowStateEngine(); //SHOW
+  final sureness = TempoSureness(); //SHOW
   final settings = VisualizerSettings(
       palette: ColorPalette.values.first,
       style: fx == 'basic'
@@ -130,6 +134,8 @@ Map<String, dynamic> _run(
       swap.applyRemoteConfig(cfg);
       flash.applyRemoteConfig(cfg);
       pulse.applyRemoteConfig(cfg);
+      engine.applyRemoteConfig(cfg); //SHOW
+      sureness.applyRemoteConfig(cfg); //SHOW
       noiseFloor = noiseFloorFromConfig(cfg, noiseFloor);
       applied = true;
     }
@@ -139,11 +145,42 @@ Map<String, dynamic> _run(
     if (raw.isDropEdge) drops.add(t);
     final a = applyAnalyzedNoiseGate(raw, noiseFloor);
     if (a.bpm > 0) bpmNow = a.bpm;
+    ShowState? show; //SHOW
+    final sure = sureness.onFrame( //SHOW
+        nowMs: t.toDouble(), //SHOW
+        bands: raw.raw.bands, //SHOW
+        nativeOsf: raw.raw.nativeOsf ?? raw.gatedOsf); //SHOW
+    if (engine.enabled) { //SHOW
+      show = engine.update( //SHOW
+          nowMs: t.toDouble(), //SHOW
+          rms: raw.raw.rms, //SHOW
+          silent: a.raw.rms <= 0 || raw.raw.rms < 0.004, //SHOW
+          low: raw.raw.nativeBassRaw ?? //SHOW
+              (raw.raw.bands.length > 1 //SHOW
+                  ? raw.raw.bands[0] + raw.raw.bands[1] //SHOW
+                  : 0.0), //SHOW
+          breath: raw.isPreDropBreath, //SHOW
+          bpm: raw.bpm, //SHOW
+          sureness: sure); //SHOW
+    } //SHOW
+    conductor.showState = show; //SHOW
+    swap.showState = show; //SHOW
     if (fx == 'basic') {
       swap.onAnalyzedAudio(a, t, settings);
       continue;
     }
-    final frame = conductor.update(a, t, tickClock: true);
+    final asBasic = show != null && fx == 'flash'; //SHOW
+    var tick = true;
+    tick = !asBasic; //SHOW
+    final frame = conductor.update(a, t, tickClock: tick);
+    if (asBasic) { //SHOW
+      flash.followBasic(a, t, settings, show); //SHOW
+      if (flash.torchOn != wasOn) { //SHOW
+        wasOn = flash.torchOn; //SHOW
+        ev(t); //SHOW
+      } //SHOW
+      continue; //SHOW
+    } //SHOW
     if (frame == null) continue;
     if (frame.bpm > 0) bpmNow = frame.bpm;
     if (frame.isSilent) {

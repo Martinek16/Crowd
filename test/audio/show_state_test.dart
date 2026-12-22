@@ -307,6 +307,22 @@ void main() {
       expect(r.s.barGapMs, ShowStateEngine.calmGapMs);
     });
 
+    test('a short gap holds nothing and forces no hit', () {
+      final r = flow()..play(20);
+      r.play(2.2, low: 5, sureness: 0.3);
+      expect(r.s.holds, isFalse);
+      r.play(0.5);
+      expect(r.hits, 0);
+    });
+
+    test('very quiet music with a clear beat does not turn calm', () {
+      final r = flow()..play(20, rms: 0.003);
+      r.play(10, rms: 0.003, silent: true);
+      expect(r.s.mode, isNot(ShowMode.calm));
+      r.play(5, rms: 0.0005, silent: true, sureness: 0);
+      expect(r.s.mode, ShowMode.calm);
+    });
+
     test('sst_wait_ms is clamped', () {
       final r = flow({'sst_wait_ms': 10})..play(20);
       r.play(3.5, low: 5, sureness: 0.3);
