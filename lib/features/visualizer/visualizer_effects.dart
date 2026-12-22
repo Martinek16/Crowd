@@ -27,6 +27,7 @@ import '../../audio/pulse_v2_engine.dart';
 import '../../audio/heard_gate.dart';
 import '../../audio/section_level.dart';
 import '../../audio/beat_presence.dart';
+import '../../audio/pulse_periodicity.dart';
 import '../../audio/evidence_gate.dart';
 import '../../audio/swap_hearing_probe.dart';
 import '../../audio/textural_novelty.dart';
@@ -1239,23 +1240,32 @@ class SwapEffect extends VisualizerEffect {
   double _onsetRefreshFrac = 0;
   // Let a deliberate chain hold suppress the watchdog rescue. se_wd_respect_hold.
   bool _wdRespectHold = false;
-  // `hcx_enabled` (dark): with no regular beat for a couple of bars (beatless
-  // piano, pad, speech, applause) the colour changes ONLY on a harmonic-change
-  // edge (HarmonicChangeGate: a new note / chord, never speech) and otherwise
-  // stands still; the watchdog stays out. A beat-ful passage is untouched, so
-  // this cannot freeze normal music (calm_enabled did). Needs the native
-  // harmonic branch to be alive, else the legacy gauntlet runs unchanged.
+  // `hcx_enabled` (dark): when the onset envelope has no periodic pulse
+  // (beatless piano, pad, speech, applause) the colour follows harmonic
+  // changes (HarmonicChangeGate: new note / chord, never speech) instead of
+  // the clock. Clarity = [PulsePeriodicity] over 8 s, measured against the
+  // 78 corpus reference labels (issue-146: AUC 0.87; BeatPresence alone
+  // flagged 20 % of beat music beatless, clarity < 0.12 about 3 %).
+  // Two tiers so a misread beat can never freeze the colour:
+  //   clarity < hcx_strong_clarity: only harmonic edges; legacy paths come
+  //     back after hcx_max_still_ms;
+  //   clarity < hcx_weak_clarity: harmonic edges swap, legacy paths come back
+  //     after hcx_weak_still_ms.
+  // Needs the native harmonic branch to be alive, else legacy runs unchanged.
   bool _hcxEnabled = false;
   double _hcxMinGapMs = 3500.0;
-  double _hcxMaxPresence = 0.20;
-  int _hcxMinBars = 2;
-  // Safety valve against a mis-read beat (phone mics rated some drum music
-  // 0.06 presence): after this long without any colour change the legacy
-  // gauntlet (watchdog) gets the frame back.
-  double _hcxMaxStillMs = 30000.0;
+  double _hcxStrongClarity = 0.12;
+  double _hcxWeakClarity = 0.25;
+  double _hcxMaxStillMs = 12000.0;
+  double _hcxWeakStillMs = 6000.0;
   int _hcxAliveMs = -1000000;
+  final PulsePeriodicity _hcxPulse = PulsePeriodicity(800);
+  double _hcxClarity = 1.0;
+  int _hcxMeasuredMs = -1000000;
   @visibleForTesting
   bool get debugHcxActive => _hcxActive;
+  @visibleForTesting
+  double get debugHcxClarity => _hcxClarity;
   bool _hcxActive = false;
   // Hold colour through musical gaps, breakdown pauses, or pre-drop silence. se_wd_gap_hold.
   bool _wdGapHold = false;
@@ -2400,12 +2410,16 @@ class SwapEffect extends VisualizerEffect {
     if (hcxOn != null) _hcxEnabled = hcxOn >= 0.5;
     final hcxGap = (cfg['hcx_min_gap_ms'] as num?)?.toDouble();
     if (hcxGap != null) _hcxMinGapMs = hcxGap.clamp(1500.0, 10000.0);
-    final hcxPres = (cfg['hcx_max_presence'] as num?)?.toDouble();
-    if (hcxPres != null) _hcxMaxPresence = hcxPres.clamp(0.05, 0.40);
+    final hcxStrong = (cfg['hcx_strong_clarity'] as num?)?.toDouble();
+    if (hcxStrong != null) _hcxStrongClarity = hcxStrong.clamp(0.0, 0.30);
+    final hcxWeak = (cfg['hcx_weak_clarity'] as num?)?.toDouble();
+    if (hcxWeak != null) _hcxWeakClarity = hcxWeak.clamp(0.0, 0.45);
     final hcxStill = (cfg['hcx_max_still_ms'] as num?)?.toDouble();
-    if (hcxStill != null) _hcxMaxStillMs = hcxStill.clamp(5000.0, 120000.0);
-    final hcxBars = (cfg['hcx_min_bars'] as num?)?.toDouble();
-    if (hcxBars != null) _hcxMinBars = hcxBars.round().clamp(1, 8);
+    if (hcxStill != null) _hcxMaxStillMs = hcxStill.clamp(5000.0, 60000.0);
+    final hcxWeakStill = (cfg['hcx_weak_still_ms'] as num?)?.toDouble();
+    if (hcxWeakStill != null) {
+      _hcxWeakStillMs = hcxWeakStill.clamp(3000.0, 20000.0);
+    }
     final wdGapHold = (cfg['se_wd_gap_hold'] as num?)?.toDouble();
     if (wdGapHold != null) _wdGapHold = wdGapHold >= 0.5;
     final wdGapMax = (cfg['se_wd_gap_max_hold_ms'] as num?)?.toDouble();
@@ -2843,20 +2857,33 @@ class SwapEffect extends VisualizerEffect {
   /// guaranteed by brightness in NO PULSE, the colour may stand).
   bool _hcxHandle(AnalyzedAudio a, int nowMs, bool silentFrame) {
     _hcxActive = false;
-    if (!_hcxEnabled || silentFrame) return false;
+    if (!_hcxEnabled) return false;
+    _hcxPulse.onFrame(
+        nowMs: nowMs.toDouble(),
+        osf: silentFrame ? 0.0 : (a.raw.nativeOsf ?? a.gatedOsf));
     final ent = a.raw.chromaEntropy;
     if (ent > 0.0 && ent < 0.999) _hcxAliveMs = nowMs;
+    if (_hcxPulse.filled >= 600 && nowMs - _hcxMeasuredMs >= 500) {
+      _hcxMeasuredMs = nowMs;
+      _hcxClarity = _hcxPulse.measure(_hcxPulse.filled).$1;
+    }
+    // Short gaps (a breath in speech, a dying note) stay held: handing them to
+    // the watchdog would swap on the first quiet frame. A long silence drops
+    // out below once the harmonic branch goes quiet.
     if (nowMs - _hcxAliveMs > 3000) return false; // harmonic branch not alive
-    if (_beatPresence.bars < _hcxMinBars ||
-        _beatPresence.presence >= _hcxMaxPresence) {
-      return false; // a beat is audible: normal music, normal paths
+    if (_hcxPulse.filled < 600 ||
+        _hcxWeakClarity <= 0 ||
+        _hcxClarity >= _hcxWeakClarity) {
+      return false; // a pulse is audible: normal music, normal paths
     }
-    if (_lastColorSwapMs > 0 && nowMs - _lastColorSwapMs >= _hcxMaxStillMs) {
-      return false; // valve: let the never-freeze net act
-    }
+    final since = _lastColorSwapMs <= 0 ? 0 : nowMs - _lastColorSwapMs;
+    final maxStill = _hcxClarity < _hcxStrongClarity
+        ? _hcxMaxStillMs
+        : _hcxWeakStillMs;
     _hcxActive = true;
-    if (a.isHarmonicChangeEdge &&
-        (_lastColorSwapMs <= 0 || nowMs - _lastColorSwapMs >= _hcxMinGapMs)) {
+    if (!silentFrame &&
+        a.isHarmonicChangeEdge &&
+        (_lastColorSwapMs <= 0 || since >= _hcxMinGapMs)) {
       _lastVisualEventMs = nowMs;
       _lastColorSwapMs = nowMs;
       _beatsSinceColorSwap = 0;
@@ -2865,8 +2892,10 @@ class SwapEffect extends VisualizerEffect {
       onRotation?.call(nowMs);
       _logPath('hcx');
       BeatProbe.instance.onSwap(nowMs, 'hcx', 0);
+      return true;
     }
-    return true;
+    // Past the still cap the legacy gauntlet gets the frame: never freeze.
+    return since < maxStill;
   }
 
   /// Commit a colour swap from the global never-freeze watchdog. Same
@@ -4015,6 +4044,7 @@ class SwapEffect extends VisualizerEffect {
     final slowBlendMode = _umsActive
         ? _umsCalmActive
         : (_calmNow ||
+            _hcxActive ||
             (!_clock.leading && !_fsActive && _texturalNoveltyEnabled));
     if (slowBlendMode) {
       final targetMix = _showingA ? 0.0 : 1.0;

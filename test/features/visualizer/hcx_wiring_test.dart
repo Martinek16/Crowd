@@ -5,6 +5,8 @@
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/common/models.dart';
+import 'dart:ui';
+
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -33,6 +35,8 @@ Map<String, List<int>> _play(
   Set<int> chordsAtS = const {},
   double entropy = 0.5,
   double rms = 0.08,
+  double jitterMs = 0,
+  double pauseEveryMs = 0,
 }) {
   final swaps = <int>[];
   final paths = <int>[];
@@ -44,15 +48,25 @@ Map<String, List<int>> _play(
   const frameMs = 1000.0 / 60.0;
   final chordFrames = {for (final s in chordsAtS) (s * 60)};
   var frame = 0;
+  var next = beatMs;
+  var k = 0;
   while (t < seconds * 1000) {
-    final hit = beatMs > 0 && (t % beatMs) < frameMs;
+    // Deterministic +-jitterMs around a regular beat.
+    var hit = false;
+    if (beatMs > 0 && t >= next) {
+      hit = true;
+      k++;
+      next = beatMs * (k + 1) + jitterMs * ((k * 7919) % 11 - 5) / 5;
+    }
     eff.onAnalyzedAudio(
       AnalyzedAudio(
         raw: AudioFeatures(
           env: 0.5,
           onset: hit ? 0.9 : 0.0,
           bands: const [0.3, 0.3, 0.2, 0.1, 0.1, 0.1],
-          rms: rms,
+          rms: pauseEveryMs > 0 && t % pauseEveryMs > pauseEveryMs - 300
+              ? 0.001
+              : rms,
           peak: 0.3,
           timestamp: t.round(),
           nativeOsf: hit ? 0.9 : 0.05,
@@ -122,6 +136,13 @@ void main() {
     expect(_after(r['all']!, 8000), 0, reason: '${r['all']}');
   });
 
+  test('short pauses (speech, a dying note) do not hand off to the watchdog',
+      () {
+    final eff = SwapEffect()..applyRemoteConfig(_cfg(true));
+    final r = _play(eff, seconds: 40, entropy: 0.95, pauseEveryMs: 3000);
+    expect(_after(r['all']!, 8000), 0, reason: '${r['all']}');
+  });
+
   test('NEVER-FREEZE: regular drum beat keeps changing colour as without hcx',
       () {
     final off = _play(SwapEffect()..applyRemoteConfig(_cfg(false)),
@@ -148,5 +169,55 @@ void main() {
     final r = _play(eff, seconds: 60);
     expect(_after(r['all']!, 8000), greaterThan(0),
         reason: 'the never-freeze net must get the frame back');
+  });
+
+  test('a loose (jittery) drum beat is not treated as beatless', () {
+    final off = _play(SwapEffect()..applyRemoteConfig(_cfg(false)),
+        seconds: 40, beatMs: 500, jitterMs: 25);
+    final on = _play(SwapEffect()..applyRemoteConfig(_cfg(true)),
+        seconds: 40, beatMs: 500, jitterMs: 25);
+    expect(_after(on['all']!, 8000), _after(off['all']!, 8000));
+  });
+
+  test('clarity thresholds and still caps are clamped', () {
+    final eff = SwapEffect()
+      ..applyRemoteConfig({
+        ..._cfg(true),
+        'hcx_strong_clarity': 9.0,
+        'hcx_weak_clarity': -1.0,
+        'hcx_max_still_ms': 1.0,
+        'hcx_weak_still_ms': 1e9,
+      });
+    final r = _play(eff, seconds: 30);
+    // weak threshold clamped to 0.0: nothing counts as beatless.
+    expect(r['hcx'], isEmpty);
+    expect(eff.debugHcxActive, isFalse);
+  });
+
+  test('a chord change in a beatless passage blends softly, never a hard cut',
+      () {
+    final eff = SwapEffect()..applyRemoteConfig(_cfg(true));
+    const a = Color(0xFF00FF00), b = Color(0xFF0000FF);
+    _play(eff, seconds: 20, chordsAtS: {12});
+    expect(eff.debugHcxActive, isTrue);
+    final rec = PictureRecorder();
+    final canvas = Canvas(rec);
+    void frame() => eff.paint(canvas, const Size(10, 10), a, b, _settings, 100);
+    // Settle on the current side, then force the next colour and watch it move.
+    for (var i = 0; i < 40; i++) {
+      frame();
+    }
+    final before = eff.debugFillColour;
+    eff.debugForceSwap();
+    frame();
+    final early = eff.debugFillColour;
+    for (var i = 0; i < 25; i++) {
+      frame();
+    }
+    final after = eff.debugFillColour;
+    expect(after, isNot(before));
+    // One 100 ms frame into an 1.8 s glide is still close to the old colour.
+    expect((early.g - before.g).abs() + (early.b - before.b).abs(),
+        lessThan(0.2));
   });
 }
