@@ -693,6 +693,8 @@ class SwapEffect extends VisualizerEffect {
   double _cutMs = 0;
 
   bool _calmBlocks(int nowMs, String path) {
+    // The one change to the low side is what the wait itself asks for.
+    if (path == 'rest') return false;
     final shared = showState;
     if (shared != null && !shared.allowsChange(nowMs, _lastColorSwapMs)) {
       return true;
@@ -2617,6 +2619,7 @@ class SwapEffect extends VisualizerEffect {
         path != 'wd' &&
         path != 'blh' &&
         path != 'hit' &&
+        path != 'rest' &&
         path != 'wk' &&
         path != 'fs' &&
         path != 'ums_bl' &&
@@ -2628,6 +2631,7 @@ class SwapEffect extends VisualizerEffect {
         path != 'wd' &&
         path != 'blh' &&
         path != 'hit' &&
+        path != 'rest' &&
         path != 'wk' &&
         path != 'bl' &&
         path != 'fs' &&
@@ -2667,7 +2671,11 @@ class SwapEffect extends VisualizerEffect {
     // When stride == 1, swaps closer than 0.75 * beatPeriodMs are strictly blocked so each
     // color change is held solidly until the NEXT beat arrives.
     final isSpecialSwap =
-        path == 'wd' || path == 'wk' || path == 'hit' || isUmsPath;
+        path == 'wd' ||
+        path == 'wk' ||
+        path == 'hit' ||
+        path == 'rest' ||
+        isUmsPath;
     final effBpm = a.bpm > 0 ? a.bpm : a.dartBpm;
     if (_barLock &&
         _barCadence.symmetryGuard &&
@@ -3116,6 +3124,36 @@ class SwapEffect extends VisualizerEffect {
     // Back in A out of C/D: the phase came from a flywheel guess across the
     // hole — take the next observed crossing whole instead of gliding to it.
     if (_evidenceGate.takeSnap()) _barCadence.snapNextObservation();
+    // issue-150: the beat is gone — one calm change to the second colour, then
+    // wait; the returning first hit lands on the main colour, on the grid or
+    // not.
+    // Before the silent-frame returns: the gap before a drop can be silent.
+    final shared = groupBasicShow == null && !followerMode ? showState : null;
+    if (shared != null) {
+      if (!shared.holds) {
+        _restingLow = false;
+      } else if (!_restingLow && !_showingA) {
+        _restingLow = true;
+      } else if (!_restingLow &&
+          _commitUnifiedSwap(nowMs, a, forced: true, path: 'rest')) {
+        _restingLow = true;
+        return;
+      }
+      if (shared.hit) {
+        _cutMs = 1000;
+        if (!_showingA &&
+            _commitUnifiedSwap(nowMs, a, forced: true, path: 'hit')) {
+          _noteBlSwap(nowMs, 'hit', 'hit');
+          _metronome.notePhaseAnchor();
+        }
+        _barCadence.snapNextObservation(phaseOnly: false);
+        _unifiedChain.notePriorFire(nowMs.toDouble());
+        _wasSilent = false;
+        _texturalNovelty.reset();
+        return;
+      }
+    }
+
     if (groupBasicShow != null) return;
     if (basicShow.enabled && !followerMode) {
       basicShow.observe(a, SessionClock.nowMs,
@@ -3366,35 +3404,6 @@ class SwapEffect extends VisualizerEffect {
         _lastColorSwapMs > 0 &&
         hasSwapDrought &&
         ((_heardOnset && _heard.gapBeforeMs >= 1000.0) || isDrumlessBreakHit);
-    // issue-150: the beat is gone — one calm change to the second colour, then
-    // wait; the returning first hit lands on the main colour, on the grid or
-    // not.
-    final shared = showState;
-    if (shared != null) {
-      if (!shared.holds) {
-        _restingLow = false;
-      } else if (!_restingLow && !_showingA) {
-        _restingLow = true;
-      } else if (!_restingLow &&
-          _commitUnifiedSwap(nowMs, a, forced: true, path: 'hit')) {
-        _restingLow = true;
-        return;
-      }
-      if (shared.hit) {
-        _cutMs = 1000;
-        if (!_showingA &&
-            _commitUnifiedSwap(nowMs, a, forced: true, path: 'hit')) {
-          _noteBlSwap(nowMs, 'hit', 'hit');
-          _metronome.notePhaseAnchor();
-        }
-        _barCadence.snapNextObservation(phaseOnly: false);
-        _unifiedChain.notePriorFire(nowMs.toDouble());
-        _wasSilent = false;
-        _texturalNovelty.reset();
-        return;
-      }
-    }
-
     final bool allowBlh =
         !_blhGridLock || !barCadenceLeads(nowMs) || _shownDrop(a);
     if (allowBlh &&

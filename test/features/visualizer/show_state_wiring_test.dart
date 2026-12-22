@@ -3,6 +3,8 @@
 import 'dart:math';
 import 'dart:ui';
 
+import 'package:crowd/audio/audio_analyzer.dart';
+import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/musical_conductor.dart';
 import 'package:crowd/audio/show_state.dart';
 import 'package:crowd/common/models.dart';
@@ -112,6 +114,34 @@ void main() {
     }
     fx.showState = null;
     expect(fx.debugCalmBlocks(20000, 'bl'), isFalse);
+  });
+
+  test('Basic rests on the second colour and lands the hit on the first', () {
+    final fx = SwapEffect();
+    final analyzer = AudioAnalyzer();
+    var t = 10000;
+    void frame(ShowState show, double rms) {
+      t += 500;
+      fx.showState = show;
+      fx.onAnalyzedAudio(
+          analyzer.analyze(AudioFeatures.fromMap({
+            'type': 'features',
+            't': t,
+            'rms': rms,
+            'bands': [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+          })),
+          t,
+          _pulse);
+    }
+
+    frame(_normal(0.7), 0.3);
+    if (!fx.isShowingA) return fail('expected to start on the first colour');
+    frame(_hold, 0.001);
+    expect(fx.isShowingA, isFalse);
+    frame(_hold, 0.001);
+    expect(fx.isShowingA, isFalse);
+    frame(_hit, 0.3);
+    expect(fx.isShowingA, isTrue);
   });
 
   test('Flash: off while waiting for the beat, on at the first hit', () {
