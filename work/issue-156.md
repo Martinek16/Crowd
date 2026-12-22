@@ -34,3 +34,20 @@ measures against the app's own onsets.
 ## Still to do
 Run the same list on the final commit (`/mnt/project-files/prebuild/`, bench from
 `claude/project-thread-oo5ufm`).
+
+## Update 2026-12-22 19:00 UTC
+- Heat: the rear-torch cut is now covered (`flash_heat_torch_test.dart`); it replaces the
+  "Not covered" line about thermal above.
+
+## Bench vs phone (paused to save usage)
+- Phone (5 iPhone13,2 sessions, builds 171-184, 10 s windows): 9.5% of steps not 2 beats.
+  Windows with no tempo jump or octave hold: 1.6%, same range as the bench. Tempo-jump windows
+  carry 59% of odd steps, octave-hold windows 57% (they overlap). Frame rate, drops and heat
+  show no link. Window-level association only; show-log JSONL not read.
+- `legal_stride_share` counts 4 beats as legal. By that rule phone figures are 10.7, 2.4, 6.0,
+  2.9, 3.4%.
+- Trace perturbations (78 tracks): none realistic reaches 7-15%. Only -25 dB (15%, real phones
+  are -11 to -26 dBFS) or missing native tempo (9%). Back-to-back songs without BeatThis: 4.8%.
+- `scripts/ios_mac_install.sh` does not mention the BeatThis model (only `ios-ipa.yml`);
+  unverified on a device.
+- Next: read per-swap rows of those sessions, record one iPhone trace (`trace_on`) and replay it.
