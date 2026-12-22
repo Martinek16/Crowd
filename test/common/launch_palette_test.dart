@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:crowd/common/app_state.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/features/home/widgets/hero_background.dart';
-import 'dart:ui' show Color;
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -48,5 +48,22 @@ void main() {
     }
     expect(HeroBackground.photoIndexFor(ColorPalette.opulence, 0), 1);
     expect(HeroBackground.photoIndexFor(ColorPalette.nature, 3), 2);
+  });
+
+  testWidgets('warm() puts every Home photo into the image cache', (
+    tester,
+  ) async {
+    PaintingBinding.instance.imageCache.clear();
+    await tester.runAsync(HeroBackground.warm);
+    for (final photo in HeroBackground.photos) {
+      final key = await tester.runAsync(
+        () => photo.obtainKey(ImageConfiguration.empty),
+      );
+      expect(
+        PaintingBinding.instance.imageCache.containsKey(key!),
+        isTrue,
+        reason: 'decoded before the first frame',
+      );
+    }
   });
 }

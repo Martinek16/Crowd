@@ -7,6 +7,7 @@ import '../../common/crowd_tokens.dart';
 import '../../common/custom_palette_guardrails.dart';
 import '../../common/models.dart';
 import '../home/widgets/home_pages.dart' show SubpageButton, fitWidest;
+import '../../common/crowd_sheet.dart';
 
 /// The pickers on the Setup page, in Home's design language.
 ///
@@ -697,18 +698,8 @@ class CustomColorPickerSheet extends StatefulWidget {
     required void Function(Color, Color) onConfirm,
     EffectStyle effectStyle = EffectStyle.basic,
   }) {
-    final t = CrowdTokens.of(context);
-    return showModalBottomSheet<void>(
+    return showCrowdSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (_) => CustomColorPickerSheet(
         initialColor1: color1,
         initialColor2: color2,

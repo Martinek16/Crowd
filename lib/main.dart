@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app/app.dart';
 import 'common/app_state.dart';
+import 'features/home/widgets/hero_background.dart';
 import 'app/di.dart'
     show
         sharedPreferencesProvider,
@@ -206,6 +207,11 @@ Future<void> _bootstrap() async {
   widgetsBinding.addPostFrameCallback((_) {
     AppHealthDiagnostics.instance.markFirstFrame();
   });
+
+  // Home's photos decoded before the first frame (bounded wait), so the
+  // picture and the Start card's print are there from the start, not a few
+  // frames late.
+  await HeroBackground.warm();
 
   // Run the app with Riverpod + SharedPreferences override
   runApp(

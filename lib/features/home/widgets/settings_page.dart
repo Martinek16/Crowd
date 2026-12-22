@@ -17,6 +17,7 @@ import '../../../core/supabase_service.dart';
 import 'home_pages.dart';
 import 'home_palette.dart';
 import 'home_tiles.dart';
+import '../../../common/crowd_sheet.dart';
 
 /// Settings: plain rows on the bare ground in two sections (how the show
 /// behaves, then the app in general), in the colours of the palette picked
@@ -90,20 +91,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   /// one ticked (owner, 2026-09-30: no separate "phone language" entry). The
   /// pick applies at once, app-wide, and is kept across launches.
   Future<void> _pickLanguage() async {
-    final t = CrowdTokens.of(context);
     final current = Localizations.localeOf(context).languageCode;
     // Null is a dismissed sheet.
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showCrowdSheet<String>(
       context: context,
-      backgroundColor: t.surface,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (context) => SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s12),
@@ -192,20 +183,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    // As Home and app.dart build it: the UI twins, main colour as the accent.
+    final settings = ref.watch(appStateProvider.select((s) => s.settings));
     final palette = HomePalette.of(
-      resolveColors(ref.watch(appStateProvider.select((s) => s.settings))),
+      resolveUiColors(settings),
+      accentOverride: curatedPaletteSpecs[settings.palette]?.uiAccentStart,
     );
     final expanded =
         CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
 
     final brightness = ref.watch(musicBrightnessProvider);
-    final torch = ref.watch(torchAllowedProvider);
+    final optIn = ref.watch(analyticsOptInProvider);
     final rows = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SubpageSection(l10n.settingsSectionShow),
         _Row(
           palette: palette,
+          icon: Icons.brightness_6_rounded,
           label: l10n.settingsMusicBrightness,
           value: brightness,
           onTap: () {
@@ -215,72 +210,55 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
         _Row(
           palette: palette,
-          label: l10n.settingsTorch,
-          value: torch,
+          icon: Icons.health_and_safety_rounded,
+          label: l10n.settingsSafety,
           last: true,
-          onTap: () {
-            _setPref(torchAllowedKey, !torch);
-            ref.read(torchAllowedProvider.notifier).state = !torch;
-          },
+          chevron: true,
+          onTap: () => openHomePage(context, HomePage.safety),
         ),
-        const SizedBox(height: CrowdTokens.s24),
+        const SizedBox(height: CrowdTokens.s16),
         SubpageSection(l10n.settingsSectionGeneral),
         _Row(
           palette: palette,
+          icon: Icons.language_rounded,
           label: l10n.settingsLanguage,
           detail: SettingsPage
               ._languageNames[Localizations.localeOf(context).languageCode],
+          chevron: true,
           onTap: _pickLanguage,
         ),
         _Row(
           palette: palette,
+          icon: Icons.delete_outline_rounded,
+          label: l10n.settingsDeleteData,
+          chevron: true,
+          onTap: _requestDeletion,
+        ),
+        _Row(
+          palette: palette,
+          icon: Icons.info_outline_rounded,
           label: l10n.settingsAbout,
-          detail: AppInfo.versionLabel,
           last: true,
+          chevron: true,
           onTap: () => openHomePage(context, HomePage.about),
         ),
       ],
     );
 
-    final improve = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        BetaTile(
-          palette: palette,
-          title: l10n.settingsBetaTitle,
-          body: l10n.settingsBetaBody,
-          note: l10n.settingsBetaNote,
-          enableLabel: l10n.betaConfirmEnableCta,
-          disableLabel: l10n.betaConfirmDisableCta,
-          value: ref.watch(analyticsOptInProvider),
-          onChanged: _setOptIn,
-        ),
-        const SizedBox(height: CrowdTokens.s8),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Semantics(
-            button: true,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _requestDeletion,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: CrowdTokens.s4,
-                  vertical: CrowdTokens.s12,
-                ),
-                child: Text(
-                  l10n.settingsDeleteData,
-                  style: CrowdTokens.tileMeta.copyWith(
-                    color: HomePalette.ink.withValues(alpha: 0.65),
-                    decoration: TextDecoration.underline,
-                    decorationColor: HomePalette.ink.withValues(alpha: 0.45),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+    // Last on the page, under the settings: the one thing here that asks
+    // something of the user.
+    final improve = BetaTile(
+      palette: palette,
+      title: l10n.settingsBetaTitle,
+      body: l10n.settingsBetaBody,
+      points: [
+        l10n.settingsBetaPoint1,
+        l10n.settingsBetaPoint2,
+        l10n.settingsBetaPoint3,
       ],
+      never: l10n.settingsBetaNever,
+      value: optIn,
+      onChanged: _setOptIn,
     );
 
     return CrowdSubpage(
@@ -289,6 +267,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ? CrowdTokens.maxExpandedWidth
           : CrowdTokens.maxPageWidth,
       alignFooterToGestureBar: true,
+      contentGap: CrowdTokens.s8,
       children: [
         if (expanded)
           Row(
@@ -301,7 +280,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           )
         else ...[
           rows,
-          const SizedBox(height: CrowdTokens.s24),
+          const SizedBox(height: CrowdTokens.s16),
           improve,
         ],
       ],
@@ -315,13 +294,19 @@ class _Row extends StatelessWidget {
     required this.palette,
     required this.label,
     required this.onTap,
+    required this.icon,
     this.value,
     this.detail,
+    this.chevron = false,
     this.last = false,
   });
 
   final HomePalette palette;
+  final IconData icon;
   final String label;
+
+  /// A row that opens something shows an arrow on its right.
+  final bool chevron;
   final VoidCallback onTap;
   final bool? value;
   final String? detail;
@@ -348,8 +333,8 @@ class _Row extends StatelessWidget {
             onTap();
           },
           child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s8),
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s4),
             decoration: BoxDecoration(
               border: Border(
                 bottom: BorderSide(
@@ -359,6 +344,12 @@ class _Row extends StatelessWidget {
             ),
             child: Row(
               children: [
+                Icon(
+                  icon,
+                  size: 22,
+                  color: HomePalette.ink.withValues(alpha: 0.8),
+                ),
+                const SizedBox(width: CrowdTokens.s16),
                 Expanded(
                   // The detail drops under the label when both do not fit.
                   child: Wrap(
@@ -383,8 +374,14 @@ class _Row extends StatelessWidget {
                   const SizedBox(width: CrowdTokens.s16),
                   CrowdToggle(
                     value: on,
-                    foreground: on ? palette.start : HomePalette.ink,
-                    knob: CrowdTokens.of(context).bg,
+                  ),
+                ],
+                if (chevron) ...[
+                  const SizedBox(width: CrowdTokens.s8),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 22,
+                    color: HomePalette.ink.withValues(alpha: 0.5),
                   ),
                 ],
               ],

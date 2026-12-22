@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../common/models.dart';
 
@@ -57,6 +59,51 @@ class HeroBackground extends StatefulWidget {
   /// The coolest, least coloured photo: the least clash with a palette that has
   /// no photo of its own yet (yellow/violet, lime/lavender, mint/berry, custom).
   static const List<int> _neutralPhotos = [0];
+
+  static const _launchPrefKey = 'home_hero_photo_index';
+  static int? _launch;
+
+  /// Counts launches (stored), once per process: the photo for a palette
+  /// rotates through that palette's list from one launch to the next.
+  static int launchCount(SharedPreferences prefs) {
+    final cached = _launch;
+    if (cached != null) return cached;
+    final saved = prefs.getInt(_launchPrefKey);
+    final next = saved == null ? 0 : (saved + 1) % 1000;
+    _launch = next;
+    unawaited(prefs.setInt(_launchPrefKey, next));
+    return next;
+  }
+
+  /// Decodes every Home photo into the image cache, before the first frame, so
+  /// nothing pops in a few frames late. Needs no BuildContext: the photos
+  /// are plain assets, so the cache key is the same one the widgets resolve.
+  /// Never throws; waits at most [limit].
+  static Future<void> warm({
+    Duration limit = const Duration(milliseconds: 400),
+  }) async {
+    Future<void> decode(ImageProvider photo) {
+      final done = Completer<void>();
+      final stream = photo.resolve(ImageConfiguration.empty);
+      late final ImageStreamListener listener;
+      listener = ImageStreamListener(
+        (_, _) {
+          if (!done.isCompleted) done.complete();
+          stream.removeListener(listener);
+        },
+        onError: (_, _) {
+          if (!done.isCompleted) done.complete();
+          stream.removeListener(listener);
+        },
+      );
+      stream.addListener(listener);
+      return done.future;
+    }
+
+    try {
+      await Future.wait(photos.map(decode)).timeout(limit);
+    } catch (_) {}
+  }
 
   /// The photo for [palette] on this launch ([launch] counts launches).
   static int photoIndexFor(ColorPalette palette, int launch) {

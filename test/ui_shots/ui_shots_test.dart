@@ -45,6 +45,11 @@ const _palettes = String.fromEnvironment('SHOTS_PALETTE');
 const _devicesSel = String.fromEnvironment('SHOTS_DEVICES');
 const _dark = bool.fromEnvironment('SHOTS_DARK');
 
+/// Milliseconds after the first frame to shoot, e.g. `0,150,300,500,900`: the
+/// launch sequence frame by frame (Home's launch overlay only runs once per
+/// process, so use one palette and one screen).
+const _frames = String.fromEnvironment('SHOTS_FRAMES');
+
 class _Device {
   const _Device(this.name, this.size, this.pad, {this.dpr = 3, this.hinge});
   final String name;
@@ -130,7 +135,9 @@ final _screens = <String, _Builder>{
   'home': () => const HomeScreen(),
   'settings': () => const SettingsPage(),
   'about': () => const AboutPage(),
+  'safety': () => const SafetyPage(),
   'audio': () => const AudioPage(),
+  'feedback': () => const FeedbackPage(),
   'setup': () => const SetupScreen(),
   'event': () => const EventInfoScreen(directCode: 'K7Q2XM'),
 };
@@ -265,7 +272,6 @@ void main() {
               final msg = details.exceptionAsString().split('\n').first;
               errors.add(msg);
             };
-            final tokens = _dark ? CrowdTokens.dark : CrowdTokens.dark;
             final key = GlobalKey();
             await tester.pumpWidget(
               ProviderScope(
@@ -279,14 +285,19 @@ void main() {
                       localizationsDelegates:
                           AppLocalizations.localizationsDelegates,
                       supportedLocales: AppLocalizations.supportedLocales,
+                      // As app.dart builds it: UI twins + accent.
                       theme: buildCrowdTheme(
-                        _dark
-                            ? tokens
-                            : HomePalette.of(
-                                resolveColors(
-                                  ref.watch(appStateProvider).settings,
-                                ),
-                              ).tokens(),
+                        HomePalette.of(
+                          resolveUiColors(
+                            ref.watch(appStateProvider).settings,
+                          ),
+                          accentOverride:
+                              curatedPaletteSpecs[ref
+                                      .watch(appStateProvider)
+                                      .settings
+                                      .palette]
+                                  ?.uiAccentStart,
+                        ).tokens(),
                       ),
                       builder: (context, child) {
                         final media = MediaQuery.of(context);
@@ -311,6 +322,26 @@ void main() {
                 await precacheImage(photo, key.currentContext!);
               }
             });
+            if (_frames.isNotEmpty) {
+              var at = 0;
+              await tester.pump();
+              for (final ms in _frames.split(',').map(int.parse)) {
+                await tester.pump(Duration(milliseconds: ms - at));
+                at = ms;
+                await tester.runAsync(() async {
+                  final boundary =
+                      key.currentContext!.findRenderObject()!
+                          as RenderRepaintBoundary;
+                  final img = await boundary.toImage(pixelRatio: 1.0);
+                  final png = await img.toByteData(
+                    format: ui.ImageByteFormat.png,
+                  );
+                  File(
+                    '$_out/${id}__f${ms.toString().padLeft(4, '0')}.png',
+                  ).writeAsBytesSync(png!.buffer.asUint8List());
+                });
+              }
+            }
             for (var i = 0; i < 20; i++) {
               await tester.pump(const Duration(milliseconds: 100));
             }

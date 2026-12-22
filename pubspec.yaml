@@ -14,7 +14,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In iOS, build-name is used as CFBundleShortVersionString while build-number is used as CFBundleVersion.
 # Read more about iOS versioning at
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
-version: 1.0.0+183
+version: 1.0.0+185
 
 environment:
   sdk: ^3.10.7
@@ -77,10 +77,15 @@ flutter_native_splash:
   # separates them with transparency instead. Neither file is bundled — both are
   # read from the path at build time.
   #
-  # 2026-12-21: the splash is plain dark with a fully transparent image (the
-  # three-people mark is gone). The OS splash is static and cannot take the
-  # palette picked at runtime, so it stays neutral and Home, already in that
-  # palette, fades in over it. `splash_blank.png` stands in for the mark.
+  # 2026-12-22: iOS shows the "Crowd." wordmark in neutral colours as its launch
+  # image (ios/.../LaunchImage*.png, rendered by
+  # test/ui_shots/launch_splash_gen_test.dart from the same widget Flutter's
+  # first frame uses). The OS splash is static and cannot take the palette
+  # picked at runtime, so Flutter starts on the identical picture, then the
+  # ground and the dot take the palette. `splash_blank.png` is only what the
+  # generator reads; do not run `flutter_native_splash:create` over the iOS
+  # launch image. Android 12+ shows a blank dark splash (its icon area is a
+  # circle too small for a wordmark).
   color: "#161513"
   color_dark: "#161513"
   image: assets/icons/splash_blank.png

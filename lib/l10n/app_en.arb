@@ -70,7 +70,7 @@
   "effectFlow": "Flow",
   "effectFlash": "Flash",
   "netConnectingBest": "Connecting to best network…",
-  "groupPrivateDescOn": "Join via QR or code only",
+  "groupPrivateDescOn": "Join via QR only",
   "groupEventName": "Show name",
   "groupInvite": "Invite",
   "groupModeJoiningSsid": "Joining \"{ssid}\" — tap Join on the system prompt",
@@ -86,8 +86,7 @@
   "invalidQrTitle": "Invalid QR code",
   "invalidQrBody": "This code doesn't belong to a Crowd event.\nScan the QR code provided at the event.",
   "eventNoNetworkBody": "No network — connect to the same Wi-Fi as the host, or keep the phones close for offline mode",
-  "eventErrWrongPin": "Incorrect PIN — try again",
-  "eventErrNotFound": "Group not found — check the code",
+  "eventErrNotFound": "Group not found — scan the QR again",
   "eventErrFull": "This group is full",
   "eventErrLateJoin": "Show already started — late join is disabled",
   "eventErrQrOnly": "QR code required — scan the code at the venue",
@@ -95,8 +94,6 @@
   "eventHostNotRespondingNearby": "Host not responding — move closer to the host's device",
   "eventHostNotRespondingWifi": "Host not responding — make sure both phones are on the same Wi-Fi, or keep them close for offline mode",
   "eventFlashWarning": "This show may include flashing lights. Not suitable for photosensitive epilepsy.",
-  "eventPinRequired": "PIN required",
-  "eventEnterPin": "Enter the 4-digit PIN",
   "visSessionAutoClose": "Session will close automatically in 5 minutes (4 h limit).",
   "visHostNotFound": "Host not found",
   "visHostDisconnected": "Host disconnected",
@@ -201,11 +198,11 @@
   "@feedbackSend": {
     "description": "Feedback/privacy copy"
   },
-  "feedbackHint": "What happened? The more detail, the better.",
+  "feedbackHint": "Describe the problem or your idea…",
   "@feedbackHint": {
     "description": "Feedback/privacy copy"
   },
-  "feedbackContactHint": "Email (optional, if you want a reply)",
+  "feedbackContactHint": "Email (optional)",
   "@feedbackContactHint": {
     "description": "Feedback/privacy copy"
   },
@@ -223,7 +220,7 @@
   "homeTileFollow": "Follow us",
   "settingsDeleteData": "Delete my data",
   "settingsBetaTitle": "Help make Crowd better",
-  "settingsBetaBody": "After each show your phone sends us a short, anonymous report on how the lights worked.",
+  "settingsBetaBody": "Anonymous data from your shows helps us improve Crowd.",
   "settingsBetaNote": "Sound is never recorded. The data is stored under a random ID, not your name. You can turn this off at any time.",
   "settingsSectionShow": "Light show",
   "settingsSectionGeneral": "General",
@@ -246,7 +243,6 @@
   },
   "aboutEmailCopied": "Email address copied",
   "settingsMusicBrightness": "Brightness follows the music",
-  "settingsTorch": "Allow flashlight",
   "@aboutTagline": {
     "description": "One line under the app name on the About page: what Crowd does."
   },
@@ -254,10 +250,25 @@
   "feedbackErrorDetail": "Please add a bit more detail.",
   "betaPointFix": "Crash reports help us fix bugs faster",
   "betaPointOff": "Switch it off whenever you like",
-  "reportIntro": "Tell us what happened or what to improve.",
+  "reportIntro": "Found a bug or have an idea? Tell us.",
   "reportSentBody": "Your feedback is on its way. Thank you!",
+  "reportSentTitle": "Sent",
   "reportDone": "Done",
-  "audioIntro": "Crowd tunes itself to your phone. Check beat sync, or measure delay if lights feel late.",
+  "audioIntro": "How well the lights follow the music on this phone.",
+  "audioPageTitle": "Phone audio",
+  "audioResetTitle": "Reset audio data?",
+  "audioResetConfirm": "Reset",
+  "audioShowsTitle": "Shows so far",
+  "audioShowsHint": "Crowd adjusts itself a little after every show.",
+  "audioResetBody": "Clears what this phone learned. Data already sent to us stays; delete it in Settings.",
+  "audioMeasureTitle": "Measure speaker delay",
+  "audioMeasureBody": "Plays a few clicks to find your speaker's delay. Needs a quiet room, no headphones, no music.",
+  "audioMeasureStart": "Start",
+  "audioAdvPhone": "Phone",
+  "audioAdvModel": "Model",
+  "audioAdvMic": "Microphone",
+  "audioAdvScreen": "Screen",
+  "audioAdvClass": "Performance",
   "audioStatusNone": "Not yet",
   "audioTimingNone": "Not measured",
   "homeNearbyPhones": "{count, plural, =1{1 phone} other{{count} phones}}",
@@ -314,14 +325,37 @@
       }
     }
   },
-  "netExcellentBody": "Phones on the same network as this one find the show by themselves. Some guest networks block this.",
-  "netGoodBody": "No network needed: phones talk to this one directly. The first few get the fastest link. Android phones nearby only.",
-  "netPoorBody": "No network needed: phones talk to this one directly, but slowly. Only a few Android phones nearby.",
-  "netOfflineBody2": "Other phones can't find this one yet. The show still runs on this phone.",
+  "netExplainExcellent": "The connection is excellent: phones on the same network find each other, so up to {max} guests can join.",
+  "@netExplainExcellent": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "netDoExcellent": "Put everyone on the same network and as close to the router as you can. The closer the phones, the steadier it is.",
+  "netExplainGood": "The connection is good: nearby Android phones link up directly, without a network. A phone holds only so many direct links, so up to {max} guests can join.",
+  "@netExplainGood": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "netExplainPoor": "The connection is weak: nearby Android phones link up directly, but slowly, and every extra phone slows it more. So up to {max} guests can join.",
+  "@netExplainPoor": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "netDoLink": "For more guests, put all phones on the same network. Keep the phones as close together as you can.",
+  "netExplainOfflineIos": "This iPhone can't find other phones right now, so nobody can join. The show on this phone still works.",
+  "netDoOfflineIos": "Put all phones on the same network: at home, at the venue or on one phone's hotspot.",
+  "netExplainOfflineAndroid": "This phone can't find other phones right now, so nobody can join. The show on this phone still works.",
+  "netDoOfflineAndroid": "If you see a Turn on button, tap it and flip the switch; you don't need to connect to anything. Otherwise put all phones on the same network.",
   "netImproveTitle": "Make it better",
-  "netTipsExcellent": "Guests use the same network as you.",
-  "netTipsLink": "For more guests, put every phone on one network: at home, at the venue, or one phone's hotspot.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.",
-  "netTipsOffline": "Put every phone on one network: at home, at the venue, or one phone's hotspot.",
   "netHeadChecking": "Checking connection…",
   "netHeadExcellent": "Excellent connection",
   "netHeadGood": "Good connection",
@@ -329,24 +363,12 @@
   "netHeadOffline": "No connection",
   "eventErrNanWifiOff": "Turn on Wi-Fi for direct sync (no router needed).",
   "eventErrHotspotUnavailable": "Cannot create a hotspot for guests without Wi-Fi. Turn on Wi-Fi (no router needed) and try again.",
-  "enterCodeTitle": "Enter code",
-  "enterCodeHint": "6-character code",
-  "enterCodeInvalid": "Enter a valid 6-character code (A–Z, 2–9).",
-  "enterCodeJoinCta": "Join",
   "startupUpdateOpenStore": "Update now",
   "permissionCameraTitle": "Camera access needed",
   "permissionCameraBody": "Crowd needs camera access to scan event QR codes. Enable it in Settings.",
   "permissionNearbyTitle": "Nearby devices needed",
   "permissionNearbyBody": "Crowd uses Nearby devices and Bluetooth to find and sync with phones around you. Enable it in Settings.",
   "actionOpenSettings": "Open Settings",
-  "settingsFlashDisabled": "Flashlight is turned off in Settings",
-  "@settingsFlashDisabled": {
-    "description": "Inline Setup notice shown when Flash effect is selected while flashlight permission toggle in Settings is off"
-  },
-  "settingsFlashEnable": "Turn on",
-  "@settingsFlashEnable": {
-    "description": "Inline Setup action button to enable flashlight in Settings"
-  },
   "settingsFlashNoHardware": "No flashlight on this device",
   "@settingsFlashNoHardware": {
     "description": "Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware"
@@ -462,6 +484,30 @@
     "placeholders": {
       "code": {
         "type": "String"
+      }
+    }
+  },
+  "settingsSafety": "Flashing lights and safety",
+  "settingsTorch": "Allow flashlight",
+  "settingsBetaPoint1": "Better beat detection",
+  "settingsBetaPoint2": "Smoother lights on every phone",
+  "settingsBetaPoint3": "Fewer crashes",
+  "settingsBetaNever": "* Never sent: sound, personal data or location.",
+  "safetyIntro": "Crowd is a mobile app that stages music with changing colours and light. Fast or bright changes in light can affect people with photosensitive epilepsy. Crowd limits how fast the light can change, following the WCAG 2.2 guidelines, but this does not remove all risk.",
+  "carefulTitle": "Careful mode",
+  "carefulBody": "Colours change more gently, with no sudden jumps, and the Flash effect and flashlight are off. It applies to this phone only.",
+  "safetyNotSafe": "This lowers the risk but does not make a show safe if you have photosensitive epilepsy.",
+  "safetyUnwell": "If you feel unwell, stop using the app and see a doctor.",
+  "homeNearbyWaiting": "Waiting for a show",
+  "homeNearbyWaitingMeta": "It shows up here by itself",
+  "demoShowNoConnect": "This is a demo show, there is nothing to connect to.",
+  "homeNearbyTitle": "Join a show",
+  "homeNearbyNoneYet": "None nearby yet",
+  "homeNearbyManyShort": "{count} nearby",
+  "@homeNearbyManyShort": {
+    "placeholders": {
+      "count": {
+        "type": "int"
       }
     }
   }

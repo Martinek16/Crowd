@@ -35,6 +35,7 @@ import '../home/widgets/home_pages.dart';
 import '../home/widgets/home_tiles.dart';
 import '../visualizer/visualizer_screen.dart';
 import 'setup_cards.dart';
+import '../../common/crowd_sheet.dart';
 
 export '../group_mode/connection_plan.dart' show LinkTier;
 
@@ -186,11 +187,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// The one step the connection plan asks of the person (issue-110).
   ConnFix _fix = ConnFix.none;
 
-  /// The Wi-Fi the phone is on, when the system will say. Null is the normal
-  /// answer on iOS and on any Android without location on — the status line
-  /// then says "On Wi-Fi" and nothing else changes.
-  String? _ssid;
-
   // ── Show config ───────────────────────────────────────────────────────────
   // A name and a few switches. The guest-count stepper and the join PIN were
   // removed on 2026-09-28: the cap is technical (see [hostMaxGuests]) and a PIN
@@ -309,7 +305,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     try {
       final isIos = Platform.isIOS;
       final hasWifi = await ConnectivityChecker.hasWifiNetwork();
-      final ssid = hasWifi ? await ConnectivityChecker.currentSsid() : null;
       final radio = isIos ? null : await ConnectivityChecker.wifiRadioOn();
       // Wi-Fi Aware only matters without Wi-Fi; iOS has none to offer.
       final nan =
@@ -334,7 +329,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       setState(() {
         _tier = plan.tier;
         _fix = plan.fix;
-        _ssid = ssid;
         if (_tier != LinkTier.offline && _tier != LinkTier.checking) {
           _networkWarningKey = null;
         }
@@ -445,6 +439,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       maxGuests: _tierCap,
       groupSessionId: _hostGroupSessionId,
       invertHalf: _invertHalf,
+      paletteIndex: ref.read(appStateProvider).settings.palette.index,
     );
   }
 
@@ -605,9 +600,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final activeStyle = _pendingInitialEffect ?? settings.style;
     _migrateRetiredPalette(settings.palette);
 
-    final torchAllowed = ref.watch(torchAllowedProvider);
     final hasTorch = ref.watch(hasTorchProvider).valueOrNull ?? true;
-    final torchUnavailable = !hasTorch || !torchAllowed;
+    final torchUnavailable = !hasTorch;
     final isFlashBlocked = activeStyle == EffectStyle.flash && torchUnavailable;
 
     final groupState = ref.watch(groupControllerProvider);
@@ -660,7 +654,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                           torchUnavailable: torchUnavailable,
                         ),
                         if (isFlashBlocked)
-                          _flashGuardNotice(hasTorch: hasTorch),
+                          _flashGuardNotice(),
                       ],
                     ),
                   ),
@@ -703,7 +697,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 activeStyle: activeStyle,
                 torchUnavailable: torchUnavailable,
               ),
-              if (isFlashBlocked) _flashGuardNotice(hasTorch: hasTorch),
+              if (isFlashBlocked) _flashGuardNotice(),
               const SizedBox(height: CrowdTokens.s16),
               SubpageSection(l10n.settingsGroupMode, rule: false, dense: true),
               _sharingBlock(online: online, joined: joined),
@@ -726,81 +720,33 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     );
   }
 
-  Future<void> _enableTorchFromSetup() async {
-    unawaited(HapticFeedback.selectionClick());
-    ref.read(torchAllowedProvider.notifier).state = true;
-    try {
-      await ref.read(sharedPreferencesProvider).setBool(torchAllowedKey, true);
-    } catch (_) {}
-  }
-
-  Widget _flashGuardNotice({required bool hasTorch}) {
+  /// Shown under the effects when Flash is picked on a phone with no
+  /// flashlight: Flash needs one, so Start waits until another effect is picked.
+  Widget _flashGuardNotice() {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final stackAction =
-        hasTorch &&
-        (textScale >= 1.35 ||
-            CrowdTokens.sizeClassOf(context) == CrowdSizeClass.compact);
-
-    final messageRow = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Icon(
-            Icons.flashlight_off_rounded,
-            size: 18,
-            color: t.statusWarn,
-          ),
-        ),
-        const SizedBox(width: CrowdTokens.s8),
-        Expanded(
-          child: Text(
-            hasTorch
-                ? l10n.settingsFlashDisabled
-                : l10n.settingsFlashNoHardware,
-            style: CrowdTokens.intro.copyWith(color: t.text),
-          ),
-        ),
-      ],
-    );
-
-    final enableButton = hasTorch
-        ? TextButton(
-            onPressed: _enableTorchFromSetup,
-            style: TextButton.styleFrom(
-              foregroundColor: t.text,
-              minimumSize: const Size(0, CrowdTokens.minTarget),
-              padding: const EdgeInsets.symmetric(horizontal: CrowdTokens.s12),
-            ),
-            child: Text(
-              l10n.settingsFlashEnable,
-              // Page ink, not amber: amber text on the light ground fell
-              // under 4.5:1. The icon beside the message carries the warning.
-              style: CrowdTokens.body.copyWith(color: t.text),
-            ),
-          )
-        : null;
-
-    // On the page, under the effects: the icon carries the warning colour, so
-    // the line needs no tinted box around it.
     return Padding(
       padding: const EdgeInsets.only(top: CrowdTokens.s12),
-      child: stackAction
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [messageRow, ?enableButton],
-            )
-          : Row(
-              children: [
-                Expanded(child: messageRow),
-                if (enableButton != null) ...[
-                  const SizedBox(width: CrowdTokens.s8),
-                  enableButton,
-                ],
-              ],
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(
+              Icons.flashlight_off_rounded,
+              size: 18,
+              color: t.statusWarn,
             ),
+          ),
+          const SizedBox(width: CrowdTokens.s8),
+          Expanded(
+            child: Text(
+              l10n.settingsFlashNoHardware,
+              style: CrowdTokens.intro.copyWith(color: t.text),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1055,8 +1001,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               opacity: !_isPublic && _tier == LinkTier.offline ? 0.35 : 1,
               child: CrowdToggle(
                 value: _isPublic,
-                foreground: _goldUnlocked && _isPublic ? _gold : t.accentQr,
-                knob: t.surface,
+                onTrack: _goldUnlocked ? _gold : null,
+                onKnob: _goldUnlocked ? t.bg : null,
               ),
             ),
             onTap: () => !_isPublic && _tier == LinkTier.offline
@@ -1070,8 +1016,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               sub: _invertHalf ? l10n.groupInvertOnSub : l10n.groupInvertOffSub,
               trailing: CrowdToggle(
                 value: _invertHalf,
-                foreground: t.accentQr,
-                knob: t.surface,
               ),
               onTap: () => _setInvertHalf(!_invertHalf),
             ),
@@ -1103,18 +1047,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// from a closure over the page's element is what the framework's
   /// `_dependents.isEmpty` assertion complains about.
   Future<void> _showEditSheet() async {
-    final t = CrowdTokens.of(context);
-    final result = await showModalBottomSheet<({String name, String seed})>(
+    final result = await showCrowdSheet<({String name, String seed})>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (ctx) => _EditShowSheet(
         name: _showName,
         seed: _avatarSeed ?? DeviceAvatar.cachedSeed ?? '',
@@ -1205,16 +1139,25 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     unawaited(HapticFeedback.selectionClick());
 
     final (lit, color, _) = _tierFace(_tier);
+    // Situation + why + the next guest, then one plain paragraph on what to
+    // do (owner, 2026-12-21: no bullet lists, separate text per OS). The
+    // number is the enforced ceiling, so text and limit cannot drift apart.
+    final isIos = Platform.isIOS;
     final (body, tips) = switch (_tier) {
       LinkTier.checking => (l10n.netConnectingBest, null),
-      LinkTier.excellent => (l10n.netExcellentBody, l10n.netTipsExcellent),
-      LinkTier.good => (l10n.netGoodBody, l10n.netTipsLink),
-      LinkTier.poor => (l10n.netPoorBody, l10n.netTipsLink),
+      LinkTier.excellent => (
+        l10n.netExplainExcellent(_shownCap),
+        l10n.netDoExcellent,
+      ),
+      LinkTier.good => (l10n.netExplainGood(_shownCap), l10n.netDoLink),
+      LinkTier.poor => (l10n.netExplainPoor(_shownCap), l10n.netDoLink),
+      LinkTier.offline when isIos => (
+        l10n.netExplainOfflineIos,
+        l10n.netDoOfflineIos,
+      ),
       LinkTier.offline => (
-        l10n.netOfflineBody2,
-        // issue-110: an iPhone has no way without a shared network, so the
-        // Android tip ("turn on Wi-Fi, no network needed") was wrong there.
-        Platform.isIOS ? l10n.connFixSameBodyIos : l10n.netTipsOffline,
+        l10n.netExplainOfflineAndroid,
+        l10n.netDoOfflineAndroid,
       ),
     };
     final showRadioButton =
@@ -1224,24 +1167,12 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     // it. The ceiling is the enforced one; offline says nobody can find this
     // phone, so a number there would contradict it.
     final detail = [
-      if (_tier == LinkTier.excellent && _ssid != null) _ssid!,
       if (_tier != LinkTier.checking && _tier != LinkTier.offline)
         l10n.netTierCapacity(_shownCap),
     ].join(' · ');
 
-    await showModalBottomSheet<void>(
+    await showCrowdSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      // The page ground, so the sheet reads as part of the app and not as a
-      // card laid over it.
-      backgroundColor: t.bg,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (ctx) => SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -1301,35 +1232,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               if (tips != null) ...[
                 const SizedBox(height: CrowdTokens.s24),
                 SubpageSection(l10n.netImproveTitle),
-                for (final tip in tips.split('\n'))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // A plain bullet (owner, 2026-10-02), on the
-                        // first line's middle.
-                        Padding(
-                          padding: const EdgeInsets.only(top: 7),
-                          child: Container(
-                            width: 4,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: t.text,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: CrowdTokens.s8),
-                        Expanded(
-                          child: Text(
-                            tip,
-                            style: CrowdTokens.intro.copyWith(color: t.text),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                Text(tips, style: CrowdTokens.intro.copyWith(color: t.text)),
               ],
               if (showRadioButton) ...[
                 const SizedBox(height: CrowdTokens.s8),
@@ -1461,17 +1364,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     } catch (_) {}
     if (!mounted) return;
 
-    await showModalBottomSheet<void>(
+    await showCrowdSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (ctx) => SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -1956,6 +1850,7 @@ class _EditShowSheetState extends State<_EditShowSheet> {
                           key: ValueKey(_seed),
                           seed: _seed,
                           size: 32,
+                          ink: t.accentStart,
                         ),
                       ),
                     ),
