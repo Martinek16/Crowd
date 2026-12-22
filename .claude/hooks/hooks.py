@@ -1,4 +1,4 @@
-"""Claude Code hook entry points for Crowd (see .claude/AI_DEV_SYSTEM.md).
+"""Claude Code hook entry points for Crowd (SessionStart and Stop).
 
     python .claude/hooks/hooks.py session-start   # SessionStart: stamp + one status line
     python .claude/hooks/hooks.py stop            # Stop: the completion gate
@@ -94,8 +94,7 @@ def session_start():
         s = json.loads(VERIFY_STAMP.read_text(encoding="utf-8"))
         age_h = (time.time() - s.get("time", 0)) / 3600
         last = f"{'PASS' if s.get('ok') else 'FAIL'} {age_h:.1f} h ago"
-    print(f"Crowd {version} @ {branch} {sha} | {dirty} dirty files | last verify: {last} | "
-          f"dev system: .claude/AI_DEV_SYSTEM.md")
+    print(f"Crowd {version} @ {branch} {sha} | {dirty} dirty files | last verify: {last}")
 
 
 def stop():
