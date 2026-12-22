@@ -417,9 +417,9 @@ void main() {
         expect(find.text('Enter code'), findsNothing);
         expect(find.bySemanticsLabel('Scan QR Code'), findsOneWidget);
 
-        await tester.ensureVisible(find.text('Find shows nearby'));
+        await tester.ensureVisible(find.text('Join a show'));
         await tester.pump();
-        await tester.tap(find.text('Find shows nearby'));
+        await tester.tap(find.text('Join a show'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
         expect(ensureNanBleCalls, 1);
