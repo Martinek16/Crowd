@@ -545,7 +545,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
                                     // The same tile as on the list card.
                                     if (widget.room != null) ...[
                                       ShowIcon(
-                                        palette: palette,
+                                        look: look,
                                         seed: _shown?.txtData['avatar'],
                                         size: 56,
                                       ),
@@ -625,7 +625,10 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
                       Theme(
                         data: Theme.of(context).copyWith(
                           extensions: <ThemeExtension<dynamic>>[
-                            palette.tokens(),
+                            palette.tokens().copyWith(
+                              accentJoin: look.palette.start,
+                              onAccentJoin: HomePalette.ink,
+                            ),
                           ],
                         ),
                         child: CrowdButton(

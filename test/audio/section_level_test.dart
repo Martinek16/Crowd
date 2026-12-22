@@ -479,7 +479,10 @@ void main() {
 
     test('a swap shows the new colour on its first frame', () {
       const a = Color(0xFFFF7A00), b = Color(0xFF00BFFF);
-      final eff = SwapEffect()..followerMode = true;
+      // fast_start as shipped: it is what keeps a guest on the sharp path.
+      final eff = SwapEffect()
+        ..applyRemoteConfig({'fast_start': 1})
+        ..followerMode = true;
       eff.applyHostJump(0x02 | 0x08); // was a soft blend before
       Color? got;
       eff.drawGate = (c, _) => got = c;

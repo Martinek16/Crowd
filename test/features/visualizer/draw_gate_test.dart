@@ -41,6 +41,10 @@ import 'package:flutter_test/flutter_test.dart';
 const Color _base = Color(0xFF008000);
 const Color _other = Color(0xFF000080);
 
+/// Basic blends softly without a sure beat (see basic_blend_rule_test). This
+/// switches that off, so a fresh effect takes the sharp path a sure beat takes.
+const Map<String, dynamic> _sharp = {'se_textural_novelty_enabled': 0};
+
 Canvas _canvas() => Canvas(ui.PictureRecorder());
 
 const Size _size = Size(1080, 2400);
@@ -68,7 +72,7 @@ void main() {
 
   test('every fill path goes through the gate, tagged with its source', () {
     final eff = SwapEffect()
-      ..applyRemoteConfig(<String, dynamic>{'se_pulse_gain': 0.30});
+      ..applyRemoteConfig(<String, dynamic>{..._sharp, 'se_pulse_gain': 0.30});
     final seen = <String>[];
     eff.drawGate = (c, src) {
       seen.add(src);
@@ -87,8 +91,23 @@ void main() {
         reason: 'the path the old painter-level guard could not see');
   });
 
-  test('the gate decides what is drawn, not the effect', () {
+  test('the soft path goes through its own gate', () {
     final eff = SwapEffect();
+    final seen = <String>[];
+    eff.drawGate = (c, src) {
+      seen.add('draw:$src');
+      return c;
+    };
+    eff.washGate = (c, src) {
+      seen.add('wash:$src');
+      return c;
+    };
+    eff.paint(_canvas(), _size, _base, _other, _settings(), 16.7);
+    expect(seen, <String>['wash:calm_wash']);
+  });
+
+  test('the gate decides what is drawn, not the effect', () {
+    final eff = SwapEffect()..applyRemoteConfig(_sharp);
     // A gate that returns something else must be what lands on the canvas; if
     // the effect drew its own value the guard could not hold a colour back.
     var got = const Color(0x00000000);
@@ -164,7 +183,8 @@ void main() {
           'fl_delta_l': 0.10,
         });
       final eff = SwapEffect()
-        ..applyRemoteConfig(<String, dynamic>{'se_pulse_gain': pulseGain});
+        ..applyRemoteConfig(
+            <String, dynamic>{..._sharp, 'se_pulse_gain': pulseGain});
       var now = 0;
       if (limited) eff.drawGate = (colour, _) => lim.admit(colour, now);
       final ls = <double>[];

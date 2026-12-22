@@ -155,6 +155,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   // Watchdog: restart audio if no features arrive for too long
   Timer? _audioWatchdog;
+  // Demo frames keep the watchdog fed, so the real mic needs its own retry.
+  Timer? _fallbackRetry;
   static const _watchdogTimeout = Duration(seconds: 4);
   int _watchdogRestartCount = 0;
   static const _watchdogMaxRestarts = 3;
@@ -2871,6 +2873,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Start audio capture.
   /// Permission is expected to be granted before navigating here.
   Future<void> _startAudio() async {
+    // Nothing may open the mic while the app is in the background; resume does.
+    if (_isBackgrounded || _isDisposed) return;
+    _fallbackRetry?.cancel();
     if (widget.role != VisualizerRole.client) {
       _audioController.featuresOnly = false;
       // Double-check permission (edge case: revoked while app was backgrounded)
@@ -2885,6 +2890,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         await _analyzedSubscription?.cancel();
         _analyzedSubscription = null;
         await _audioController.start();
+        // The app or the show was left while the mic was still starting.
+        if (_isBackgrounded || _isDisposed) {
+          await _audioController.stop();
+          return;
+        }
         // start() succeeded — but the controller might still have fallen back
         // to simulated audio internally (non-permission native error). Surface
         // that so the diagnostic banner can show "mic unavailable".
@@ -2911,6 +2921,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             source: micSrc,
           );
         }
+        // Two overlapping starts (pause and resume mid-start) end up here
+        // together: never leave a second listener behind.
+        _analyzedSubscription?.cancel().ignore();
         _analyzedSubscription = _audioController.analyzedStream.listen(
           _onAnalyzedData,
           onError: (_) {},
@@ -2918,6 +2931,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         );
         _resetWatchdog();
       } catch (e) {
+        if (_isDisposed) return;
         final errorMsg = e.toString().toLowerCase();
         if (errorMsg.contains('permission') || errorMsg.contains('denied')) {
           if (mounted && !_isDisposed) {
@@ -3174,6 +3188,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       _analyzedSubscription = null;
       _lagSub?.cancel();
       _lagSub = null;
+      _audioWatchdog?.cancel();
+      _fallbackRetry?.cancel();
       _audioController.stop();
       _brightnessRecheckTimer?.cancel();
       // Cancel heartbeat timeout — backgrounding is not a connection failure
@@ -3187,7 +3203,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       if (_nativeBarsHide) {
         unawaited(_deviceStateChannel.setShowBarsHidden(true));
       }
-      if (!_isBackgrounded) return;
+      if (!_isBackgrounded) {
+        // A call can take the mic without the app ever being backgrounded.
+        if (widget.role != VisualizerRole.client &&
+            _audioController.isUsingFallback) {
+          _startAudio();
+        }
+        return;
+      }
       _isBackgrounded = false;
       _hasPermissionError = false;
       _audioBackendFailed = false;
@@ -3529,6 +3552,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _brightnessRecheckTimer?.cancel();
     _connectionLostTimer?.cancel();
     _autoRejoinTimer?.cancel();
+    _fallbackRetry?.cancel();
     _audioWatchdog?.cancel();
     _stageGestureController.dispose();
     _holdStartTimer?.cancel();
@@ -3570,6 +3594,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   /// Reset the watchdog timer — called on every audio frame.
   void _resetWatchdog() {
+    if (_isBackgrounded) return;
     // Only reset the restart counter after 60 consecutive stable frames (~2s).
     // Resetting on every frame would allow a single transient frame after a
     // watchdog restart to clear the counter, causing infinite restart loops
@@ -3598,7 +3623,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   }
 
   void _onWatchdogTimeout() {
-    if (!mounted) return;
+    if (!mounted || _isBackgrounded) return;
     _stableAudioFrames = 0; // reset stable-audio counter on timeout
     _watchdogRestartCount++;
     final exhausted = _watchdogRestartCount > _watchdogMaxRestarts;
@@ -3667,6 +3692,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     if (!mounted || _isDisposed) return;
     _resetWatchdog();
+    // Covers every road onto demo frames, a mid-show stream error included.
+    // A guest's frames come from the host: its own mic is not the show.
+    if (widget.role != VisualizerRole.client &&
+        _audioController.isUsingFallback &&
+        !_isBackgrounded &&
+        !(_fallbackRetry?.isActive ?? false)) {
+      _fallbackRetry = Timer(_audioSlowRetry, _startAudio);
+    }
 
     _lastFeatures = analyzed.raw;
     _lastAnalyzed = analyzed;

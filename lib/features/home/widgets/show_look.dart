@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../common/crowd_avatar.dart';
@@ -12,6 +14,27 @@ class ShowLook {
   const ShowLook._(this.palette, this.photoPalette);
 
   final HomePalette palette;
+
+  /// The tile behind the icon: the second colour, quietened the same way until
+  /// the dots in the primary colour show on it.
+  Color get tile => _quieten(palette.secondary, palette.start, 2.2);
+
+  static double _contrast(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+  }
+
+  /// [color] mixed into the dark page ground until [against] reaches [ratio]
+  /// on it. Mixing only ever darkens and calms; it never adds saturation.
+  Color _quieten(Color color, Color against, double ratio) {
+    var mix = 0.0;
+    var out = color;
+    while (_contrast(out, against) < ratio && mix < 0.9) {
+      mix += 0.04;
+      out = Color.lerp(color, palette.bg, mix)!;
+    }
+    return out;
+  }
 
   /// Picks the photo behind the show page.
   final ColorPalette photoPalette;
@@ -57,16 +80,17 @@ class ShowLook {
       '${room.roomId}|${room.name}|${room.hostAddress}|${room.txtData}';
 }
 
-/// The show's generated icon on a tile in its second colour.
+/// The show's generated icon: dots in its primary colour on a tile in its
+/// second one.
 class ShowIcon extends StatelessWidget {
   const ShowIcon({
     super.key,
-    required this.palette,
+    required this.look,
     required this.seed,
     required this.size,
   });
 
-  final HomePalette palette;
+  final ShowLook look;
   final String? seed;
   final double size;
 
@@ -74,11 +98,11 @@ class ShowIcon extends StatelessWidget {
   Widget build(BuildContext context) => CrowdAvatar(
     seed: seed,
     size: size,
-    ground: palette.secondary,
-    ink: palette.onSecondary,
+    ground: look.tile,
+    ink: look.palette.start,
     emptyColor: Color.alphaBlend(
-      palette.onSecondary.withValues(alpha: 0.14),
-      palette.secondary,
+      look.palette.start.withValues(alpha: 0.16),
+      look.tile,
     ),
   );
 }

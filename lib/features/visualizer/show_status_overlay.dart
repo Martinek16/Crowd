@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import '../../common/crowd_tokens.dart';
@@ -145,11 +146,9 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
       widget.onExit();
       return;
     }
-    setState(() => _taps++);
+    _taps++;
     _restartTimeout();
-    _gapTimer = Timer(ShowStatusOverlay.tapGap, () {
-      setState(() => _taps = 0);
-    });
+    _gapTimer = Timer(ShowStatusOverlay.tapGap, () => _taps = 0);
   }
 
   void _onCancel(PointerCancelEvent e) {
@@ -173,12 +172,57 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
     final mic = _status.mic;
     final guests = _status.guests;
     final link = _status.link;
-    final note = CrowdTokens.intro.copyWith(
-      color: VisualizerOverlayTheme.textMuted,
+    // Just below the notch / Dynamic Island, also with the system bars hidden.
+    final top = math.max(
+      MediaQuery.paddingOf(context).top,
+      MediaQuery.viewPaddingOf(context).top,
     );
-    final label = CrowdTokens.pageTitle.copyWith(
-      color: VisualizerOverlayTheme.text,
-    );
+
+    final items = <Widget>[
+      if (mic != null) _StatusItem(icon: Icons.mic_rounded, bars: mic),
+      if (guests != null)
+        Semantics(
+          label: l10n.homeNearbyPhones(guests),
+          excludeSemantics: true,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.smartphone_rounded,
+                size: _iconSize,
+                color: VisualizerOverlayTheme.text,
+              ),
+              const SizedBox(width: CrowdTokens.s4),
+              Text(
+                '$guests',
+                style: CrowdTokens.body.copyWith(
+                  color: VisualizerOverlayTheme.text,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      if (link != null)
+        _StatusItem(
+          icon: link == LinkTier.offline
+              ? Icons.wifi_off_rounded
+              : Icons.wifi_rounded,
+          bars: switch (link) {
+            LinkTier.excellent => 3,
+            LinkTier.good => 2,
+            LinkTier.poor => 1,
+            LinkTier.checking || LinkTier.offline => 0,
+          },
+          label: switch (link) {
+            LinkTier.checking => l10n.netTierChecking,
+            LinkTier.excellent => l10n.netTierExcellent,
+            LinkTier.good => l10n.netTierGood,
+            LinkTier.poor => l10n.netTierPoor,
+            LinkTier.offline => l10n.netTierOffline,
+          },
+        ),
+    ];
 
     return Semantics(
       container: true,
@@ -192,102 +236,72 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
         onPointerUp: _onUp,
         onPointerCancel: _onCancel,
         child: ColoredBox(
-          color: VisualizerOverlayTheme.backdrop,
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(CrowdTokens.s24),
-              child: Center(
-                // Large system text shrinks to fit instead of scrolling.
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: SizedBox(
-                    width: 320,
-                    child: Column(
+          // Lighter than other overlays: the show stays visible behind it.
+          color: CrowdTokens.dark.bg.withValues(alpha: 0.7),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned(
+                top: top + CrowdTokens.s12,
+                left: CrowdTokens.s16,
+                right: CrowdTokens.s16,
+                child: Column(
+                  children: [
+                    // One row, never wraps: large text shrinks to fit.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (var i = 0; i < items.length; i++) ...[
+                            if (i > 0) const SizedBox(width: CrowdTokens.s24),
+                            items[i],
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (mic != null && mic <= 1) ...[
+                      const SizedBox(height: CrowdTokens.s8),
+                      Text(
+                        l10n.audioLockHintWeak,
+                        textAlign: TextAlign.center,
+                        style: CrowdTokens.note.copyWith(
+                          color: VisualizerOverlayTheme.textMuted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              // Centre of the whole screen, one line.
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: CrowdTokens.s24,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (mic != null) ...[
-                          _StatusRow(icon: Icons.mic_rounded, bars: mic),
-                          if (mic <= 1) ...[
-                            const SizedBox(height: CrowdTokens.s8),
-                            Text(
-                              l10n.audioLockHintWeak,
-                              textAlign: TextAlign.center,
-                              style: note,
-                            ),
-                          ],
-                        ],
-                        if (link != null) ...[
-                          const SizedBox(height: CrowdTokens.s32),
-                          if (guests != null) ...[
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.groups_rounded,
-                                  size: 36,
-                                  color: VisualizerOverlayTheme.text,
-                                ),
-                                const SizedBox(width: CrowdTokens.s12),
-                                Flexible(
-                                  child: Text(
-                                    l10n.homeNearbyPhones(guests),
-                                    style: label,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: CrowdTokens.s16),
-                          ],
-                          _StatusRow(
-                            icon: link == LinkTier.offline
-                                ? Icons.wifi_off_rounded
-                                : Icons.wifi_rounded,
-                            bars: switch (link) {
-                              LinkTier.excellent => 3,
-                              LinkTier.good => 2,
-                              LinkTier.poor => 1,
-                              LinkTier.checking || LinkTier.offline => 0,
-                            },
-                          ),
-                          const SizedBox(height: CrowdTokens.s8),
-                          Text(
-                            switch (link) {
-                              LinkTier.checking => l10n.netTierChecking,
-                              LinkTier.excellent => l10n.netTierExcellent,
-                              LinkTier.good => l10n.netTierGood,
-                              LinkTier.poor => l10n.netTierPoor,
-                              LinkTier.offline => l10n.netTierOffline,
-                            },
-                            textAlign: TextAlign.center,
-                            style: note,
-                          ),
-                        ],
-                        const SizedBox(height: 64),
                         Icon(
                           Icons.touch_app_rounded,
-                          size: 56,
+                          size: 24,
                           color: VisualizerOverlayTheme.text,
                         ),
-                        const SizedBox(height: CrowdTokens.s12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            for (var i = 0; i < ShowStatusOverlay.exitTaps; i++)
-                              _Dot(filled: i < _taps),
-                          ],
-                        ),
-                        const SizedBox(height: CrowdTokens.s12),
+                        const SizedBox(width: CrowdTokens.s8),
                         Text(
                           l10n.visTapToExit,
-                          textAlign: TextAlign.center,
-                          style: label,
+                          style: CrowdTokens.body.copyWith(
+                            color: VisualizerOverlayTheme.text,
+                          ),
                         ),
                       ],
                     ),
                   ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -295,12 +309,17 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
   }
 }
 
-/// An icon and three rising bars: green = 3, amber = 2, red = 1.
-class _StatusRow extends StatelessWidget {
-  const _StatusRow({required this.icon, required this.bars});
+const double _iconSize = 20;
+
+/// An icon and three small rising bars: green = 3, amber = 2, red = 1.
+class _StatusItem extends StatelessWidget {
+  const _StatusItem({required this.icon, required this.bars, this.label});
 
   final IconData icon;
   final int bars;
+
+  /// For screen readers only; the row shows no words.
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -310,40 +329,26 @@ class _StatusRow extends StatelessWidget {
       2 => d.statusWarn,
       _ => d.statusError,
     };
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Icon(icon, size: 36, color: VisualizerOverlayTheme.text),
-        const SizedBox(width: CrowdTokens.s12),
-        for (var i = 0; i < 3; i++)
-          Container(
-            width: 8,
-            height: 14.0 + i * 8,
-            margin: const EdgeInsets.only(left: 4, bottom: 4),
-            decoration: BoxDecoration(
-              color: i < bars ? color : d.onHero.withValues(alpha: 0.20),
-              borderRadius: BorderRadius.circular(2),
+    return Semantics(
+      label: label,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Icon(icon, size: _iconSize, color: VisualizerOverlayTheme.text),
+          const SizedBox(width: CrowdTokens.s4),
+          for (var i = 0; i < 3; i++)
+            Container(
+              width: 4,
+              height: 7.0 + i * 4,
+              margin: const EdgeInsets.only(left: 2, bottom: 3),
+              decoration: BoxDecoration(
+                color: i < bars ? color : d.onHero.withValues(alpha: 0.20),
+                borderRadius: BorderRadius.circular(1),
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
-}
-
-class _Dot extends StatelessWidget {
-  const _Dot({required this.filled});
-
-  final bool filled;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 10,
-    height: 10,
-    margin: const EdgeInsets.symmetric(horizontal: 6),
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: VisualizerOverlayTheme.text.withValues(alpha: filled ? 1 : 0.25),
-    ),
-  );
 }
