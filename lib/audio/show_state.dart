@@ -34,6 +34,9 @@ class ShowState {
   /// Talking, a song's end, silence: changes continue, but slowly.
   bool get calm => mode == ShowMode.calm && sure >= 0.5;
 
+  /// Whether the effects may show a drop now. A doubtful one is not shown.
+  bool get showsDrop => mode == ShowMode.drop && sure >= 0.5;
+
   /// Whether a colour / torch change may happen now, given the previous one.
   /// Calm never freezes: after [ShowStateEngine.calmGapMs] a change passes.
   bool allowsChange(num nowMs, num lastChangeMs) {
@@ -193,10 +196,7 @@ class ShowStateEngine {
       mode = ShowMode.normal;
       sure = 1;
       final arc = _ref > 0 ? _slow / _ref - 1 : 0.0;
-      // A doubtful drop only nudges the light.
-      target = normalLevel +
-          (arc * 0.35).clamp(-0.15, 0.15) +
-          (inDrop ? 0.05 : 0.0);
+      target = normalLevel + (arc * 0.35).clamp(-0.15, 0.15);
     }
     if (mode != _mode) _sinceMs = nowMs;
     final newDrop = mode == ShowMode.drop && _dropMs == nowMs;

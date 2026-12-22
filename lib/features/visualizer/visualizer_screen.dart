@@ -4054,7 +4054,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     // Apply noise gate — suppresses reactions to ambient noise below threshold.
     // Silence detector and debug display always use the original signal.
-    final gated = _applyNoiseGate(analyzed);
+    var gated = _applyNoiseGate(analyzed);
     final showLog = _showLog;
     if (showLog != null) {
       if (!showLog.started) {
@@ -4127,6 +4127,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           )
         : null;
     _conductor.showState = _show;
+    // issue-150: effects react only to a drop the shared state is sure of.
+    if (gated.isDropEdge && !(_show?.showsDrop ?? true)) {
+      gated = gated.copyWith(isDropEdge: false);
+    }
     final swapEffect = _currentEffect;
     if (swapEffect is SwapEffect) swapEffect.showState = _show;
     final musicalFrame = _conductor.update(

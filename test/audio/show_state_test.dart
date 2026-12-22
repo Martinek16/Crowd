@@ -72,14 +72,16 @@ void main() {
     r.play(0.6, rms: 0.3, drop: true);
     expect(r.s.mode, ShowMode.drop);
     expect(r.s.holds, isFalse);
+    expect(r.s.showsDrop, isTrue);
     expect(r.s.level, greaterThan(0.92));
   });
 
-  test('a drop with no quiet before it does clearly less', () {
+  test('a drop with no quiet before it is not shown', () {
     final r = _Run()..play(20);
     r.play(2, drop: true);
     expect(r.s.mode, ShowMode.normal);
-    expect(r.s.level, inExclusiveRange(0.70, 0.76));
+    expect(r.s.showsDrop, isFalse);
+    expect(r.s.level, closeTo(0.70, 0.01));
   });
 
   test('a detector firing on every beat cannot pump the light', () {
