@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#161513</color>
+    <color name="ic_launcher_background">#E9DFC8</color>
     <!-- CrowdTokens.dark.bg — dark matte canvas. Keep in sync with
          flutter_native_splash.color in pubspec.yaml. -->
     <color name="splash_background">#161513</color>
