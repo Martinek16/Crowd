@@ -342,7 +342,8 @@ class AppLocalizationsFr extends AppLocalizations {
   String get introGuestTitle => 'Tu es connecté';
 
   @override
-  String get introTapExit => 'Tape 2 fois sur l’écran pour l’état et quitter';
+  String get introTapExit =>
+      'Appuie 2 fois sur l’écran pour voir l’état et quitter';
 
   @override
   String get introTapToStart => 'Tape n\'importe où pour commencer';

@@ -403,8 +403,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get audioLockHintNone => 'Zeigt, wie deine letzte Show lief.';
 
   @override
-  String get audioLockHintWeak =>
-      'Geh näher zum Lautsprecher oder mach die Musik lauter.';
+  String get audioLockHintWeak => 'Näher zum Lautsprecher oder Musik lauter.';
 
   @override
   String get audioTimingDone => 'Korrigiert';

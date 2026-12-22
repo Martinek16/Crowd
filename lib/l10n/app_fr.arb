@@ -114,7 +114,7 @@
   "betaPointPrivate": "Jamais ton audio, nom ou position",
   "introHostTitle": "Tu es l'hôte",
   "introGuestTitle": "Tu es connecté",
-  "introTapExit": "Tape 2 fois sur l’écran pour l’état et quitter",
+  "introTapExit": "Appuie 2 fois sur l’écran pour voir l’état et quitter",
   "introTapToStart": "Tape n'importe où pour commencer",
   "audioAdvanced": "En savoir plus",
   "audioFactAccuracyMs": "±{ms} ms",
