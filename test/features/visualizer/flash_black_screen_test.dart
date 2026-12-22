@@ -122,6 +122,7 @@ void main() {
 
     // Leaving the app and coming back keeps the panel at minimum.
     _micBusy = false;
+    _panel.clear();
     for (final s in [
       AppLifecycleState.hidden,
       AppLifecycleState.paused,
