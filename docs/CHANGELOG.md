@@ -25,6 +25,7 @@ Entry format:
 **A/B expectation:** n/a.
 **Revert:** `git revert <commit>`.
 **Outcome:** ready for the next test build
+
 ### 2026-12-22 — force update can be revoked; wrong-type config values (issue-147)
 **What:** the update sheet re-reads `remote_config` and closes when the server lifts it; config values that are not numbers are converted or dropped.
 **Why:** a mistaken `force_update` locked phones for good; one text value aborted the whole config fan-out.
