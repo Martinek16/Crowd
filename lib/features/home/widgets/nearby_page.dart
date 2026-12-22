@@ -83,7 +83,7 @@ class _NearbyPageState extends ConsumerState<NearbyPage> {
               // Builder: the card's own context, so the show opens out of it.
               child: Builder(
                 builder: (card) => NearbyShowCard(
-                  palette: ShowLook.of(room, settings).palette,
+                  look: ShowLook.of(room, settings),
                   name: room.name,
                   avatarSeed: room.txtData['avatar'],
                   count: HomeNearbyController.phonesIn(room),
@@ -110,7 +110,7 @@ class _NearbyPageState extends ConsumerState<NearbyPage> {
 class NearbyShowCard extends StatelessWidget {
   const NearbyShowCard({
     super.key,
-    required this.palette,
+    required this.look,
     required this.name,
     required this.avatarSeed,
     required this.count,
@@ -118,7 +118,7 @@ class NearbyShowCard extends StatelessWidget {
     required this.onTap,
   });
 
-  final HomePalette palette;
+  final ShowLook look;
   final String name;
   final String? avatarSeed;
   final int count;
@@ -131,18 +131,18 @@ class NearbyShowCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = palette.onStart;
+    const ink = HomePalette.ink;
     // Large text grows the card instead of clipping it.
     final grow = math.max(1.0, MediaQuery.textScalerOf(context).scale(1));
     return CrowdTile(
-      color: palette.start,
+      color: look.fill,
       height: height * grow,
       semanticLabel: '$name. $countLabel',
       onTap: onTap,
       padding: const EdgeInsets.fromLTRB(16, 0, 10, 0),
       child: Row(
         children: [
-          ShowIcon(palette: palette, seed: avatarSeed, size: 52),
+          ShowIcon(look: look, seed: avatarSeed, size: 52),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -164,13 +164,13 @@ class NearbyShowCard extends StatelessWidget {
                 DeviceCount(
                   count: count,
                   label: countLabel,
-                  color: ink.withValues(alpha: 0.75),
+                  color: ink,
                 ),
               ],
             ),
           ),
           const SizedBox(width: CrowdTokens.s8),
-          Icon(Icons.chevron_right_rounded, size: 30, color: ink),
+          const Icon(Icons.chevron_right_rounded, size: 30, color: ink),
         ],
       ),
     );
