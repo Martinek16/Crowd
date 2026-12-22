@@ -42,6 +42,7 @@ void main() {
     expect(out, {
       'a': 0.5,
       'b': 1,
+      'd': null,
       'g': 7,
       'alt_b': {'g': 'x'},
       'sync_click_devices': ['id'],

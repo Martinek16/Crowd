@@ -79,7 +79,8 @@ class DspConfigV2 {
   static Map<String, dynamic> sanitizeParams(Map<String, dynamic> params) {
     final out = <String, dynamic>{};
     params.forEach((key, value) {
-      if (_nonNumericKeys.contains(key)) {
+      // null stays: it still masks a legacy-row value in the merge.
+      if (value == null || _nonNumericKeys.contains(key)) {
         out[key] = value;
         return;
       }
