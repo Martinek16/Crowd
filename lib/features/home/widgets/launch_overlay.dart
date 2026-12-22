@@ -59,10 +59,13 @@ class LaunchOverlay extends StatefulWidget {
 
 class _LaunchOverlayState extends State<LaunchOverlay>
     with SingleTickerProviderStateMixin {
-  /// 0..1: the ground and the dot take the palette (first third), then the
-  /// whole overlay fades to Home (rest).
+  /// 0..1 over 800 ms: the ground and the dot take the palette (to 0.3), the
+  /// wordmark fades out alone (0.3 to 0.55), then the ground fades to Home
+  /// (0.5 to 1). Never two wordmarks at once, never one over Home's text.
   late final AnimationController _run;
   static const _colourEnd = 0.3;
+  static const _wordEnd = 0.55;
+  static const _groundStart = 0.5;
   var _gone = false;
 
   @override
@@ -107,8 +110,17 @@ class _LaunchOverlayState extends State<LaunchOverlay>
             final colour = Curves.easeOut.transform(
               (_run.value / _colourEnd).clamp(0.0, 1.0),
             );
+            final word = Curves.easeIn.transform(
+              ((_run.value - _colourEnd) / (_wordEnd - _colourEnd)).clamp(
+                0.0,
+                1.0,
+              ),
+            );
             final fade = Curves.easeIn.transform(
-              ((_run.value - _colourEnd) / (1 - _colourEnd)).clamp(0.0, 1.0),
+              ((_run.value - _groundStart) / (1 - _groundStart)).clamp(
+                0.0,
+                1.0,
+              ),
             );
             return Opacity(
               opacity: 1 - fade,
@@ -119,12 +131,15 @@ class _LaunchOverlayState extends State<LaunchOverlay>
                   colour,
                 )!,
                 child: Center(
-                  child: LaunchOverlay.wordmark(
-                    dot: Color.lerp(
-                      LaunchOverlay.neutralDot,
-                      widget.palette.start,
-                      colour,
-                    )!,
+                  child: Opacity(
+                    opacity: 1 - word,
+                    child: LaunchOverlay.wordmark(
+                      dot: Color.lerp(
+                        LaunchOverlay.neutralDot,
+                        widget.palette.start,
+                        colour,
+                      )!,
+                    ),
                   ),
                 ),
               ),

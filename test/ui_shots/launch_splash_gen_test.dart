@@ -10,6 +10,9 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:crowd/app/app.dart' show buildCrowdTheme;
+import 'package:crowd/common/models.dart';
+import 'package:crowd/features/home/widgets/home_palette.dart';
 import 'package:crowd/features/home/widgets/launch_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -29,17 +32,25 @@ void main() {
         ),
       );
     await font.load();
+    // The picture is cut from a real phone-sized screen, built the way the app
+    // builds Home (theme, Scaffold), so the wordmark sits exactly where
+    // Flutter's first frame puts it: screen centre. Any height works: both are
+    // centred.
+    const screen = Size(390, 844);
     for (final (suffix, scale) in [('', 1.0), ('@2x', 2.0), ('@3x', 3.0)]) {
       final key = GlobalKey();
-      tester.view.physicalSize = Size(256 * scale, 256 * scale);
+      tester.view.physicalSize = screen * scale;
       tester.view.devicePixelRatio = scale;
       await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: RepaintBoundary(
-            key: key,
-            child: DefaultTextStyle(
-              style: const TextStyle(),
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: buildCrowdTheme(
+            HomePalette.of(paletteUiColors[ColorPalette.nature]!).tokens(),
+          ).copyWith(scaffoldBackgroundColor: Colors.transparent),
+          home: Scaffold(
+            backgroundColor: Colors.transparent,
+            body: RepaintBoundary(
+              key: key,
               child: Center(
                 child: LaunchOverlay.wordmark(dot: LaunchOverlay.neutralDot),
               ),
@@ -50,7 +61,22 @@ void main() {
       await tester.runAsync(() async {
         final box =
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-        final image = await box.toImage(pixelRatio: scale);
+        final full = await box.toImage(pixelRatio: scale);
+        // The central 256 x 256 points.
+        final side = (256 * scale).round();
+        final rec = ui.PictureRecorder();
+        Canvas(rec).drawImageRect(
+          full,
+          Rect.fromLTWH(
+            (full.width - side) / 2,
+            (full.height - side) / 2,
+            side.toDouble(),
+            side.toDouble(),
+          ),
+          Rect.fromLTWH(0, 0, side.toDouble(), side.toDouble()),
+          Paint(),
+        );
+        final image = await rec.endRecording().toImage(side, side);
         final data = await image.toByteData(format: ui.ImageByteFormat.png);
         File(
           '$_out/LaunchImage$suffix.png',
