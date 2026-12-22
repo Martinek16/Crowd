@@ -132,19 +132,19 @@ class HomePalette {
 }
 
 /// Normalizes a UI accent in OKLCH so neon yellow/lime/green accents feel
-/// grounded and matte in dark venues (comparable visual weight to Ember/Crimson)
-/// while guaranteeing WCAG >= 4.5:1 on both dark surfaces and [darkInk] text,
-/// plus APCA |Lc| >= 60 readability.
+/// grounded and matte in dark venues, while dark hues stay recognisably
+/// themselves and reach WCAG >= 4.5:1 on both dark surfaces and [darkInk] text.
 (Color, Color) _normalizeUiAccent(Color raw, {required Color darkInk}) {
   final (l0, c0, h) = _toOklch(raw);
   final hueDeg = ((h * 180.0 / math.pi) % 360.0 + 360.0) % 360.0;
   final isYellowGreen = hueDeg >= 65.0 && hueDeg <= 165.0;
 
-  final maxChroma = isYellowGreen ? 0.125 : 0.145;
+  final maxChroma = isYellowGreen ? 0.125 : 0.19;
   final c = math.min(c0, maxChroma);
-  // Tame fluorescent yellow/lime/green lightness down to a calm matte band;
-  // keep other hues grounded without dipping below surface contrast.
-  double l = isYellowGreen ? l0.clamp(0.68, 0.71) : l0.clamp(0.68, 0.74);
+  // Tame fluorescent yellow/lime/green lightness down to a calm matte band.
+  // Other hues keep their own depth and are lifted only as far as contrast
+  // needs: a higher floor turned crimson into pink and royal blue into ice.
+  double l = isYellowGreen ? l0.clamp(0.68, 0.71) : l0.clamp(0.55, 0.74);
 
   Color candidate = _fromOklch(l, c, h);
   double wcag(Color a, Color b) {
@@ -153,14 +153,19 @@ class HomePalette {
   }
 
   const neutralSurface = Color(0xFF222222);
-  for (var step = 0; step < 10; step++) {
-    final apca = CrowdColorMath.apcaContrast(darkInk, candidate).abs();
-    if (apca >= 61.0 &&
-        wcag(darkInk, candidate) >= 4.6 &&
-        wcag(neutralSurface, candidate) >= 4.6) {
+  for (var step = 0; step < 20; step++) {
+    // Yellow, orange and green keep the brighter matte band they had; deep
+    // reds, blues and violets only need to clear WCAG.
+    final readable = isYellowGreen
+        ? CrowdColorMath.apcaContrast(darkInk, candidate).abs() >= 61.0 &&
+              wcag(darkInk, candidate) >= 4.6 &&
+              wcag(neutralSurface, candidate) >= 4.6
+        : wcag(darkInk, candidate) >= 4.5 &&
+              wcag(neutralSurface, candidate) >= 4.5;
+    if (readable) {
       break;
     }
-    l = (l + 0.015).clamp(0.68, 0.80);
+    l = (l + 0.015).clamp(0.55, 0.80);
     candidate = _fromOklch(l, c, h);
   }
   return (candidate, darkInk);
