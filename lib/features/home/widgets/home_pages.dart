@@ -20,6 +20,7 @@ import '../../../core/device_param_store.dart';
 import '../../../core/logger.dart';
 import '../../../core/permissions_service.dart';
 import 'feedback_sheet.dart';
+import '../demo_shows.dart';
 import 'home_tiles.dart' show CrowdToggle;
 import 'settings_page.dart';
 import '../../../common/crowd_sheet.dart';
@@ -771,82 +772,170 @@ class AboutPage extends StatelessWidget {
   }
 }
 
-/// Flashing lights and safety: what Crowd always does, and the one switch.
+/// Comfort mode (the "safety" page): one switch, and under it what else a
+/// person may not want to see, named by what the screen does, never by an
+/// illness.
 ///
-/// Careful mode is for people sensitive to flashing. It turns Flash off,
-/// slows colour changes and tells the other phones in the show to do the same
-/// (without saying whose phone it was). It lowers the risk and says so; it
-/// never claims to make a show safe.
-class SafetyPage extends ConsumerWidget {
-  const SafetyPage({super.key});
+/// The main switch works today (careful mode: no Flash, no flashlight, calmer
+/// colour changes; this phone only). The four settings under it do nothing yet,
+/// so they are shown only in test builds ([showPreview]): a switch that
+/// protects nobody must not reach a user. Nothing here goes into telemetry.
+class SafetyPage extends ConsumerStatefulWidget {
+  const SafetyPage({super.key, this.showPreview = DemoShows.enabled});
+
+  /// Compile-time `DEMO_SHOWS` (look-only test builds), false in every other
+  /// build.
+  final bool showPreview;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SafetyPage> createState() => _SafetyPageState();
+}
+
+class _SafetyPageState extends ConsumerState<SafetyPage> {
+  void _save(String key, bool value) =>
+      unawaited(ref.read(sharedPreferencesProvider).setBool(key, value));
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
     final on = ref.watch(carefulModeProvider);
-    final body = CrowdTokens.body.copyWith(
-      fontSize: 14,
-      height: 20 / 14,
-      color: t.text,
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final muted = CrowdTokens.body.copyWith(
+      fontSize: 13,
+      height: 18 / 13,
+      color: t.textMuted,
     );
-    final muted = body.copyWith(fontSize: 13, color: t.textMuted);
+    final preview = [
+      (
+        comfortFewerFlashesKey,
+        l10n.comfortFlashesTitle,
+        l10n.comfortFlashesBody,
+      ),
+      (comfortSofterLightKey, l10n.comfortLightTitle, l10n.comfortLightBody),
+      (comfortLessMotionKey, l10n.comfortMotionTitle, l10n.comfortMotionBody),
+      (
+        comfortClearColoursKey,
+        l10n.comfortColoursTitle,
+        l10n.comfortColoursBody,
+      ),
+    ];
     return CrowdSubpage(
       title: l10n.settingsSafety,
+      contentGap: CrowdTokens.s8,
       children: [
-        Text(l10n.safetyIntro, style: body),
-        const SizedBox(height: CrowdTokens.s24),
-        MergeSemantics(
-          child: Semantics(
-            toggled: on,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
+        Text(l10n.safetyIntro, style: muted),
+        const SizedBox(height: CrowdTokens.s12),
+        _ComfortRow(
+          title: l10n.carefulTitle,
+          body: l10n.carefulBody,
+          value: on,
+          main: true,
+          onTap: () {
+            _save(carefulModeKey, !on);
+            ref.read(carefulModeProvider.notifier).state = !on;
+          },
+        ),
+        if (widget.showPreview) ...[
+          const SubpageDivider(),
+          const SizedBox(height: CrowdTokens.s8),
+          Text(
+            l10n.comfortPreviewNote,
+            style: muted.copyWith(fontSize: 12, color: t.statusWarn),
+          ),
+          for (final (key, title, body) in preview)
+            _ComfortRow(
+              title: title,
+              body: body,
+              value: prefs.getBool(key) ?? true,
+              enabled: on,
               onTap: () {
-                HapticFeedback.selectionClick();
-                unawaited(
-                  ref.read(sharedPreferencesProvider).setBool(
-                    carefulModeKey,
-                    !on,
-                  ),
-                );
-                ref.read(carefulModeProvider.notifier).state = !on;
+                _save(key, !(prefs.getBool(key) ?? true));
+                setState(() {});
               },
+            ),
+        ],
+        const SizedBox(height: CrowdTokens.s12),
+        Text(l10n.safetyNotSafe, style: muted.copyWith(fontSize: 12)),
+        const SizedBox(height: CrowdTokens.s4),
+        Text(l10n.safetyUnwell, style: muted.copyWith(fontSize: 12)),
+      ],
+    );
+  }
+}
+
+/// A name, a few words on what it does, and its switch. The whole row is the
+/// target; a row that is not [enabled] is faded and does nothing.
+class _ComfortRow extends StatelessWidget {
+  const _ComfortRow({
+    required this.title,
+    required this.body,
+    required this.value,
+    required this.onTap,
+    this.enabled = true,
+    this.main = false,
+  });
+
+  final String title;
+  final String body;
+  final bool value;
+  final VoidCallback onTap;
+  final bool enabled;
+  final bool main;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
+    final style = CrowdTokens.body.copyWith(
+      fontSize: main ? 17 : 15,
+      height: 20 / (main ? 17 : 15),
+      fontWeight: main ? FontWeight.w600 : FontWeight.w500,
+      color: t.text,
+    );
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        toggled: enabled && value,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: enabled
+              ? () {
+                  HapticFeedback.selectionClick();
+                  onTap();
+                }
+              : null,
+          child: Opacity(
+            opacity: enabled ? 1 : 0.4,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s4),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Text(title, style: style),
                         Text(
-                          l10n.carefulTitle,
-                          style: body.copyWith(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
+                          body,
+                          style: CrowdTokens.body.copyWith(
+                            fontSize: 12,
+                            height: 16 / 12,
+                            color: t.textMuted,
                           ),
                         ),
-                        const SizedBox(height: CrowdTokens.s4),
-                        Text(l10n.carefulBody, style: muted),
                       ],
                     ),
                   ),
-                  const SizedBox(width: CrowdTokens.s16),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: CrowdToggle(
-                      value: on,
-                    ),
-                  ),
+                  const SizedBox(width: CrowdTokens.s12),
+                  CrowdToggle(value: enabled && value),
                 ],
               ),
             ),
           ),
         ),
-        const SizedBox(height: CrowdTokens.s24),
-        Text(l10n.safetyNotSafe, style: muted),
-        const SizedBox(height: CrowdTokens.s8),
-        Text(l10n.safetyUnwell, style: muted),
-      ],
+      ),
     );
   }
 }

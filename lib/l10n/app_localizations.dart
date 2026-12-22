@@ -1777,7 +1777,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSafety.
   ///
   /// In en, this message translates to:
-  /// **'Flashing lights and safety'**
+  /// **'Comfort mode'**
   String get settingsSafety;
 
   /// No description provided for @settingsTorch.
@@ -1813,31 +1813,31 @@ abstract class AppLocalizations {
   /// No description provided for @safetyIntro.
   ///
   /// In en, this message translates to:
-  /// **'Crowd is a mobile app that stages music with changing colours and light. Fast or bright changes in light can affect people with photosensitive epilepsy. Crowd limits how fast the light can change, following the WCAG 2.2 guidelines, but this does not remove all risk.'**
+  /// **'Adapt the show to how you feel.'**
   String get safetyIntro;
 
   /// No description provided for @carefulTitle.
   ///
   /// In en, this message translates to:
-  /// **'Careful mode'**
+  /// **'Comfort mode'**
   String get carefulTitle;
 
   /// No description provided for @carefulBody.
   ///
   /// In en, this message translates to:
-  /// **'Colours change more gently, with no sudden jumps, and the Flash effect and flashlight are off. It applies to this phone only.'**
+  /// **'No Flash or flashlight, calmer colour changes.'**
   String get carefulBody;
 
   /// No description provided for @safetyNotSafe.
   ///
   /// In en, this message translates to:
-  /// **'This lowers the risk but does not make a show safe if you have photosensitive epilepsy.'**
+  /// **'It does not remove all risk and does not control other lights at the venue.'**
   String get safetyNotSafe;
 
   /// No description provided for @safetyUnwell.
   ///
   /// In en, this message translates to:
-  /// **'If you feel unwell, stop using the app and see a doctor.'**
+  /// **'If you feel unwell, stop and see a doctor.'**
   String get safetyUnwell;
 
   /// No description provided for @homeNearbyWaiting.
@@ -1875,6 +1875,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count} nearby'**
   String homeNearbyManyShort(int count);
+
+  /// No description provided for @comfortFlashesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Fewer flashes'**
+  String get comfortFlashesTitle;
+
+  /// No description provided for @comfortFlashesBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Softer, slower changes'**
+  String get comfortFlashesBody;
+
+  /// No description provided for @comfortLightTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Softer light'**
+  String get comfortLightTitle;
+
+  /// No description provided for @comfortLightBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Less bright, less blue'**
+  String get comfortLightBody;
+
+  /// No description provided for @comfortMotionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Less motion'**
+  String get comfortMotionTitle;
+
+  /// No description provided for @comfortMotionBody.
+  ///
+  /// In en, this message translates to:
+  /// **'No moving rings or waves'**
+  String get comfortMotionBody;
+
+  /// No description provided for @comfortColoursTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Clearer colours'**
+  String get comfortColoursTitle;
+
+  /// No description provided for @comfortColoursBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Pairs that are easy to tell apart'**
+  String get comfortColoursBody;
+
+  /// No description provided for @comfortPreviewNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Test build: the four settings below do not work yet.'**
+  String get comfortPreviewNote;
 }
 
 class _AppLocalizationsDelegate

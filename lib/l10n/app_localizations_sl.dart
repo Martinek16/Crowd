@@ -936,7 +936,7 @@ class AppLocalizationsSl extends AppLocalizations {
   }
 
   @override
-  String get settingsSafety => 'Utripajoče luči in varnost';
+  String get settingsSafety => 'Udobni način';
 
   @override
   String get settingsTorch => 'Dovoli svetilko';
@@ -955,23 +955,21 @@ class AppLocalizationsSl extends AppLocalizations {
       '* Nikoli se ne pošlje: zvok, osebni podatki ali lokacija.';
 
   @override
-  String get safetyIntro =>
-      'Crowd je mobilna aplikacija, ki glasbo uprizarja s spreminjanjem barv in svetlobe. Hitre ali močne spremembe svetlobe lahko vplivajo na ljudi s fotosenzitivno epilepsijo. Crowd omejuje, kako hitro se lahko svetloba spreminja, po smernicah WCAG 2.2, vendar to ne odpravi vsega tveganja.';
+  String get safetyIntro => 'Prilagodi šov svojemu počutju.';
 
   @override
-  String get carefulTitle => 'Previdni način';
+  String get carefulTitle => 'Udobni način';
 
   @override
-  String get carefulBody =>
-      'Barve se menjajo nežneje, brez nenadnih skokov, učinek Flash in svetilka sta izklopljena. Velja samo za ta telefon.';
+  String get carefulBody => 'Brez Flasha in svetilke, mirnejše menjave barv.';
 
   @override
   String get safetyNotSafe =>
-      'To zmanjša tveganje, vendar šova ne naredi varnega, če imaš fotosenzitivno epilepsijo.';
+      'Ne odpravi vsega tveganja in ne nadzoruje drugih luči na prizorišču.';
 
   @override
   String get safetyUnwell =>
-      'Če se počutiš slabo, prenehaj z uporabo aplikacije in obišči zdravnika.';
+      'Če se počutiš slabo, prenehaj in obišči zdravnika.';
 
   @override
   String get homeNearbyWaiting => 'Čakam na šov';
@@ -993,4 +991,32 @@ class AppLocalizationsSl extends AppLocalizations {
   String homeNearbyManyShort(int count) {
     return '$count v bližini';
   }
+
+  @override
+  String get comfortFlashesTitle => 'Manj utripanja';
+
+  @override
+  String get comfortFlashesBody => 'Nežnejše, počasnejše menjave';
+
+  @override
+  String get comfortLightTitle => 'Mehkejša svetloba';
+
+  @override
+  String get comfortLightBody => 'Manj svetlo, manj modre';
+
+  @override
+  String get comfortMotionTitle => 'Manj gibanja';
+
+  @override
+  String get comfortMotionBody => 'Brez premikajočih se obročev in valov';
+
+  @override
+  String get comfortColoursTitle => 'Razločnejše barve';
+
+  @override
+  String get comfortColoursBody => 'Pari, ki jih lahko ločiš';
+
+  @override
+  String get comfortPreviewNote =>
+      'Testna različica: spodnje štiri nastavitve še ne delujejo.';
 }

@@ -298,17 +298,17 @@
   "homeNearbyManyCount": "{count} šovi v bližini",
   "shareLink": "Deli povezavo",
   "defaultEventName": "Zabava {code}",
-  "settingsSafety": "Utripajoče luči in varnost",
+  "settingsSafety": "Udobni način",
   "settingsTorch": "Dovoli svetilko",
   "settingsBetaPoint1": "Boljša zaznava ritma",
   "settingsBetaPoint2": "Bolj gladke luči na vsakem telefonu",
   "settingsBetaPoint3": "Manj zrušitev",
   "settingsBetaNever": "* Nikoli se ne pošlje: zvok, osebni podatki ali lokacija.",
-  "safetyIntro": "Crowd je mobilna aplikacija, ki glasbo uprizarja s spreminjanjem barv in svetlobe. Hitre ali močne spremembe svetlobe lahko vplivajo na ljudi s fotosenzitivno epilepsijo. Crowd omejuje, kako hitro se lahko svetloba spreminja, po smernicah WCAG 2.2, vendar to ne odpravi vsega tveganja.",
-  "carefulTitle": "Previdni način",
-  "carefulBody": "Barve se menjajo nežneje, brez nenadnih skokov, učinek Flash in svetilka sta izklopljena. Velja samo za ta telefon.",
-  "safetyNotSafe": "To zmanjša tveganje, vendar šova ne naredi varnega, če imaš fotosenzitivno epilepsijo.",
-  "safetyUnwell": "Če se počutiš slabo, prenehaj z uporabo aplikacije in obišči zdravnika.",
+  "safetyIntro": "Prilagodi šov svojemu počutju.",
+  "carefulTitle": "Udobni način",
+  "carefulBody": "Brez Flasha in svetilke, mirnejše menjave barv.",
+  "safetyNotSafe": "Ne odpravi vsega tveganja in ne nadzoruje drugih luči na prizorišču.",
+  "safetyUnwell": "Če se počutiš slabo, prenehaj in obišči zdravnika.",
   "homeNearbyWaiting": "Čakam na šov",
   "homeNearbyWaitingMeta": "Prikaže se kar sam",
   "demoShowNoConnect": "To je demo šov, tukaj se ni na kaj povezati.",
@@ -321,5 +321,14 @@
         "type": "int"
       }
     }
-  }
+  },
+  "comfortFlashesTitle": "Manj utripanja",
+  "comfortFlashesBody": "Nežnejše, počasnejše menjave",
+  "comfortLightTitle": "Mehkejša svetloba",
+  "comfortLightBody": "Manj svetlo, manj modre",
+  "comfortMotionTitle": "Manj gibanja",
+  "comfortMotionBody": "Brez premikajočih se obročev in valov",
+  "comfortColoursTitle": "Razločnejše barve",
+  "comfortColoursBody": "Pari, ki jih lahko ločiš",
+  "comfortPreviewNote": "Testna različica: spodnje štiri nastavitve še ne delujejo."
 }

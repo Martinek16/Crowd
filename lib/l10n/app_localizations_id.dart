@@ -936,7 +936,7 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get settingsSafety => 'Lampu berkedip dan keamanan';
+  String get settingsSafety => 'Mode nyaman';
 
   @override
   String get settingsTorch => 'Izinkan senter';
@@ -955,23 +955,22 @@ class AppLocalizationsId extends AppLocalizations {
       '* Tidak pernah dikirim: suara, data pribadi, atau lokasi.';
 
   @override
-  String get safetyIntro =>
-      'Crowd adalah aplikasi seluler yang memeriahkan musik dengan warna dan cahaya yang berubah. Perubahan cahaya yang cepat atau terang dapat memengaruhi penderita epilepsi fotosensitif. Crowd membatasi seberapa cepat cahaya berubah sesuai pedoman WCAG 2.2, tetapi ini tidak menghilangkan semua risiko.';
+  String get safetyIntro => 'Sesuaikan pertunjukan dengan kondisimu.';
 
   @override
-  String get carefulTitle => 'Mode hati-hati';
+  String get carefulTitle => 'Mode nyaman';
 
   @override
   String get carefulBody =>
-      'Warna berubah lebih lembut, tanpa lompatan mendadak, dan efek Flash serta senter dimatikan. Hanya berlaku untuk ponsel ini.';
+      'Tanpa Flash dan senter, pergantian warna lebih tenang.';
 
   @override
   String get safetyNotSafe =>
-      'Ini mengurangi risiko tetapi tidak membuat pertunjukan aman jika kamu memiliki epilepsi fotosensitif.';
+      'Tidak menghilangkan semua risiko dan tidak mengatur lampu lain di lokasi.';
 
   @override
   String get safetyUnwell =>
-      'Jika kamu merasa tidak enak badan, berhenti memakai aplikasi dan temui dokter.';
+      'Jika merasa tidak enak badan, berhenti dan temui dokter.';
 
   @override
   String get homeNearbyWaiting => 'Menunggu show';
@@ -993,4 +992,32 @@ class AppLocalizationsId extends AppLocalizations {
   String homeNearbyManyShort(int count) {
     return '$count di sekitar';
   }
+
+  @override
+  String get comfortFlashesTitle => 'Lebih sedikit kedipan';
+
+  @override
+  String get comfortFlashesBody => 'Pergantian lebih lembut dan lambat';
+
+  @override
+  String get comfortLightTitle => 'Cahaya lebih lembut';
+
+  @override
+  String get comfortLightBody => 'Kurang terang, kurang biru';
+
+  @override
+  String get comfortMotionTitle => 'Lebih sedikit gerakan';
+
+  @override
+  String get comfortMotionBody => 'Tanpa cincin atau gelombang bergerak';
+
+  @override
+  String get comfortColoursTitle => 'Warna lebih jelas';
+
+  @override
+  String get comfortColoursBody => 'Pasangan yang mudah dibedakan';
+
+  @override
+  String get comfortPreviewNote =>
+      'Versi uji: empat pengaturan di bawah belum berfungsi.';
 }

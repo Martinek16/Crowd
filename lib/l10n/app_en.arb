@@ -487,17 +487,17 @@
       }
     }
   },
-  "settingsSafety": "Flashing lights and safety",
+  "settingsSafety": "Comfort mode",
   "settingsTorch": "Allow flashlight",
   "settingsBetaPoint1": "Better beat detection",
   "settingsBetaPoint2": "Smoother lights on every phone",
   "settingsBetaPoint3": "Fewer crashes",
   "settingsBetaNever": "* Never sent: sound, personal data or location.",
-  "safetyIntro": "Crowd is a mobile app that stages music with changing colours and light. Fast or bright changes in light can affect people with photosensitive epilepsy. Crowd limits how fast the light can change, following the WCAG 2.2 guidelines, but this does not remove all risk.",
-  "carefulTitle": "Careful mode",
-  "carefulBody": "Colours change more gently, with no sudden jumps, and the Flash effect and flashlight are off. It applies to this phone only.",
-  "safetyNotSafe": "This lowers the risk but does not make a show safe if you have photosensitive epilepsy.",
-  "safetyUnwell": "If you feel unwell, stop using the app and see a doctor.",
+  "safetyIntro": "Adapt the show to how you feel.",
+  "carefulTitle": "Comfort mode",
+  "carefulBody": "No Flash or flashlight, calmer colour changes.",
+  "safetyNotSafe": "It does not remove all risk and does not control other lights at the venue.",
+  "safetyUnwell": "If you feel unwell, stop and see a doctor.",
   "homeNearbyWaiting": "Waiting for a show",
   "homeNearbyWaitingMeta": "It shows up here by itself",
   "demoShowNoConnect": "This is a demo show, there is nothing to connect to.",
@@ -510,5 +510,14 @@
         "type": "int"
       }
     }
-  }
+  },
+  "comfortFlashesTitle": "Fewer flashes",
+  "comfortFlashesBody": "Softer, slower changes",
+  "comfortLightTitle": "Softer light",
+  "comfortLightBody": "Less bright, less blue",
+  "comfortMotionTitle": "Less motion",
+  "comfortMotionBody": "No moving rings or waves",
+  "comfortColoursTitle": "Clearer colours",
+  "comfortColoursBody": "Pairs that are easy to tell apart",
+  "comfortPreviewNote": "Test build: the four settings below do not work yet."
 }

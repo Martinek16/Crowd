@@ -298,17 +298,17 @@
   "homeNearbyManyCount": "{count} shows nearby",
   "shareLink": "Share link",
   "defaultEventName": "Soirée {code}",
-  "settingsSafety": "Lumières clignotantes et sécurité",
+  "settingsSafety": "Mode confort",
   "settingsTorch": "Autoriser la lampe torche",
   "settingsBetaPoint1": "Meilleure détection du rythme",
   "settingsBetaPoint2": "Lumières plus fluides sur chaque téléphone",
   "settingsBetaPoint3": "Moins de plantages",
   "settingsBetaNever": "* Jamais envoyé : son, données personnelles ni position.",
-  "safetyIntro": "Crowd est une application mobile qui met en scène la musique avec des couleurs et une lumière changeantes. Des changements de lumière rapides ou intenses peuvent affecter les personnes atteintes d’épilepsie photosensible. Crowd limite la vitesse des changements de lumière selon les règles WCAG 2.2, mais cela n’élimine pas tout risque.",
-  "carefulTitle": "Mode prudent",
-  "carefulBody": "Les couleurs changent plus doucement, sans sauts brusques, et l’effet Flash et la lampe torche sont désactivés. Ne s’applique qu’à ce téléphone.",
-  "safetyNotSafe": "Cela réduit le risque mais ne rend pas un show sûr si vous avez une épilepsie photosensible.",
-  "safetyUnwell": "Si vous vous sentez mal, arrêtez l’app et consultez un médecin.",
+  "safetyIntro": "Adaptez le show à ce que vous ressentez.",
+  "carefulTitle": "Mode confort",
+  "carefulBody": "Ni Flash ni lampe torche, couleurs plus calmes.",
+  "safetyNotSafe": "Il n’élimine pas tout risque et ne contrôle pas les autres lumières du lieu.",
+  "safetyUnwell": "Si vous vous sentez mal, arrêtez et consultez un médecin.",
   "homeNearbyWaiting": "En attente d'un show",
   "homeNearbyWaitingMeta": "Il apparaît ici tout seul",
   "demoShowNoConnect": "Ceci est un show de démonstration, il n'y a rien à rejoindre.",
@@ -321,5 +321,14 @@
         "type": "int"
       }
     }
-  }
+  },
+  "comfortFlashesTitle": "Moins de flashs",
+  "comfortFlashesBody": "Changements plus doux et lents",
+  "comfortLightTitle": "Lumière plus douce",
+  "comfortLightBody": "Moins vive, moins de bleu",
+  "comfortMotionTitle": "Moins de mouvement",
+  "comfortMotionBody": "Pas d’anneaux ni de vagues",
+  "comfortColoursTitle": "Couleurs plus nettes",
+  "comfortColoursBody": "Des paires faciles à distinguer",
+  "comfortPreviewNote": "Version test : les quatre réglages ci-dessous ne fonctionnent pas encore."
 }

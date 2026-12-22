@@ -430,32 +430,67 @@ void main() {
   });
 
   group('SafetyPage', () {
-    testWidgets('one switch: off by default, saved when tapped', (tester) async {
+    Future<SharedPreferences> pump(
+      WidgetTester tester, {
+      required bool preview,
+      Size size = const Size(390, 844),
+    }) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-          child: const MaterialApp(
-            locale: Locale('en'),
+          child: MaterialApp(
+            locale: const Locale('en'),
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: SafetyPage(),
+            home: SafetyPage(showPreview: preview),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Careful mode'), findsOneWidget);
-      // Never claims to make a show safe.
-      expect(find.textContaining('does not make a show safe'), findsOneWidget);
+      return prefs;
+    }
+
+    testWidgets('a normal build has the one working switch and nothing else', (
+      tester,
+    ) async {
+      final prefs = await pump(tester, preview: false);
+      expect(find.byType(CrowdToggle), findsOneWidget);
+      expect(find.text('Fewer flashes'), findsNothing);
       expect(prefs.getBool(carefulModeKey), isNull);
-      await tester.tap(find.text('Careful mode'));
+      await tester.tap(find.text('Comfort mode').last);
       await tester.pumpAndSettle();
       expect(prefs.getBool(carefulModeKey), isTrue);
-      await tester.tap(find.text('Careful mode'));
-      await tester.pumpAndSettle();
-      expect(prefs.getBool(carefulModeKey), isFalse);
     });
+
+    testWidgets('a test build adds four, usable only with the mode on', (
+      tester,
+    ) async {
+      final prefs = await pump(tester, preview: true);
+      expect(find.byType(CrowdToggle), findsNWidgets(5));
+      expect(find.textContaining('do not work yet'), findsOneWidget);
+      await tester.tap(find.text('Less motion'));
+      await tester.pumpAndSettle();
+      expect(prefs.getBool(comfortLessMotionKey), isNull);
+      await tester.tap(find.text('Comfort mode').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Less motion'));
+      await tester.pumpAndSettle();
+      expect(prefs.getBool(comfortLessMotionKey), isFalse);
+    });
+
+    for (final size in const [Size(375, 667), Size(360, 640)]) {
+      testWidgets('fits $size without scrolling', (tester) async {
+        await pump(tester, preview: true, size: size);
+        final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+        expect(scroll.position.maxScrollExtent, 0);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 
   group('SettingsPage', () {
@@ -491,7 +526,7 @@ void main() {
 
           expect(find.text('Brightness follows the music'), findsOneWidget);
           expect(find.text('Allow flashlight'), findsNothing);
-          expect(find.text('Flashing lights and safety'), findsOneWidget);
+          expect(find.text('Comfort mode'), findsOneWidget);
           expect(find.text('Delete my data'), findsOneWidget);
           expect(find.text('Language'), findsOneWidget);
           expect(find.text('Dark mode'), findsNothing);

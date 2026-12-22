@@ -298,17 +298,17 @@
   "homeNearbyManyCount": "{count} shows nearby",
   "shareLink": "Share link",
   "defaultEventName": "Žurka {code}",
-  "settingsSafety": "Treperava svjetla i sigurnost",
+  "settingsSafety": "Ugodni način",
   "settingsTorch": "Dopusti svjetiljku",
   "settingsBetaPoint1": "Bolje prepoznavanje ritma",
   "settingsBetaPoint2": "Glađa svjetla na svakom telefonu",
   "settingsBetaPoint3": "Manje rušenja",
   "settingsBetaNever": "* Nikada se ne šalje: zvuk, osobni podaci ili lokacija.",
-  "safetyIntro": "Crowd je mobilna aplikacija koja glazbu uprizoruje promjenom boja i svjetla. Brze ili jake promjene svjetla mogu utjecati na ljude s fotosenzitivnom epilepsijom. Crowd ograničava koliko brzo se svjetlo može mijenjati prema smjernicama WCAG 2.2, ali to ne uklanja sav rizik.",
-  "carefulTitle": "Oprezni način",
-  "carefulBody": "Boje se mijenjaju nježnije, bez naglih skokova, a efekt Flash i svjetiljka su isključeni. Vrijedi samo za ovaj telefon.",
-  "safetyNotSafe": "To smanjuje rizik, ali ne čini show sigurnim ako imaš fotosenzitivnu epilepsiju.",
-  "safetyUnwell": "Ako se osjećaš loše, prestani koristiti aplikaciju i posjeti liječnika.",
+  "safetyIntro": "Prilagodi show tome kako se osjećaš.",
+  "carefulTitle": "Ugodni način",
+  "carefulBody": "Bez Flasha i svjetiljke, mirnije izmjene boja.",
+  "safetyNotSafe": "Ne uklanja sav rizik i ne upravlja drugim svjetlima na mjestu.",
+  "safetyUnwell": "Ako se osjećaš loše, prestani i posjeti liječnika.",
   "homeNearbyWaiting": "Čekam show",
   "homeNearbyWaitingMeta": "Pojavit će se ovdje sam",
   "demoShowNoConnect": "Ovo je demo show, nema se na što povezati.",
@@ -321,5 +321,14 @@
         "type": "int"
       }
     }
-  }
+  },
+  "comfortFlashesTitle": "Manje treperenja",
+  "comfortFlashesBody": "Nježnije, sporije izmjene",
+  "comfortLightTitle": "Mekše svjetlo",
+  "comfortLightBody": "Manje jako, manje plave",
+  "comfortMotionTitle": "Manje kretanja",
+  "comfortMotionBody": "Bez pomičnih prstenova i valova",
+  "comfortColoursTitle": "Jasnije boje",
+  "comfortColoursBody": "Parovi koje lako razlikuješ",
+  "comfortPreviewNote": "Testna verzija: četiri postavke ispod još ne rade."
 }

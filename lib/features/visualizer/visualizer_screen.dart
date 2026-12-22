@@ -1053,7 +1053,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // Photosensitivity rejections go into the same per-10s `blocks` map as the
     // other swap-block reasons, so `fl_blocked` needs no new telemetry column.
     _safetySeam.onBlocked = () {
-      _sessionEventLogger.logSwapBlocked('fl');
+      // Not counted while careful: the count would show the setting.
+      if (!_careful) _sessionEventLogger.logSwapBlocked('fl');
       _showLog?.held('fl');
     };
     _safetySeam.onSafetyNotice = (msg) => AppLogger.w('VisualSafety', msg);
@@ -1738,7 +1739,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _showLog?.marker('cfg', {'h': SessionEventLogger.configFingerprint(cfg)});
     // Keep the telemetry's idea of "this is a flash" identical to the guard's,
     // so `dl_flash` and `fl_delta_l` can never drift apart (§17.8).
-    _sessionEventLogger.drawFlashThreshold = _safetySeam.deltaLThreshold;
+    // The configured threshold, not the effective one: careful mode is a
+    // health-adjacent setting and telemetry must not reveal it.
+    _sessionEventLogger.drawFlashThreshold =
+        _safetySeam.limiter.configuredDeltaL;
     AppLogger.i(
       'Visualizer',
       'flash_limiter enabled=${_safetySeam.enabled} '

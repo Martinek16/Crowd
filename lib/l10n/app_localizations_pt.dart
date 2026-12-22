@@ -938,7 +938,7 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get settingsSafety => 'Luzes intermitentes e segurança';
+  String get settingsSafety => 'Modo conforto';
 
   @override
   String get settingsTorch => 'Permitir lanterna';
@@ -957,23 +957,21 @@ class AppLocalizationsPt extends AppLocalizations {
       '* Nunca é enviado: som, dados pessoais ou localização.';
 
   @override
-  String get safetyIntro =>
-      'O Crowd é uma app móvel que encena a música com cores e luz em mudança. Mudanças de luz rápidas ou intensas podem afetar pessoas com epilepsia fotossensível. O Crowd limita a rapidez com que a luz pode mudar, segundo as diretrizes WCAG 2.2, mas isso não elimina todo o risco.';
+  String get safetyIntro => 'Adapta o show a como te sentes.';
 
   @override
-  String get carefulTitle => 'Modo cuidadoso';
+  String get carefulTitle => 'Modo conforto';
 
   @override
   String get carefulBody =>
-      'As cores mudam com mais suavidade, sem saltos bruscos, e o efeito Flash e a lanterna ficam desligados. Aplica-se só a este telemóvel.';
+      'Sem Flash nem lanterna, mudanças de cor mais calmas.';
 
   @override
   String get safetyNotSafe =>
-      'Reduz o risco, mas não torna um show seguro se tiveres epilepsia fotossensível.';
+      'Não elimina todo o risco nem controla outras luzes do local.';
 
   @override
-  String get safetyUnwell =>
-      'Se te sentires mal, pára de usar a app e consulta um médico.';
+  String get safetyUnwell => 'Se te sentires mal, pára e consulta um médico.';
 
   @override
   String get homeNearbyWaiting => 'À espera de um show';
@@ -995,4 +993,32 @@ class AppLocalizationsPt extends AppLocalizations {
   String homeNearbyManyShort(int count) {
     return '$count por perto';
   }
+
+  @override
+  String get comfortFlashesTitle => 'Menos flashes';
+
+  @override
+  String get comfortFlashesBody => 'Mudanças mais suaves e lentas';
+
+  @override
+  String get comfortLightTitle => 'Luz mais suave';
+
+  @override
+  String get comfortLightBody => 'Menos forte, menos azul';
+
+  @override
+  String get comfortMotionTitle => 'Menos movimento';
+
+  @override
+  String get comfortMotionBody => 'Sem anéis nem ondas em movimento';
+
+  @override
+  String get comfortColoursTitle => 'Cores mais claras';
+
+  @override
+  String get comfortColoursBody => 'Pares fáceis de distinguir';
+
+  @override
+  String get comfortPreviewNote =>
+      'Versão de teste: as quatro opções abaixo ainda não funcionam.';
 }

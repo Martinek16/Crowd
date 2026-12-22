@@ -298,17 +298,17 @@
   "homeNearbyManyCount": "{count} shows nearby",
   "shareLink": "Share link",
   "defaultEventName": "Festa {code}",
-  "settingsSafety": "Luci lampeggianti e sicurezza",
+  "settingsSafety": "Modalità comfort",
   "settingsTorch": "Consenti la torcia",
   "settingsBetaPoint1": "Rilevamento del ritmo migliore",
   "settingsBetaPoint2": "Luci più fluide su ogni telefono",
   "settingsBetaPoint3": "Meno arresti anomali",
   "settingsBetaNever": "* Non viene mai inviato: audio, dati personali o posizione.",
-  "safetyIntro": "Crowd è un’app mobile che mette in scena la musica con colori e luce che cambiano. Cambi di luce rapidi o intensi possono influire sulle persone con epilessia fotosensibile. Crowd limita la rapidità con cui la luce può cambiare, secondo le linee guida WCAG 2.2, ma questo non elimina ogni rischio.",
-  "carefulTitle": "Modalità prudente",
-  "carefulBody": "I colori cambiano in modo più dolce, senza salti improvvisi, e l’effetto Flash e la torcia sono disattivati. Vale solo per questo telefono.",
-  "safetyNotSafe": "Riduce il rischio ma non rende uno show sicuro se hai un’epilessia fotosensibile.",
-  "safetyUnwell": "Se ti senti male, smetti di usare l’app e rivolgiti a un medico.",
+  "safetyIntro": "Adatta lo show a come ti senti.",
+  "carefulTitle": "Modalità comfort",
+  "carefulBody": "Niente Flash né torcia, cambi di colore più calmi.",
+  "safetyNotSafe": "Non elimina ogni rischio e non controlla le altre luci del locale.",
+  "safetyUnwell": "Se ti senti male, fermati e consulta un medico.",
   "homeNearbyWaiting": "In attesa di uno show",
   "homeNearbyWaitingMeta": "Compare qui da solo",
   "demoShowNoConnect": "Questo è uno show demo, non c'è nulla a cui collegarsi.",
@@ -321,5 +321,14 @@
         "type": "int"
       }
     }
-  }
+  },
+  "comfortFlashesTitle": "Meno lampeggi",
+  "comfortFlashesBody": "Cambi più morbidi e lenti",
+  "comfortLightTitle": "Luce più morbida",
+  "comfortLightBody": "Meno intensa, meno blu",
+  "comfortMotionTitle": "Meno movimento",
+  "comfortMotionBody": "Niente anelli o onde in movimento",
+  "comfortColoursTitle": "Colori più chiari",
+  "comfortColoursBody": "Coppie facili da distinguere",
+  "comfortPreviewNote": "Versione di prova: le quattro opzioni qui sotto non funzionano ancora."
 }

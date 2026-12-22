@@ -60,6 +60,7 @@ class _Device {
 }
 
 const _devices = <_Device>[
+  _Device('se3_375x667', Size(375, 667), EdgeInsets.only(top: 20), dpr: 2),
   _Device('se_320x568', Size(320, 568), EdgeInsets.only(top: 20), dpr: 2),
   _Device(
     'android_360x640_3btn',
@@ -135,7 +136,7 @@ final _screens = <String, _Builder>{
   'home': () => const HomeScreen(),
   'settings': () => const SettingsPage(),
   'about': () => const AboutPage(),
-  'safety': () => const SafetyPage(),
+  'safety': () => const SafetyPage(showPreview: true),
   'audio': () => const AudioPage(),
   'feedback': () => const FeedbackPage(),
   'setup': () => const SetupScreen(),
@@ -232,6 +233,8 @@ void main() {
             SharedPreferences.setMockInitialValues({
               'app_locale': loc,
               if (_dark) 'settings_dark_mode': true,
+              if (const bool.fromEnvironment('SHOTS_CAREFUL'))
+                'settings_careful_mode': true,
               if (palette.isNotEmpty)
                 AppStateNotifier.showSettingsKey: jsonEncode({
                   'palette': palette,

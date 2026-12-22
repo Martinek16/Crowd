@@ -940,7 +940,7 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get settingsSafety => 'Luci lampeggianti e sicurezza';
+  String get settingsSafety => 'Modalità comfort';
 
   @override
   String get settingsTorch => 'Consenti la torcia';
@@ -959,23 +959,21 @@ class AppLocalizationsIt extends AppLocalizations {
       '* Non viene mai inviato: audio, dati personali o posizione.';
 
   @override
-  String get safetyIntro =>
-      'Crowd è un’app mobile che mette in scena la musica con colori e luce che cambiano. Cambi di luce rapidi o intensi possono influire sulle persone con epilessia fotosensibile. Crowd limita la rapidità con cui la luce può cambiare, secondo le linee guida WCAG 2.2, ma questo non elimina ogni rischio.';
+  String get safetyIntro => 'Adatta lo show a come ti senti.';
 
   @override
-  String get carefulTitle => 'Modalità prudente';
+  String get carefulTitle => 'Modalità comfort';
 
   @override
   String get carefulBody =>
-      'I colori cambiano in modo più dolce, senza salti improvvisi, e l’effetto Flash e la torcia sono disattivati. Vale solo per questo telefono.';
+      'Niente Flash né torcia, cambi di colore più calmi.';
 
   @override
   String get safetyNotSafe =>
-      'Riduce il rischio ma non rende uno show sicuro se hai un’epilessia fotosensibile.';
+      'Non elimina ogni rischio e non controlla le altre luci del locale.';
 
   @override
-  String get safetyUnwell =>
-      'Se ti senti male, smetti di usare l’app e rivolgiti a un medico.';
+  String get safetyUnwell => 'Se ti senti male, fermati e consulta un medico.';
 
   @override
   String get homeNearbyWaiting => 'In attesa di uno show';
@@ -997,4 +995,32 @@ class AppLocalizationsIt extends AppLocalizations {
   String homeNearbyManyShort(int count) {
     return '$count nelle vicinanze';
   }
+
+  @override
+  String get comfortFlashesTitle => 'Meno lampeggi';
+
+  @override
+  String get comfortFlashesBody => 'Cambi più morbidi e lenti';
+
+  @override
+  String get comfortLightTitle => 'Luce più morbida';
+
+  @override
+  String get comfortLightBody => 'Meno intensa, meno blu';
+
+  @override
+  String get comfortMotionTitle => 'Meno movimento';
+
+  @override
+  String get comfortMotionBody => 'Niente anelli o onde in movimento';
+
+  @override
+  String get comfortColoursTitle => 'Colori più chiari';
+
+  @override
+  String get comfortColoursBody => 'Coppie facili da distinguere';
+
+  @override
+  String get comfortPreviewNote =>
+      'Versione di prova: le quattro opzioni qui sotto non funzionano ancora.';
 }

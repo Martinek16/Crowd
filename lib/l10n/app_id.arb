@@ -298,17 +298,17 @@
   "homeNearbyManyCount": "{count} shows nearby",
   "shareLink": "Share link",
   "defaultEventName": "Pesta {code}",
-  "settingsSafety": "Lampu berkedip dan keamanan",
+  "settingsSafety": "Mode nyaman",
   "settingsTorch": "Izinkan senter",
   "settingsBetaPoint1": "Deteksi ketukan lebih baik",
   "settingsBetaPoint2": "Lampu lebih mulus di setiap ponsel",
   "settingsBetaPoint3": "Lebih sedikit error",
   "settingsBetaNever": "* Tidak pernah dikirim: suara, data pribadi, atau lokasi.",
-  "safetyIntro": "Crowd adalah aplikasi seluler yang memeriahkan musik dengan warna dan cahaya yang berubah. Perubahan cahaya yang cepat atau terang dapat memengaruhi penderita epilepsi fotosensitif. Crowd membatasi seberapa cepat cahaya berubah sesuai pedoman WCAG 2.2, tetapi ini tidak menghilangkan semua risiko.",
-  "carefulTitle": "Mode hati-hati",
-  "carefulBody": "Warna berubah lebih lembut, tanpa lompatan mendadak, dan efek Flash serta senter dimatikan. Hanya berlaku untuk ponsel ini.",
-  "safetyNotSafe": "Ini mengurangi risiko tetapi tidak membuat pertunjukan aman jika kamu memiliki epilepsi fotosensitif.",
-  "safetyUnwell": "Jika kamu merasa tidak enak badan, berhenti memakai aplikasi dan temui dokter.",
+  "safetyIntro": "Sesuaikan pertunjukan dengan kondisimu.",
+  "carefulTitle": "Mode nyaman",
+  "carefulBody": "Tanpa Flash dan senter, pergantian warna lebih tenang.",
+  "safetyNotSafe": "Tidak menghilangkan semua risiko dan tidak mengatur lampu lain di lokasi.",
+  "safetyUnwell": "Jika merasa tidak enak badan, berhenti dan temui dokter.",
   "homeNearbyWaiting": "Menunggu show",
   "homeNearbyWaitingMeta": "Muncul di sini otomatis",
   "demoShowNoConnect": "Ini show demo, tidak ada yang bisa dihubungkan.",
@@ -321,5 +321,14 @@
         "type": "int"
       }
     }
-  }
+  },
+  "comfortFlashesTitle": "Lebih sedikit kedipan",
+  "comfortFlashesBody": "Pergantian lebih lembut dan lambat",
+  "comfortLightTitle": "Cahaya lebih lembut",
+  "comfortLightBody": "Kurang terang, kurang biru",
+  "comfortMotionTitle": "Lebih sedikit gerakan",
+  "comfortMotionBody": "Tanpa cincin atau gelombang bergerak",
+  "comfortColoursTitle": "Warna lebih jelas",
+  "comfortColoursBody": "Pasangan yang mudah dibedakan",
+  "comfortPreviewNote": "Versi uji: empat pengaturan di bawah belum berfungsi."
 }

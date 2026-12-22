@@ -85,6 +85,9 @@ class FlashLimiter {
             ? _maxFlashesPerSecond
             : carefulMaxFlashesPerSecond)
       : _maxFlashesPerSecond;
+  /// The threshold without careful mode on top.
+  double get configuredDeltaL => _deltaLThreshold;
+
   double get deltaLThreshold => carefulMode
       ? (_deltaLThreshold < carefulDeltaL ? _deltaLThreshold : carefulDeltaL)
       : _deltaLThreshold;
