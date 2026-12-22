@@ -73,7 +73,10 @@ import 'audio_status_banner.dart';
 import 'visualizer_intro_overlay.dart';
 import 'debug_overlay.dart';
 import 'hold_to_exit_indicator.dart';
+import 'show_status_overlay.dart';
+import '../group_mode/connection_plan.dart';
 import 'stage_gesture_controller.dart';
+import '../group_mode/connection_probe.dart';
 import 'visualizer_overlay_theme.dart';
 import '../group_mode/group_repository.dart';
 import '../group_mode/group_session.dart';
@@ -91,6 +94,7 @@ import '../../core/alt_split.dart';
 import '../../core/adaptive_beat_threshold.dart';
 import '../../core/beta_telemetry_service.dart';
 import '../../core/device_param_store.dart';
+import '../../core/dsp_config_v2.dart';
 import '../../core/dsp_params.dart';
 import '../../core/session_event_logger.dart';
 import '../../core/sync_telemetry.dart';
@@ -149,6 +153,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   // Watchdog: restart audio if no features arrive for too long
   Timer? _audioWatchdog;
+  // Demo frames keep the watchdog fed, so the real mic needs its own retry.
+  Timer? _fallbackRetry;
   static const _watchdogTimeout = Duration(seconds: 4);
   int _watchdogRestartCount = 0;
   static const _watchdogMaxRestarts = 3;
@@ -243,7 +249,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   // Stage Mode tap gesture hierarchy (1x: none, 2x: status only, 3x: controls)
   late final StageGestureController _stageGestureController;
-  bool _stageControlsVisible = false;
+  bool _statusVisible = false;
+  LinkTier _hostLink = LinkTier.checking;
 
   // ── Concert Guard (Edge Palm Rejection) & Hold-to-Exit ─────────────────────
   bool _edgeGuardEnabled = true;
@@ -259,23 +266,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   Timer? _holdProgressTimer;
 
 
-  // ── Sound-quality coaching icon (dark-launched via clar_icon_*) ────────────
-  // Shows a mic icon with a 3-tier fill (good/mid/bad) alongside the tap dots.
-  // Frozen per tap sequence: the tier is snapshotted on the first tap (0→1) and
-  // held while the dots are up, so extra taps toward the exit gesture never
-  // reshuffle it. [_qLive] is the latest normalised quality — the local mic
-  // clarity for host/solo, the host's received beat confidence for a client.
+  // ── Sound-quality verdict for the status overlay (dark, clar_icon_*) ───────
+  // [_qLive] is the latest normalised quality: the local mic clarity for
+  // host/solo, the host's received beat confidence for a client. With the flag
+  // off the overlay's mic bars come from the raw RMS (`micBars`).
   bool _qIconEnabled = false;
   double _qIconGood = 0.6;
   double _qIconBad = 0.3;
   double _qLive = 0.0;
-  SoundQualityTier? _qTier;
-
-  // Group status badge (device count / signal) is hidden by default and
-  // revealed by a double-tap, then auto-hides. Keeps the show clean instead of
-  // a permanently-visible corner indicator.
-  bool _statusBadgeVisible = false;
-  Timer? _statusBadgeTimer;
 
   // Noise gate: raw RMS threshold below which effects are suppressed
   // (`ng_floor_rms`, see analyzed_noise_gate.dart).
@@ -364,6 +362,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   // Heartbeat state (group mode)
   Timer? _heartbeatSendTimer;
+
+  // Careful mode (epilepsy switch): this phone's own switch only. Only ever
+  // calmer, never looser. Not passed on to other phones in the show.
+  bool _careful = false;
   Timer? _heartbeatTimeoutTimer;
 
   // Clock sync (group client): estimates this device's offset to the host clock
@@ -1018,6 +1020,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _setupBrightness();
     _setupHighRefreshAndBrand();
 
+    // Careful mode first: the very first effect must already respect it.
+    _careful = ref.read(carefulModeProvider);
+    _safetySeam.carefulMode = _careful;
+
     // Initialize the active effect immediately so first paint isn't blank
     _updateActiveEffect(_appState.settings.style);
 
@@ -1045,7 +1051,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // Photosensitivity rejections go into the same per-10s `blocks` map as the
     // other swap-block reasons, so `fl_blocked` needs no new telemetry column.
     _safetySeam.onBlocked = () {
-      _sessionEventLogger.logSwapBlocked('fl');
+      // Not counted while careful: the count would show the setting.
+      if (!_careful) _sessionEventLogger.logSwapBlocked('fl');
       _showLog?.held('fl');
     };
     _safetySeam.onSafetyNotice = (msg) => AppLogger.w('VisualSafety', msg);
@@ -1288,8 +1295,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _showIntro && widget.role != VisualizerRole.client;
 
     _stageGestureController = StageGestureController(
-      onShowStatus: _revealStageStatus,
-      onOpenControls: _openStageControls,
+      onOpenStatus: _openStatus,
     );
     unawaited(LocalNotificationsService.instance.enterStageMode());
     unawaited(_deviceStateChannel.setStageModeActive(true));
@@ -1574,11 +1580,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // as the v2 row is complete (tools/eval/pull_config.py checks that).
     final v2 = results[1];
     final v2Only = v2 != null && (cfgBool(v2, 'cfg_source_v2_only') ?? false);
-    final cfg = <String, dynamic>{if (!v2Only) ...?results[0], ...?v2};
+    var cfg = <String, dynamic>{if (!v2Only) ...?results[0], ...?v2};
     // Debug-only, adb-only: the beat probe's marker file may carry `k=v` lines
     // that win over the row, so a probe sweep can move one flag across arms
     // without touching live config. No marker on a user device ⇒ no keys.
     cfg.addAll(await BeatProbe.readOverrides());
+    // The legacy row and probe overrides did not pass through selectParams.
+    cfg = DspConfigV2.sanitizeParams(cfg);
     if (cfg.isEmpty || !mounted || _isDisposed) return;
 
     // ── A/B split ───────────────────────────────────────────────────────────
@@ -1730,7 +1738,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _showLog?.marker('cfg', {'h': SessionEventLogger.configFingerprint(cfg)});
     // Keep the telemetry's idea of "this is a flash" identical to the guard's,
     // so `dl_flash` and `fl_delta_l` can never drift apart (§17.8).
-    _sessionEventLogger.drawFlashThreshold = _safetySeam.deltaLThreshold;
+    // The configured threshold, not the effective one: careful mode is a
+    // health-adjacent setting and telemetry must not reveal it.
+    _sessionEventLogger.drawFlashThreshold =
+        _safetySeam.limiter.configuredDeltaL;
     AppLogger.i(
       'Visualizer',
       'flash_limiter enabled=${_safetySeam.enabled} '
@@ -2831,6 +2842,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Start audio capture.
   /// Permission is expected to be granted before navigating here.
   Future<void> _startAudio() async {
+    // Nothing may open the mic while the app is in the background; resume does.
+    if (_isBackgrounded || _isDisposed) return;
+    _fallbackRetry?.cancel();
     if (widget.role != VisualizerRole.client) {
       _audioController.featuresOnly = false;
       // Double-check permission (edge case: revoked while app was backgrounded)
@@ -2845,6 +2859,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         await _analyzedSubscription?.cancel();
         _analyzedSubscription = null;
         await _audioController.start();
+        // The app or the show was left while the mic was still starting.
+        if (_isBackgrounded || _isDisposed) {
+          await _audioController.stop();
+          return;
+        }
         // start() succeeded — but the controller might still have fallen back
         // to simulated audio internally (non-permission native error). Surface
         // that so the diagnostic banner can show "mic unavailable".
@@ -2871,6 +2890,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             source: micSrc,
           );
         }
+        // Two overlapping starts (pause and resume mid-start) end up here
+        // together: never leave a second listener behind.
+        _analyzedSubscription?.cancel().ignore();
         _analyzedSubscription = _audioController.analyzedStream.listen(
           _onAnalyzedData,
           onError: (_) {},
@@ -2878,6 +2900,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         );
         _resetWatchdog();
       } catch (e) {
+        if (_isDisposed) return;
         final errorMsg = e.toString().toLowerCase();
         if (errorMsg.contains('permission') || errorMsg.contains('denied')) {
           if (mounted && !_isDisposed) {
@@ -3134,6 +3157,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       _analyzedSubscription = null;
       _lagSub?.cancel();
       _lagSub = null;
+      _audioWatchdog?.cancel();
+      _fallbackRetry?.cancel();
       _audioController.stop();
       _brightnessRecheckTimer?.cancel();
       // Cancel heartbeat timeout — backgrounding is not a connection failure
@@ -3147,7 +3172,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       if (_nativeBarsHide) {
         unawaited(_deviceStateChannel.setShowBarsHidden(true));
       }
-      if (!_isBackgrounded) return;
+      if (!_isBackgrounded) {
+        // A call can take the mic without the app ever being backgrounded.
+        if (widget.role != VisualizerRole.client &&
+            _audioController.isUsingFallback) {
+          _startAudio();
+        }
+        return;
+      }
       _isBackgrounded = false;
       _hasPermissionError = false;
       _audioBackendFailed = false;
@@ -3489,11 +3521,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _brightnessRecheckTimer?.cancel();
     _connectionLostTimer?.cancel();
     _autoRejoinTimer?.cancel();
+    _fallbackRetry?.cancel();
     _audioWatchdog?.cancel();
     _stageGestureController.dispose();
     _holdStartTimer?.cancel();
     _holdProgressTimer?.cancel();
-    _statusBadgeTimer?.cancel();
     _hintDismissTimer?.cancel();
     _clientCountTimer?.cancel();
     _cfgRefreshTimer?.cancel();
@@ -3531,6 +3563,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   /// Reset the watchdog timer — called on every audio frame.
   void _resetWatchdog() {
+    if (_isBackgrounded) return;
     // Only reset the restart counter after 60 consecutive stable frames (~2s).
     // Resetting on every frame would allow a single transient frame after a
     // watchdog restart to clear the counter, causing infinite restart loops
@@ -3559,7 +3592,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   }
 
   void _onWatchdogTimeout() {
-    if (!mounted) return;
+    if (!mounted || _isBackgrounded) return;
     _stableAudioFrames = 0; // reset stable-audio counter on timeout
     _watchdogRestartCount++;
     final exhausted = _watchdogRestartCount > _watchdogMaxRestarts;
@@ -3628,6 +3661,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     if (!mounted || _isDisposed) return;
     _resetWatchdog();
+    // Covers every road onto demo frames, a mid-show stream error included.
+    // A guest's frames come from the host: its own mic is not the show.
+    if (widget.role != VisualizerRole.client &&
+        _audioController.isUsingFallback &&
+        !_isBackgrounded &&
+        !(_fallbackRetry?.isActive ?? false)) {
+      _fallbackRetry = Timer(_audioSlowRetry, _startAudio);
+    }
 
     _lastFeatures = analyzed.raw;
     _lastAnalyzed = analyzed;
@@ -4282,16 +4323,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
     }
 
-    // Toggle physical torch when in Flash mode — unless Settings or ThermalGuard L2+ forbids it.
+    // Toggle physical torch when in Flash mode — unless ThermalGuard L2+ forbids it.
     if (_currentEffect is FlashEffect) {
       final flash = _currentEffect as FlashEffect;
       final thermal = ThermalGuardLevel.fromThermalState(
         _brandRuntime?.thermalState ?? ThermalState.nominal,
       );
-      final rearTorchPermitted =
-          ref.read(torchAllowedProvider) && thermal.allowRearTorch;
       flash.thermalScreenFallback = !thermal.allowRearTorch;
-      if (!rearTorchPermitted) {
+      if (!thermal.allowRearTorch) {
         TorchService.setTorch(false);
       } else if (flash.unifiedTorchLevel != null) {
         final lvl = flash.unifiedTorchLevel!;
@@ -4321,7 +4360,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   }
 
   void _applyPunchTorchLevel(double level) {
-    if (!ref.read(torchAllowedProvider) || level <= 0.0) {
+    if (_careful || level <= 0.0) {
       TorchService.setTorch(false);
       return;
     }
@@ -5371,6 +5410,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   }
 
   void _updateActiveEffect(EffectStyle style) {
+    // Careful mode: no Flash (screen dark + flashlight). Basic is the calmest
+    // neighbour and rides the same limiter, now tightened.
+    if (_careful && style == EffectStyle.flash) style = EffectStyle.basic;
     _invalidateStaleEffectCacheIfNeeded();
     // Analytics: fire visualization_duration + effect_changed for the outgoing style
     if (_analyticsLastStyle != null && _analyticsLastStyle != style) {
@@ -5764,48 +5806,93 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
   }
 
-  /// Stage Mode tap hierarchy:
-  /// - 1× tap: no-op (no UI, no haptics — accidental-touch protection).
-  /// - 2× tap: briefly reveals status only (auto-dismisses after 4 s).
-  /// - 3× tap: opens Stage Mode session controls / exit overlay.
+  /// Stage Mode taps: 1× nothing, 2× opens the status overlay, which explains
+  /// how to leave (3 more taps inside it).
   void _handleTap() {
-    if (_stageControlsVisible) return;
+    if (_statusVisible) return;
     _stageGestureController.recordTap();
   }
 
-  void _revealStageStatus() {
-    if (!mounted || _isDisposed || _stageControlsVisible) return;
-    if (_qIconEnabled) {
-      _qTier = soundQualityTier(_qLive, good: _qIconGood, bad: _qIconBad);
-    }
-    _statusBadgeTimer?.cancel();
-    _statusBadgeTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted && !_isDisposed) {
-        setState(() {
-          _statusBadgeVisible = false;
-          _qTier = null;
-        });
-      }
-    });
-    setState(() => _statusBadgeVisible = true);
-    HapticFeedback.selectionClick();
-  }
-
-  void _openStageControls() {
-    if (!mounted || _isDisposed) return;
-    _statusBadgeTimer?.cancel();
+  void _openStatus() {
+    if (!mounted || _isDisposed || _statusVisible) return;
+    _stageGestureController.reset();
     _hintEverDismissed = true;
     HapticFeedback.mediumImpact();
+    // Flash keeps the panel at minimum; lift it so the status can be read.
+    if (_currentStyle == EffectStyle.flash) _setPanelForStatus(0.5);
+    // Read the host's link once per opening, never while the show just runs.
+    _hostLink = LinkTier.checking;
+    if (widget.role == VisualizerRole.host) unawaited(_probeHostLink());
     setState(() {
-      _statusBadgeVisible = false;
-      _qTier = null;
-      _stageControlsVisible = true;
+      _showHint = false;
+      _statusVisible = true;
     });
   }
 
-  void _closeStageControls() {
-    if (!mounted || _isDisposed) return;
-    setState(() => _stageControlsVisible = false);
+  Future<void> _probeHostLink() async {
+    try {
+      final plan = await probeConnectionPlan(
+        nanAvailable: () => ref.read(wifiAwareChannelProvider).isAvailable(),
+        nanDataPath: _groupRepo.nanDataPathEnabled,
+        lanDirect: AppHealthDiagnostics.instance.lanDirectEnabled,
+      );
+      _hostLink = plan.tier;
+    } catch (_) {
+      // Unknown stays "checking"; the overlay never blocks on it.
+    }
+  }
+
+  /// What the status overlay shows; called only while it is open.
+  ShowStatus _readShowStatus() {
+    final guest = widget.role == VisualizerRole.client;
+    final ageMs =
+        DateTime.now().millisecondsSinceEpoch - _lastPacketReceivedMs;
+    return ShowStatus(
+      mic: guest
+          ? null
+          : _audioController.isUsingFallback
+          ? 0
+          : _qIconEnabled
+          ? soundQualityTier(_qLive, good: _qIconGood, bad: _qIconBad).index + 1
+          : micBars(_signalRmsEma),
+      guests: widget.role == VisualizerRole.host ? _connectedCount : null,
+      link: guest
+          ? (_isConnectionLost
+                ? LinkTier.offline
+                : _lastPacketReceivedMs == 0
+                ? LinkTier.checking
+                : ageMs < 2000
+                ? LinkTier.excellent
+                : ageMs < 5000
+                ? LinkTier.good
+                : LinkTier.poor)
+          : widget.role == VisualizerRole.host
+          ? _hostLink
+          : null,
+    );
+  }
+
+  void _closeStatus() {
+    if (!mounted || _isDisposed || !_statusVisible) return;
+    if (_currentStyle == EffectStyle.flash) _setPanelForStatus(0.0);
+    setState(() => _statusVisible = false);
+  }
+
+  void _setPanelForStatus(double value) {
+    _lastWrittenPanel = double.nan;
+    try {
+      ScreenBrightness.instance.setApplicationScreenBrightness(value);
+    } catch (_) {}
+  }
+
+  /// Back gesture / button: the first one asks, the second one leaves, so an
+  /// edge swipe in a pocket cannot end the show on its own.
+  Future<void> _onShowBack() async {
+    if (_statusVisible || _showIntro) {
+      await _exitVisualizer();
+    } else {
+      _openStatus();
+    }
   }
 
   /// Long press → toggle debug overlay, and stamp a `mark` event so a verbal
@@ -5952,7 +6039,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        await _exitVisualizer();
+        await _onShowBack();
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: platformOverlayStyle(iconBrightness: Brightness.light),
@@ -6039,48 +6126,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   visible: _holdActive,
                   label: AppLocalizations.of(context).visHoldToExit,
                 ),
-              // Sound-quality icon (dark-launched) — top-centre, shown on 2× tap
-              // status reveal only (1× tap displays nothing).
-              if (_qIconEnabled && _qTier != null && _statusBadgeVisible)
-                Positioned(
-                  top: topInset + 8,
-                  left: 0,
-                  right: 0,
-                  child: IgnorePointer(
-                    child: Center(child: _SignalMeter(tier: _qTier)),
-                  ),
-                ),
-              // Legacy live mic-RMS meter — top-centre, shown on 2× tap status
-              // reveal only. Only for a listening device (solo/host) and only
-              // while the quality icon is OFF.
-              if (!_qIconEnabled &&
-                  _statusBadgeVisible &&
-                  widget.role != VisualizerRole.client &&
-                  !audioController.isUsingFallback)
-                Positioned(
-                  top: topInset + 8,
-                  left: 0,
-                  right: 0,
-                  child: IgnorePointer(
-                    child: Center(child: _SignalMeter(rmsEma: _signalRmsEma)),
-                  ),
-                ),
-              // Host: connected-count badge — top-left, amber when near NAN limit (≥7).
-              // Hidden until a double-tap reveals it (see _handleTap).
-              if (widget.role == VisualizerRole.host && _statusBadgeVisible)
-                Positioned(
-                  top: topInset + 8,
-                  left: leftInset + 16,
-                  child: _HostCountBadge(
-                    count: _connectedCount,
-                    isNan: _groupRepo.isNanReady,
-                  ),
-                ),
-
-              // Client: signal quality badge — top-left (rebuilt every ticker frame).
-              // Hidden until a double-tap reveals it (see _handleTap), and
-              // forced visible while the grid coasts through a lost link
-              // (_coastingThroughLoss) — the only sign the link is down then.
+              // Client: signal badge — top-left, only while the grid coasts
+              // through a lost link (_coastingThroughLoss): the only sign the
+              // link is down then.
               if (widget.role == VisualizerRole.client)
                 Positioned(
                   top: topInset + 8,
@@ -6088,8 +6136,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   child: ValueListenableBuilder<int>(
                     valueListenable: _slowTicker,
                     builder: (context, value, child) =>
-                        _coastingThroughLoss ||
-                            (_statusBadgeVisible && !_isConnectionLost)
+                        _coastingThroughLoss
                         ? _ClientSignalBadge(
                             lastPacketMs: _lastPacketReceivedMs,
                             isNan: _groupRepo.isNanReady,
@@ -6303,35 +6350,40 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   ),
                 ),
               Positioned.fill(
-                child: AudioStatusBanner(
-                  status: _diagnoseAudioStatus(audioController.isUsingFallback),
-                  onRetry: () {
-                    setState(() {
-                      _audioBackendFailed = false;
-                      _backendBannerDismissedForSession = false;
-                      _silenceDismissedForSession = false;
-                    });
-                    // Fresh restart budget — the user explicitly asked to retry,
-                    // so don't hold prior watchdog failures against this attempt.
-                    _watchdogRestartCount = 0;
-                    _stableAudioFrames = 0;
-                    _silenceDetector.reset();
-                    _startAudio();
-                  },
-                  onDismiss: () {
-                    final status = _diagnoseAudioStatus(
-                      audioController.isUsingFallback,
-                    );
-                    if (status == AudioStatusKind.silent) {
-                      _silenceDetector.dismiss();
+                // The banner swallows taps; count them too, so 3 taps can
+                // still leave while the mic is failing (iOS has no Back).
+                child: Listener(
+                  onPointerUp: (_) => _handleTap(),
+                  child: AudioStatusBanner(
+                    status: _diagnoseAudioStatus(audioController.isUsingFallback),
+                    onRetry: () {
                       setState(() {
-                        _isSilent = false;
-                        _silenceDismissedForSession = true;
+                        _audioBackendFailed = false;
+                        _backendBannerDismissedForSession = false;
+                        _silenceDismissedForSession = false;
                       });
-                    } else if (status == AudioStatusKind.backendFailed) {
-                      setState(() => _backendBannerDismissedForSession = true);
-                    }
-                  },
+                      // Fresh restart budget — the user explicitly asked to retry,
+                      // so don't hold prior watchdog failures against this attempt.
+                      _watchdogRestartCount = 0;
+                      _stableAudioFrames = 0;
+                      _silenceDetector.reset();
+                      _startAudio();
+                    },
+                    onDismiss: () {
+                      final status = _diagnoseAudioStatus(
+                        audioController.isUsingFallback,
+                      );
+                      if (status == AudioStatusKind.silent) {
+                        _silenceDetector.dismiss();
+                        setState(() {
+                          _isSilent = false;
+                          _silenceDismissedForSession = true;
+                        });
+                      } else if (status == AudioStatusKind.backendFailed) {
+                        setState(() => _backendBannerDismissedForSession = true);
+                      }
+                    },
+                  ),
                 ),
               ),
               // Gesture hint pill — compact, non-blocking, auto-dismisses after 5s
@@ -6373,7 +6425,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                             Text(
                               _holdToExitEnabled
                                   ? AppLocalizations.of(context).visHoldToExit
-                                  : AppLocalizations.of(context).visTapToExit,
+                                  : AppLocalizations.of(context).visTapForStatus,
                               style: CrowdTokens.tileMeta.copyWith(
                                 color: VisualizerOverlayTheme.textMuted,
                               ),
@@ -6410,110 +6462,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   },
                 ),
 
-              // Stage Mode session controls overlay — opened only via 3× tap
-              // (1× tap does nothing, 2× tap briefly shows status only).
-              if (_stageControlsVisible)
+              // Status — opened by 2× tap (or Back): how well the phone hears,
+              // the group link, and how to leave (3 more taps).
+              if (_statusVisible)
                 Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _closeStageControls,
-                    child: Container(
-                      color: VisualizerOverlayTheme.backdrop,
-                      padding: EdgeInsets.fromLTRB(
-                        leftInset + CrowdTokens.s32,
-                        topInset + CrowdTokens.s24,
-                        rightInset + CrowdTokens.s32,
-                        bottomInset + CrowdTokens.s24,
-                      ),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: CrowdTokens.maxPageWidth,
-                          ),
-                          // On the dimmed show, no card around it.
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                (widget.session?.eventName.isNotEmpty ?? false)
-                                    ? widget.session!.eventName
-                                    : AppLocalizations.of(
-                                        context,
-                                      ).settingsOnline,
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: CrowdTokens.pageTitle.copyWith(
-                                  color: VisualizerOverlayTheme.text,
-                                ),
-                              ),
-                              if (widget.role == VisualizerRole.host &&
-                                  _connectedCount > 0) ...[
-                                const SizedBox(height: CrowdTokens.s8),
-                                Text(
-                                  AppLocalizations.of(
-                                    context,
-                                  ).homeNearbyPhones(_connectedCount),
-                                  textAlign: TextAlign.center,
-                                  style: CrowdTokens.intro.copyWith(
-                                    color: VisualizerOverlayTheme.textMuted,
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: CrowdTokens.s24),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  TextButton(
-                                    onPressed: _closeStageControls,
-                                    style: TextButton.styleFrom(
-                                      minimumSize: const Size(
-                                        CrowdTokens.minTarget,
-                                        CrowdTokens.minTarget,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: CrowdTokens.s16,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      AppLocalizations.of(
-                                        context,
-                                      ).actionContinue,
-                                      style: CrowdTokens.body.copyWith(
-                                        color: VisualizerOverlayTheme.textMuted,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: CrowdTokens.s24),
-                                  TextButton(
-                                    onPressed: () {
-                                      _closeStageControls();
-                                      unawaited(_exitVisualizer());
-                                    },
-                                    style: TextButton.styleFrom(
-                                      minimumSize: const Size(
-                                        CrowdTokens.minTarget,
-                                        CrowdTokens.minTarget,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: CrowdTokens.s16,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      AppLocalizations.of(context).actionExit,
-                                      style: CrowdTokens.body.copyWith(
-                                        color: VisualizerOverlayTheme.text,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
+                  child: ShowStatusOverlay(
+                    read: _readShowStatus,
+                    edgeWidth: _edgeGuardEnabled ? _edgeGuardWidth : 0,
+                    onExit: () {
+                      _closeStatus();
+                      unawaited(_exitVisualizer());
+                    },
+                    onDismiss: _closeStatus,
                   ),
                 ),
 
@@ -6530,70 +6490,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Host connected-count badge.
-// Green < 7 clients; amber ≥ 7 (approaching 8-client NAN data path limit).
-// ─────────────────────────────────────────────────────────────────────────────
-class _HostCountBadge extends StatelessWidget {
-  final int count;
-  final bool isNan;
-
-  const _HostCountBadge({required this.count, required this.isNan});
-
-  @override
-  Widget build(BuildContext context) {
-    if (count <= 0) return const SizedBox.shrink();
-
-    const d = CrowdTokens.dark;
-    final nearLimit = count >= 7;
-    final bgColor = nearLimit
-        ? d.accentStart.withValues(alpha: 0.90)
-        : d.bg.withValues(alpha: 0.72);
-    final textColor =
-        nearLimit ? d.onHero : d.onHero.withValues(alpha: 0.85);
-    // Transport dot: Deep Teal = NAN data path, dim = UDP only
-    final dotColor =
-        isNan ? d.brandTeal : d.onHero.withValues(alpha: 0.35);
-
-    return Semantics(
-      label: AppLocalizations.of(context).homeNearbyPhones(count),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(CrowdTokens.r16),
-        border: Border.all(
-          color: d.onHero.withValues(alpha: 0.14),
-          width: 0.5,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 6),
-          ExcludeSemantics(
-            child: Text(
-              AppLocalizations.of(context).homeNearbyPhones(count),
-              style: CrowdTokens.monoTag.copyWith(
-                color: textColor,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.4,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-        ],
-      ),
       ),
     );
   }
@@ -6670,107 +6566,6 @@ class _ClientSignalBadge extends StatelessWidget {
           ),
         ],
       ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Mic signal meter — mic icon + 3 bars driven by the smoothed local-mic RMS.
-// 3 green = strong, 2 amber = usable, 1 red = marginal, empty = no usable mic
-// signal. Coaching only: tells the user to move closer / turn the music up.
-// ─────────────────────────────────────────────────────────────────────────────
-class _SignalMeter extends StatelessWidget {
-  // Legacy mode: live smoothed mic RMS. Quality mode: a frozen 3-tier snapshot.
-  // Exactly one is non-null.
-  final double? rmsEma;
-  final SoundQualityTier? tier;
-
-  const _SignalMeter({this.rmsEma, this.tier});
-
-  // Thresholds on the smoothed RMS, calibrated to the measured point where the
-  // swap engine actually starves (54 302 telemetry windows, 2026-07-26):
-  // rms 0.0090 → 35 % dead windows, 0.0127 → ~15 %, 0.0178 → 4 %, and above
-  // that swap density is flat. The old 0.020/0.05 pair mirrored a noise gate
-  // that no longer exists (native silence gate is 0.002 in 1.3.1), so 11.6 %
-  // of all windows drew zero bars while the beat clock was locked 86.5 %.
-  static const double _floor = 0.009;
-  static const double _mid = 0.0127;
-  static const double _strong = 0.018;
-
-  @override
-  Widget build(BuildContext context) {
-    const d = CrowdTokens.dark;
-    // level: filled bars (0..3); barColor: their colour.
-    final int level;
-    final Color barColor;
-    if (tier != null) {
-      // good = 3 green, mid = 2 amber, bad = 1 red.
-      switch (tier!) {
-        case SoundQualityTier.good:
-          level = 3;
-          barColor = d.statusOk;
-        case SoundQualityTier.mid:
-          level = 2;
-          barColor = d.statusWarn;
-        case SoundQualityTier.bad:
-          level = 1;
-          barColor = d.statusError;
-      }
-    } else {
-      final rms = rmsEma ?? 0.0;
-      level = rms >= _strong
-          ? 3
-          : rms >= _mid
-          ? 2
-          : rms >= _floor
-          ? 1
-          : 0;
-      barColor = switch (level) {
-        3 => d.statusOk,
-        2 => d.statusWarn,
-        _ => d.statusError,
-      };
-    }
-    // Mic tints with the signal: warm sand when live, muted when too quiet.
-    final Color micColor = level == 0
-        ? d.onHero.withValues(alpha: 0.55)
-        : d.onHero;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: d.heroBg.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(CrowdTokens.r16),
-        border: Border.all(
-          color: d.onHero.withValues(alpha: 0.18),
-          width: 0.5,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.mic_rounded, size: 15, color: micColor),
-          const SizedBox(width: 7),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: List.generate(3, (i) {
-              final active = i < level;
-              return Container(
-                width: 3,
-                height: 5.0 + i * 2.5,
-                margin: const EdgeInsets.only(left: 2),
-                decoration: BoxDecoration(
-                  color: active
-                      ? barColor
-                      : d.onHero.withValues(alpha: 0.20),
-                  borderRadius: BorderRadius.circular(1),
-                ),
-              );
-            }),
-          ),
-        ],
       ),
     );
   }

@@ -16,9 +16,11 @@ void main() {
   const colorB = Color(0xFF00E5FF); // Pure Cyan
   final settings = VisualizerSettings(palette: ColorPalette.energy, style: EffectStyle.basic);
 
-  test('SwapEffect paints only pure Color A or Color B (SPEC R4, Issue 47)', () {
+  test('SwapEffect paints only pure Color A or Color B with a sure beat (Issue 47)', () {
     final eff = SwapEffect()
       ..applyRemoteConfig({
+        // Sharp path: with a sure beat. Soft blends: basic_blend_rule_test.
+        'se_textural_novelty_enabled': 0,
         'cm_enabled': 1,
         'cm_bar_lock': 1,
         'se_pulse_gain': 0.0,

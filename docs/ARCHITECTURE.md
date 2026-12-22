@@ -339,6 +339,17 @@ directions, so the room beacon, broadcast JOIN and broadcast JOIN_ACK never arri
   enables DND itself; iOS: a tip, apps cannot set Focus). `CrowdConfirm` accepts a null cancel label for one-button
   notices.
 
+### Careful mode (epilepsy switch)
+
+One local switch (`carefulModeProvider`, Settings -> Comfort mode), off by default,
+read when a show starts. When on: Flash is mapped to Basic, the torch never fires and
+`FlashLimiter.carefulMode` tightens the screen budget to at most 2 flashes/s, >= 500 ms between
+them, dL 0.05 (only ever stricter than the plain / remote limits; 2/s is Crowd's own margin under the
+WCAG 2.2 SC 2.3.1 / ITU-R BT.1702 ceiling of 3/s). It is NOT passed on to other phones in a group, and telemetry does not record it.
+
+With the switch on, the same page opens three finer options (`comfort*` prefs in `di.dart`). Nothing reads them yet, so they
+show only in `DEMO_SHOWS` builds.
+
 ## 7. Privacy, GDPR Erasure & Supabase RLS (`MS-09`)
 
 * **Strict opt-in parity:** Both `Analytics` (`Posthog().enable()` / `disable()`) and

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crowd/app/di.dart';
-import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/home/widgets/home_pages.dart';
 import 'package:crowd/features/home/widgets/home_tiles.dart';
 import 'package:crowd/l10n/app_localizations.dart';
@@ -247,7 +246,7 @@ void main() {
       expect(find.text('Not yet'), findsOneWidget);
       // Three rows, three subjects — and the delay figure appears under
       // Advanced, not on the summary.
-      expect(find.byType(SubpageDivider), findsNWidgets(2));
+      expect(find.byType(SubpageDivider), findsNWidgets(3));
       expect(find.textContaining('Measured delay'), findsNothing);
     });
 
@@ -270,48 +269,68 @@ void main() {
       expect(find.byKey(const Key('audio-summary')), findsOneWidget);
       expect(find.text('Advanced'), findsOneWidget);
       expect(find.textContaining('plays a few test tones'), findsNothing);
-      // Technical actions live inside Advanced, keeping the summary calm.
-      expect(find.text('Measure'), findsNothing);
-      expect(find.text('Reset audio data'), findsNothing);
+      // Both actions are pinned at the very bottom, outside Advanced.
+      expect(find.text('Measure'), findsOneWidget);
+      expect(find.text('Reset audio data'), findsOneWidget);
       expect(find.text('Save'), findsNothing);
       expect(find.text('Clear'), findsNothing);
       await tester.tap(find.text('Advanced'));
       await tester.pumpAndSettle();
-      // Measuring and reset are one tap away inside Advanced.
       expect(find.text('Measure'), findsOneWidget);
       expect(find.text('Reset audio data'), findsOneWidget);
-      expect(find.textContaining('plays a few test tones'), findsOneWidget);
+      expect(find.textContaining('plays a few test tones'), findsNothing);
+      // Each action explains itself in a short sheet before it does anything.
+      await tester.tap(find.text('Measure'));
+      await tester.pumpAndSettle();
+      expect(find.text('Measure speaker delay'), findsOneWidget);
+      expect(find.textContaining('quiet room'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset audio data'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('delete it in Settings'), findsOneWidget);
       expect(
         find.textContaining('clears what this phone learned'),
         findsNothing,
       );
     });
 
-    testWidgets('names the tuned settings under Advanced, not on the summary', (
-      tester,
-    ) async {
-      final p = DspParams.byKey('native_osf_beat_thresh')!;
-      addTearDown(p.resetOverride);
-      p.setOverride(
-        p.defaultValue + (p.max - p.defaultValue) / 2,
-        learned: true,
-      );
-
-      await tester.pumpWidget(_audioPageHarness());
-      await tester.pumpAndSettle();
-      // The summary row carries the shows only; the count of tuned settings
-      // moved into "Advanced" together with the list of what changed.
-      expect(find.textContaining('settings tuned'), findsNothing);
-      await tester.tap(find.text('Advanced'));
-      await tester.pumpAndSettle();
-      // A sentence-case heading, like every section heading.
-      expect(find.textContaining('settings tuned'), findsOneWidget);
-      expect(find.text('native_osf_beat_thresh'), findsOneWidget);
-    });
+    // One scroll for the whole app: with realistic data, Advanced open, the
+    // page still fits a small iPhone without scrolling.
+    for (final size in [const Size(375, 667), const Size(390, 844)]) {
+      testWidgets('fits ${size.width.toInt()}x${size.height.toInt()} '
+          'with Advanced open and real values', (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'dsp_device_stats_v1': '{"session_count":6,"learn_score":82}',
+          'latency_cal_v1':
+              '{"offsetMs":38,"medianMs":96,"halMs":58,"spreadMs":4,'
+              '"kept":11,"played":12,"noiseDbfs":-52}',
+        });
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.padding = const FakeViewPadding(top: 20);
+        tester.view.viewPadding = const FakeViewPadding(top: 20);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          const MaterialApp(
+            locale: Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: AudioPage(showDevTools: false, supportsCalibration: true),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Advanced'));
+        await tester.pumpAndSettle();
+        expect(find.text('Delay correction'), findsOneWidget);
+        expect(_scrollExtent(tester), 0);
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     for (final (locale, advLabel) in [('en', 'Advanced'), ('sl', 'Napredno')]) {
       testWidgets(
-        'fits without scrolling when $advLabel is expanded ($locale)',
+        'fits without scrolling closed, and without overflow open, in $advLabel ($locale)',
         (tester) async {
           tester.view.physicalSize = const Size(360, 640);
           tester.view.devicePixelRatio = 1.0;
@@ -331,9 +350,9 @@ void main() {
           await tester.pumpAndSettle();
           expect(_scrollExtent(tester), 0);
 
+          // Open, the page may scroll on a small phone; it must not overflow.
           await tester.tap(find.text(advLabel));
           await tester.pumpAndSettle();
-          expect(_scrollExtent(tester), 0);
           expect(tester.takeException(), isNull);
         },
       );
@@ -410,6 +429,70 @@ void main() {
     }
   });
 
+  group('SafetyPage', () {
+    Future<SharedPreferences> pump(
+      WidgetTester tester, {
+      required bool preview,
+      Size size = const Size(390, 844),
+    }) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: SafetyPage(showPreview: preview),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return prefs;
+    }
+
+    testWidgets('a normal build has the one working switch and nothing else', (
+      tester,
+    ) async {
+      final prefs = await pump(tester, preview: false);
+      expect(find.byType(CrowdToggle), findsOneWidget);
+      expect(prefs.getBool(carefulModeKey), isNull);
+      await tester.tap(find.text('Turn on comfort mode'));
+      await tester.pumpAndSettle();
+      expect(prefs.getBool(carefulModeKey), isTrue);
+      expect(find.byType(CrowdToggle), findsOneWidget);
+    });
+
+    testWidgets('a test build opens three options once the mode is on', (
+      tester,
+    ) async {
+      final prefs = await pump(tester, preview: true);
+      expect(find.byType(CrowdToggle), findsOneWidget);
+      await tester.tap(find.text('Turn on comfort mode'));
+      await tester.pumpAndSettle();
+      final toggles = tester.widgetList<CrowdToggle>(find.byType(CrowdToggle));
+      expect(toggles.map((t) => t.value), [true, true, true, false]);
+      await tester.tap(find.text('No moving patterns'));
+      await tester.pumpAndSettle();
+      expect(prefs.getBool(comfortLessMotionKey), isFalse);
+    });
+
+    for (final size in const [Size(375, 667), Size(360, 640)]) {
+      testWidgets('fits $size without scrolling, options open', (tester) async {
+        await pump(tester, preview: true, size: size);
+        await tester.tap(find.text('Turn on comfort mode'));
+        await tester.pumpAndSettle();
+        final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+        expect(scroll.position.maxScrollExtent, 0);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
   group('SettingsPage', () {
     for (final scale in [1.0, 1.6]) {
       testWidgets(
@@ -442,7 +525,9 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('Brightness follows the music'), findsOneWidget);
-          expect(find.text('Allow flashlight'), findsOneWidget);
+          expect(find.text('Allow flashlight'), findsNothing);
+          expect(find.text('Comfort mode'), findsOneWidget);
+          expect(find.text('Delete my data'), findsOneWidget);
           expect(find.text('Language'), findsOneWidget);
           expect(find.text('Dark mode'), findsNothing);
           expect(find.text('About'), findsOneWidget);
@@ -454,7 +539,7 @@ void main() {
       );
     }
 
-    testWidgets('a switch row is kept; tapping again undoes it', (
+    testWidgets('the brightness switch is kept; tapping again undoes it', (
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
@@ -471,15 +556,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final torch = find.text('Allow flashlight');
+      final row = find.text('Brightness follows the music');
       bool value() => ProviderScope.containerOf(
-        tester.element(torch),
-      ).read(torchAllowedProvider);
+        tester.element(row),
+      ).read(musicBrightnessProvider);
       // One node, one name, and it says it is a switch.
       expect(
-        tester.getSemantics(torch),
+        tester.getSemantics(row),
         isSemantics(
-          label: 'Allow flashlight',
+          label: 'Brightness follows the music',
           isButton: true,
           hasToggledState: true,
           isToggled: value(),
@@ -487,15 +572,15 @@ void main() {
       );
       final before = value();
       for (final expected in [!before, before]) {
-        await tester.tap(torch);
+        await tester.tap(row);
         await tester.pumpAndSettle();
         expect(value(), expected);
-        expect(prefs.getBool(torchAllowedKey), expected);
+        expect(prefs.getBool(musicBrightnessKey), expected);
       }
     });
 
     testWidgets(
-      'BetaTile only opens Stop sharing confirmation when tapping the button, not the card body',
+      'BetaTile only opens Stop sharing confirmation when tapping the switch, not the card body',
       (tester) async {
         SharedPreferences.setMockInitialValues({'analytics_opt_in': true});
         final prefs = await SharedPreferences.getInstance();
@@ -525,10 +610,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Stop sharing?'), findsNothing);
 
-        // Tapping specifically on the BetaTile button opens the confirmation sheet.
+        // Tapping specifically on the BetaTile switch opens the confirmation sheet.
         final turnOff = find.descendant(
           of: find.byType(BetaTile),
-          matching: find.text('Turn off'),
+          matching: find.byType(CrowdToggle),
         );
         await tester.ensureVisible(turnOff);
         await tester.pumpAndSettle();

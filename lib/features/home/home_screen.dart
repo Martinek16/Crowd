@@ -32,17 +32,18 @@ import '../group_mode/event_info_screen.dart';
 import '../group_mode/group_controller.dart';
 import '../group_mode/invalid_qr_screen.dart';
 import '../group_mode/join_code.dart';
-import '../group_mode/pre_join_sheet.dart';
 import '../group_mode/qr_scanner_screen.dart';
 import '../group_mode/recent_rooms.dart';
 import '../settings/setup_screen.dart';
 import '../startup/startup_screen.dart';
+import 'demo_shows.dart';
 import 'home_nearby_controller.dart';
 import 'widgets/hero_background.dart';
 import 'widgets/home_hero.dart';
 import 'widgets/home_icons.dart';
 import 'widgets/home_pages.dart';
 import 'widgets/home_palette.dart';
+import 'widgets/launch_overlay.dart';
 import 'widgets/home_tiles.dart';
 import 'widgets/nearby_page.dart';
 
@@ -69,13 +70,16 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
-  static const _heroPhotoPrefKey = 'home_hero_photo_index';
-  static int? _launchPhotoIndex;
-
   final _nearby = HomeNearbyController();
   final _scrollController = ScrollController();
   late final GroupController _groupController;
-  late final int _heroPhotoIndex;
+
+  /// Launch counter; the photo is the palette's own (see
+  /// [HeroBackground.photoIndexFor]).
+  late final int _heroLaunch;
+
+  /// Decided once: the launch screen shows on the first Home of the process.
+  final bool _showLaunch = !LaunchOverlay.shown;
   bool _discovering = false;
   bool _lastHasNetwork = true;
 
@@ -93,14 +97,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   void initState() {
     super.initState();
-    if (_launchPhotoIndex == null) {
-      final prefs = ref.read(sharedPreferencesProvider);
-      final saved = prefs.getInt(_heroPhotoPrefKey);
-      final next = saved == null ? 0 : (saved + 1) % HeroBackground.photos.length;
-      _launchPhotoIndex = next;
-      unawaited(prefs.setInt(_heroPhotoPrefKey, next));
-    }
-    _heroPhotoIndex = _launchPhotoIndex!;
+    _heroLaunch = HeroBackground.launchCount(
+      ref.read(sharedPreferencesProvider),
+    );
     _groupController = ref.read(groupControllerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -116,7 +115,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           StartupCoordinator.updateMessage(context, cachedConfig),
           config: cachedConfig,
         );
-        return;
+        // The sheet only closes once the server lifts the gate: carry on.
+        if (!mounted) return;
       }
 
       // Zero-screen cold start (issue-96): open Home immediately on launch #1
@@ -368,8 +368,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         Analytics.capture('join_group_tapped');
         final room = _nearby.rooms.single;
         if (!mounted) return;
-        final confirmed = await PreJoinSheet.show(context, room: room);
-        if (!confirmed || !mounted) return;
         await _push(EventInfoScreen(room: room), from: 'nearby');
       case NearbyState.many:
         Analytics.capture('join_group_tapped');
@@ -463,15 +461,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         : null;
     final hotspotSsid = result.hotspotSsid ?? bleCreds?.ssid;
     final hotspotPassphrase = result.hotspotPassphrase ?? bleCreds?.passphrase;
-    final confirmed = await PreJoinSheet.show(
-      context,
-      room: match,
-      fallbackName: wanted,
-    );
-    if (!confirmed || !mounted) {
-      if (mounted) await _resumeDiscoveryIfGranted();
-      return;
-    }
     await _push(
       match != null
           ? EventInfoScreen(
@@ -546,29 +535,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   // ── Build ─────────────────────────────────────────────────────────────────
 
+  /// A fixed title, the state on the line under it.
   ({String label, String? meta}) _nearbyCopy(AppLocalizations l10n) {
+    final title = l10n.homeNearbyTitle;
     switch (_nearby.state) {
       case NearbyState.permissionNeeded:
-        return (label: l10n.homeNearbyFind, meta: l10n.homeNearbyFindMeta);
+        return (label: title, meta: l10n.homeNearbyFindMeta);
       case NearbyState.noNetwork:
       case NearbyState.searching:
-        return (label: l10n.homeNearbyNone, meta: null);
+        return (label: title, meta: l10n.homeNearbyNoneYet);
       case NearbyState.rejoin:
-        final room = _nearby.rejoinRoom!;
         return (
-          label: l10n.homeNearbyRejoin(room.name),
-          meta: l10n.homeNearbyRejoinMeta,
+          label: title,
+          meta: l10n.homeNearbyRejoin(_nearby.rejoinRoom!.name),
         );
       case NearbyState.one:
-        final room = _nearby.rooms.single;
-        final phones = l10n.groupPhonesJoined(
-          HomeNearbyController.phonesIn(room),
-        );
-        return (label: room.name, meta: phones);
+        return (label: title, meta: _nearby.rooms.single.name);
       case NearbyState.many:
         return (
-          label: l10n.homeNearbyManyCount(_nearby.rooms.length),
-          meta: l10n.homeNearbyChoose,
+          label: title,
+          meta: l10n.homeNearbyManyShort(_nearby.rooms.length),
         );
     }
   }
@@ -581,7 +567,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final groupState = ref.watch(groupControllerProvider);
     _nearby.setLastJoinedRoomId(RecentRooms.lastJoinedCode);
     _nearby.updateRooms(
-      groupState.discoveredRooms,
+      DemoShows.merge(groupState.discoveredRooms, now: DateTime.now()),
       nowMs: DateTime.now().millisecondsSinceEpoch,
     );
     final nearby = _nearbyCopy(l10n);
@@ -647,12 +633,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   animation: _scrollController,
                   builder: (context, _) => HeroBackground(
                     color: palette.bg,
+                    glow: palette.glow,
                     heroHeight: m.hero,
                     topInset: media.padding.top,
                     progress: progress(),
                     // As far as the Start card has travelled.
                     offset: progress() * (m.hero - band - m.expanded.topGap),
-                    photoIndex: _heroPhotoIndex,
+                    photoIndex: HeroBackground.photoIndexFor(
+                      settings.palette,
+                      _heroLaunch,
+                    ),
                   ),
                 ),
               ),
@@ -771,6 +761,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
               ),
             ),
+            if (_showLaunch)
+              Positioned.fill(child: LaunchOverlay(palette: palette)),
           ],
         ),
       ),
@@ -828,9 +820,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             StartTile(
               key: _cardKey('start'),
               palette: palette,
-              title: activeHost
-                  ? l10n.homeReturnToShow
-                  : l10n.homeStartTitle,
+              title: activeHost ? l10n.homeReturnToShow : l10n.homeStartTitle,
               meta: activeHost
                   ? l10n.groupPhonesJoined(activeHostJoined)
                   : l10n.homeStartSubtitle,
@@ -1215,7 +1205,7 @@ class _DemoPromptSheet extends StatelessWidget {
                 Expanded(
                   child: SubpageButton(
                     label: l10n.betaSkip,
-                    fillColor: t.optionCard,
+                    fillColor: t.surface2Top,
                     onFillColor: t.text,
                     onTap: () => Navigator.pop(context, false),
                   ),

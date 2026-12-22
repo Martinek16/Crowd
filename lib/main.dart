@@ -6,6 +6,8 @@ import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app/app.dart';
+import 'common/app_state.dart';
+import 'features/home/widgets/hero_background.dart';
 import 'app/di.dart'
     show
         sharedPreferencesProvider,
@@ -120,7 +122,12 @@ Future<void> _bootstrap() async {
     final screen = details.context?.toDescription() ?? 'flutter';
     _reportCrash(screen, details.exception, details.stack);
     if (kDebugMode) {
-      AppLogger.e('Flutter', 'Error: ${details.exception}', details.exception, details.stack);
+      AppLogger.e(
+        'Flutter',
+        'Error: ${details.exception}',
+        details.exception,
+        details.stack,
+      );
     }
   };
 
@@ -163,6 +170,9 @@ Future<void> _bootstrap() async {
     DeviceParamStore.load(),
   ]);
   final prefs = results[1] as SharedPreferences;
+  // A different palette every launch, picked before the first frame so the
+  // launch screen and Home share it.
+  AppStateNotifier.shuffleLaunchPalette(prefs);
   final analyticsOptIn = prefs.getBool('analytics_opt_in') ?? false;
   BetaTelemetryService.setOptIn(analyticsOptIn);
   BetaTelemetryService.onSessionEnd = DspLearner.consume;
@@ -170,8 +180,11 @@ Future<void> _bootstrap() async {
     readMergedCachedRemoteConfig(prefs),
   );
   await SupabaseService.init(telemetryOptIn: analyticsOptIn);
-  AppLogger.i('Startup', 'Supabase ready: ${SupabaseService.isInitialized} | '
-      'analyticsOptIn: $analyticsOptIn');
+  AppLogger.i(
+    'Startup',
+    'Supabase ready: ${SupabaseService.isInitialized} | '
+        'analyticsOptIn: $analyticsOptIn',
+  );
 
   // DEBUG ONLY: reset first-open marker while preserving explicit opt-in state.
   if (kDebugMode) {
@@ -194,6 +207,11 @@ Future<void> _bootstrap() async {
   widgetsBinding.addPostFrameCallback((_) {
     AppHealthDiagnostics.instance.markFirstFrame();
   });
+
+  // Home's photos decoded before the first frame (bounded wait), so the
+  // picture and the Start card's print are there from the start, not a few
+  // frames late.
+  await HeroBackground.warm();
 
   // Run the app with Riverpod + SharedPreferences override
   runApp(

@@ -132,6 +132,36 @@ void main() {
     now = 1000000;
   });
 
+  test('a name or colour change mid-show reaches Bonjour, once', () async {
+    final host = repo(lanDirect: true);
+    await host.startHosting(_session());
+    Map<String, dynamic> published() =>
+        jsonDecode(nan.mdnsHostInfo!) as Map<String, dynamic>;
+    final firstRev = published()['v'] as int;
+
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    host.updateHostShow(paletteIndex: 3);
+    host.updateHostShow(name: 'Cellar', paletteIndex: 6, colors: 'AAAAAABBBBBB');
+    expect(published()['name'], 'Rooftop', reason: 'collected, not per swipe');
+    await Future<void>.delayed(
+      GroupRepository.beaconRepublishDelay + const Duration(milliseconds: 100),
+    );
+
+    expect(published()['name'], 'Cellar');
+    expect(published()['pal'], 6);
+    expect(published()['cc'], 'AAAAAABBBBBB');
+    expect(published()['v'] as int, greaterThan(firstRev));
+
+    // A curated palette drops the custom colours.
+    host.updateHostShow(paletteIndex: 1);
+    await host.stop();
+    nan.mdnsHostInfo = null;
+    await Future<void>.delayed(
+      GroupRepository.beaconRepublishDelay + const Duration(milliseconds: 100),
+    );
+    expect(nan.mdnsHostInfo, isNull, reason: 'a stopped host stays quiet');
+  });
+
   group('mdnsHostAddress', () {
     String pick(
       String resolved,

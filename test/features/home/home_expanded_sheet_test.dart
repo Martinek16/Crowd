@@ -44,7 +44,9 @@ Widget _harness({
             // Everything under the wordmark row: the window the expanded sheet
             // has to fill exactly.
             height:
-                size.height - topInset - homeWordmarkBand(scaler.scale(100) / 100),
+                size.height -
+                topInset -
+                homeWordmarkBand(scaler.scale(100) / 100),
             width: size.width,
             child: SingleChildScrollView(
               child: Padding(
@@ -161,7 +163,10 @@ void main() {
     // Square: as tall as it is wide.
     final last = tester.getSize(find.byKey(const ValueKey('last-option')));
     expect(last.height, closeTo(last.width, 0.5));
-    expect(_height(tester, find.byType(StartTile)), closeTo(m.expanded.start, 0.5));
+    expect(
+      _height(tester, find.byType(StartTile)),
+      closeTo(m.expanded.start, 0.5),
+    );
     expect(m.expanded.sectionGap, greaterThanOrEqualTo(expSectionGap));
     expect(
       _height(tester, find.byKey(const ValueKey('events'))),

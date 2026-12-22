@@ -124,12 +124,6 @@ abstract class AppLocalizations {
   /// **'Turn music into color'**
   String get homeStartSubtitle;
 
-  /// No description provided for @actionContinue.
-  ///
-  /// In en, this message translates to:
-  /// **'Continue'**
-  String get actionContinue;
-
   /// No description provided for @betaSkip.
   ///
   /// In en, this message translates to:
@@ -457,7 +451,7 @@ abstract class AppLocalizations {
   /// No description provided for @groupPrivateDescOn.
   ///
   /// In en, this message translates to:
-  /// **'Join via QR or code only'**
+  /// **'Join via QR only'**
   String get groupPrivateDescOn;
 
   /// No description provided for @groupEventName.
@@ -508,16 +502,10 @@ abstract class AppLocalizations {
   /// **'No network — connect to the same Wi-Fi as the host, or keep the phones close for offline mode'**
   String get eventNoNetworkBody;
 
-  /// No description provided for @eventErrWrongPin.
-  ///
-  /// In en, this message translates to:
-  /// **'Incorrect PIN — try again'**
-  String get eventErrWrongPin;
-
   /// No description provided for @eventErrNotFound.
   ///
   /// In en, this message translates to:
-  /// **'Group not found — check the code'**
+  /// **'Group not found — scan the QR again'**
   String get eventErrNotFound;
 
   /// No description provided for @eventErrFull.
@@ -562,18 +550,6 @@ abstract class AppLocalizations {
   /// **'This show may include flashing lights. Not suitable for photosensitive epilepsy.'**
   String get eventFlashWarning;
 
-  /// No description provided for @eventPinRequired.
-  ///
-  /// In en, this message translates to:
-  /// **'PIN required'**
-  String get eventPinRequired;
-
-  /// No description provided for @eventEnterPin.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter the 4-digit PIN'**
-  String get eventEnterPin;
-
   /// No description provided for @visSessionAutoClose.
   ///
   /// In en, this message translates to:
@@ -597,6 +573,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap 3× to exit'**
   String get visTapToExit;
+
+  /// No description provided for @visTapForStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap 2× for status and exit'**
+  String get visTapForStatus;
 
   /// No description provided for @visHoldToExit.
   ///
@@ -757,7 +739,7 @@ abstract class AppLocalizations {
   /// Intro overlay: gesture hint for exiting the room
   ///
   /// In en, this message translates to:
-  /// **'Tap the screen 3 times to exit'**
+  /// **'Tap the screen twice for status and exit'**
   String get introTapExit;
 
   /// Intro overlay: dismiss hint at the bottom
@@ -973,13 +955,13 @@ abstract class AppLocalizations {
   /// Feedback/privacy copy
   ///
   /// In en, this message translates to:
-  /// **'What happened? The more detail, the better.'**
+  /// **'Describe the problem or your idea…'**
   String get feedbackHint;
 
   /// Feedback/privacy copy
   ///
   /// In en, this message translates to:
-  /// **'Email (optional, if you want a reply)'**
+  /// **'Email (optional)'**
   String get feedbackContactHint;
 
   /// No description provided for @homeHeadline.
@@ -1069,7 +1051,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsBetaBody.
   ///
   /// In en, this message translates to:
-  /// **'After each show your phone sends us a short, anonymous report on how the lights worked.'**
+  /// **'Anonymous data from your shows helps us improve Crowd.'**
   String get settingsBetaBody;
 
   /// No description provided for @settingsBetaNote.
@@ -1186,12 +1168,6 @@ abstract class AppLocalizations {
   /// **'Brightness follows the music'**
   String get settingsMusicBrightness;
 
-  /// No description provided for @settingsTorch.
-  ///
-  /// In en, this message translates to:
-  /// **'Allow flashlight'**
-  String get settingsTorch;
-
   /// No description provided for @feedbackErrorNetwork.
   ///
   /// In en, this message translates to:
@@ -1219,7 +1195,7 @@ abstract class AppLocalizations {
   /// No description provided for @reportIntro.
   ///
   /// In en, this message translates to:
-  /// **'Tell us what happened or what to improve.'**
+  /// **'Found a bug or have an idea? Tell us.'**
   String get reportIntro;
 
   /// No description provided for @reportSentBody.
@@ -1227,6 +1203,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your feedback is on its way. Thank you!'**
   String get reportSentBody;
+
+  /// No description provided for @reportSentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent'**
+  String get reportSentTitle;
 
   /// No description provided for @reportDone.
   ///
@@ -1237,8 +1219,92 @@ abstract class AppLocalizations {
   /// No description provided for @audioIntro.
   ///
   /// In en, this message translates to:
-  /// **'Crowd tunes itself to your phone. Check beat sync, or measure delay if lights feel late.'**
+  /// **'How well the lights follow the music on this phone.'**
   String get audioIntro;
+
+  /// No description provided for @audioPageTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone audio'**
+  String get audioPageTitle;
+
+  /// No description provided for @audioResetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset audio data?'**
+  String get audioResetTitle;
+
+  /// No description provided for @audioResetConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get audioResetConfirm;
+
+  /// No description provided for @audioShowsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows so far'**
+  String get audioShowsTitle;
+
+  /// No description provided for @audioShowsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Crowd adjusts itself a little after every show.'**
+  String get audioShowsHint;
+
+  /// No description provided for @audioResetBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Clears what this phone learned. Data already sent to us stays; delete it in Settings.'**
+  String get audioResetBody;
+
+  /// No description provided for @audioMeasureTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure speaker delay'**
+  String get audioMeasureTitle;
+
+  /// No description provided for @audioMeasureBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Plays a few clicks to find your speaker\'s delay. Needs a quiet room, no headphones, no music.'**
+  String get audioMeasureBody;
+
+  /// No description provided for @audioMeasureStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get audioMeasureStart;
+
+  /// No description provided for @audioAdvPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone'**
+  String get audioAdvPhone;
+
+  /// No description provided for @audioAdvModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Model'**
+  String get audioAdvModel;
+
+  /// No description provided for @audioAdvMic.
+  ///
+  /// In en, this message translates to:
+  /// **'Microphone'**
+  String get audioAdvMic;
+
+  /// No description provided for @audioAdvScreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen'**
+  String get audioAdvScreen;
+
+  /// No description provided for @audioAdvClass.
+  ///
+  /// In en, this message translates to:
+  /// **'Performance'**
+  String get audioAdvClass;
 
   /// No description provided for @audioStatusNone.
   ///
@@ -1255,7 +1321,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeNearbyPhones.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{1 phone} other{{count} phones}}'**
+  /// **'{count, plural, =1{1 device} other{{count} devices}}'**
   String homeNearbyPhones(int count);
 
   /// No description provided for @audioStatusLearned.
@@ -1348,53 +1414,65 @@ abstract class AppLocalizations {
   /// **'Up to {max} guests'**
   String netTierCapacity(int max);
 
-  /// No description provided for @netExcellentBody.
+  /// No description provided for @netExplainExcellent.
   ///
   /// In en, this message translates to:
-  /// **'Phones on the same network as this one find the show by themselves. Some guest networks block this.'**
-  String get netExcellentBody;
+  /// **'The connection is excellent: phones on the same network find each other, so up to {max} guests can join.'**
+  String netExplainExcellent(int max);
 
-  /// No description provided for @netGoodBody.
+  /// No description provided for @netDoExcellent.
   ///
   /// In en, this message translates to:
-  /// **'No network needed: phones talk to this one directly. The first few get the fastest link. Android phones nearby only.'**
-  String get netGoodBody;
+  /// **'Put everyone on the same network and as close to the router as you can. The closer the phones, the steadier it is.'**
+  String get netDoExcellent;
 
-  /// No description provided for @netPoorBody.
+  /// No description provided for @netExplainGood.
   ///
   /// In en, this message translates to:
-  /// **'No network needed: phones talk to this one directly, but slowly. Only a few Android phones nearby.'**
-  String get netPoorBody;
+  /// **'The connection is good: nearby Android phones link up directly, without a network. A phone holds only so many direct links, so up to {max} guests can join.'**
+  String netExplainGood(int max);
 
-  /// No description provided for @netOfflineBody2.
+  /// No description provided for @netExplainPoor.
   ///
   /// In en, this message translates to:
-  /// **'Other phones can\'t find this one yet. The show still runs on this phone.'**
-  String get netOfflineBody2;
+  /// **'The connection is weak: nearby Android phones link up directly, but slowly, and every extra phone slows it more. So up to {max} guests can join.'**
+  String netExplainPoor(int max);
+
+  /// No description provided for @netDoLink.
+  ///
+  /// In en, this message translates to:
+  /// **'For more guests, put all phones on the same network. Keep the phones as close together as you can.'**
+  String get netDoLink;
+
+  /// No description provided for @netExplainOfflineIos.
+  ///
+  /// In en, this message translates to:
+  /// **'This iPhone can\'t find other phones right now, so nobody can join. The show on this phone still works.'**
+  String get netExplainOfflineIos;
+
+  /// No description provided for @netDoOfflineIos.
+  ///
+  /// In en, this message translates to:
+  /// **'Put all phones on the same network: at home, at the venue or on one phone\'s hotspot.'**
+  String get netDoOfflineIos;
+
+  /// No description provided for @netExplainOfflineAndroid.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone can\'t find other phones right now, so nobody can join. The show on this phone still works.'**
+  String get netExplainOfflineAndroid;
+
+  /// No description provided for @netDoOfflineAndroid.
+  ///
+  /// In en, this message translates to:
+  /// **'If you see a Turn on button, tap it and flip the switch; you don\'t need to connect to anything. Otherwise put all phones on the same network.'**
+  String get netDoOfflineAndroid;
 
   /// No description provided for @netImproveTitle.
   ///
   /// In en, this message translates to:
   /// **'Make it better'**
   String get netImproveTitle;
-
-  /// No description provided for @netTipsExcellent.
-  ///
-  /// In en, this message translates to:
-  /// **'Guests use the same network as you.'**
-  String get netTipsExcellent;
-
-  /// No description provided for @netTipsLink.
-  ///
-  /// In en, this message translates to:
-  /// **'For more guests, put every phone on one network: at home, at the venue, or one phone\'s hotspot.\nKeep the phones close to yours.\nAllow “Nearby devices” for Crowd.'**
-  String get netTipsLink;
-
-  /// No description provided for @netTipsOffline.
-  ///
-  /// In en, this message translates to:
-  /// **'Put every phone on one network: at home, at the venue, or one phone\'s hotspot.'**
-  String get netTipsOffline;
 
   /// No description provided for @netHeadChecking.
   ///
@@ -1438,30 +1516,6 @@ abstract class AppLocalizations {
   /// **'Cannot create a hotspot for guests without Wi-Fi. Turn on Wi-Fi (no router needed) and try again.'**
   String get eventErrHotspotUnavailable;
 
-  /// No description provided for @enterCodeTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter code'**
-  String get enterCodeTitle;
-
-  /// No description provided for @enterCodeHint.
-  ///
-  /// In en, this message translates to:
-  /// **'6-character code'**
-  String get enterCodeHint;
-
-  /// No description provided for @enterCodeInvalid.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a valid 6-character code (A–Z, 2–9).'**
-  String get enterCodeInvalid;
-
-  /// No description provided for @enterCodeJoinCta.
-  ///
-  /// In en, this message translates to:
-  /// **'Join'**
-  String get enterCodeJoinCta;
-
   /// No description provided for @startupUpdateOpenStore.
   ///
   /// In en, this message translates to:
@@ -1497,18 +1551,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open Settings'**
   String get actionOpenSettings;
-
-  /// Inline Setup notice shown when Flash effect is selected while flashlight permission toggle in Settings is off
-  ///
-  /// In en, this message translates to:
-  /// **'Flashlight is turned off in Settings'**
-  String get settingsFlashDisabled;
-
-  /// Inline Setup action button to enable flashlight in Settings
-  ///
-  /// In en, this message translates to:
-  /// **'Turn on'**
-  String get settingsFlashEnable;
 
   /// Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware
   ///
@@ -1645,7 +1687,7 @@ abstract class AppLocalizations {
   /// No description provided for @iosShowDndTip.
   ///
   /// In en, this message translates to:
-  /// **'Tip: turn on Do Not Disturb or Airplane Mode so notifications do not interrupt the show.'**
+  /// **'Turn on **Do Not Disturb** or **Airplane Mode** so notifications don\'t interrupt the show.'**
   String get iosShowDndTip;
 
   /// No description provided for @preJoinCta.
@@ -1731,6 +1773,144 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Party {code}'**
   String defaultEventName(String code);
+
+  /// No description provided for @settingsSafety.
+  ///
+  /// In en, this message translates to:
+  /// **'Comfort mode'**
+  String get settingsSafety;
+
+  /// No description provided for @settingsTorch.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow flashlight'**
+  String get settingsTorch;
+
+  /// No description provided for @settingsBetaPoint1.
+  ///
+  /// In en, this message translates to:
+  /// **'Better beat detection'**
+  String get settingsBetaPoint1;
+
+  /// No description provided for @settingsBetaPoint2.
+  ///
+  /// In en, this message translates to:
+  /// **'Smoother lights on every phone'**
+  String get settingsBetaPoint2;
+
+  /// No description provided for @settingsBetaPoint3.
+  ///
+  /// In en, this message translates to:
+  /// **'Fewer crashes'**
+  String get settingsBetaPoint3;
+
+  /// No description provided for @settingsBetaNever.
+  ///
+  /// In en, this message translates to:
+  /// **'* Never sent: sound, personal data or location.'**
+  String get settingsBetaNever;
+
+  /// No description provided for @safetyIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Adapt the show to how you feel.'**
+  String get safetyIntro;
+
+  /// No description provided for @carefulTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on comfort mode'**
+  String get carefulTitle;
+
+  /// No description provided for @carefulBody.
+  ///
+  /// In en, this message translates to:
+  /// **'No Flash or flashlight, calmer colour changes.'**
+  String get carefulBody;
+
+  /// No description provided for @safetyNotSafe.
+  ///
+  /// In en, this message translates to:
+  /// **'Flashing light can trigger seizures in some people, even in this mode.'**
+  String get safetyNotSafe;
+
+  /// No description provided for @safetyUnwell.
+  ///
+  /// In en, this message translates to:
+  /// **'If you have ever had one, ask a doctor before using Crowd. If you feel dizzy or unwell, stop and look away.'**
+  String get safetyUnwell;
+
+  /// No description provided for @homeNearbyWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for a show'**
+  String get homeNearbyWaiting;
+
+  /// No description provided for @homeNearbyWaitingMeta.
+  ///
+  /// In en, this message translates to:
+  /// **'It shows up here by itself'**
+  String get homeNearbyWaitingMeta;
+
+  /// No description provided for @demoShowNoConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'This is a demo show, there is nothing to connect to.'**
+  String get demoShowNoConnect;
+
+  /// No description provided for @homeNearbyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Join a show'**
+  String get homeNearbyTitle;
+
+  /// No description provided for @homeNearbyNoneYet.
+  ///
+  /// In en, this message translates to:
+  /// **'None nearby yet'**
+  String get homeNearbyNoneYet;
+
+  /// No description provided for @homeNearbyManyShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} nearby'**
+  String homeNearbyManyShort(int count);
+
+  /// No description provided for @comfortLightTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Softer light'**
+  String get comfortLightTitle;
+
+  /// No description provided for @comfortLightBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The screen is dimmer and warmer'**
+  String get comfortLightBody;
+
+  /// No description provided for @comfortMotionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No moving patterns'**
+  String get comfortMotionTitle;
+
+  /// No description provided for @comfortMotionBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Calm colour instead of rings and waves'**
+  String get comfortMotionBody;
+
+  /// No description provided for @comfortColoursTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Clearer colours'**
+  String get comfortColoursTitle;
+
+  /// No description provided for @comfortColoursBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Colours that look clearly different'**
+  String get comfortColoursBody;
 }
 
 class _AppLocalizationsDelegate

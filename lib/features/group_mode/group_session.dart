@@ -49,6 +49,15 @@ class GroupSession {
   /// reaches guests in `settingsSync` byte 16.
   final bool invertHalf;
 
+  /// The host's palette ([ColorPalette] index) when the show started, sent on
+  /// the beacon (`pal`) so a guest's show page can wear it before connecting.
+  /// Null from a host that does not send it; the guest then keeps its own.
+  final int? paletteIndex;
+
+  /// The two colours of a custom palette (`RRGGBBRRGGBB`); null for a curated
+  /// one, which the index alone describes.
+  final String? paletteColorsHex;
+
   GroupSession({
     required this.roomId,
     required this.role,
@@ -70,6 +79,8 @@ class GroupSession {
     this.liveOnStart = true,
     this.groupSessionId,
     this.invertHalf = false,
+    this.paletteIndex,
+    this.paletteColorsHex,
   });
 
   bool get isHost => role == VisualizerRole.host;

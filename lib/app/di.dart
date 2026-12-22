@@ -11,6 +11,7 @@ import '../features/group_mode/group_session.dart';
 import '../core/app_health_diagnostics.dart';
 import '../core/udp_transport.dart';
 import '../common/app_state.dart';
+import '../common/models.dart';
 import '../audio/audio_reactive_controller.dart';
 import '../core/device/device_checker.dart';
 import '../platform/channels/wifi_aware_channel.dart';
@@ -64,13 +65,20 @@ final musicBrightnessProvider = StateProvider<bool>(
       ref.watch(sharedPreferencesProvider).getBool(musicBrightnessKey) ?? true,
 );
 
-// Off: the camera flashlight never lights, whatever the effect — including a
-// host that switches its guests to Flash.
-const torchAllowedKey = 'settings_torch_allowed';
-final torchAllowedProvider = StateProvider<bool>(
-  (ref) =>
-      ref.watch(sharedPreferencesProvider).getBool(torchAllowedKey) ?? true,
+// Careful mode (epilepsy): no Flash effect or flashlight and a calmer colour
+// limiter on this phone, and the show's other phones are told it is on. One
+// switch; off by default.
+const carefulModeKey = 'settings_careful_mode';
+final carefulModeProvider = StateProvider<bool>(
+  (ref) => ref.watch(sharedPreferencesProvider).getBool(carefulModeKey) ?? false,
 );
+
+// The finer comfort options under the careful-mode switch. They are saved on
+// the phone and nothing reads them yet, so SafetyPage shows them only in test
+// builds. Health-adjacent: never put them in telemetry.
+const comfortSofterLightKey = 'settings_comfort_softer_light';
+const comfortLessMotionKey = 'settings_comfort_less_motion';
+const comfortClearColoursKey = 'settings_comfort_clear_colours';
 
 /// Android-only: automatically enable Do Not Disturb during Stage Mode
 /// (requires ACCESS_NOTIFICATION_POLICY). Default OFF until granted & enabled.
@@ -182,7 +190,26 @@ final groupRepositoryProvider = Provider((ref) {
 // Group Controller
 final groupControllerProvider =
     StateNotifierProvider<GroupController, GroupState>((ref) {
-      return GroupController(ref.watch(groupRepositoryProvider));
+      final controller = GroupController(ref.watch(groupRepositoryProvider));
+      // A hosting phone's colours go out with its announcements, wherever they
+      // are changed (Your Show or during the show).
+      ref.listen(
+        appStateProvider.select(
+          (s) => (
+            s.settings.palette,
+            s.settings.customColor1,
+            s.settings.customColor2,
+          ),
+        ),
+        (_, _) {
+          final settings = ref.read(appStateProvider).settings;
+          controller.updateHostShow(
+            paletteIndex: settings.palette.index,
+            colors: customColorsHex(settings),
+          );
+        },
+      );
+      return controller;
     });
 
 // The group config the host built on Setup, handed to VisualizerScreen. A cold

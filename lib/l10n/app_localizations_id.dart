@@ -15,9 +15,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get homeStartSubtitle => 'Ubah musik jadi warna';
 
   @override
-  String get actionContinue => 'Lanjut';
-
-  @override
   String get betaSkip => 'Nanti saja';
 
   @override
@@ -187,8 +184,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get netConnectingBest => 'Menyambung ke jaringan terbaik…';
 
   @override
-  String get groupPrivateDescOn =>
-      'Bergabung hanya melalui kode QR atau entri kode manual';
+  String get groupPrivateDescOn => 'Bergabung hanya melalui kode QR';
 
   @override
   String get groupEventName => 'Nama show';
@@ -219,10 +215,7 @@ class AppLocalizationsId extends AppLocalizations {
       'Tanpa jaringan — sambungkan ke Wi-Fi yang sama dengan host, atau jaga ponsel tetap berdekatan untuk mode offline';
 
   @override
-  String get eventErrWrongPin => 'PIN salah — coba lagi';
-
-  @override
-  String get eventErrNotFound => 'Grup tidak ditemukan — periksa kodenya';
+  String get eventErrNotFound => 'Grup tidak ditemukan — pindai QR lagi';
 
   @override
   String get eventErrFull => 'Grup ini penuh';
@@ -251,12 +244,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Pertunjukan ini mungkin berisi lampu berkedip. Tidak cocok untuk epilepsi fotosensitif.';
 
   @override
-  String get eventPinRequired => 'PIN diperlukan';
-
-  @override
-  String get eventEnterPin => 'Masukkan PIN 4 digit';
-
-  @override
   String get visSessionAutoClose =>
       'Sesi akan ditutup otomatis dalam 5 menit (batas 4 jam).';
 
@@ -268,6 +255,9 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get visTapToExit => 'Ketuk 3× untuk keluar';
+
+  @override
+  String get visTapForStatus => 'Ketuk 2× untuk status & keluar';
 
   @override
   String get visHoldToExit => 'Tahan untuk keluar';
@@ -350,7 +340,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get introGuestTitle => 'Kamu bergabung';
 
   @override
-  String get introTapExit => 'Ketuk layar 3 kali untuk keluar';
+  String get introTapExit => 'Ketuk layar 2 kali untuk status dan keluar';
 
   @override
   String get introTapToStart => 'Ketuk di mana saja untuk mulai';
@@ -470,10 +460,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get feedbackSend => 'Kirim';
 
   @override
-  String get feedbackHint => 'Apa yang terjadi? Semakin detail, semakin baik.';
+  String get feedbackHint => 'Jelaskan masalah atau idemu…';
 
   @override
-  String get feedbackContactHint => 'Email (opsional, jika ingin dibalas)';
+  String get feedbackContactHint => 'Email (opsional)';
 
   @override
   String get homeHeadline => 'Satu irama.\nSemua cahaya.';
@@ -519,7 +509,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsBetaBody =>
-      'Setelah setiap show, ponselmu mengirim laporan singkat dan anonim tentang cara kerja lampu.';
+      'Data anonim dari pertunjukanmu membantu kami memperbaiki Crowd.';
 
   @override
   String get settingsBetaNote =>
@@ -583,9 +573,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsMusicBrightness => 'Kecerahan mengikuti musik';
 
   @override
-  String get settingsTorch => 'Izinkan senter';
-
-  @override
   String get feedbackErrorNetwork =>
       'Gagal mengirim — periksa koneksi lalu coba lagi.';
 
@@ -599,18 +586,64 @@ class AppLocalizationsId extends AppLocalizations {
   String get betaPointOff => 'Matikan kapan saja';
 
   @override
-  String get reportIntro =>
-      'Ceritakan apa yang terjadi atau apa yang perlu diperbaiki.';
+  String get reportIntro => 'Menemukan bug atau punya ide? Beri tahu kami.';
 
   @override
   String get reportSentBody => 'Masukanmu sedang dikirim. Terima kasih!';
 
   @override
+  String get reportSentTitle => 'Terkirim';
+
+  @override
   String get reportDone => 'Selesai';
 
   @override
-  String get audioIntro =>
-      'Crowd menyesuaikan diri dengan ponselmu. Di sini kamu bisa melihat seberapa pas lampu mengikuti musik, dan memperbaikinya jika terasa terlambat.';
+  String get audioIntro => 'Seberapa pas lampu mengikuti musik di ponsel ini.';
+
+  @override
+  String get audioPageTitle => 'Audio ponsel';
+
+  @override
+  String get audioResetTitle => 'Reset data audio?';
+
+  @override
+  String get audioResetConfirm => 'Reset';
+
+  @override
+  String get audioShowsTitle => 'Show sejauh ini';
+
+  @override
+  String get audioShowsHint =>
+      'Crowd menyesuaikan diri sedikit setelah setiap show.';
+
+  @override
+  String get audioResetBody =>
+      'Menghapus yang dipelajari ponsel ini. Data yang sudah terkirim tetap ada; hapus di Pengaturan.';
+
+  @override
+  String get audioMeasureTitle => 'Ukur jeda speaker';
+
+  @override
+  String get audioMeasureBody =>
+      'Memutar beberapa klik dan mengukur jeda speaker. Perlu ruangan tenang, tanpa headphone dan musik.';
+
+  @override
+  String get audioMeasureStart => 'Mulai';
+
+  @override
+  String get audioAdvPhone => 'Ponsel';
+
+  @override
+  String get audioAdvModel => 'Model';
+
+  @override
+  String get audioAdvMic => 'Mikrofon';
+
+  @override
+  String get audioAdvScreen => 'Layar';
+
+  @override
+  String get audioAdvClass => 'Performa';
 
   @override
   String get audioStatusNone => 'Belum';
@@ -623,7 +656,7 @@ class AppLocalizationsId extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count ponsel',
+      other: '$count perangkat',
     );
     return '$_temp0';
   }
@@ -683,34 +716,46 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get netExcellentBody =>
-      'Ponsel di jaringan yang sama dengan ponsel ini menemukan show sendiri. Beberapa jaringan tamu memblokirnya.';
+  String netExplainExcellent(int max) {
+    return 'Koneksi sangat baik: ponsel di jaringan yang sama saling menemukan, jadi hingga $max tamu bisa bergabung.';
+  }
 
   @override
-  String get netGoodBody =>
-      'Tidak perlu jaringan: ponsel bicara langsung dengan ponsel ini. Beberapa yang pertama paling cepat. Hanya ponsel Android di sekitar.';
+  String get netDoExcellent =>
+      'Semua di jaringan yang sama dan sedekat mungkin dengan router. Makin dekat ponselnya, makin stabil.';
 
   @override
-  String get netPoorBody =>
-      'Tidak perlu jaringan: ponsel bicara langsung dengan ponsel ini, tapi lambat. Hanya beberapa ponsel Android di sekitar.';
+  String netExplainGood(int max) {
+    return 'Koneksi bagus: ponsel Android di dekat terhubung langsung, tanpa jaringan. Satu ponsel hanya menahan sejumlah koneksi langsung, jadi hingga $max tamu bisa bergabung.';
+  }
 
   @override
-  String get netOfflineBody2 =>
-      'Ponsel lain belum bisa menemukan ponsel ini. Pertunjukan tetap jalan di ponsel ini.';
+  String netExplainPoor(int max) {
+    return 'Koneksi lemah: ponsel Android di dekat terhubung langsung, tetapi lambat, dan setiap ponsel tambahan memperlambatnya. Jadi hingga $max tamu bisa bergabung.';
+  }
+
+  @override
+  String get netDoLink =>
+      'Untuk lebih banyak tamu, taruh semua ponsel di jaringan yang sama. Jaga ponsel sedekat mungkin.';
+
+  @override
+  String get netExplainOfflineIos =>
+      'iPhone ini sedang tidak menemukan ponsel lain, jadi belum ada yang bisa bergabung. Pertunjukan di ponsel ini tetap berjalan.';
+
+  @override
+  String get netDoOfflineIos =>
+      'Taruh semua ponsel di jaringan yang sama: di rumah, di tempat acara, atau hotspot satu ponsel.';
+
+  @override
+  String get netExplainOfflineAndroid =>
+      'Ponsel ini sedang tidak menemukan ponsel lain, jadi belum ada yang bisa bergabung. Pertunjukan di ponsel ini tetap berjalan.';
+
+  @override
+  String get netDoOfflineAndroid =>
+      'Jika kamu melihat tombol Aktifkan, ketuk dan geser sakelarnya; kamu tidak perlu terhubung ke apa pun. Jika tidak, taruh semua ponsel di jaringan yang sama.';
 
   @override
   String get netImproveTitle => 'Cara memperbaiki';
-
-  @override
-  String get netTipsExcellent => 'Tamu memakai jaringan yang sama denganmu.';
-
-  @override
-  String get netTipsLink =>
-      'Untuk lebih banyak tamu, taruh semua ponsel di satu jaringan: di rumah, di lokasi, atau hotspot salah satu ponsel.\nJaga ponsel tetap dekat dengan ponselmu.\nIzinkan “Perangkat sekitar” untuk Crowd.';
-
-  @override
-  String get netTipsOffline =>
-      'Taruh semua ponsel di satu jaringan: di rumah, di lokasi, atau hotspot salah satu ponsel.';
 
   @override
   String get netHeadChecking => 'Memeriksa koneksi…';
@@ -736,19 +781,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Tidak dapat membuat hotspot untuk tamu tanpa Wi-Fi. Nyalakan Wi-Fi (tanpa router) lalu coba lagi.';
 
   @override
-  String get enterCodeTitle => 'Masukkan kode';
-
-  @override
-  String get enterCodeHint => 'Kode 6 karakter';
-
-  @override
-  String get enterCodeInvalid =>
-      'Masukkan kode 6 karakter yang valid (A–Z, 2–9).';
-
-  @override
-  String get enterCodeJoinCta => 'Gabung';
-
-  @override
   String get startupUpdateOpenStore => 'Perbarui sekarang';
 
   @override
@@ -767,12 +799,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get actionOpenSettings => 'Buka Pengaturan';
-
-  @override
-  String get settingsFlashDisabled => 'Senter dimatikan di Pengaturan';
-
-  @override
-  String get settingsFlashEnable => 'Aktifkan';
 
   @override
   String get settingsFlashNoHardware => 'Perangkat ini tidak memiliki senter';
@@ -849,7 +875,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'Tips: aktifkan Jangan Ganggu atau Mode Pesawat agar notifikasi tidak mengganggu pertunjukan.';
+      'Aktifkan **Jangan Ganggu** atau **Mode Pesawat** agar notifikasi tidak mengganggu pertunjukan.';
 
   @override
   String get preJoinCta => 'Join show';
@@ -908,4 +934,80 @@ class AppLocalizationsId extends AppLocalizations {
   String defaultEventName(String code) {
     return 'Pesta $code';
   }
+
+  @override
+  String get settingsSafety => 'Mode nyaman';
+
+  @override
+  String get settingsTorch => 'Izinkan senter';
+
+  @override
+  String get settingsBetaPoint1 => 'Deteksi ketukan lebih baik';
+
+  @override
+  String get settingsBetaPoint2 => 'Lampu lebih mulus di setiap ponsel';
+
+  @override
+  String get settingsBetaPoint3 => 'Lebih sedikit error';
+
+  @override
+  String get settingsBetaNever =>
+      '* Tidak pernah dikirim: suara, data pribadi, atau lokasi.';
+
+  @override
+  String get safetyIntro => 'Sesuaikan pertunjukan dengan kondisimu.';
+
+  @override
+  String get carefulTitle => 'Aktifkan mode nyaman';
+
+  @override
+  String get carefulBody =>
+      'Tanpa Flash dan senter, pergantian warna lebih tenang.';
+
+  @override
+  String get safetyNotSafe =>
+      'Cahaya berkedip dapat memicu kejang pada sebagian orang, juga dalam mode ini.';
+
+  @override
+  String get safetyUnwell =>
+      'Jika pernah mengalaminya, tanyakan dokter terlebih dahulu. Jika pusing atau tidak enak badan, berhenti dan alihkan pandangan.';
+
+  @override
+  String get homeNearbyWaiting => 'Menunggu show';
+
+  @override
+  String get homeNearbyWaitingMeta => 'Muncul di sini otomatis';
+
+  @override
+  String get demoShowNoConnect =>
+      'Ini show demo, tidak ada yang bisa dihubungkan.';
+
+  @override
+  String get homeNearbyTitle => 'Gabung ke show';
+
+  @override
+  String get homeNearbyNoneYet => 'Belum ada di sekitar';
+
+  @override
+  String homeNearbyManyShort(int count) {
+    return '$count di sekitar';
+  }
+
+  @override
+  String get comfortLightTitle => 'Cahaya lebih lembut';
+
+  @override
+  String get comfortLightBody => 'Layar lebih redup dan hangat';
+
+  @override
+  String get comfortMotionTitle => 'Tanpa pola bergerak';
+
+  @override
+  String get comfortMotionBody => 'Warna tenang, tanpa cincin dan gelombang';
+
+  @override
+  String get comfortColoursTitle => 'Warna lebih jelas';
+
+  @override
+  String get comfortColoursBody => 'Warna yang jelas berbeda';
 }
