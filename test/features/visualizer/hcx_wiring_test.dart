@@ -37,9 +37,7 @@ Map<String, List<int>> _play(
   final swaps = <int>[];
   final paths = <int>[];
   var t = 0.0;
-  var lastPath = '';
   eff.onSwapPath = (p) {
-    lastPath = p;
     swaps.add(t.round());
     if (p == 'hcx') paths.add(t.round());
   };
