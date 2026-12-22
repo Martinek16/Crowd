@@ -22,6 +22,7 @@ import '../../../core/permissions_service.dart';
 import 'feedback_sheet.dart';
 import 'home_tiles.dart' show CrowdToggle;
 import 'settings_page.dart';
+import '../../../common/crowd_sheet.dart';
 
 export 'settings_page.dart';
 
@@ -1285,17 +1286,8 @@ class _AudioPageState extends State<AudioPage> {
   /// Opens a confirmation and live-progress sheet for the multi-minute §17.1
   /// audio diagnostic (debug builds only).
   Future<void> _openSweepSheet() async {
-    final report = await showModalBottomSheet<String>(
+    final report = await showCrowdSheet<String>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: CrowdTokens.of(context).surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (_) => const _AudioSweepSheet(),
     );
     if (!mounted || report == null) return;

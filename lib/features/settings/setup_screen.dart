@@ -35,6 +35,7 @@ import '../home/widgets/home_pages.dart';
 import '../home/widgets/home_tiles.dart';
 import '../visualizer/visualizer_screen.dart';
 import 'setup_cards.dart';
+import '../../common/crowd_sheet.dart';
 
 export '../group_mode/connection_plan.dart' show LinkTier;
 
@@ -1046,18 +1047,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// from a closure over the page's element is what the framework's
   /// `_dependents.isEmpty` assertion complains about.
   Future<void> _showEditSheet() async {
-    final t = CrowdTokens.of(context);
-    final result = await showModalBottomSheet<({String name, String seed})>(
+    final result = await showCrowdSheet<({String name, String seed})>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (ctx) => _EditShowSheet(
         name: _showName,
         seed: _avatarSeed ?? DeviceAvatar.cachedSeed ?? '',
@@ -1180,19 +1171,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         l10n.netTierCapacity(_shownCap),
     ].join(' · ');
 
-    await showModalBottomSheet<void>(
+    await showCrowdSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      // The page ground, so the sheet reads as part of the app and not as a
-      // card laid over it.
-      backgroundColor: t.bg,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (ctx) => SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -1389,17 +1369,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     } catch (_) {}
     if (!mounted) return;
 
-    await showModalBottomSheet<void>(
+    await showCrowdSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      backgroundColor: t.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (ctx) => SafeArea(
         top: false,
         child: SingleChildScrollView(

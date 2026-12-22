@@ -17,6 +17,7 @@ import '../../../core/supabase_service.dart';
 import 'home_pages.dart';
 import 'home_palette.dart';
 import 'home_tiles.dart';
+import '../../../common/crowd_sheet.dart';
 
 /// Settings: plain rows on the bare ground in two sections (how the show
 /// behaves, then the app in general), in the colours of the palette picked
@@ -90,20 +91,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   /// one ticked (owner, 2026-09-30: no separate "phone language" entry). The
   /// pick applies at once, app-wide, and is kept across launches.
   Future<void> _pickLanguage() async {
-    final t = CrowdTokens.of(context);
     final current = Localizations.localeOf(context).languageCode;
     // Null is a dismissed sheet.
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showCrowdSheet<String>(
       context: context,
-      backgroundColor: t.surface,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: const BoxConstraints(maxWidth: CrowdTokens.maxSheetWidth),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(CrowdTokens.r16),
-        ),
-      ),
       builder: (context) => SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s12),
