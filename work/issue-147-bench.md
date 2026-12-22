@@ -53,3 +53,18 @@ original 20 -> 10 %, hall echo 17 -> 10 %, crowd noise 15 -> 8 %, -20 dB 16 -> 1
 Basic on-beat: original 77 %, echo 63 %, noise 71 %, -20 dB 67 %. At -20 dB the drop detector almost
 never fires (0.02 per 10 s vs 2.1): its thresholds are absolute level.
 Variants are synthetic degradations, not a real room or the iPhone mic.
+
+## `fe_fast_pace` (dark, 2026-12-22)
+
+Loud, sure, 126-170 BPM music for 8 s: Basic, Flash and Pulse change on every
+beat; 8 s below the leave limits (or 0.7 s of silence) goes back. Keys:
+`fe_fast_pace`, `fe_fast_min_bpm`, `fe_fast_in_s`, `fe_fast_out_s`,
+`fe_fast_level`. Turn off with `fe_fast_pace`=0.
+
+Bench (all 78 tracks, live row 46 -> with flag): on-beat real 67->69 Basic,
+57->62 Flash, 58->63 Pulse; synthetic 83->81, 73->73, 70->72. Gaps that are not
+1 or 2 whole beats: Flash 17->9 (synth), 15->8 (real). Pace changes per minute
+unchanged. Every beat in about 30-40 % of the time. At most 3 changes a second
+(Pulse rings 4 on one real track). Known harm: `real_guitar_strum` is heard at
+double tempo and Basic loses half of its on-beat there. The 170 limit was set
+after looking at the held-out tracks. Not tried on a phone.
