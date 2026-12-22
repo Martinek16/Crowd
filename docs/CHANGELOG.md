@@ -32,6 +32,13 @@ Entry format:
 **Flag / key:** none (repairs the config path itself).
 **A/B expectation:** none; identical behaviour for a valid row.
 **Revert:** revert the commit.
+
+### 2026-12-22 — Microphone: stays off in the background, comes back after a refusal (issue-149)
+**What:** Leaving the app now cancels the audio watchdog, and nothing opens the mic while backgrounded. A show on demo frames asks for the real mic again: on Retry, on return to the app, and every 15 s. Overlapping starts no longer leave two frame listeners.
+**Why:** The watchdog restarted the mic 4 s after leaving the app; Retry did nothing because `start()` returned early on demo frames.
+**Flag / key:** none (bug fix).
+**A/B expectation:** fewer sessions stuck on `source=fallback`; no `audio_watchdog` restarts while paused.
+**Revert:** `git revert` of the fix commit.
 **Outcome:** not yet checked on a phone.
 
 ### 2026-12-20 — 1.0.0+171: Color architecture, WCAG 2.2 red-flash safety, PWM floor lock & OKLCH custom picker (issue-142)
