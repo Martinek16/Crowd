@@ -9,8 +9,7 @@ Order matters. Skipping step 1 is how the memory's "read before blaming the DSP"
 
 ## 1. Evidence before code
 
-- Pass the matching memory rules to `visual-experience-specialist` (auto memory is not loaded into
-  subagents). Check `docs/ab_flags.md` Retired table and recent `docs/CHANGELOG.md` entries.
+- Check `docs/ab_flags.md` Retired table and recent `docs/CHANGELOG.md` entries.
 - Find or open `work/issue-<n>.md` (next free number; format: Status, Symptom, Evidence, Root
   cause, Change, Result — copy `work/issue-1.md`).
 - Reproduce offline: pick corpus tracks (`corpus/*/`, list in `corpus/README.md`) that show it,
@@ -22,9 +21,7 @@ Order matters. Skipping step 1 is how the memory's "read before blaming the DSP"
 ## 2. Design
 
 - Smallest change at the root cause. Prefer extending or removing a mechanism over adding one.
-- New behaviour: DSP module convention (CLAUDE.md) — pure Dart, injected `nowMs`, module key
-  prefix, every key clamped, numeric enable `>= 0.5`, default OFF, `reset()`.
-- Level 3-4 (new module, ownership change): `technical-architect` first.
+- New behaviour follows the DSP module convention at the end of this file.
 
 ## 3. Tests that try to break it
 
@@ -41,7 +38,7 @@ feedback. For a bug: the test fails without the fix.
    (`--set` repeatable; compare `eval/arm_<name>/score.json` with `eval/score.json`).
 3. Commit on the branch, then `make eval-compare BRANCH=<branch>` — total >= main and no
    track down more than 2 points (`eval/compare.md`). Without this the change is not mergeable.
-4. `qa-specialist` (adversarial review + VETO check); plus `technical-architect` if per-frame work was added.
+4. `qa-specialist` (adversarial review), including per-frame cost if per-frame work was added.
 
 ## 5. Config and docs
 
@@ -56,3 +53,24 @@ feedback. For a bug: the test fails without the fix.
 
 APK build and phone test are the owner's. State: branch + sha, the flag(s) for arm B, which
 telemetry metric should move which way, what to watch in the show log, the revert line.
+
+## DSP module convention
+
+Every new pipeline module follows `grid_phase_bias.dart` / `tempo_octave_arbiter.dart`:
+
+1. **Pure Dart class** in `lib/audio/` — no Flutter imports, deterministic, injected
+   time (`nowMs` passed in, never `DateTime.now()` inside the loop).
+2. **`applyRemoteConfig(Map<String, dynamic> cfg)`** with a module key prefix
+   (`bc_bias_*`, `toa_*`, `clar_*`). Every key **clamped** to a safe range. Enable
+   flags are numeric: `>= 0.5` ⇒ on.
+3. **Dark launch:** `_enabled = false` by default in Dart, turned on per app version
+   via Supabase. (Rare inverse: default ON in Dart with the field shipping 0.0 — e.g.
+   `grid_sync_enabled` — only when the code must be reachable but muted.)
+4. **`reset()`** clears all evidence; called on state regressions (drifting→searching).
+5. **Guards over cleverness:** min-sample counts, stale freezes, per-step clamps. A
+   grid or effect must never lurch.
+6. **Tests in `test/audio/<module>_test.dart`**, including a closed-loop convergence
+   simulation where applicable. Write them to break the module, not to confirm it —
+   they have caught real design bugs (integral overshoot, challenger-run starvation).
+7. Header doc-comment: motivation with measured numbers + session IDs, sign
+   conventions, why this design.

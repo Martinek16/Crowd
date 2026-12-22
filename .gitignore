@@ -66,7 +66,6 @@ android/key.properties
 !.claude/skills/
 !.claude/hooks/
 !.claude/settings.json
-!.claude/AI_DEV_SYSTEM.md
 .claude/hooks/__pycache__/
 
 # Antigravity: dev config tracked; local state ignored
