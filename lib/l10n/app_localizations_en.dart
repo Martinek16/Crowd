@@ -15,9 +15,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeStartSubtitle => 'Turn music into color';
 
   @override
-  String get actionContinue => 'Continue';
-
-  @override
   String get betaSkip => 'Skip for now';
 
   @override
@@ -255,6 +252,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get visTapToExit => 'Tap 3× to exit';
+
+  @override
+  String get visExitAgain => 'Tap again to exit';
+
+  @override
+  String get visExitWait => 'Or wait to stay';
 
   @override
   String get visHoldToExit => 'Hold to exit';

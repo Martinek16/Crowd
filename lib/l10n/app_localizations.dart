@@ -124,12 +124,6 @@ abstract class AppLocalizations {
   /// **'Turn music into color'**
   String get homeStartSubtitle;
 
-  /// No description provided for @actionContinue.
-  ///
-  /// In en, this message translates to:
-  /// **'Continue'**
-  String get actionContinue;
-
   /// No description provided for @betaSkip.
   ///
   /// In en, this message translates to:
@@ -579,6 +573,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap 3× to exit'**
   String get visTapToExit;
+
+  /// No description provided for @visExitAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap again to exit'**
+  String get visExitAgain;
+
+  /// No description provided for @visExitWait.
+  ///
+  /// In en, this message translates to:
+  /// **'Or wait to stay'**
+  String get visExitWait;
 
   /// No description provided for @visHoldToExit.
   ///

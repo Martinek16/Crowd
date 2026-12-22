@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-22 — leaving the show: one clear confirmation (issue-147)
+**What:** 3 taps (or Back) now show "Tap again to exit" over the running show; one more tap anywhere exits, waiting 4 s keeps it. Replaces the Continue / Exit card.
+**Why:** owner: accidental exits and a card with small buttons that is easy to miss.
+**Flag / key:** none (UI).
+**A/B expectation:** n/a.
+**Revert:** `git revert <commit>`.
+**Outcome:** ready for the next test build
+
 ### 2026-12-20 — 1.0.0+171: Color architecture, WCAG 2.2 red-flash safety, PWM floor lock & OKLCH custom picker (issue-142)
 **What:** Added shared pure-Dart `CrowdColorMath` (IEC sRGB↔linear, WCAG 2.2 linear saturated-red + CIE 1976 UCS `Δu'v'`, OKLab/OKLCH, APCA-W3 `0.0.98G`, Machado 2009 CVD matrices) and 5-stage `CustomPaletteGuardrails`. Upgraded `FlashLimiter` + `VisualSafetySeam` to enforce `<= 3/s` on both general luminance flashes AND WCAG 2.2 linear-RGB saturated-red flashes (`R_lin/(R+G+B) >= 0.80`, `Δu'v' > 0.20`) with chromaticity latching (anti-bypass) and no runtime pinking of calibrated reds. Mapped 7 locked concert palettes (`Ember & Champagne` default, `Sunset Arena`, `Neon Club`, `Festival Pulse`, `Acid Rave`, `Crimson Voltage`, `Aurora Bloom`) + matte UI preview twins onto wire-compatible `ColorPalette` slots; upgraded `HomePalette` with APCA `|Lc| >= 60` dynamic ink selection and added 400 ms `goLiveRoute` stage transition. Rebuilt `CustomColorPickerSheet` in OKLCH (24 curated swatches + white zone, lightness slider, live ~115 BPM effect preview, Auto-contrast partner, soft CVD warning across 9 locales). Raised `brt_os_floor` clamp to `1.0` (dark `0.0`) with OS IPC deduplication when `>= 0.85` (logged `bof`). Added iOS `UIWhitePointAdaptivityStylePhoto` (`Info.plist`) and migrated `DeviceStatePlugin.swift` from `UIScreen.main` to `UIWindowScene.screen`.
 **Why:** Research-backed cross-device color consistency (OLED vs LCD, Samsung Vivid, Apple True Tone), camera PWM banding & Bayer/4:2:0 protection, and WCAG 2.2 / ISO 9241-391 photosensitivity compliance.
