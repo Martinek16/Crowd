@@ -583,6 +583,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final torchUnavailable = !hasTorch;
     final isFlashBlocked = activeStyle == EffectStyle.flash && torchUnavailable;
 
+    // Comfort mode turns Flash into Basic when the show starts: say so here.
+    final flashIsCalmed =
+        activeStyle == EffectStyle.flash && ref.watch(carefulModeProvider);
+
     final groupState = ref.watch(groupControllerProvider);
     final online =
         groupState.hostingStartedAt != null &&
@@ -632,7 +636,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                           activeStyle: activeStyle,
                           torchUnavailable: torchUnavailable,
                         ),
-                        if (isFlashBlocked) _flashGuardNotice(),
+                        if (isFlashBlocked)
+                          _flashGuardNotice()
+                        else if (flashIsCalmed)
+                          _flashGuardNotice(comfort: true),
                       ],
                     ),
                   ),
@@ -675,7 +682,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 activeStyle: activeStyle,
                 torchUnavailable: torchUnavailable,
               ),
-              if (isFlashBlocked) _flashGuardNotice(),
+              if (isFlashBlocked)
+                _flashGuardNotice()
+              else if (flashIsCalmed)
+                _flashGuardNotice(comfort: true),
               const SizedBox(height: CrowdTokens.s16),
               SubpageSection(l10n.settingsGroupMode, rule: false, dense: true),
               _sharingBlock(online: online, joined: joined),
@@ -700,7 +710,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   /// Shown under the effects when Flash is picked on a phone with no
   /// flashlight: Flash needs one, so Start waits until another effect is picked.
-  Widget _flashGuardNotice() {
+  Widget _flashGuardNotice({bool comfort = false}) {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
     return Padding(
@@ -711,7 +721,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Icon(
-              Icons.flashlight_off_rounded,
+              comfort
+                  ? Icons.health_and_safety_rounded
+                  : Icons.flashlight_off_rounded,
               size: 18,
               color: t.statusWarn,
             ),
@@ -719,7 +731,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           const SizedBox(width: CrowdTokens.s8),
           Expanded(
             child: Text(
-              l10n.settingsFlashNoHardware,
+              comfort
+                  ? l10n.settingsFlashComfort
+                  : l10n.settingsFlashNoHardware,
               style: CrowdTokens.intro.copyWith(color: t.text),
             ),
           ),

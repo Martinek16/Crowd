@@ -803,6 +803,10 @@ class AppLocalizationsHr extends AppLocalizations {
   String get actionOpenSettings => 'Otvori postavke';
 
   @override
+  String get settingsFlashComfort =>
+      'Ugodni način je uključen pa se Flash prikazuje kao Basic.';
+
+  @override
   String get settingsFlashNoHardware => 'Ovaj uređaj nema svjetiljku';
 
   @override

@@ -17,3 +17,7 @@ Owner, 2026-12-22: in Flash the screen is pure black and stays the same in every
   status shows a crossed-out light icon and one line. Setup already says "No flashlight".
 - Tests: `flash_black_screen_test.dart` (whole screen), `flash_paint_test.dart`, `effects_v104_test.dart`.
 - Version back to 1.0.0+185: 185-188 were built but no session reports them.
+- Build 185 report "Flash is the same as Basic": comfort mode was on (both Flash sessions logged
+  flash -> basic at 0.3 s). Only the switch on the comfort page sets it. Setup now says so.
+  With it off, the real show screen with the engine stays black and switches the light
+  (`flash_black_screen_test.dart`).

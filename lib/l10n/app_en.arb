@@ -370,6 +370,7 @@
   "permissionNearbyTitle": "Nearby devices needed",
   "permissionNearbyBody": "Crowd uses Nearby devices and Bluetooth to find and sync with phones around you. Enable it in Settings.",
   "actionOpenSettings": "Open Settings",
+  "settingsFlashComfort": "Comfort mode is on, so Flash plays as Basic.",
   "settingsFlashNoHardware": "No flashlight on this device",
   "@settingsFlashNoHardware": {
     "description": "Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware"

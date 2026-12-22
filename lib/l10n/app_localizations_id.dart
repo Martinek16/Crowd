@@ -805,6 +805,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get actionOpenSettings => 'Buka Pengaturan';
 
   @override
+  String get settingsFlashComfort =>
+      'Mode nyaman aktif, jadi Flash diputar sebagai Basic.';
+
+  @override
   String get settingsFlashNoHardware => 'Perangkat ini tidak memiliki senter';
 
   @override

@@ -802,6 +802,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actionOpenSettings => 'Open Settings';
 
   @override
+  String get settingsFlashComfort =>
+      'Comfort mode is on, so Flash plays as Basic.';
+
+  @override
   String get settingsFlashNoHardware => 'No flashlight on this device';
 
   @override

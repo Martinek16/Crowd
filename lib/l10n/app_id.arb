@@ -262,6 +262,7 @@
   "settingsEditShow": "Edit pertunjukan",
   "settingsShowIcon": "Ikon",
   "settingsShowIconHint": "Ketuk ikon untuk mengganti",
+  "settingsFlashComfort": "Mode nyaman aktif, jadi Flash diputar sebagai Basic.",
   "settingsFlashNoHardware": "Perangkat ini tidak memiliki senter",
   "errorSurfaceTitle": "Ada yang berhenti",
   "errorSurfaceBody": "Kembali atau buka ulang Crowd untuk melanjutkan.",

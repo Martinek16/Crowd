@@ -262,6 +262,7 @@
   "permissionNearbyTitle": "Potrebne bližnje naprave",
   "permissionNearbyBody": "Crowd uporablja bližnje naprave in Bluetooth za iskanje ter sinhronizacijo s telefoni v bližini. Omogoči to v Nastavitvah.",
   "actionOpenSettings": "Odpri nastavitve",
+  "settingsFlashComfort": "Udobni način je vklopljen, zato se Flash predvaja kot Basic.",
   "settingsFlashNoHardware": "Ta naprava nima svetilke",
   "errorSurfaceTitle": "Nekaj se je ustavilo",
   "errorSurfaceBody": "Vrni se nazaj ali znova odpri Crowd.",

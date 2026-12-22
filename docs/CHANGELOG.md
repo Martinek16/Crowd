@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-22 — say that comfort mode plays Flash as Basic (issue-151)
+**What:** with comfort mode on and Flash picked, Your Show says Flash plays as Basic.
+**Why:** on build 185 the calmed show was taken for a broken Flash (telemetry: flash -> basic 0.3 s after start).
+**Flag / key:** none (text only).
+**A/B expectation:** n/a.
+**Revert:** revert the commit.
+**Outcome:** not yet seen on a phone.
+
 ### 2026-12-22 — Flash light stops only at critical heat; status says why it is off (issue-151)
 **What:** the rear torch keeps flashing on a warm phone and stops only at thermal critical (was serious). If iOS itself withholds the torch, the app no longer tries to force it. The two-tap status shows a crossed-out light and one line (too warm, or no flashlight).
 **Why:** owner's own fix; with a black screen a dark torch looked like a broken app.

@@ -806,6 +806,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get actionOpenSettings => 'Abrir definições';
 
   @override
+  String get settingsFlashComfort =>
+      'O Modo conforto está ligado, por isso o Flash funciona como Basic.';
+
+  @override
   String get settingsFlashNoHardware => 'Este dispositivo não tem lanterna';
 
   @override

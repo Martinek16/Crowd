@@ -262,6 +262,7 @@
   "permissionNearbyTitle": "Potrebni uređaji u blizini",
   "permissionNearbyBody": "Crowd koristi uređaje u blizini i Bluetooth za pronalaženje i sinkronizaciju s mobitelima oko tebe. Omogući to u Postavkama.",
   "actionOpenSettings": "Otvori postavke",
+  "settingsFlashComfort": "Ugodni način je uključen pa se Flash prikazuje kao Basic.",
   "settingsFlashNoHardware": "Ovaj uređaj nema svjetiljku",
   "errorSurfaceTitle": "Nešto je stalo",
   "errorSurfaceBody": "Vrati se natrag ili ponovno otvori Crowd za nastavak.",

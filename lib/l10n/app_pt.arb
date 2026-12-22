@@ -262,6 +262,7 @@
   "settingsEditShow": "Editar show",
   "settingsShowIcon": "Ícone",
   "settingsShowIconHint": "Toca no ícone para mudar",
+  "settingsFlashComfort": "O Modo conforto está ligado, por isso o Flash funciona como Basic.",
   "settingsFlashNoHardware": "Este dispositivo não tem lanterna",
   "errorSurfaceTitle": "Algo parou",
   "errorSurfaceBody": "Volta atrás ou reabre o Crowd para continuar.",

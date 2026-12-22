@@ -2,6 +2,7 @@
 // effect's canvas: no banner, hint or badge may light a pixel while the show
 // runs. Only the double tap shows the status.
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:crowd/app/app.dart';
@@ -20,6 +21,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 var _micBusy = false;
+var _hasTorch = false;
+final _torch = <bool>[];
 final _panel = <double>[];
 final _shot = GlobalKey();
 
@@ -40,7 +43,10 @@ void _mockPhone(WidgetTester tester) {
   mock('crowd/audio_reactive_stream', (c) => null);
   mock(
     'com.crowd.lightshow/platform',
-    (c) => c.method == 'hasTorch' ? false : null,
+    (c) {
+      if (c.method == 'setTorch') _torch.add(c.arguments['enabled'] as bool);
+      return c.method == 'hasTorch' ? _hasTorch : null;
+    },
   );
   mock('flutter.baseflow.com/permissions/methods', (c) => 1);
   mock('plugins.flutter.io/path_provider', (c) => '/tmp/crowd_flash_test');
@@ -81,6 +87,21 @@ Future<int> _litPixels(WidgetTester tester) async {
   }))!;
 }
 
+Widget _app(SharedPreferences prefs) => RepaintBoundary(
+  key: _shot,
+  child: ProviderScope(
+    overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      locale: const Locale('en'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      theme: buildCrowdTheme(CrowdTokens.dark),
+      home: const VisualizerScreen(),
+    ),
+  ),
+);
+
 void main() {
   testWidgets('the Flash screen is pure black, also when the mic fails',
       (tester) async {
@@ -94,20 +115,7 @@ void main() {
       }),
     });
     final prefs = await SharedPreferences.getInstance();
-    await tester.pumpWidget(RepaintBoundary(
-      key: _shot,
-      child: ProviderScope(
-        overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-        child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          locale: const Locale('en'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          theme: buildCrowdTheme(CrowdTokens.dark),
-          home: const VisualizerScreen(),
-        ),
-      ),
-    ));
+    await tester.pumpWidget(_app(prefs));
 
     // Show start (where the gesture hint used to sit), then steady running.
     for (var second = 1; second <= 12; second++) {
@@ -152,5 +160,46 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     await _settle(tester, 10);
+  });
+
+  testWidgets('with the shared engine on, Flash switches the light, not the '
+      'screen', (tester) async {
+    _micBusy = true; // the controller then plays its demo beat
+    _hasTorch = true;
+    _torch.clear();
+    _mockPhone(tester);
+    // The switches of the live row (48), through the debug-only override file.
+    final marker = File('/tmp/crowd_flash_test/probe_on')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        [
+          'sst_enabled=1',
+          'tempo_sure_enabled=1',
+          'fe_steady_pace=1',
+          'fe_basic_cadence=1',
+          'fe_bc_drop_on=1',
+          'fe_no_pulse_off=1',
+          'fe_punch=0',
+        ].join('\n'),
+      );
+    addTearDown(marker.deleteSync);
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'visualizer_intro_host_shown': true,
+      AppStateNotifier.showSettingsKey: jsonEncode({
+        'style': EffectStyle.flash.index,
+      }),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(_app(prefs));
+    for (var i = 0; i < 80; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      if (i % 20 == 19) expect(await _litPixels(tester), 0);
+    }
+    expect(_torch, containsAllInOrder([true, false, true, false]));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _settle(tester);
   });
 }

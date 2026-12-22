@@ -262,6 +262,7 @@
   "settingsEditShow": "Modifica show",
   "settingsShowIcon": "Icona",
   "settingsShowIconHint": "Tocca l'icona per cambiarla",
+  "settingsFlashComfort": "Modalità comfort è attivo, quindi Flash funziona come Basic.",
   "settingsFlashNoHardware": "Nessuna torcia su questo dispositivo",
   "errorSurfaceTitle": "Qualcosa si è fermato",
   "errorSurfaceBody": "Torna indietro o riapri Crowd per continuare.",

@@ -1558,6 +1558,12 @@ abstract class AppLocalizations {
   /// **'Open Settings'**
   String get actionOpenSettings;
 
+  /// No description provided for @settingsFlashComfort.
+  ///
+  /// In en, this message translates to:
+  /// **'Comfort mode is on, so Flash plays as Basic.'**
+  String get settingsFlashComfort;
+
   /// Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware
   ///
   /// In en, this message translates to:

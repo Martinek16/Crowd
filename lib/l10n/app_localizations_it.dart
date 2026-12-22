@@ -808,6 +808,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get actionOpenSettings => 'Apri impostazioni';
 
   @override
+  String get settingsFlashComfort =>
+      'Modalità comfort è attivo, quindi Flash funziona come Basic.';
+
+  @override
   String get settingsFlashNoHardware => 'Nessuna torcia su questo dispositivo';
 
   @override

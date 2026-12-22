@@ -812,6 +812,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get actionOpenSettings => 'Einstellungen öffnen';
 
   @override
+  String get settingsFlashComfort =>
+      'Komfortmodus ist an, daher läuft Flash als Basic.';
+
+  @override
   String get settingsFlashNoHardware => 'Dieses Gerät hat keine Taschenlampe';
 
   @override

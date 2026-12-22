@@ -803,6 +803,10 @@ class AppLocalizationsSl extends AppLocalizations {
   String get actionOpenSettings => 'Odpri nastavitve';
 
   @override
+  String get settingsFlashComfort =>
+      'Udobni način je vklopljen, zato se Flash predvaja kot Basic.';
+
+  @override
   String get settingsFlashNoHardware => 'Ta naprava nima svetilke';
 
   @override

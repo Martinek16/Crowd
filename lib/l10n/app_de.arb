@@ -262,6 +262,7 @@
   "settingsEditShow": "Show bearbeiten",
   "settingsShowIcon": "Symbol",
   "settingsShowIconHint": "Tippe auf das Symbol für ein neues",
+  "settingsFlashComfort": "Komfortmodus ist an, daher läuft Flash als Basic.",
   "settingsFlashNoHardware": "Dieses Gerät hat keine Taschenlampe",
   "errorSurfaceTitle": "Etwas hat gestoppt",
   "errorSurfaceBody": "Geh zurück oder öffne Crowd neu, um fortzufahren.",
