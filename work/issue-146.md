@@ -85,29 +85,35 @@ are Android-harness features from clean files, not an iPhone.
 ## TempoSureness (lib/audio, `tempo_sure_enabled`, dark): how sure is a steady tempo
 Owner: do not recognise talking; music has a steady tempo, talk and applause do not. Replaces
 InterludeDetector (removed). Output 0..1; 1 = change as usual, lower = raise the bar. No modes.
-Measure: pulse clarity of the native onset strength over 4 s (not the clock's confidence),
-rises at once, falls over 4 s, plus a fast return on a low-heavy loudness jump.
-Keys: `tempo_sure_lo` .10, `tempo_sure_hi` .45, `tempo_sure_fall_ms` 4000, `tempo_sure_jump` 1.6.
+Measure: autocorrelation clarity over 4 s (not the clock's confidence), the better of native
+onset strength (beats up to 1 s) and band-level rise (up to 1.5 s, hears slow and soft
+playing). Rises at once, falls over 4 s. The earlier loudness-jump shortcut is gone: with the
+second signal it is not needed. Keys: `tempo_sure_lo` .10, `tempo_sure_hi` .45,
+`tempo_sure_fall_ms` 4000. `PulsePeriodicity` got an optional `maxLag` (default unchanged).
 
 Colour changes per minute, today -> with a simulated bar (next change only after 8 s x
-(1 - sureness/0.7); the real rule is the engine's):
+(1 - sureness/0.7); the real rule is the engine's). "first" = onset strength only, with the
+jump shortcut (eabef0a):
 
-| material | minutes | today | with bar |
-|---|---|---|---|
-| talk | 13.8 | 61 | 16 |
-| applause | 2.4 | 57 | 12 |
-| talk over music bed | 11.0 | 56 | 27 |
-| singing without instruments | 9.3 | 51 | 21 |
-| piano | 10.9 | 51 | 28 |
-| ambient, no rhythm | 2.4 | 56 | 24 |
-| quiet songs | 27.9 | 57 | 30 |
-| normal songs | 118.8 | 62 | 57 |
+| material | minutes | today | first | now |
+|---|---|---|---|---|
+| talk | 13.8 | 61 | 16 | 21 |
+| applause | 2.4 | 57 | 12 | 18 |
+| talk over music bed | 11.0 | 56 | 27 | 25 |
+| singing without instruments | 9.3 | 51 | 21 | 24 |
+| piano | 10.9 | 51 | 28 | 40 |
+| ambient, no rhythm | 2.4 | 56 | 24 | 15 |
+| quiet songs | 27.9 | 57 | 30 | 42 |
+| normal songs | 118.8 | 62 | 57 | 60 |
 
-Gig clips: calm after the song ends median 4 s (max 7), back after the next song starts median
-1.4 s (max 13). Unsure (< 0.5): 82 % of talk, 86 % of applause, 7 % of normal songs. Longest
-wait for a change inside a song 8.7 s (today 4.5): nothing freezes. Costs: slow songs lose
-most (synth ballad 72 BPM -72 %, waltz -51..64 %); 25 of 167 song parts lose over 20 %.
-Parameters were picked on these clips (small grid); set 3 alone: talk 62 -> 16, songs 61 -> 54,
-a cappella 51 -> 11. No beat timing changes: it only delays colour changes. Beat This! is not
-used (no model output in these traces). Android-harness features, no iPhone, no real concert.
-Scripts: project files dropwork/v12.
+Slow songs and waltz lose 18 % of their changes (was about 45 %): synth ballad 72 BPM 28 %,
+Danube waltz 32 %, waltz 90 0 %, pad with voice and no drums 47 %.
+Gig clips: calm after the song ends median 4.5 s (max 7), back after the next song starts
+median 2.6 s (max 6.3; was 1.4 / 13). Unsure (< 0.5): 68 % of talk, 71 % of applause, 2 % of
+normal songs. Longest wait for a change inside a song 7.7 s (today 4.5): nothing freezes.
+Trade: slow and soft material keeps more changes, so talk and piano calm a bit less.
+No beat timing changes: the bar only drops changes, the rest happen when they did before; a
+time gap can leave an uneven pattern, so the engine should thin by whole beats.
+Parameters were picked on these clips (small grid); set 3 alone: talk 62 -> 24, songs 61 -> 58,
+a cappella 51 -> 21. Beat This! is not used (no model output in these traces). Android-harness
+features, no iPhone, no real concert. Scripts: project files dropwork/v12.

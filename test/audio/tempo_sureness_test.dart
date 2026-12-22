@@ -13,27 +13,20 @@ class _Feed {
   final values = <(double, double)>[];
   final _rng = Random(5);
 
-  void _frame(double rms, List<double> bands, double osf) {
+  void _frame(List<double> bands, double osf) {
     t += 20;
-    values.add((
-      t,
-      d.onFrame(nowMs: t, rms: rms, bands: bands, nativeOsf: osf),
-    ));
+    values.add((t, d.onFrame(nowMs: t, bands: bands, nativeOsf: osf)));
   }
 
   /// A hit every [periodMs].
-  void song(double secs, {int periodMs = 500, double rms = 0.15}) {
+  void song(double secs, {int periodMs = 500, double level = 1}) {
     final end = t + secs * 1000;
     while (t < end) {
       final hit = (t % periodMs) < 60;
-      _frame(rms, [
-        hit ? 0.9 : 0.3,
-        hit ? 0.8 : 0.25,
-        0.2,
-        0.2,
-        0.1,
-        0.1,
-      ], hit ? 0.9 : 0.05);
+      final bands = hit
+          ? const [0.9, 0.8, 0.2, 0.2, 0.1, 0.1]
+          : const [0.3, 0.25, 0.2, 0.2, 0.1, 0.1];
+      _frame([for (final b in bands) b * level], (hit ? 0.9 : 0.05) * level);
     }
   }
 
@@ -44,13 +37,8 @@ class _Feed {
       final frames = 3 + _rng.nextInt(20);
       final v = _rng.nextDouble();
       for (var i = 0; i < frames; i++) {
-        _frame(0.05 * v, [
-          0.02,
-          0.05,
-          0.5,
-          0.4,
-          0.2,
-          0.1,
+        _frame([
+          for (final b in const [0.02, 0.05, 0.5, 0.4, 0.2, 0.1]) b * v,
         ], i == 0 ? _rng.nextDouble() : 0.02);
       }
     }
@@ -73,10 +61,10 @@ void main() {
   });
 
   test('steady tempo stays sure, slow or fast, loud or quiet', () {
-    for (final p in [340, 500, 900]) {
+    for (final p in [340, 500, 900, 1300]) {
       final f = _Feed()
         ..song(20, periodMs: p)
-        ..song(20, periodMs: p, rms: 0.01);
+        ..song(20, periodMs: p, level: 0.2);
       expect(f.mean(8000, f.t), greaterThan(0.9), reason: '$p ms');
     }
   });
@@ -85,7 +73,8 @@ void main() {
     final f = _Feed()..song(20);
     final at = f.t;
     f.talk(40);
-    expect(f.mean(at + 10000, f.t), lessThan(0.4));
+    // Chance alone gives some clarity in a 4 s window, so not near zero.
+    expect(f.mean(at + 10000, f.t), lessThan(0.6));
   });
 
   test('the next song is sure again within 2 s', () {
@@ -114,7 +103,7 @@ void main() {
       'tempo_sure_hi': -9,
     });
     for (var i = 0; i < 500; i++) {
-      f._frame(double.nan, List.filled(6, double.nan), double.nan);
+      f._frame(List.filled(6, double.nan), double.nan);
     }
     expect(f.d.sureness.isFinite, isTrue);
     f.song(15);
