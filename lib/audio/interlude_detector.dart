@@ -34,8 +34,14 @@ class InterludeState {
 /// Every 250 ms a small logistic model judges the last 3 s: pulse clarity,
 /// share of quiet frames (speech has gaps), low-band share, chroma entropy,
 /// harmonic flux, brightness of the spectrum, low-band attacks, flatness.
-/// Loudness is deliberately NOT an input, so a quiet song after a loud one is
-/// not "ended" just for being quiet. Near silence is judged separately.
+/// Loudness is deliberately NOT an input of the model, so a quiet song after a
+/// loud one is not "ended" just for being quiet. Near silence is judged
+/// separately, against how loud this room or recording has been.
+///
+/// Leaving calm has a second, fast path: a new song should light the room
+/// within a couple of seconds, so a jump in low-heavy loudness or a 1.5 s
+/// window that sounds like music ends calm early. This costs some calm time
+/// during talk, which is the cheaper mistake.
 /// Weights fitted offline on clean files with Android-harness features; not
 /// yet proven on a phone.
 ///
@@ -55,6 +61,9 @@ class InterludeDetector {
   static const double _windowMs = 3000;
   static const double _silenceMs = 2000;
   static const double _rearmMs = 2000;
+  static const double _fastWindowMs = 1500;
+  static const double _minFloorRms = 0.0015;
+  static const double _floorShare = 0.08;
 
   static const List<double> _mu = [
     0.566709, 0.223626, 0.397688, 0.204741, 0.113221, 0.611428, //
@@ -83,6 +92,10 @@ class InterludeDetector {
   double _calmAtMs = 0;
   double _leftCalmMs = -1e9;
   bool _talk = false;
+  double _shortRms = 0;
+  double _refRms = 0;
+  final List<double> _calmRms = [];
+  int _fastSteps = 0;
   InterludeState _state = InterludeState.none;
 
   bool get enabled => _enabled;
@@ -94,10 +107,11 @@ class InterludeDetector {
     _off = cfgDouble(cfg, 'interlude_off')?.clamp(0.1, 0.9) ?? _off;
     _enterMs =
         cfgDouble(cfg, 'interlude_enter_ms')?.clamp(1000.0, 10000.0) ??
-            _enterMs;
+        _enterMs;
     _exitMs =
         cfgDouble(cfg, 'interlude_exit_ms')?.clamp(250.0, 5000.0) ?? _exitMs;
-    _silenceRms = cfgDouble(cfg, 'interlude_silence_rms')?.clamp(0.0, 0.05) ??
+    _silenceRms =
+        cfgDouble(cfg, 'interlude_silence_rms')?.clamp(0.0, 0.05) ??
         _silenceRms;
     if (!_enabled) reset();
   }
@@ -116,6 +130,10 @@ class InterludeDetector {
     _calmAtMs = 0;
     _leftCalmMs = -1e9;
     _talk = false;
+    _shortRms = 0;
+    _refRms = 0;
+    _calmRms.clear();
+    _fastSteps = 0;
     _state = InterludeState.none;
   }
 
@@ -135,7 +153,14 @@ class InterludeDetector {
       _nextStepMs = nowMs + _windowMs;
     }
     final level = rms.isFinite ? rms : 0.0;
-    if (level >= _silenceRms) _loudMs = nowMs;
+    // A quiet mic or a soft recording must not read as silence.
+    _shortRms += (level - _shortRms) * 0.05;
+    _refRms = math.max(_refRms * 0.9995, _shortRms);
+    final floor = math.min(
+      _silenceRms,
+      math.max(_minFloorRms, _floorShare * _refRms),
+    );
+    if (level >= floor) _loudMs = nowMs;
 
     var lowRise = 0.0;
     final prev = _prevBands;
@@ -149,8 +174,17 @@ class InterludeDetector {
     }
     _prevBands = List<double>.of(bands);
     _pulse.onFrame(nowMs: nowMs, osf: nativeOsf);
-    _frames.add(_Frame(nowMs, level, List<double>.of(bands), lowRise,
-        chromaEntropy, harmonicFlux, spectralCentroid));
+    _frames.add(
+      _Frame(
+        nowMs,
+        level,
+        List<double>.of(bands),
+        lowRise,
+        chromaEntropy,
+        harmonicFlux,
+        spectralCentroid,
+      ),
+    );
     while (_frames.first.ms < nowMs - _windowMs) {
       _frames.removeFirst();
     }
@@ -161,12 +195,16 @@ class InterludeDetector {
       _nextStepMs = math.max(_nextStepMs + _stepMs, nowMs);
       _smooth += (_probability() - _smooth) * 0.25;
       _decide(nowMs, beat);
+      _fastExit(nowMs, silent);
     }
     if (silent) {
       _state = const InterludeState(true, 1, InterludeReason.quiet);
     } else {
       _state = InterludeState(
-          _talk, _smooth, _talk ? InterludeReason.talk : InterludeReason.none);
+        _talk,
+        _smooth,
+        _talk ? InterludeReason.talk : InterludeReason.none,
+      );
     }
     return _state;
   }
@@ -192,6 +230,49 @@ class InterludeDetector {
     }
   }
 
+  /// Has music clearly come back? Two steps in a row end calm at once.
+  void _fastExit(double nowMs, bool silent) {
+    if (!_talk && !silent) {
+      _calmRms.clear();
+      _fastSteps = 0;
+      return;
+    }
+    var level = 0.0, low = 0.0, all = 0.0;
+    var n = 0;
+    for (final f in _frames) {
+      if (f.ms < nowMs - 1000) continue;
+      n++;
+      level += f.rms;
+      low += f.bands[0] + f.bands[1];
+      for (final b in f.bands) {
+        all += b;
+      }
+    }
+    if (n == 0) return;
+    level /= n;
+    final share = low / (all + 1e-9);
+    final sorted = [..._calmRms]..sort();
+    final jump =
+        sorted.length > 8 &&
+        level > 1.6 * sorted[sorted.length ~/ 2] &&
+        share > 0.33;
+    final p = _probability(_fastWindowMs);
+    final back =
+        jump || (p < 0.3 && share > 0.25) || (p < 0.95 && share > 0.45);
+    if (!back) {
+      _fastSteps = 0;
+      _calmRms.add(level);
+      if (_calmRms.length > 60) _calmRms.removeAt(0);
+      return;
+    }
+    if (++_fastSteps < 2 || !_talk) return;
+    _talk = false;
+    _heldMs = 0;
+    _fastSteps = 0;
+    _leftCalmMs = nowMs;
+    _smooth = math.min(_smooth, 0.3);
+  }
+
   /// Four evenly spaced low-end attacks, the last one just now.
   bool _evenBeat(double nowMs) {
     if (_kicks.length < 5 || nowMs - _kicks.last > 600) return false;
@@ -204,18 +285,22 @@ class InterludeDetector {
     return true;
   }
 
-  double _probability() {
-    final n = _frames.length;
+  /// Model output for the last [windowMs], or for everything held.
+  double _probability([double windowMs = 0]) {
+    final frames = windowMs == 0
+        ? _frames
+        : _frames.where((f) => f.ms >= _frames.last.ms - windowMs).toList();
+    final n = frames.length;
     if (n == 0) return 0;
     var rms = 0.0;
-    for (final f in _frames) {
+    for (final f in frames) {
       rms += f.rms;
     }
     rms /= n;
-    final bandN = _frames.first.bands.length;
+    final bandN = frames.first.bands.length;
     final mean = List<double>.filled(bandN, 0);
     var gaps = 0.0, rise = 0.0, ent = 0.0, flux = 0.0, cent = 0.0;
-    for (final f in _frames) {
+    for (final f in frames) {
       if (f.rms < 0.5 * rms) gaps += 1;
       rise += f.lowRise;
       ent += f.entropy;
@@ -237,7 +322,11 @@ class InterludeDetector {
     }
     final low = (mean[0] + mean[1]) / (sum + 1e-9);
     final flat = math.exp(logSum / bandN) / (sum / bandN + 0.001);
-    final clarity = n > 50 ? _pulse.measure(_pulse.filled).$1 : 0.0;
+    // The short window reads the pulse over about as many samples.
+    final samples = windowMs == 0
+        ? _pulse.filled
+        : math.min(_pulse.filled, 300);
+    final clarity = n > 50 ? _pulse.measure(samples).$1 : 0.0;
     final x = [
       clarity, gaps, low, ent, flux, cent, rise, flat, //
       clarity * low, gaps * gaps, ent * ent,
@@ -252,8 +341,15 @@ class InterludeDetector {
 }
 
 class _Frame {
-  const _Frame(this.ms, this.rms, this.bands, this.lowRise, this.entropy,
-      this.flux, this.centroid);
+  const _Frame(
+    this.ms,
+    this.rms,
+    this.bands,
+    this.lowRise,
+    this.entropy,
+    this.flux,
+    this.centroid,
+  );
   final double ms, rms, lowRise, entropy, flux, centroid;
   final List<double> bands;
 }

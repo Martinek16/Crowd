@@ -71,6 +71,7 @@ class ShowStateEngine {
 
   /// Loudness under this share of the music's is a quiet part that holds.
   static const double _holdRel = 0.5;
+  static const double _dropRel = 0.9;
   static const double _afterCalmMs = 15000;
   static const double _warmUpMs = 5000;
   static const double _minJumpMs = 500;
@@ -188,11 +189,13 @@ class ShowStateEngine {
       _breathSinceMs = -1;
     }
 
-    // A drop: sure only after a quiet part; an unsure one never blocks a sure
-    // one that follows.
+    // A drop: sure only after a quiet part and back at the music's loudness
+    // (a quieter song stays under it); an unsure one never blocks a sure one
+    // that follows.
     if (dropEdge && !silent) {
       // Speech and a new song after a pause are not drops.
       final sure = nowMs - _lastQuietMs <= 3000 &&
+              math.max(r, _fast) >= _dropRel * _ref &&
               nowMs - _calmMs > _afterCalmMs
           ? 0.9
           : 0.35;
