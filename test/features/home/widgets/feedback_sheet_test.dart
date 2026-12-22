@@ -191,7 +191,7 @@ void main() {
       await tester.pump(); // optimistic: _sent = true before the server answers
 
       expect(
-        find.text('Done'),
+        find.text('Sent'),
         findsOneWidget,
         reason: 'The thank-you must not wait for the server',
       );
@@ -204,7 +204,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('confirms the send, then Done closes the page', (tester) async {
+    testWidgets('confirms the send in place of the fields, then closes the page', (tester) async {
       await tester.pumpWidget(
         _makeTestApp(
           FeedbackForm(
@@ -239,14 +239,77 @@ void main() {
         reason: 'A confirmation must replace it',
       );
 
-      await tester.tap(find.text('Done'));
+      expect(find.text('Done'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 1300));
       await tester.pumpAndSettle();
 
       expect(
         find.byType(FeedbackForm),
         findsNothing,
-        reason: 'Done must pop the page',
+        reason: 'The page must close by itself',
       );
+    });
+
+    testWidgets('closes itself about a second after a successful send', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _makeTestApp(
+          FeedbackForm(
+            appVersion: '1.0.0',
+            onSend:
+                ({
+                  required message,
+                  String category = 'other',
+                  String? contact,
+                  required appVersion,
+                  sessionId,
+                }) async => true,
+          ),
+        ),
+      );
+      await _openSheet(tester);
+      await tester.enterText(find.byType(TextField).first, 'Works great');
+      await tester.pump();
+      await tester.tap(find.text('Send'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(FeedbackForm), findsOneWidget, reason: 'too early');
+      await tester.pump(const Duration(milliseconds: 1000));
+      await tester.pumpAndSettle();
+      expect(find.byType(FeedbackForm), findsNothing);
+    });
+
+    testWidgets('the tick animation is done well before the page closes', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _makeTestApp(
+          FeedbackForm(
+            appVersion: '1.0.0',
+            onSend:
+                ({
+                  required message,
+                  String category = 'other',
+                  String? contact,
+                  required appVersion,
+                  sessionId,
+                }) async => true,
+          ),
+        ),
+      );
+      await _openSheet(tester);
+      await tester.enterText(find.byType(TextField).first, 'Works great');
+      await tester.pump();
+      await tester.tap(find.text('Send'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.hasRunningAnimations, isTrue);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('Sent'), findsOneWidget);
+      expect(tester.hasRunningAnimations, isFalse);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
     });
 
     // ── Failure path ───────────────────────────────────────────────────────

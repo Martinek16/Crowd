@@ -473,10 +473,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get feedbackSend => 'Invia';
 
   @override
-  String get feedbackHint => 'Cosa è successo? Più dettagli, meglio è.';
+  String get feedbackHint => 'Descrivi il problema o la tua idea…';
 
   @override
-  String get feedbackContactHint => 'Email (facoltativa, se vuoi una risposta)';
+  String get feedbackContactHint => 'Email (facoltativa)';
 
   @override
   String get homeHeadline => 'Un battito.\nTutte le luci.';
@@ -602,10 +602,13 @@ class AppLocalizationsIt extends AppLocalizations {
   String get betaPointOff => 'Disattivalo quando vuoi';
 
   @override
-  String get reportIntro => 'Dicci cosa è successo o cosa migliorare.';
+  String get reportIntro => 'Un bug o un’idea? Dicci tutto.';
 
   @override
   String get reportSentBody => 'Il tuo feedback è in viaggio. Grazie!';
+
+  @override
+  String get reportSentTitle => 'Inviato';
 
   @override
   String get reportDone => 'Fatto';

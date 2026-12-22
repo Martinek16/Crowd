@@ -201,11 +201,11 @@
   "@feedbackSend": {
     "description": "Feedback/privacy copy"
   },
-  "feedbackHint": "What happened? The more detail, the better.",
+  "feedbackHint": "Describe the problem or your idea…",
   "@feedbackHint": {
     "description": "Feedback/privacy copy"
   },
-  "feedbackContactHint": "Email (optional, if you want a reply)",
+  "feedbackContactHint": "Email (optional)",
   "@feedbackContactHint": {
     "description": "Feedback/privacy copy"
   },
@@ -254,8 +254,9 @@
   "feedbackErrorDetail": "Please add a bit more detail.",
   "betaPointFix": "Crash reports help us fix bugs faster",
   "betaPointOff": "Switch it off whenever you like",
-  "reportIntro": "Tell us what happened or what to improve.",
+  "reportIntro": "Found a bug or have an idea? Tell us.",
   "reportSentBody": "Your feedback is on its way. Thank you!",
+  "reportSentTitle": "Sent",
   "reportDone": "Done",
   "audioIntro": "Crowd tunes itself to your phone. Check beat sync, or measure delay if lights feel late.",
   "audioStatusNone": "Not yet",
