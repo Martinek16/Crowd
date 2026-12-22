@@ -117,3 +117,8 @@ time gap can leave an uneven pattern, so the engine should thin by whole beats.
 Parameters were picked on these clips (small grid); set 3 alone: talk 62 -> 24, songs 61 -> 58,
 a cappella 51 -> 21. Beat This! is not used (no model output in these traces). Android-harness
 features, no iPhone, no real concert. Scripts: project files dropwork/v12.
+Independent check (40 traces, effe733): beat music below 0.5 for 3 % of the time, speech 70 %.
+Artificial noise on bands and onset (+-0.25, not a mic model) raises beat music below 0.7 from
+6 % to 14 %, ballad_72 to 75 % below 0.5, waltz 48 %. Worst clean: ballad_72 27 %, Blue Danube
+23 % below 0.5, up to 6 s in a row. The change-rate table is optimistic (parameters picked on
+the same clips).
