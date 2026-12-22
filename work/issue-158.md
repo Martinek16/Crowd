@@ -8,5 +8,6 @@
 - Unverified on an Android device (none available).
 
 ## App icon
-- One fixed "C." mark (as in the invite QR), ground not white.
-- Variants: `test/ui_shots/app_icon_gen_test.dart`. Waiting for Miha's pick.
+- Miha picked D: "C." in dark ink with a terracotta dot on sand (#E9DFC8).
+- All iOS sizes, Android launcher PNGs and the adaptive layers, drawn by
+  `test/ui_shots/app_icon_gen_test.dart`.

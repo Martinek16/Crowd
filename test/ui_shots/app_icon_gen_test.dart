@@ -1,10 +1,13 @@
-// Draws the app icon: the "C." of the invite QR (Geist 800) on one ground.
-// Opt-in, writes files only with ICON_OUT:
+// Draws the app icon: the "C." of the invite QR (Geist 800) on sand, into every
+// iOS and Android icon file. Opt-in, writes only with ICON=true, run from the
+// repo root:
 //
-//   flutter test test/ui_shots/app_icon_gen_test.dart \
-//     --dart-define=ICON_OUT=/tmp/icons
+//   flutter test test/ui_shots/app_icon_gen_test.dart --dart-define=ICON=true
 //
-// Writes the choice picture (variants as they look on a home screen).
+// Each file keeps the pixel size it has. The iOS App Store refuses an alpha
+// channel, so drop it from the AppIcon set afterwards:
+//
+//   python3 -c "import glob;from PIL import Image;[Image.open(f).convert('RGB').save(f) for f in glob.glob('ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png')+glob.glob('android/app/src/main/res/mipmap-*/*.png')]"
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -12,23 +15,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _out = String.fromEnvironment('ICON_OUT');
+const _on = bool.fromEnvironment('ICON');
 
-const _variants = [
-  ('A', Color(0xFF161513), Color(0xFFF4F1EA), Color(0xFFF5641E)),
-  ('B', Color(0xFFC85624), Color(0xFFF4F1EA), Color(0xFF161513)),
-  ('C', Color(0xFF17452F), Color(0xFFF4F1EA), Color(0xFF66C98F)),
-  ('D', Color(0xFFE9DFC8), Color(0xFF161513), Color(0xFFC85624)),
-];
+/// Also `ic_launcher_background` in the Android colours.
+const _ground = Color(0xFFE9DFC8);
+const _ink = Color(0xFF161513);
+const _dot = Color(0xFFC85624);
 
-TextPainter _glyph(String text, Color color, double size) => TextPainter(
+/// Mark width against the icon's side. An adaptive layer is 108 dp of which the
+/// launcher shows 72, so the mark is that much smaller there.
+const _full = 0.62, _adaptive = _full * 72 / 108;
+
+TextPainter _glyph(String text, Color color) => TextPainter(
   text: TextSpan(
     text: text,
     style: TextStyle(
       fontFamily: 'Geist',
       fontVariations: const [FontVariation('wght', 800)],
       fontWeight: FontWeight.w800,
-      fontSize: size,
+      fontSize: 100,
       height: 1,
       color: color,
     ),
@@ -36,75 +41,28 @@ TextPainter _glyph(String text, Color color, double size) => TextPainter(
   textDirection: TextDirection.ltr,
 )..layout();
 
-/// The mark centred in [r]; [width] is its ink width. Same measured boxes as
-/// the invite QR: at size 100 the ink is 89.5 wide, centred at (47.75, 41.5).
-void _mark(Canvas canvas, Rect r, double width, Color ink, Color dot) {
+/// The mark centred in a [side] square. Same measured boxes as the invite QR:
+/// at size 100 the ink is 89.5 wide, centred at (47.75, 41.5).
+void _mark(Canvas canvas, double side, double width, Color ink, Color dot) {
   const origin = Offset(47.75, 41.5);
   canvas.save();
-  canvas.translate(r.center.dx, r.center.dy);
-  canvas.scale(width / 89.5);
-  final c = _glyph('C', ink, 100);
+  canvas.translate(side / 2, side / 2);
+  canvas.scale(side * width / 89.5);
+  final c = _glyph('C', ink);
   c.paint(canvas, -origin);
   // The QR tracks the pair by -2.
-  _glyph('.', dot, 100).paint(canvas, Offset(c.width - 2, 0) - origin);
+  _glyph('.', dot).paint(canvas, Offset(c.width - 2, 0) - origin);
   canvas.restore();
 }
 
-void _icon(Canvas canvas, Rect r, (String, Color, Color, Color) v) {
-  canvas.drawRect(r, Paint()..color = v.$2);
-  _mark(canvas, r, r.width * 0.62, v.$3, v.$4);
-}
-
-Future<void> _save(
-  String path,
-  int w,
-  int h,
-  void Function(Canvas) draw,
-) async {
+/// Redraws [file] at the size its PNG header gives.
+Future<void> _redraw(File file, void Function(Canvas, double) draw) async {
+  final side = ByteData.sublistView(file.readAsBytesSync()).getUint32(16);
   final rec = ui.PictureRecorder();
-  draw(Canvas(rec));
-  final image = await rec.endRecording().toImage(w, h);
+  draw(Canvas(rec), side.toDouble());
+  final image = await rec.endRecording().toImage(side, side);
   final data = await image.toByteData(format: ui.ImageByteFormat.png);
-  File(path).writeAsBytesSync(data!.buffer.asUint8List());
-}
-
-void _label(
-  Canvas canvas,
-  String text,
-  Offset centre,
-  double size,
-  Color color,
-) {
-  final p = _glyph(text, color, size);
-  p.paint(canvas, centre - Offset(p.width / 2, p.height / 2));
-}
-
-/// One home screen: the variants in a row among plain neighbour icons.
-void _home(Canvas canvas, double top, Color wall, Color text) {
-  canvas.drawRect(Rect.fromLTWH(0, top, 1200, 560), Paint()..color = wall);
-  const neighbours = [
-    Color(0xFF34C759),
-    Color(0xFF0A84FF),
-    Color(0xFFFF9F0A),
-    Color(0xFFFF375F),
-  ];
-  for (var i = 0; i < 4; i++) {
-    final x = 90.0 + i * 280;
-    final r = Rect.fromLTWH(x, top + 70, 180, 180);
-    canvas.save();
-    canvas.clipRRect(RRect.fromRectAndRadius(r, const Radius.circular(42)));
-    _icon(canvas, r, _variants[i]);
-    canvas.restore();
-    _label(canvas, 'Crowd', Offset(x + 90, top + 282), 32, text);
-    _label(canvas, _variants[i].$1, Offset(x + 90, top + 36), 40, text);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(x, top + 330, 180, 180),
-        const Radius.circular(42),
-      ),
-      Paint()..color = neighbours[i],
-    );
-  }
+  file.writeAsBytesSync(data!.buffer.asUint8List());
 }
 
 void main() {
@@ -118,11 +76,38 @@ void main() {
         ))
         .load();
     await tester.runAsync(() async {
-      Directory(_out).createSync(recursive: true);
-      await _save('$_out/ikona_predlogi.png', 1200, 1120, (canvas) {
-        _home(canvas, 0, const Color(0xFF2B3440), Colors.white);
-        _home(canvas, 560, const Color(0xFFCFD8E3), const Color(0xFF111111));
-      });
+      final files = [
+        ...Directory(
+          'ios/Runner/Assets.xcassets/AppIcon.appiconset',
+        ).listSync(),
+        ...Directory('android/app/src/main/res').listSync(recursive: true),
+      ].whereType<File>().where((f) => f.path.endsWith('.png'));
+      for (final file in files) {
+        final name = file.uri.pathSegments.last;
+        if (name.startsWith('Icon-App') ||
+            name == 'ic_launcher.png' ||
+            name == 'launcher_icon.png') {
+          await _redraw(file, (canvas, side) {
+            canvas.drawRect(
+              Rect.fromLTWH(0, 0, side, side),
+              Paint()..color = _ground,
+            );
+            _mark(canvas, side, _full, _ink, _dot);
+          });
+        } else if (name == 'ic_launcher_foreground.png') {
+          await _redraw(
+            file,
+            (canvas, side) => _mark(canvas, side, _adaptive, _ink, _dot),
+          );
+        } else if (name == 'ic_launcher_monochrome.png') {
+          // Android tints this layer by its alpha.
+          await _redraw(
+            file,
+            (canvas, side) =>
+                _mark(canvas, side, _adaptive, Colors.white, Colors.white),
+          );
+        }
+      }
     });
-  }, skip: _out.isEmpty);
+  }, skip: !_on);
 }
