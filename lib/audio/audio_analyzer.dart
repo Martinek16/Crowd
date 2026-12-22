@@ -1783,7 +1783,10 @@ class AudioAnalyzer {
       bass: features.bands.isNotEmpty ? features.bands[0] : 0.0,
       bpm: effectiveBpm,
       modelBpm: btlTracker.active ? btlTracker.bpm : null,
-      modelPhase: btlTracker.active ? btlTracker.phase : null,
+      // Sure = confident and read plainly, not folded from eighths.
+      modelSure: btlTracker.active &&
+          btlTracker.conf >= 0.7 &&
+          (btlTracker.rawBpm - btlTracker.bpm).abs() <= 0.08 * btlTracker.bpm,
     );
     final bridged = gapBridge.active && btlTracker.tempoSrc;
     if (bridged) effectiveBpm = gapBridge.bpm;

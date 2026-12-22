@@ -9,7 +9,7 @@ void main() {
       {double period = 500,
       double bpm = 120,
       double? modelBpm,
-      double? modelPhase,
+      bool modelSure = false,
       List<double>? errors}) {
     var t = at;
     while (t < at + secs * 1000) {
@@ -19,7 +19,7 @@ void main() {
           bass: since < 60 ? 0.9 : 0.05,
           bpm: bpm,
           modelBpm: modelBpm,
-          modelPhase: modelPhase);
+          modelSure: modelSure);
       if (errors != null && since < 20 && g.active) {
         errors.add((g.phase - g.phase.roundToDouble()).abs());
       }
@@ -57,13 +57,21 @@ void main() {
     expect(errors.every((e) => e < 0.1), isTrue, reason: '$errors');
   });
 
+  test('a model that stayed sure of the tempo is left alone', () {
+    final g = on();
+    var t = play(g, 0, 10);
+    t = silence(g, t, 5);
+    play(g, t, 3, modelBpm: 120, modelSure: true);
+    expect(g.anchors, 0);
+  });
+
   test('hands back once the model agrees', () {
     final g = on();
     var t = play(g, 0, 10);
     t = silence(g, t, 5);
     t = play(g, t, 1);
     expect(g.active, isTrue);
-    play(g, t, 4, modelBpm: 120, modelPhase: 0.02);
+    play(g, t, 4, modelBpm: 120, modelSure: true);
     expect(g.active, isFalse);
   });
 
@@ -79,7 +87,7 @@ void main() {
     final g = on();
     var t = play(g, 0, 10, period: 333, bpm: 180);
     t = silence(g, t, 5);
-    play(g, t, 2, period: 667, modelBpm: 90, modelPhase: 0);
+    play(g, t, 2, period: 667, modelBpm: 90, modelSure: true);
     expect(g.active, isFalse);
   });
 

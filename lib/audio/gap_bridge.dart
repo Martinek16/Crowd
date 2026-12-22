@@ -75,7 +75,7 @@ class GapBridge {
     required double bass,
     required double bpm,
     double? modelBpm,
-    double? modelPhase,
+    bool modelSure = false,
     double leadMs = 15,
   }) {
     if (!_enabled || !nowMs.isFinite || !bass.isFinite) return;
@@ -99,7 +99,7 @@ class GapBridge {
       _active = false;
     }
     if (strong) {
-      _onHit(nowMs, bpm, leadMs);
+      _onHit(nowMs, bpm, modelSure ? modelBpm : null, leadMs);
       _hitMs = nowMs;
     }
     if (!_active) return;
@@ -110,9 +110,9 @@ class GapBridge {
       _memory.clear();
     }
     if (nowMs - _sinceMs >= _maxMs) _active = false;
-    if (strong && modelBpm != null && modelPhase != null) {
-      final agrees = (modelBpm - _bpm).abs() <= 0.06 * _bpm &&
-          _wrap(modelPhase - _phase).abs() <= 0.12;
+    if (strong && modelBpm != null && modelSure) {
+      // The model is sure of the tempo again: its own beat is the better one.
+      final agrees = (modelBpm - _bpm).abs() <= 0.06 * _bpm;
       _agree = agrees ? _agree + 1 : 0;
       if (_agree >= _agreeHits) _active = false;
     }
@@ -131,11 +131,14 @@ class GapBridge {
     return close >= 0.6 * _memory.length && lately >= 6;
   }
 
-  void _onHit(double nowMs, double bpm, double leadMs) {
+  void _onHit(double nowMs, double bpm, double? sureBpm, double leadMs) {
     if (_gap) {
       _gap = false;
       if (!_steady()) return; // nothing sure to bridge with
-      _bpm = _remembered();
+      final before = _remembered();
+      // A model that is sure of this tempo was never lost: leave it alone.
+      if (sureBpm != null && (sureBpm - before).abs() <= 0.06 * before) return;
+      _bpm = before;
       _place(nowMs, leadMs);
       return;
     }
