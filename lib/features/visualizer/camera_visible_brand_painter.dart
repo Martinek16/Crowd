@@ -48,6 +48,9 @@ class BrandPainter extends CustomPainter {
     if (!debugVisible && amplitude <= 0.0) return;
 
     final mask = _BrandMaskCache.get(text, size);
+    // The mark is tiled past the edges; keep it on this page while it slides.
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
 
     if (debugVisible) {
       final paint = Paint()
@@ -57,6 +60,7 @@ class BrandPainter extends CustomPainter {
         );
       canvas.saveLayer(Offset.zero & size, paint);
       canvas.drawPicture(mask);
+      canvas.restore();
       canvas.restore();
       return;
     }
@@ -74,6 +78,7 @@ class BrandPainter extends CustomPainter {
       ..blendMode = BlendMode.plus; // additive composite onto the visualizer
     canvas.saveLayer(Offset.zero & size, paint);
     canvas.drawPicture(mask);
+    canvas.restore();
     canvas.restore();
   }
 

@@ -1,5 +1,6 @@
 // While the show slides away, nothing an effect drew may lie over the page
 // that comes in (owner, 2026-12-22: the Pulse ring stayed over "Your show").
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:crowd/common/models.dart';
@@ -13,8 +14,14 @@ import 'package:flutter_test/flutter_test.dart';
 /// Draws far past its canvas, as a late Pulse ring does.
 class _Overflowing extends VisualizerEffect {
   @override
-  void paint(Canvas c, Size s, Color a, Color b, VisualizerSettings settings,
-      double deltaTimeMs) {
+  void paint(
+    Canvas c,
+    Size s,
+    Color a,
+    Color b,
+    VisualizerSettings settings,
+    double deltaTimeMs,
+  ) {
     c.drawCircle(s.center(Offset.zero), s.longestSide, Paint()..color = a);
   }
 
@@ -40,20 +47,22 @@ void main() {
         ),
       ),
     );
-    nav.currentState!.push(
-      CupertinoPageRoute<void>(
-        builder: (_) => RepaintBoundary(
-          child: CustomPaint(
-            key: const ValueKey('show'),
-            size: Size.infinite,
-            painter: VisualizerPainter(
-              settings: VisualizerSettings(
-                style: EffectStyle.pulse,
-                palette: ColorPalette.nature,
+    unawaited(
+      nav.currentState!.push(
+        CupertinoPageRoute<void>(
+          builder: (_) => RepaintBoundary(
+            child: CustomPaint(
+              key: const ValueKey('show'),
+              size: Size.infinite,
+              painter: VisualizerPainter(
+                settings: VisualizerSettings(
+                  style: EffectStyle.pulse,
+                  palette: ColorPalette.nature,
+                ),
+                colors: const [Color(0xFFFF0000), Color(0xFFFF0000)],
+                lastFeatures: null,
+                currentEffect: _Overflowing(),
               ),
-              colors: const [Color(0xFFFF0000), Color(0xFFFF0000)],
-              lastFeatures: null,
-              currentEffect: _Overflowing(),
             ),
           ),
         ),
