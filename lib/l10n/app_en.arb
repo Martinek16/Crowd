@@ -500,5 +500,15 @@
   "safetyUnwell": "If you feel unwell, stop using the app and see a doctor.",
   "homeNearbyWaiting": "Waiting for a show",
   "homeNearbyWaitingMeta": "It shows up here by itself",
-  "demoShowNoConnect": "This is a demo show, there is nothing to connect to."
+  "demoShowNoConnect": "This is a demo show, there is nothing to connect to.",
+  "homeNearbyTitle": "Join a show",
+  "homeNearbyNoneYet": "None nearby yet",
+  "homeNearbyManyShort": "{count} nearby",
+  "@homeNearbyManyShort": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

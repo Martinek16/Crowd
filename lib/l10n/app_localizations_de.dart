@@ -989,4 +989,15 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get demoShowNoConnect =>
       'Das ist eine Demo-Show, es gibt nichts zu verbinden.';
+
+  @override
+  String get homeNearbyTitle => 'Show beitreten';
+
+  @override
+  String get homeNearbyNoneYet => 'Noch keine in der Nähe';
+
+  @override
+  String homeNearbyManyShort(int count) {
+    return '$count in der Nähe';
+  }
 }

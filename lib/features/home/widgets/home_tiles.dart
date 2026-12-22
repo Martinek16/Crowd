@@ -93,13 +93,35 @@ class CrowdTile extends StatelessWidget {
 /// A title over one line of detail, at the bottom left of a card. Shrinks as a
 /// block when a large text scale outgrows the card.
 class _TileCopy extends StatelessWidget {
-  const _TileCopy({required this.title, this.meta, required this.style});
+  const _TileCopy({
+    required this.title,
+    this.meta,
+    required this.style,
+    this.switchMeta = false,
+  });
 
   final String title;
   final String? meta;
 
+  /// Cross-fades the second line when it changes, the title standing still.
+  final bool switchMeta;
+
   /// Carries the ink for both lines.
   final TextStyle style;
+
+  Widget metaLine(String meta) => Text(
+    meta,
+    key: ValueKey(meta),
+    // A long show name stays on one line (ellipsis) so the block never
+    // shrinks or jumps when the state changes.
+    maxLines: switchMeta ? 1 : 2,
+    overflow: TextOverflow.ellipsis,
+    style: CrowdTokens.tileMeta.copyWith(
+      fontSize: 14,
+      height: 19 / 14,
+      color: style.color,
+    ),
+  );
 
   /// The title's longest word: laid out narrower, it would break mid-word.
   double _longestWord(BuildContext context) {
@@ -136,16 +158,18 @@ class _TileCopy extends StatelessWidget {
               style: style,
             ),
             if (meta case final meta?)
-              Text(
-                meta,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: CrowdTokens.tileMeta.copyWith(
-                  fontSize: 14,
-                  height: 19 / 14,
-                  color: style.color,
-                ),
-              ),
+              switchMeta
+                  ? AnimatedSwitcher(
+                      duration: CrowdTokens.medium,
+                      switchInCurve: CrowdTokens.standard,
+                      switchOutCurve: CrowdTokens.standard,
+                      layoutBuilder: (current, previous) => Stack(
+                        alignment: Alignment.centerLeft,
+                        children: [...previous, ?current],
+                      ),
+                      child: metaLine(meta),
+                    )
+                  : metaLine(meta),
           ],
         ),
       ),
@@ -275,42 +299,21 @@ class NearbyTile extends StatelessWidget {
           Align(
             alignment: Alignment.topRight,
             // Bigger than before (2026-12-21): at 24 the signal glyph read as
-            // a footnote. A tappable card also gets a chevron, so it is
-            // clear there is somewhere to go.
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.sensors_rounded,
-                  size: height < 96 ? 28 : 34,
-                  color: HomePalette.ink,
-                ),
-                if (onTap != null)
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: height < 96 ? 20 : 24,
-                    color: HomePalette.ink,
-                  ),
-              ],
+            // a footnote. No chevron (2026-12-22): the card says what it is.
+            child: Icon(
+              Icons.sensors_rounded,
+              size: height < 96 ? 28 : 34,
+              color: HomePalette.ink,
             ),
           ),
           Expanded(
-            child: AnimatedSwitcher(
-              duration: CrowdTokens.medium,
-              switchInCurve: CrowdTokens.standard,
-              switchOutCurve: CrowdTokens.standard,
-              layoutBuilder: (current, previous) => Stack(
-                fit: StackFit.expand,
-                children: [...previous, ?current],
-              ),
-              child: Align(
-                key: ValueKey('$label|$meta'),
-                alignment: Alignment.bottomLeft,
-                child: _TileCopy(
-                  title: label,
-                  meta: meta,
-                  style: _cardTitle(HomePalette.ink),
-                ),
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: _TileCopy(
+                title: label,
+                meta: meta,
+                switchMeta: true,
+                style: _cardTitle(HomePalette.ink),
               ),
             ),
           ),
@@ -605,9 +608,9 @@ class BetaTile extends StatelessWidget {
                         Expanded(
                           child: Text(
                             point,
-                            style: small(1).copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: small(
+                              1,
+                            ).copyWith(fontWeight: FontWeight.w600),
                           ),
                         ),
                       ],

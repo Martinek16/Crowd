@@ -59,7 +59,7 @@ class LaunchOverlay extends StatefulWidget {
 
 class _LaunchOverlayState extends State<LaunchOverlay>
     with SingleTickerProviderStateMixin {
-  /// 0..1 over 800 ms: the ground and the dot take the palette (to 0.3), the
+  /// 0..1 over 600 ms: the ground and the dot take the palette (to 0.3), the
   /// wordmark fades out alone (0.3 to 0.55), then the ground fades to Home
   /// (0.5 to 1). Never two wordmarks at once, never one over Home's text.
   late final AnimationController _run;
@@ -75,7 +75,7 @@ class _LaunchOverlayState extends State<LaunchOverlay>
     _run =
         AnimationController(
           vsync: this,
-          duration: const Duration(milliseconds: 800),
+          duration: const Duration(milliseconds: 600),
         )..addStatusListener((s) {
           if (s == AnimationStatus.completed && mounted) {
             setState(() => _gone = true);

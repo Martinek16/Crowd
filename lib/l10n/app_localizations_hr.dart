@@ -979,4 +979,15 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get demoShowNoConnect => 'Ovo je demo show, nema se na što povezati.';
+
+  @override
+  String get homeNearbyTitle => 'Pridruži se showu';
+
+  @override
+  String get homeNearbyNoneYet => 'Još nema nijednog u blizini';
+
+  @override
+  String homeNearbyManyShort(int count) {
+    return '$count u blizini';
+  }
 }

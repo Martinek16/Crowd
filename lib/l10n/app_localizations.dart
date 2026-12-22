@@ -1857,6 +1857,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This is a demo show, there is nothing to connect to.'**
   String get demoShowNoConnect;
+
+  /// No description provided for @homeNearbyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Join a show'**
+  String get homeNearbyTitle;
+
+  /// No description provided for @homeNearbyNoneYet.
+  ///
+  /// In en, this message translates to:
+  /// **'None nearby yet'**
+  String get homeNearbyNoneYet;
+
+  /// No description provided for @homeNearbyManyShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} nearby'**
+  String homeNearbyManyShort(int count);
 }
 
 class _AppLocalizationsDelegate

@@ -982,4 +982,15 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get demoShowNoConnect =>
       'Ini show demo, tidak ada yang bisa dihubungkan.';
+
+  @override
+  String get homeNearbyTitle => 'Gabung ke show';
+
+  @override
+  String get homeNearbyNoneYet => 'Belum ada di sekitar';
+
+  @override
+  String homeNearbyManyShort(int count) {
+    return '$count di sekitar';
+  }
 }

@@ -70,9 +70,6 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
-  static const _heroPhotoPrefKey = 'home_hero_photo_index';
-  static int? _launchPhotoIndex;
-
   final _nearby = HomeNearbyController();
   final _scrollController = ScrollController();
   late final GroupController _groupController;
@@ -100,14 +97,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   void initState() {
     super.initState();
-    if (_launchPhotoIndex == null) {
-      final prefs = ref.read(sharedPreferencesProvider);
-      final saved = prefs.getInt(_heroPhotoPrefKey);
-      final next = saved == null ? 0 : (saved + 1) % 1000;
-      _launchPhotoIndex = next;
-      unawaited(prefs.setInt(_heroPhotoPrefKey, next));
-    }
-    _heroLaunch = _launchPhotoIndex!;
+    _heroLaunch = HeroBackground.launchCount(
+      ref.read(sharedPreferencesProvider),
+    );
     _groupController = ref.read(groupControllerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -542,32 +534,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   // ── Build ─────────────────────────────────────────────────────────────────
 
+  /// A fixed title, the state on the line under it.
   ({String label, String? meta}) _nearbyCopy(AppLocalizations l10n) {
+    final title = l10n.homeNearbyTitle;
     switch (_nearby.state) {
       case NearbyState.permissionNeeded:
-        return (label: l10n.homeNearbyFind, meta: l10n.homeNearbyFindMeta);
+        return (label: title, meta: l10n.homeNearbyFindMeta);
       case NearbyState.noNetwork:
       case NearbyState.searching:
-        return (
-          label: l10n.homeNearbyWaiting,
-          meta: l10n.homeNearbyWaitingMeta,
-        );
+        return (label: title, meta: l10n.homeNearbyNoneYet);
       case NearbyState.rejoin:
-        final room = _nearby.rejoinRoom!;
         return (
-          label: l10n.homeNearbyRejoin(room.name),
-          meta: l10n.homeNearbyRejoinMeta,
+          label: title,
+          meta: l10n.homeNearbyRejoin(_nearby.rejoinRoom!.name),
         );
       case NearbyState.one:
-        final room = _nearby.rooms.single;
-        final phones = l10n.groupPhonesJoined(
-          HomeNearbyController.phonesIn(room),
-        );
-        return (label: room.name, meta: phones);
+        return (label: title, meta: _nearby.rooms.single.name);
       case NearbyState.many:
         return (
-          label: l10n.homeNearbyManyCount(_nearby.rooms.length),
-          meta: l10n.homeNearbyChoose,
+          label: title,
+          meta: l10n.homeNearbyManyShort(_nearby.rooms.length),
         );
     }
   }

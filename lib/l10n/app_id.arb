@@ -311,5 +311,15 @@
   "safetyUnwell": "Jika kamu merasa tidak enak badan, berhenti memakai aplikasi dan temui dokter.",
   "homeNearbyWaiting": "Menunggu show",
   "homeNearbyWaitingMeta": "Muncul di sini otomatis",
-  "demoShowNoConnect": "Ini show demo, tidak ada yang bisa dihubungkan."
+  "demoShowNoConnect": "Ini show demo, tidak ada yang bisa dihubungkan.",
+  "homeNearbyTitle": "Gabung ke show",
+  "homeNearbyNoneYet": "Belum ada di sekitar",
+  "homeNearbyManyShort": "{count} di sekitar",
+  "@homeNearbyManyShort": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

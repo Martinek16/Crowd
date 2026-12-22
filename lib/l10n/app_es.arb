@@ -311,5 +311,15 @@
   "safetyUnwell": "Si te sientes mal, deja de usar la app y consulta a un médico.",
   "homeNearbyWaiting": "Esperando un show",
   "homeNearbyWaitingMeta": "Aparece aquí automáticamente",
-  "demoShowNoConnect": "Este es un show de demostración, no hay nada a lo que conectarse."
+  "demoShowNoConnect": "Este es un show de demostración, no hay nada a lo que conectarse.",
+  "homeNearbyTitle": "Unirse a un show",
+  "homeNearbyNoneYet": "Aún no hay ninguno cerca",
+  "homeNearbyManyShort": "{count} cerca",
+  "@homeNearbyManyShort": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

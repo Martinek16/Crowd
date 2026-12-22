@@ -311,5 +311,15 @@
   "safetyUnwell": "Ako se osjećaš loše, prestani koristiti aplikaciju i posjeti liječnika.",
   "homeNearbyWaiting": "Čekam show",
   "homeNearbyWaitingMeta": "Pojavit će se ovdje sam",
-  "demoShowNoConnect": "Ovo je demo show, nema se na što povezati."
+  "demoShowNoConnect": "Ovo je demo show, nema se na što povezati.",
+  "homeNearbyTitle": "Pridruži se showu",
+  "homeNearbyNoneYet": "Još nema nijednog u blizini",
+  "homeNearbyManyShort": "{count} u blizini",
+  "@homeNearbyManyShort": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }
