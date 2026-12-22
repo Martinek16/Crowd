@@ -1255,7 +1255,7 @@ class SwapEffect extends VisualizerEffect {
   bool _hcxEnabled = false;
   double _hcxMinGapMs = 3500.0;
   double _hcxStrongClarity = 0.12;
-  double _hcxWeakClarity = 0.25;
+  double _hcxWeakClarity = 0.18;
   double _hcxMaxStillMs = 12000.0;
   double _hcxWeakStillMs = 6000.0;
   int _hcxAliveMs = -1000000;
@@ -1267,6 +1267,12 @@ class SwapEffect extends VisualizerEffect {
   @visibleForTesting
   double get debugHcxClarity => _hcxClarity;
   bool _hcxActive = false;
+  // A stretch must be beatless this long (from start too) before hcx
+  // takes over: intros and ~15 s breakdowns stay with the legacy paths.
+  double _hcxArmMs = 8000.0;
+  int _hcxPulseRun = 0; // consecutive clear-pulse measurements
+  int _hcxLastPulseMs = -1000000;
+  int _hcxLoudMs = -1000000;
   // Hold colour through musical gaps, breakdown pauses, or pre-drop silence. se_wd_gap_hold.
   bool _wdGapHold = false;
   double _wdGapMaxHoldMs = 25000.0;
@@ -2420,6 +2426,8 @@ class SwapEffect extends VisualizerEffect {
     if (hcxWeakStill != null) {
       _hcxWeakStillMs = hcxWeakStill.clamp(3000.0, 20000.0);
     }
+    final hcxArm = (cfg['hcx_arm_ms'] as num?)?.toDouble();
+    if (hcxArm != null) _hcxArmMs = hcxArm.clamp(0.0, 60000.0);
     final wdGapHold = (cfg['se_wd_gap_hold'] as num?)?.toDouble();
     if (wdGapHold != null) _wdGapHold = wdGapHold >= 0.5;
     final wdGapMax = (cfg['se_wd_gap_max_hold_ms'] as num?)?.toDouble();
@@ -2866,6 +2874,13 @@ class SwapEffect extends VisualizerEffect {
     if (_hcxPulse.filled >= 600 && nowMs - _hcxMeasuredMs >= 500) {
       _hcxMeasuredMs = nowMs;
       _hcxClarity = _hcxPulse.measure(_hcxPulse.filled).$1;
+      _hcxPulseRun = _hcxClarity >= _hcxWeakClarity ? _hcxPulseRun + 1 : 0;
+      if (_hcxPulseRun >= 4) _hcxLastPulseMs = nowMs; // 2 s of pulse
+    }
+    if (!silentFrame) {
+      // Start, or 3 s of silence (a new piece): no verdict yet, wait it out.
+      if (nowMs - _hcxLoudMs > 3000) _hcxLastPulseMs = nowMs;
+      _hcxLoudMs = nowMs;
     }
     // Short gaps (a breath in speech, a dying note) stay held: handing them to
     // the watchdog would swap on the first quiet frame. A long silence drops
@@ -2876,6 +2891,7 @@ class SwapEffect extends VisualizerEffect {
         _hcxClarity >= _hcxWeakClarity) {
       return false; // a pulse is audible: normal music, normal paths
     }
+    if (nowMs - _hcxLastPulseMs < _hcxArmMs) return false; // intro or short breakdown
     final since = _lastColorSwapMs <= 0 ? 0 : nowMs - _lastColorSwapMs;
     final maxStill = _hcxClarity < _hcxStrongClarity
         ? _hcxMaxStillMs

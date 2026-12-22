@@ -37,6 +37,7 @@ Map<String, List<int>> _play(
   double rms = 0.08,
   double jitterMs = 0,
   double pauseEveryMs = 0,
+  int beatUntilS = 1 << 20,
 }) {
   final swaps = <int>[];
   final paths = <int>[];
@@ -53,7 +54,7 @@ Map<String, List<int>> _play(
   while (t < seconds * 1000) {
     // Deterministic +-jitterMs around a regular beat.
     var hit = false;
-    if (beatMs > 0 && t >= next) {
+    if (beatMs > 0 && t >= next && t < beatUntilS * 1000) {
       hit = true;
       k++;
       next = beatMs * (k + 1) + jitterMs * ((k * 7919) % 11 - 5) / 5;
@@ -141,6 +142,22 @@ void main() {
     final eff = SwapEffect()..applyRemoteConfig(_cfg(true));
     final r = _play(eff, seconds: 40, entropy: 0.95, pauseEveryMs: 3000);
     expect(_after(r['all']!, 8000), 0, reason: '${r['all']}');
+  });
+
+  test('a short breakdown after a beat stays on the legacy paths', () {
+    final off = _play(SwapEffect()..applyRemoteConfig(_cfg(false)),
+        seconds: 38, beatMs: 500, beatUntilS: 24, chordsAtS: {34});
+    final on = _play(SwapEffect()..applyRemoteConfig(_cfg(true)),
+        seconds: 38, beatMs: 500, beatUntilS: 24, chordsAtS: {34});
+    expect(on['hcx'], isEmpty);
+    expect(on['all'], off['all']);
+  });
+
+  test('a long beatless stretch after a beat is taken over', () {
+    final eff = SwapEffect()..applyRemoteConfig(_cfg(true));
+    final r = _play(eff,
+        seconds: 70, beatMs: 500, beatUntilS: 20, chordsAtS: {55, 62});
+    expect(r['hcx']!.length, 2, reason: '${r['hcx']}');
   });
 
   test('NEVER-FREEZE: regular drum beat keeps changing colour as without hcx',
