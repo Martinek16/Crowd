@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../common/crowd_tokens.dart';
@@ -5,7 +6,7 @@ import 'home_palette.dart';
 
 /// The launch screen: Home's own "Crowd." wordmark, centred and larger.
 ///
-/// The OS launch screen is static (iOS storyboard, Android 12 splash theme) and
+/// The OS launch screen is static (iOS storyboard, Android splash drawables) and
 /// cannot know the palette picked for this launch, so it shows the wordmark in
 /// neutral colours (dark ground, grey dot). This widget starts as the very same
 /// picture, so nothing jumps, then the ground and the dot take the palette and
@@ -27,14 +28,23 @@ class LaunchOverlay extends StatefulWidget {
   /// it.
   static const Color neutralDot = Color(0xFF8C867C);
 
-  /// The wordmark exactly as the launch image shows it: this widget is what
-  /// `test/ui_shots/launch_splash_gen_test.dart` renders into the iOS launch
-  /// image, so the hand-over from the OS screen to this one does not move.
-  static Widget wordmark({required Color dot}) {
+  /// Wordmark size against the app's own. Android 12+ shows only a 192 dp
+  /// circle of its splash icon, so the word is smaller there.
+  static const double iosScale = 1.5, androidScale = 1.05;
+
+  /// The wordmark exactly as the launch images show it: this widget is what
+  /// `test/ui_shots/launch_splash_gen_test.dart` renders into them, so the
+  /// hand-over from the OS screen to this one does not move.
+  static Widget wordmark({required Color dot, double? scale}) {
+    final k =
+        scale ??
+        (defaultTargetPlatform == TargetPlatform.android
+            ? androidScale
+            : iosScale);
     final style = CrowdTokens.wordmark.copyWith(
       fontWeight: FontWeight.w800,
-      letterSpacing: -2.5,
-      fontSize: (CrowdTokens.wordmark.fontSize ?? 40) * 1.5,
+      letterSpacing: -2.5 * k / iosScale,
+      fontSize: (CrowdTokens.wordmark.fontSize ?? 40) * k,
     );
     return Text.rich(
       TextSpan(
