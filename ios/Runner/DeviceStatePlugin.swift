@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import Network
+import CallKit
 
 /// Native iOS plugin for device state detection.
 /// Reports: low power mode, thermal state, brightness, refresh rate, network type, foreground/background.
@@ -8,6 +9,7 @@ public class DeviceStatePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     private var methodChannel: FlutterMethodChannel?
     private var eventChannel: FlutterEventChannel?
     private var eventSink: FlutterEventSink?
+    private let callObserver = CXCallObserver()
 
     // Network monitoring
     private var pathMonitor: NWPathMonitor?
@@ -41,6 +43,9 @@ public class DeviceStatePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         switch call.method {
+        case "isInCall":
+            // Accepted calls only; a ringing one has not connected. No permission needed.
+            result(callObserver.calls.contains { $0.hasConnected && !$0.hasEnded })
         case "getDeviceState":
             result(buildStateMap())
         case "startListening":

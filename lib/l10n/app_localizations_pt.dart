@@ -256,7 +256,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get visHostDisconnected => 'Anfitrião desconectado';
 
   @override
-  String get visTapToExit => 'Toca 3× para sair';
+  String get visTapToExit => 'Toca outra vez para sair';
 
   @override
   String get visLightTooWarm => 'Telemóvel muito quente. A luz volta sozinha.';

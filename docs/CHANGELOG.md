@@ -26,6 +26,14 @@ Entry format:
 
 ---
 
+### 2026-12-22 — ordinary phones can upload less (issue-148)
+**What:** `telemetry_upload_level` 1 drops beat events, DSP log and show log; 2 also drops the event log. Phones in `telemetry_full_devices` send everything.
+**Why:** full telemetry does not fit the free database with many users.
+**Flag / key:** `remote_config.telemetry_upload_level` (default 0), `telemetry_full_devices`.
+**A/B expectation:** level 1 halves stored bytes, webapp rating unchanged; level 2 has no webapp rating.
+**Revert:** set the level to 0.
+**Outcome:** off; not yet tried on a phone.
+
 ### 2026-12-22 — nothing of the show stays over the page that comes in (issue-151)
 **What:** the effect painter clips to the screen, so rings and glows leave together with the show's page.
 **Why:** owner on build 185: the Pulse ring stayed over Your Show during the swipe back.
@@ -75,7 +83,7 @@ Entry format:
 **Outcome:** bench only, not measured on a phone.
 
 ### 2026-12-22 — show status on two taps, exit from inside it (issue-147)
-**What:** 2 taps (or Back) open a status overlay: mic bars, connected phones and link (host) or link (guest), shown as one row of icons on top, and "Tap 3× to exit" in the screen centre. 3 quick taps inside it (or Back again) leave. Replaces the Continue / Exit card and the corner badges.
+**What:** 2 taps (or Back) open a status overlay: mic bars, connected phones and link (host) or link (guest), shown as one row of icons on top, and "Tap 3× to exit" in the screen centre. One more tap (or Back again) leaves; a group row only when phones are connected (owner, after phone test). Replaces the Continue / Exit card and the corner badges.
 **Why:** owner: accidental exits, and one calm status instead of small badges.
 **Flag / key:** none (UI).
 **A/B expectation:** n/a.

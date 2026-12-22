@@ -43,6 +43,22 @@ class DeviceStateChannel {
     }
   }
 
+  /// Is a phone call connected (accepted), as opposed to only ringing?
+  Future<bool> isInCall() async {
+    try {
+      return await _methodChannel
+              .invokeMethod<bool>('isInCall')
+              .timeout(const Duration(seconds: 2)) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    } on TimeoutException {
+      return false;
+    }
+  }
+
   /// Start listening for device state changes on native side.
   Future<void> startListening() async {
     try {

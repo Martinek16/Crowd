@@ -98,6 +98,14 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "getDeviceState" -> result.success(buildStateMap())
+            "isInCall" -> {
+                // Connected calls only (ringing is MODE_RINGTONE). No permission needed.
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                result.success(
+                    am.mode == AudioManager.MODE_IN_CALL ||
+                        am.mode == AudioManager.MODE_IN_COMMUNICATION
+                )
+            }
             "startListening" -> {
                 startAllListeners()
                 result.success(null)

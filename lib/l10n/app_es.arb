@@ -72,7 +72,7 @@
   "visSessionAutoClose": "La sesión se cerrará automáticamente en 5 minutos (límite de 4 h).",
   "visHostNotFound": "Anfitrión no encontrado",
   "visHostDisconnected": "Anfitrión desconectado",
-  "visTapToExit": "Toca 3× para salir",
+  "visTapToExit": "Toca otra vez para salir",
   "visLightTooWarm": "Teléfono muy caliente. La luz volverá sola.",
   "visTapForStatus": "Toca 2×: estado y salida",
   "visHoldToExit": "Mantén para salir",

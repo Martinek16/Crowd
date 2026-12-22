@@ -571,7 +571,7 @@ abstract class AppLocalizations {
   /// No description provided for @visTapToExit.
   ///
   /// In en, this message translates to:
-  /// **'Tap 3× to exit'**
+  /// **'Tap again to exit'**
   String get visTapToExit;
 
   /// No description provided for @visLightTooWarm.

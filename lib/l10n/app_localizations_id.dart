@@ -254,7 +254,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get visHostDisconnected => 'Host terputus';
 
   @override
-  String get visTapToExit => 'Ketuk 3× untuk keluar';
+  String get visTapToExit => 'Ketuk lagi untuk keluar';
 
   @override
   String get visLightTooWarm =>
