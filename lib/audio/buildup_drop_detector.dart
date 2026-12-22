@@ -85,6 +85,18 @@ class BuildupDropDetector {
   double _refractoryMs = 4000.0;
   double _dropHoldMs = 3500.0;
 
+  // Strict unarmed mode (`bdd_strict`, dark): an UNARMED drop needs a real
+  // bass gap before the hit and a warm-up after seeding. Field: the plain
+  // unarmed surge fires on every kick (2-3 false drops per 10 s), which
+  // forces Flash off-grid (work/issue-145 follow-up, flash_drop_grid_test).
+  bool _strict = false;
+  double _strictWarmupMs = 12000.0;
+  double _strictGapMs = 1200.0;
+  double _seedMs = -1.0;
+  double _subLowMs = 0.0;
+  double _lastGapMs = 0.0;
+  double _gapEndMs = -100000.0;
+
   // Slow baselines (frozen while armed so breakdowns don't drag them down).
   bool _seeded = false;
   double _baseRms = 0.0;
@@ -137,6 +149,13 @@ class BuildupDropDetector {
     _dropHoldMs =
         cfgDouble(cfg, 'bdd_drop_hold_ms')?.clamp(1000.0, 8000.0) ??
             _dropHoldMs;
+    _strict = cfgBool(cfg, 'bdd_strict') ?? _strict;
+    _strictWarmupMs =
+        cfgDouble(cfg, 'bdd_strict_warmup_ms')?.clamp(0.0, 30000.0) ??
+            _strictWarmupMs;
+    _strictGapMs =
+        cfgDouble(cfg, 'bdd_strict_gap_ms')?.clamp(500.0, 4000.0) ??
+            _strictGapMs;
   }
 
   void reset() {
@@ -156,6 +175,10 @@ class BuildupDropDetector {
     _breathMs = 0.0;
     _lastNowMs = -1.0;
     _lastDropMs = -100000.0;
+    _seedMs = -1.0;
+    _subLowMs = 0.0;
+    _lastGapMs = 0.0;
+    _gapEndMs = -100000.0;
   }
 
   static double _emaAlpha(double dtMs, double tauMs) =>
@@ -198,6 +221,7 @@ class BuildupDropDetector {
       _fastCentroid = cent;
       _floorSub = sub;
       _floorRms = rms;
+      _seedMs = nowMs;
       _seeded = true;
       return BddResult.idle;
     }
@@ -245,11 +269,28 @@ class BuildupDropDetector {
           rmsSurge >= _armedRmsSurge &&
           rms >= math.max(0.03, _baseRms * 0.80);
     } else {
+      final strictOk = !_strict ||
+          ((nowMs - _seedMs) >= _strictWarmupMs &&
+              (_subLowMs >= _strictGapMs ||
+                  ((nowMs - _gapEndMs) <= 300.0 &&
+                      _lastGapMs >= _strictGapMs)));
       dropHit = pastRefractory &&
+          strictOk &&
           subSurge >= _unarmedSubSurge &&
           sub >= 0.45 &&
           rmsSurge >= _unarmedRmsSurge &&
           rms >= math.max(0.06, _baseRms * 1.25);
+    }
+
+    // Track bass gaps (raw sub below a low level) for strict mode.
+    if (sub < math.max(0.10, _baseSub * 0.35)) {
+      _subLowMs += dt;
+    } else {
+      if (_subLowMs > 0.0) {
+        _lastGapMs = _subLowMs;
+        _gapEndMs = nowMs;
+      }
+      _subLowMs = 0.0;
     }
 
     if (dropHit) {
