@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-22 — Flash light stops only at critical heat; status says why it is off (issue-151)
+**What:** the rear torch keeps flashing on a warm phone and stops only at thermal critical (was serious). If iOS itself withholds the torch, the app no longer tries to force it. The two-tap status shows a crossed-out light and one line (too warm, or no flashlight).
+**Why:** owner's own fix; with a black screen a dark torch looked like a broken app.
+**Flag / key:** none (owner's choice).
+**A/B expectation:** none; fewer Flash shows going dark.
+**Revert:** `allowRearTorch` back to L0/L1 only.
+**Outcome:** not yet seen on a phone.
+
 ### 2026-12-22 — Flash screen always pure black (issue-151)
 **What:** Flash paints only black, in every state. The white screen flash on a warm phone (thermal L2+) is gone, and no banner, hint, badge or hidden mark is drawn over it; the two-tap status still opens. The panel stays at minimum, also after returning to the app.
 **Why:** owner: the screen must not change while Flash runs.

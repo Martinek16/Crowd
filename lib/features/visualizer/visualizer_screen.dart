@@ -4388,7 +4388,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
     }
 
-    // Toggle physical torch when in Flash mode — unless ThermalGuard L2+ forbids it.
+    // Toggle physical torch when in Flash mode — unless the phone is critically hot.
     if (_currentEffect is FlashEffect) {
       final flash = _currentEffect as FlashEffect;
       final thermal = ThermalGuardLevel.fromThermalState(
@@ -5926,7 +5926,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     return ShowStatus(
       noLight: !hasTorch
           ? NoLight.noFlashlight
-          : flash && !rearTorchAllowed
+          : flash && (!rearTorchAllowed || TorchService.refusedByPhone)
           ? NoLight.tooWarm
           : null,
       mic: guest
