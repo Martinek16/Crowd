@@ -8,6 +8,7 @@ import 'noise_floor_gate.dart';
 import 'pulse_state.dart';
 import 'section_level.dart';
 import 'show_clock.dart';
+import 'show_state.dart';
 import 'unified_musical_state.dart';
 
 /// Immutable per-frame musical snapshot produced by [MusicalConductor] and
@@ -95,6 +96,9 @@ class MusicalFrame {
   /// [BuildupDropDetector] (`bdd_enabled`) or [UnifiedMusicalState].
   final bool isPreDropBreath;
 
+  /// issue-148: the shared show state; null while `sst_enabled` is off.
+  final ShowState? show;
+
   /// issue-145: single unified musical state snapshot when `ums_enabled = 1`.
   final UnifiedMusicalState? unifiedState;
 
@@ -138,6 +142,7 @@ class MusicalFrame {
     this.clockStrideEdge = false,
     this.clockLeading = false,
     this.isPreDropBreath = false,
+    this.show,
     this.unifiedState,
     this.smcActive = false,
     this.torchBeatEdge = false,
@@ -192,6 +197,9 @@ class MusicalConductor {
   double get calmConfMin => _calmConfMin;
   NoiseFloorGate get noiseGate => _noiseGate;
   PulseState get pulseState => _pulseState;
+
+  /// Set by the screen before [update] (issue-148).
+  ShowState? showState;
   EffectBeatGrid get beatGrid => _grid;
   AccentSelector get accentSelector => _accentSelector;
   MusicalFrame? get lastFrame => _lastFrame;
@@ -501,7 +509,8 @@ class MusicalConductor {
       isConfidentPulse: isConfidentPulse,
       beatEdge: beatEdge,
       downbeatEdge: downbeatEdge,
-      dropEdge: dropEdge,
+      // issue-150: only a drop the shared state is sure of is shown.
+      dropEdge: dropEdge && (showState?.showsDrop ?? true),
       // With the grid on, the flywheel's smoothed tempo: the effects pick
       // their stride from it (Pulse sharp 1/2 at 140, Flash 1/2/4), and the
       // raw published bpm wobbling across a threshold flips the stride.
@@ -545,6 +554,7 @@ class MusicalConductor {
               : (useClock && clock.strideEdgeThisFrame)),
       clockLeading: a.smcActive || useClock,
       isPreDropBreath: !isSilent && a.isPreDropBreath,
+      show: showState,
       unifiedState: ums,
       smcActive: a.smcActive,
       torchBeatEdge: isConfidentPulse &&

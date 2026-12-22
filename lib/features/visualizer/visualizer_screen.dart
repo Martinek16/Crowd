@@ -40,7 +40,9 @@ import '../../audio/latency_calibration.dart';
 import '../../audio/swap_scheduler.dart';
 import '../../audio/host_grid_steer.dart';
 import '../../audio/grid_descriptor.dart';
+import '../../audio/interlude_detector.dart';
 import '../../audio/musical_conductor.dart';
+import '../../audio/show_state.dart';
 import '../../audio/section_level.dart';
 import '../../audio/show_clock.dart';
 import '../../core/binary_protocol.dart';
@@ -731,6 +733,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   /// Shared pure-Dart musical conductor for `Pulse`, `Flow`, and `Flash` (MS-07,
   /// dark-launched under `mc_enabled`).
+  /// The one shared decision for all effects (issue-148, `sst_enabled`).
+  late final ShowStateEngine _showEngine = ShowStateEngine()
+    ..chargeFast = ((_) =>
+        _safetySeam.chargeBrightnessStep(SessionClock.nowMs));
+  ShowState? _show;
+
+  /// Song end, silence and talking (`interlude_enabled`); feeds [_showEngine].
+  final InterludeDetector _interlude = InterludeDetector();
+
   late final MusicalConductor _conductor = MusicalConductor()
     ..showClock = _showClock
     ..sectionLevel = _sectionLevel;
@@ -1427,6 +1438,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     _adaptiveThresh.reset();
     _conductor.reset();
+    _showEngine.reset();
+    _interlude.reset();
     _showClock.reset();
     _showClock.adaptiveLead.reset();
     _sectionLevel.reset();
@@ -1710,6 +1723,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
     _grpInvertEnabled = cfgBool(cfg, 'grp_invert_enabled') ?? _grpInvertEnabled;
     _conductor.applyRemoteConfig(cfg);
+    _showEngine.applyRemoteConfig(cfg);
+    _interlude.applyRemoteConfig(cfg);
     _showClock.applyRemoteConfig(cfg);
     _sectionLevel.applyRemoteConfig(cfg);
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
@@ -2378,11 +2393,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// value has not moved more than `brt_write_eps` since the last write. That
   /// gate runs in the continuous mode too, on purpose: `brt_writes_min` needs
   /// an A arm, and the continuous path is it.
-  void _writeBrightness(double value) {
+  void _writeBrightness(double value, {bool fast = false}) {
     // brt_max_step (issue-92, dark): auto brightness moves at most that much per
     // write; the smoothing state follows the panel so the rise continues from
     // what is shown. Manual brightness is the user's and is written as asked.
-    if (_autoBrightness) {
+    if (_autoBrightness && !fast) {
       final limited = _brightnessSteps.limit(value);
       if (limited != value) {
         value = limited;
@@ -2440,6 +2455,22 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           ScreenBrightness().setApplicationScreenBrightness(osTarget);
         } catch (_) {}
       }
+      return;
+    }
+    // issue-148: one brightness for every screen effect, from the shared
+    // state. The level is already smooth and charged to the flash budget, so
+    // `brt_max_step` does not apply on top.
+    final show = _show;
+    if (show != null) {
+      if (nowMs - _lastBrightnessUpdateMs < 100) return;
+      _lastBrightnessUpdateMs = nowMs;
+      _easeMaxBrightnessCap();
+      final (floor, ceiling) = _brightnessRange();
+      // Room above the usual ceiling that only a sure drop reaches.
+      final top = min(ceiling + 0.12 * _maxBrightness, 0.9 * _maxBrightness);
+      // The level is a share of the show's maximum: usual music is 70 %.
+      _smoothBrightness = max(floor, show.level * top);
+      _writeBrightness(_smoothBrightness, fast: true);
       return;
     }
     // Arm the drop boost BEFORE the throttle — the edge is a single frame and
@@ -4107,6 +4138,31 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         widget.role == VisualizerRole.client &&
         _syncHostShcBeat &&
         _showClock.enabled;
+    final interlude = _interlude.onFrame(
+      nowMs: audioNowMs.toDouble(),
+      rms: analyzed.raw.rms,
+      bands: analyzed.raw.bands,
+      nativeOsf: analyzed.raw.nativeOsf ?? analyzed.gatedOsf,
+      chromaEntropy: analyzed.raw.chromaEntropy,
+      harmonicFlux: analyzed.raw.harmonicFlux,
+      spectralCentroid: analyzed.spectralCentroid,
+    );
+    // A group client keeps following its host; it decides nothing itself.
+    _show = _showEngine.enabled && widget.role != VisualizerRole.client
+        ? _showEngine.update(
+            nowMs: audioNowMs.toDouble(),
+            rms: analyzed.raw.rms,
+            silent: _isSilent || analyzed.raw.rms < 0.004,
+            dropEdge: analyzed.isDropEdge,
+            breath: analyzed.isPreDropBreath,
+            bpm: analyzed.bpm,
+            calm: interlude.calm,
+            calmSure: interlude.confidence,
+          )
+        : null;
+    _conductor.showState = _show;
+    final swapEffect = _currentEffect;
+    if (swapEffect is SwapEffect) swapEffect.showState = _show;
     final musicalFrame = _conductor.update(
       gated,
       audioNowMs,
