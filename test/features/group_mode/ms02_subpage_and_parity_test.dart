@@ -127,7 +127,7 @@ void main() {
     });
 
     testWidgets(
-      'NearbyPage filters private rooms and shows empty state on live vanish',
+      'NearbyPage filters private rooms and keeps a vanished show in place',
       (tester) async {
         final ctrl = GroupController(
           GroupRepository(UdpTransport(), WifiAwareChannel(), BleChannel()),
@@ -176,7 +176,7 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(find.text('Waiting for a show'), findsOneWidget);
+        expect(find.text('Main Stage'), findsOneWidget);
         expect(find.text('Secret Backstage'), findsNothing);
 
         ctrl.state = GroupState(
@@ -186,6 +186,21 @@ void main() {
         await tester.pump();
         expect(find.text('Main Stage'), findsOneWidget);
         expect(find.text('Secret Backstage'), findsNothing);
+        expect(
+          tester.widget<NearbyShowCard>(find.byType(NearbyShowCard)).onTap,
+          isNotNull,
+        );
+
+        // Gone again: the row stays where it was, only not tappable.
+        ctrl.state = const GroupState(
+          status: GroupConnectionStatus.discovering,
+        );
+        await tester.pump();
+        expect(find.text('Main Stage'), findsOneWidget);
+        expect(
+          tester.widget<NearbyShowCard>(find.byType(NearbyShowCard)).onTap,
+          isNull,
+        );
       },
     );
   });

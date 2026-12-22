@@ -1327,7 +1327,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeNearbyPhones.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{1 phone} other{{count} phones}}'**
+  /// **'{count, plural, =1{1 device} other{{count} devices}}'**
   String homeNearbyPhones(int count);
 
   /// No description provided for @audioStatusLearned.

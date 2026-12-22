@@ -212,7 +212,7 @@
   "audioAdvClass": "Rendimiento",
   "audioStatusNone": "Aún no",
   "audioTimingNone": "Sin medir",
-  "homeNearbyPhones": "{count, plural, =1{1 teléfono} other{{count} teléfonos}}",
+  "homeNearbyPhones": "{count, plural, =1{1 dispositivo} other{{count} dispositivos}}",
   "audioStatusLearned": "Tras {count} shows",
   "audioTimingMs": "{ms} ms",
   "@homeNearbyPhones": {
