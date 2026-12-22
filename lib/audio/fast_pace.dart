@@ -34,6 +34,11 @@ class FastPace {
 
   double _fast = 0, _ref = 0, _soundMs = 0;
   double _sinceMs = -1, _lastMs = -1;
+
+  /// The last slow tempo read with confidence: a fast reading at twice it is
+  /// the same music heard double, not fast music.
+  static const double _doubleMemoryMs = 60000;
+  double _slowBpm = 0, _slowMs = 0;
   bool _active = false;
 
   bool get enabled => _enabled;
@@ -60,6 +65,8 @@ class FastPace {
     _soundMs = 0;
     _sinceMs = -1;
     _lastMs = -1;
+    _slowBpm = 0;
+    _slowMs = 0;
     _active = false;
   }
 
@@ -84,7 +91,16 @@ class FastPace {
     _ref = max(_ref * exp(-dt / _refTauMs), _fast);
     final loud = _ref > 0 && _fast >= _ref * (_active ? _level - 0.15 : _level);
     final sure = confidence >= (_active ? _outConf : _inConf);
-    final quick = bpm >= (_active ? _minBpm - 6 : _minBpm) && bpm <= maxBpm;
+    if (confidence >= _inConf && bpm >= 60 && bpm <= 100) {
+      _slowBpm = bpm;
+      _slowMs = nowMs;
+    }
+    final doubled = _slowBpm > 0 &&
+        nowMs - _slowMs < _doubleMemoryMs &&
+        (bpm - 2 * _slowBpm).abs() <= 0.08 * bpm;
+    final quick = !doubled &&
+        bpm >= (_active ? _minBpm - 6 : _minBpm) &&
+        bpm <= maxBpm;
     final wants = loud && sure && quick;
     // [_sinceMs]: since when the other state has been asked for without a break.
     if (wants == _active) {

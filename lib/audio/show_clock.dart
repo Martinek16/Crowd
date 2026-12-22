@@ -52,6 +52,7 @@ class ShowClock {
   /// for whichever effect is on screen.
   final FastPace _fastPace = FastPace();
   bool _fastSet = false;
+  int _anchorSeen = 0;
   bool get fastPace => _fastPace.active;
   final OnsetPhaseTracker _onsetPhase = OnsetPhaseTracker();
   // Shadow candidates for the onset signal (2026-09-26), never steer:
@@ -729,6 +730,8 @@ class ShowClock {
           liveSrc == 'pll' &&
           _phaseRes.appliesTo(liveSrc);
       final useBtlPhase = _btlPhaseSrc && a.btlActive;
+      if (useBtlPhase && a.gridAnchor > _anchorSeen) _bar.snapNextObservation();
+      _anchorSeen = a.gridAnchor;
       var gridPhase = useBtlPhase
           ? a.beatPhase
           : (liveTracker != null
@@ -847,6 +850,7 @@ class ShowClock {
   void reset() {
     _fastPace.reset();
     _fastSet = false;
+    _anchorSeen = 0;
     _bar.reset();
     _antiphase.reset();
     _onsetPhase.reset();

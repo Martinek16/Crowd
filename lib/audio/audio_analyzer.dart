@@ -1,3 +1,4 @@
+import 'gap_bridge.dart';
 import 'dart:math';
 import 'dart:typed_data';
 import '../core/dsp_params.dart' show cfgDouble;
@@ -345,6 +346,9 @@ class AnalyzedAudio {
   /// True when on-device Beat This! Live is active and driving tempo/phase.
   final bool btlActive;
 
+  /// issue-147: grows when the gap bridge puts the beat grid down anew.
+  final int gridAnchor;
+
   /// True during a short pre-drop breath / micro-silence detected by
   /// [BuildupDropDetector] (`bdd_enabled`). Always false when dark-launched off.
   final bool isPreDropBreath;
@@ -427,6 +431,7 @@ class AnalyzedAudio {
     this.accentPhase = -1,
     this.accentContrast = 0.0,
     this.btlActive = false,
+    this.gridAnchor = 0,
     this.isPreDropBreath = false,
     this.unifiedState,
     this.smcScreenBeatEdge = false,
@@ -561,6 +566,7 @@ class AnalyzedAudio {
     accentContrast: accentContrast ?? this.accentContrast,
     gatedOsf: gatedOsf ?? this.gatedOsf,
     btlActive: btlActive ?? this.btlActive,
+      gridAnchor: gridAnchor,
     isPreDropBreath: isPreDropBreath ?? this.isPreDropBreath,
     unifiedState: unifiedState ?? this.unifiedState,
     smcScreenBeatEdge: smcScreenBeatEdge ?? this.smcScreenBeatEdge,
@@ -961,6 +967,7 @@ class AudioAnalyzer {
 
   /// On-device Beat This! Live (INT8 ONNX, issue-140, dark `btl_tempo_src`).
   final BeatThisLiveTracker btlTracker = BeatThisLiveTracker();
+  final GapBridge gapBridge = GapBridge();
 
   // ── §6.5: the explanatory measure as a tempo source ──────────────────────
   //
@@ -1493,6 +1500,7 @@ class AudioAnalyzer {
       // issue-115: nor may the last song's tempo hold back the next one's.
       supportGate.reset();
       btlTracker.reset();
+      gapBridge.reset();
     }
 
     _bexFrames++;
@@ -1769,10 +1777,23 @@ class AudioAnalyzer {
       }
     }
 
+    // issue-147 (dark btl_bridge): the seconds after a gap.
+    gapBridge.onFrame(
+      nowMs: features.timestamp.toDouble(),
+      bass: features.bands.isNotEmpty ? features.bands[0] : 0.0,
+      bpm: effectiveBpm,
+      modelBpm: btlTracker.active ? btlTracker.bpm : null,
+      modelPhase: btlTracker.active ? btlTracker.phase : null,
+    );
+    final bridged = gapBridge.active && btlTracker.tempoSrc;
+    if (bridged) effectiveBpm = gapBridge.bpm;
+
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
-    var effectivePhase = btlTracker.active
-        ? btlTracker.phase
-        : (features.nativeBeatPhase ?? _beatDetector.beatPhase);
+    var effectivePhase = bridged
+        ? gapBridge.phase
+        : btlTracker.active
+            ? btlTracker.phase
+            : (features.nativeBeatPhase ?? _beatDetector.beatPhase);
 
     // ── Phase-crossing beat detection ──────────────────────────────────────────
     // When BPM is established, derive isBeat from the phase oscillator crossing 0
@@ -2575,7 +2596,8 @@ class AudioAnalyzer {
       accentCycle: _beatClock.accentProfile.cycle,
       accentPhase: _beatClock.accentProfile.phase,
       accentContrast: _beatClock.accentProfile.contrast,
-      btlActive: btlTracker.active,
+      btlActive: btlTracker.active || (gapBridge.active && btlTracker.tempoSrc),
+      gridAnchor: gapBridge.anchors,
       isPreDropBreath: preDropBreathNow,
       unifiedState: unifiedState,
       smcScreenBeatEdge: smcActive && masterClock.screenBeatEdge,
@@ -2796,6 +2818,7 @@ class AudioAnalyzer {
     rangeFold.applyRemoteConfig(cfg);
     supportGate.applyRemoteConfig(cfg);
     btlTracker.applyRemoteConfig(cfg);
+    gapBridge.applyRemoteConfig(cfg);
     _bpHold.applyRemoteConfig(cfg);
     final bexSrc = (cfg['bex_tempo_src'] as num?)?.toDouble();
     if (bexSrc != null) _bexTempoSrc = bexSrc >= 0.5;

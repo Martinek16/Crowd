@@ -46,6 +46,13 @@ void main() {
     }
   });
 
+  test('twice a slow tempo just heard is not fast music', () {
+    final f = on();
+    final t = feed(f, 0, 5, bpm: 76);
+    feed(f, t, 20, bpm: 152);
+    expect(f.active, isFalse);
+  });
+
   test('a short dip does not switch off; a long quiet part does', () {
     final f = on();
     var t = feed(f, 0, 20);

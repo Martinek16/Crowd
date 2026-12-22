@@ -82,3 +82,21 @@ either way (on-beat synth 83/73/70 -> 83/74/71, real 67/57/58 -> 67/57/59).
 Returns after a gap (no_pulse >= 2 s) do not improve overall. A first version
 that also acted on ordinary doubled readings broke `real_piano_entertainer`
 (83 -> 8 of 105) and was dropped. Small gain; not tried on a phone.
+
+## `btl_bridge` (dark, 2026-12-22): the first seconds after a gap
+
+Low band gone for 1.5 s / 3 beats: at its return the grid goes on the first
+strong low hit at the tempo from before, follows nearby hits, takes a new tempo
+from four even hits that fit no multiple of the old one, and gives way to the
+model once both agree for four hits (or after 10 s). Use with `btl_half_fix`.
+
+Hits within 70 ms (scorer lead 70), live -> bridge, first 2 / 4 / 8 s:
+inserted 6 s gaps in six real recordings: Basic 39/30/42 -> 58/59/57,
+Flash 50/45/55 -> 72/69/64, Pulse 38/36/43 -> 61/59/53. The engine clip:
+Basic 0/0/22 -> 100/100/86. Eight returns already in the real recordings:
+no clear change (Basic 88/81/81 -> 88/76/80, Flash 60/69/56 -> 50/59/54).
+`real_edm_running` at 108 s is not helped: the breakdown has its own slower low
+hits and the memory takes them. Whole corpus on-beat: synthetic 83/73/70 ->
+83/75/72, real 67/57/58 -> 66/55/56 (the bridge also acts on some dips inside
+a song, e.g. `real_fotf_straight`). Settings were picked on these tracks.
+Not tried on a phone.
