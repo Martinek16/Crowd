@@ -1161,7 +1161,7 @@ class _AudioFacts extends StatelessWidget {
                     ),
                     child: Text(
                       row.value,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.right,
                       style: valueStyle,

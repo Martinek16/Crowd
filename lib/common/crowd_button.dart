@@ -131,7 +131,9 @@ class CrowdButton extends StatelessWidget {
     );
     const buttonPadding = EdgeInsets.symmetric(
       horizontal: CrowdTokens.s12,
-      vertical: CrowdTokens.s12,
+      // Small, so a two-line label fits a fixed-height bar at large text; one
+      // line is held at 52 dp by the minimum height.
+      vertical: CrowdTokens.s4,
     );
 
     return ConstrainedBox(

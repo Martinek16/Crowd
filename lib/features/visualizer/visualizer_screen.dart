@@ -6513,7 +6513,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                 ),
               ),
               // Gesture hint pill — compact, non-blocking, auto-dismisses after 5s
-              if (_showHint && _currentStyle != EffectStyle.flash)
+              // Not while a guest waits: it covered their Exit button and a
+              // double tap does nothing there.
+              if (_showHint &&
+                  _currentStyle != EffectStyle.flash &&
+                  (widget.role != VisualizerRole.client || _guestPhase == 1))
                 Positioned(
                   bottom: bottomInset + 36,
                   left: 0,
