@@ -1048,6 +1048,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _showClock.calibrationLatencyLeadMs = v;
         for (final effect in _effectCache.values) {
           if (effect is SwapEffect) effect.calibrationLatencyLeadMs = v;
+          if (effect is FlashEffect) effect.basic.calibrationLatencyLeadMs = v;
         }
         // The shadow grid gets the SAME lead the live path applies. Nothing else
         // in this build supplies a capture latency, so without this line the
@@ -4160,12 +4161,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           )
         : null;
     _conductor.showState = _show;
+    final flashAsBasic = _show != null && _currentEffect is FlashEffect;
     final swapEffect = _currentEffect;
     if (swapEffect is SwapEffect) swapEffect.showState = _show;
     final musicalFrame = _conductor.update(
       gated,
       audioNowMs,
-      tickClock: _currentEffect is! SwapEffect,
+      // issue-150: with the shared state, Flash runs Basic, which ticks it.
+      tickClock: _currentEffect is! SwapEffect && !flashAsBasic,
       hostBeats: hostBeats,
       hostSection: _syncHostSection,
       hostBeatIdx: _syncHostBeatIdx,
@@ -4265,6 +4268,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       effNow.onMusicalFrame(musicalFrame, settings);
     } else if (musicalFrame != null && effNow is BarsEffect) {
       effNow.onMusicalFrame(musicalFrame, settings);
+    } else if (effNow is FlashEffect && _show != null) {
+      effNow.followBasic(gated, audioNowMs, settings, _show!);
     } else if (musicalFrame != null && effNow is FlashEffect) {
       effNow.onMusicalFrame(musicalFrame, settings);
     } else {
@@ -5687,7 +5692,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           if (_remoteConfig != null) flow.applyRemoteConfig(_remoteConfig!);
           return flow;
         case EffectStyle.flash:
-          final flash = FlashEffect(safetySeam: _safetySeam);
+          final flash = FlashEffect(
+            safetySeam: _safetySeam,
+            basicClock: _showClock,
+            basicSectionLevel: _sectionLevel,
+          );
+          // issue-150: the Basic inside Flash closes the same loops as Basic.
+          flash.basic.onRotation =
+              (nowMs) => _audioController.analyzer.notifyVisualRotation(nowMs);
+          flash.basic.onGridOffset = (offsetMs) =>
+              _audioController.analyzer.addGridOffsetSample(offsetMs);
+          flash.basic.calibrationLatencyLeadMs = _latCalLeadMs;
           if (_remoteConfig != null) flash.applyRemoteConfig(_remoteConfig!);
           // issue-119 / issue-128: report exact torch level steps (1 = on/off, >1 = dimmable).
           TorchService.levelSteps().then((steps) {

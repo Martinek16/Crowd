@@ -6039,8 +6039,12 @@ class BarsEffect extends VisualizerEffect {
 // ──────────────────────────────────────────────────────────────
 
 class FlashEffect extends VisualizerEffect {
-  FlashEffect({VisualSafetySeam? safetySeam})
-      : safetySeam = safetySeam ?? VisualSafetySeam();
+  FlashEffect(
+      {VisualSafetySeam? safetySeam,
+      ShowClock? basicClock,
+      SectionLevel? basicSectionLevel})
+      : safetySeam = safetySeam ?? VisualSafetySeam(),
+        basic = SwapEffect(clock: basicClock, sectionLevel: basicSectionLevel);
 
   final VisualSafetySeam safetySeam;
 
@@ -6425,6 +6429,31 @@ class FlashEffect extends VisualizerEffect {
   /// [active] it is already updated when a visual event is emitted.
   bool get torchOn => _screenOn;
 
+  /// issue-150: with the shared state on, Flash is Basic with a light. This is
+  /// that Basic: it decides, and nothing of Flash's own cadence runs.
+  final SwapEffect basic;
+
+  /// Runs Basic on [a] and puts the light on exactly while Basic shows the
+  /// first colour. Only the torch safety gap can delay it.
+  void followBasic(AnalyzedAudio a, int nowMs, VisualizerSettings settings,
+      ShowState show) {
+    basic.showState = show;
+    basic.onAnalyzedAudio(a, nowMs, settings);
+    final want = basic.isShowingA;
+    if (_screenOn != want &&
+        safetySeam.admitTorchToggle(nowMs,
+            minGapMs: VisualSafetySeam.hardMinTorchGapMs)) {
+      _screenOn = want;
+      _lastToggleMs = nowMs;
+      _lum = want ? 1.0 : 0.0;
+      _dropFlash = false;
+      _togglePending = false;
+      BetaTelemetryService.onColorSwap();
+      emitVisualEvent('fx', 0);
+    }
+    active = _screenOn;
+  }
+
   /// True while `fe_screen_black` keeps the screen solid black.
   bool get screenBlack => _screenBlack;
 
@@ -6433,6 +6462,7 @@ class FlashEffect extends VisualizerEffect {
 
   /// Apply tuned parameters from [dsp_version_config]. Null fields keep defaults.
   void applyRemoteConfig(Map<String, dynamic> cfg) {
+    basic.applyRemoteConfig(cfg);
     final everyN = (cfg['fe_flash_every_n'] as num?)?.toInt();
     if (everyN != null) _toggleEveryNBeats = everyN.clamp(1, 8);
     final gapMs = (cfg['fe_min_toggle_gap_ms'] as num?)?.toInt();
@@ -6524,37 +6554,6 @@ class FlashEffect extends VisualizerEffect {
     final nowMs = frame.nowMs;
     final dt = _lastFrameMs == 0 ? 0 : (nowMs - _lastFrameMs).clamp(0, 250);
     _lastFrameMs = nowMs;
-
-    // issue-150: the torch goes out once for the quiet before a drop and comes
-    // on with the first beat.
-    final shared = frame.show;
-    if (shared != null && (shared.hit || shared.holds)) {
-      _togglePending = false;
-      _bcPending = false;
-      _bcLastDeferred = false;
-      final want = shared.hit;
-      _dropFlash = want;
-      // issue-147: the stride pattern runs on underneath, so the steps after
-      // the hit stay on the shared grid.
-      if (_bcDropGrid) {
-        if (frame.clockStrideEdge) _bcGridOn = !_bcGridOn;
-        if (want) {
-          _bcGridOn = frame.clockStrideEdge;
-          _bcDropHoldAt = frame.clockStrideEdge ? -1 : nowMs;
-        }
-      }
-      if (_screenOn != want &&
-          nowMs - _lastToggleMs >= VisualSafetySeam.hardMinTorchGapMs &&
-          safetySeam.admitTorchToggle(nowMs,
-              minGapMs: VisualSafetySeam.hardMinTorchGapMs)) {
-        _screenOn = want;
-        _lastToggleMs = nowMs;
-        BetaTelemetryService.onColorSwap();
-        emitVisualEvent('fx', frame.leadMs);
-      }
-      active = _screenOn;
-      return;
-    }
 
     // ── issue-145: UnifiedMusicalState + SingleMasterClock torch path ─────
     // Pure main-beat ON/OFF toggle on the exact same rhythmic step as Basic:
@@ -6845,15 +6844,6 @@ class FlashEffect extends VisualizerEffect {
         return;
       }
     }
-    // issue-148: the shared state holds the torch before a drop and slows it
-    // in a calm part; the drop itself always passes.
-    if (!frame.dropEdge &&
-        !(frame.show?.allowsChange(nowMs, _lastToggleMs) ?? true)) {
-      _bcPending = false;
-      active = _screenOn;
-      return;
-    }
-    // fe_fast_pace: every beat, so only the hard safety gap applies.
     final floorMs = frame.fastPace
         ? VisualSafetySeam.hardMinTorchGapMs
         : bcFloorMs(_bcMinGapMs, _bcMinBeats, frame.bpm);
@@ -7242,6 +7232,7 @@ class FlashEffect extends VisualizerEffect {
 
   @override
   void reset() {
+    basic.reset();
     active = false;
     _screenOn = false;
     _anticipator.reset();

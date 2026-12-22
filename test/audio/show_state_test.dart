@@ -51,13 +51,22 @@ void main() {
     expect(r.s.level, closeTo(0.70, 0.01));
   });
 
-  test('a louder section raises the light slowly, never to full', () {
+  test('a much louder section goes to full slowly and stays there', () {
     final r = _Run()..play(10);
     r.maxStep = 0;
-    r.play(8, rms: 0.3);
-    expect(r.s.level, inExclusiveRange(0.76, 0.86));
-    // 0.12 per second at 50 Hz.
-    expect(r.maxStep, lessThanOrEqualTo(0.12 * 0.02 + 1e-9));
+    r.play(12, rms: 0.3);
+    expect(r.s.level, closeTo(ShowStateEngine.fullLevel, 1e-9));
+    expect(r.maxStep, lessThanOrEqualTo(0.15 * 0.02 + 1e-9));
+  });
+
+  test('small differences in loudness do not move the light at all', () {
+    final r = _Run()..play(20);
+    r.maxStep = 0;
+    for (var i = 0; i < 40; i++) {
+      r.play(1 + (i % 3), rms: 0.2 * (0.85 + 0.075 * (i % 5)));
+    }
+    expect(r.maxStep, 0);
+    expect(r.s.level, ShowStateEngine.normalLevel);
   });
 
   test('the beat goes: rest low and wait; the first hit changes at once, '
@@ -155,7 +164,7 @@ void main() {
     final r = _Run()..play(20);
     r.play(20, rms: 0.001, silent: true);
     expect(r.s.mode, ShowMode.calm);
-    expect(r.s.level, closeTo(0.40, 0.03));
+    expect(r.s.level, closeTo(ShowStateEngine.calmLevel, 0.001));
     expect(r.s.allowsChange(r.now, r.now - 2000), isFalse);
     expect(r.s.allowsChange(r.now, r.now - 8000), isTrue);
   });
@@ -167,8 +176,8 @@ void main() {
     expect(r.s.level, closeTo(0.50, 0.02));
     expect(r.s.allowsChange(r.now, r.now - 7000), isFalse);
     expect(r.s.allowsChange(r.now, r.now - 8000), isTrue);
-    r.play(0.02, sureness: 0.35);
-    expect(r.s.allowsChange(r.now, r.now - 4100), isTrue);
+    r.play(0.02, sureness: 0.45);
+    expect(r.s.allowsChange(r.now, r.now - 4100), isFalse, reason: 'no flip');
     r.play(0.02, sureness: 0.8);
     expect(r.s.allowsChange(r.now, r.now - 100), isTrue);
   });
@@ -190,7 +199,7 @@ void main() {
     r.play(3, rms: 0.05);
     r.maxStep = 0;
     r.play(1.5, rms: 0.3);
-    expect(r.maxStep, lessThanOrEqualTo(0.12 * 0.02 + 1e-9));
+    expect(r.maxStep, lessThanOrEqualTo(0.15 * 0.02 + 1e-9));
   });
 
   test('fast moves are at least 2 s apart whatever the sound does', () {

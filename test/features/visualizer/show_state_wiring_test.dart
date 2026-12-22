@@ -15,8 +15,6 @@ const _hold = ShowState(
     mode: ShowMode.quietBeforeDrop, sure: 1, level: 0.5, sinceMs: 0);
 const _hit = ShowState(
     mode: ShowMode.normal, sure: 1, level: 0.6, sinceMs: 0, hit: true);
-const _calm =
-    ShowState(mode: ShowMode.calm, sure: 1, level: 0.4, sinceMs: 0);
 
 ShowState _normal(double level) =>
     ShowState(mode: ShowMode.normal, sure: 1, level: level, sinceMs: 0);
@@ -52,19 +50,6 @@ final _flash =
 final _pulse =
     VisualizerSettings(palette: ColorPalette.nature, style: EffectStyle.pulse);
 
-/// Torch toggle times over [seconds] at 120 BPM.
-List<int> _toggles(ShowState? show, {int seconds = 30}) {
-  final fx = FlashEffect()..applyRemoteConfig({'fe_basic_cadence': 1});
-  final out = <int>[];
-  var was = fx.torchOn;
-  for (var i = 0; i < seconds * 2; i++) {
-    final t = 10000 + i * 500;
-    fx.onMusicalFrame(_f(t, idx: i, bpm: 120, beat: true, show: show), _flash);
-    if (fx.torchOn != was) out.add(t);
-    was = fx.torchOn;
-  }
-  return out;
-}
 
 /// Runs Pulse clean rings through changing tempos and re-phased beats; returns the smallest gap
 /// between neighbouring rings seen on any frame.
@@ -144,58 +129,53 @@ void main() {
     expect(fx.isShowingA, isTrue);
   });
 
-  test('Flash: off while waiting for the beat, on at the first hit', () {
-    final fx = FlashEffect()..applyRemoteConfig({'fe_basic_cadence': 1});
-    var t = 10000;
-    while (!fx.torchOn && t < 30000) {
-      fx.onMusicalFrame(_f(t += 500, idx: t ~/ 500, beat: true), _flash);
-    }
-    expect(fx.torchOn, isTrue);
-    fx.onMusicalFrame(_f(t += 500, show: _hold), _flash);
-    expect(fx.torchOn, isFalse);
-    fx.onMusicalFrame(_f(t += 2000, show: _hit), _flash);
-    expect(fx.torchOn, isTrue);
-  });
-
-  test('Flash with fe_bc_drop_grid: the steps after the hit stay on the grid',
+  test('Flash changes at the same moments as Basic, gaps and hits included',
       () {
-    List<int> run(bool hit) {
-      final fx = FlashEffect()
-        ..applyRemoteConfig({
-          'fe_basic_cadence': 1,
-          'fe_bc_drop_on': 1,
-          'fe_bc_drop_grid': 1
-        });
-      final on = <int>[];
-      var was = fx.torchOn;
-      for (var i = 0; i < 60; i++) {
-        final t = 10000 + i * 500;
-        final show = i >= 20 && i < 26 ? _hold : null;
-        // The first hit falls between two grid beats.
-        if (hit && i == 26) {
-          fx.onMusicalFrame(_f(t - 250, idx: i, bpm: 120, show: _hit), _flash);
-          expect(fx.torchOn, isTrue);
-          was = true;
-        }
-        fx.onMusicalFrame(
-            _f(t, idx: i, bpm: 120, beat: true, show: show), _flash);
-        if (fx.torchOn != was && i > 36) on.add(t * (fx.torchOn ? 1 : -1));
-        was = fx.torchOn;
-      }
-      return on;
+    final swap = SwapEffect()
+      ..applyRemoteConfig({'fe_basic_cadence': 1});
+    final flash = FlashEffect()
+      ..applyRemoteConfig({'fe_basic_cadence': 1});
+    final engine = ShowStateEngine()..applyRemoteConfig({'sst_enabled': 1});
+    final a1 = AudioAnalyzer(), a2 = AudioAnalyzer();
+    final basicAt = <int>[], flashAt = <int>[];
+    var col = swap.isShowingA, torch = flash.torchOn;
+    final rng = Random(3);
+    for (var t = 1000; t < 180000; t += 20) {
+      // 120 BPM kicks; every 40 s a 4 s gap; loudness wanders.
+      final gap = t % 40000 > 36000;
+      final kick = !gap && t % 500 < 60;
+      final rms = gap ? 0.02 : (kick ? 0.4 : 0.15) + rng.nextDouble() * 0.05;
+      AnalyzedAudio feed(AudioAnalyzer a) => a.analyze(AudioFeatures.fromMap({
+            'type': 'features',
+            't': t,
+            'rms': rms,
+            'bands': [kick ? 1.0 : 0.1, kick ? 1.0 : 0.1, 0.3, 0.3, 0.3, 0.3],
+            'onset': kick ? 0.9 : 0.05,
+            'nativeOsf': kick ? 0.9 : 0.05,
+            'nativeIsBeat': kick && t % 500 < 20,
+            'pllBpm': 120.0,
+          }));
+      final x = feed(a1), y = feed(a2);
+      final show = engine.update(
+          nowMs: t.toDouble(),
+          rms: rms,
+          low: kick ? 100 : (gap ? 1 : 20),
+          silent: false,
+          breath: false,
+          bpm: 120);
+      swap.showState = show;
+      swap.onAnalyzedAudio(x, t, _flash);
+      flash.followBasic(y, t, _flash, show);
+      if (swap.isShowingA != col) basicAt.add(t);
+      if (flash.torchOn != torch) flashAt.add(t);
+      col = swap.isShowingA;
+      torch = flash.torchOn;
+      expect(flash.torchOn, swap.isShowingA, reason: 'at $t');
     }
-
-    expect(run(true), run(false));
-  });
-
-  test('Flash: still before a drop, slow but not stuck when calm', () {
-    expect(_toggles(null).length, greaterThan(20));
-    expect(_toggles(_hold), isEmpty);
-    final calm = _toggles(_calm);
-    expect(calm, isNotEmpty);
-    for (var i = 1; i < calm.length; i++) {
-      expect(calm[i] - calm[i - 1], greaterThanOrEqualTo(8000));
-    }
+    expect(basicAt.length, greaterThan(100));
+    // Basic's very first swap goes to the second colour: the light is already
+    // off then.
+    expect(flashAt, basicAt.skip(1));
   });
 
   test('Pulse: rings never come closer than the fixed gap', () {
