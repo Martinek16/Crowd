@@ -283,7 +283,7 @@
   "notifReminderBody3": "Going out tonight? Bring the lights.",
   "notifChannelName": "Daily reminder",
   "notifChannelDesc": "Short evening reminder before tonight’s show.",
-  "iosShowDndTip": "Tipp: Aktiviere Nicht stören oder den Flugmodus, damit keine Mitteilungen die Show stören.",
+  "iosShowDndTip": "Aktiviere **Nicht stören** oder den **Flugmodus**, damit keine Mitteilungen die Show stören.",
   "preJoinCta": "Join show",
   "hostLeaveTitle": "Show is still live",
   "hostLeaveBody": "{count, plural, =1{1 guest is connected.} other{{count} guests are connected.}}",

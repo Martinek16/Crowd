@@ -873,7 +873,7 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'Savjet: uključi Ne ometaj ili zrakoplovni način kako obavijesti ne bi ometale šou.';
+      'Uključi **Ne ometaj** ili **zrakoplovni način** kako obavijesti ne bi ometale šou.';
 
   @override
   String get preJoinCta => 'Join show';

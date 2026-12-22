@@ -275,7 +275,6 @@ void main() {
               final msg = details.exceptionAsString().split('\n').first;
               errors.add(msg);
             };
-            final tokens = _dark ? CrowdTokens.dark : CrowdTokens.dark;
             final key = GlobalKey();
             await tester.pumpWidget(
               ProviderScope(
@@ -289,21 +288,19 @@ void main() {
                       localizationsDelegates:
                           AppLocalizations.localizationsDelegates,
                       supportedLocales: AppLocalizations.supportedLocales,
+                      // As app.dart builds it: UI twins + accent.
                       theme: buildCrowdTheme(
-                        _dark
-                            ? tokens
-                            // As app.dart builds it: UI twins + accent.
-                            : HomePalette.of(
-                                resolveUiColors(
-                                  ref.watch(appStateProvider).settings,
-                                ),
-                                accentOverride:
-                                    curatedPaletteSpecs[ref
-                                            .watch(appStateProvider)
-                                            .settings
-                                            .palette]
-                                        ?.uiAccentStart,
-                              ).tokens(),
+                        HomePalette.of(
+                          resolveUiColors(
+                            ref.watch(appStateProvider).settings,
+                          ),
+                          accentOverride:
+                              curatedPaletteSpecs[ref
+                                      .watch(appStateProvider)
+                                      .settings
+                                      .palette]
+                                  ?.uiAccentStart,
+                        ).tokens(),
                       ),
                       builder: (context, child) {
                         final media = MediaQuery.of(context);

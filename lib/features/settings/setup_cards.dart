@@ -125,7 +125,15 @@ class _PaletteCardState extends State<PaletteCard> {
                       ),
                     )
                   else
-                    ColoredBox(color: t.surface),
+                    // Lighter than the page's cards: on [surface] the empty
+                    // tile sat so close to the ground that it read as smaller
+                    // than the colour swatches beside it.
+                    ColoredBox(
+                      color: Color.alphaBlend(
+                        t.text.withValues(alpha: 0.16),
+                        t.surface,
+                      ),
+                    ),
                   if (widget.isCustom)
                     widget.customSet
                         ? const Positioned(

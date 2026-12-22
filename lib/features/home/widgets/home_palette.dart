@@ -13,9 +13,9 @@ import '../../../common/crowd_tokens.dart';
 /// yellow/lime/green accents never look fluorescent in dark venues while Stage
 /// Mode colours stay untouched.
 ///
-/// Inner screens (`Settings`, `Audio`, `Feedback`, `About`, `Your Show`) use
-/// pure neutral dark grounds via [tokens], keeping only the normalized palette
-/// accent for `Go live` and active controls.
+/// Inner screens (`Settings`, `Audio`, `Feedback`, `About`, `Your Show`) get
+/// the same grounds via [tokens]; main buttons and cards use the normalized
+/// palette accent, switches the second colour.
 class HomePalette {
   factory HomePalette.of(List<Color> pair, {Color? accentOverride}) {
     final (_, ca, ha) = _toOklch(pair.first);
@@ -38,12 +38,12 @@ class HomePalette {
       darkInk: darkInk,
     );
     return HomePalette._(
-      // Only a whisper of the palette hue, and the same on Home as on the
+      // A subtle wash of the palette's main hue, the same on Home as on the
       // inner pages (see [tokens]), so the app reads as one.
-      bg: a(0.215, 0.016),
-      surface: a(0.27, 0.019),
-      raised: a(0.32, 0.022),
-      near: a(0.32, 0.024),
+      bg: a(0.215, 0.027),
+      surface: a(0.27, 0.032),
+      raised: a(0.32, 0.036),
+      near: a(0.32, 0.038),
       secondary: secondaryColor,
       onSecondary: onSecondaryColor,
       onNear: ink,
@@ -88,31 +88,27 @@ class HomePalette {
   /// Ink on [bg], [surface] and [raised].
   static const Color ink = Color(0xFFF4F1EA);
 
-  /// The app's tokens for inner pages, sheets and dialogs: pure neutral dark
-  /// grounds (no palette hue tint) paired with the normalized palette accent
-  /// for `Go live` and subtle active controls.
+  /// The app's tokens for inner pages, sheets and dialogs: Home's grounds with
+  /// the normalized palette accent for main buttons.
   CrowdTokens tokens() {
-    // Same whisper of hue as Home's ground, so the app reads as one.
-    final neutralBg = Color.lerp(const Color(0xFF171717), bg, 0.8)!;
-    final neutralSurface = Color.lerp(const Color(0xFF222222), surface, 0.8)!;
-    final neutralRaised = Color.lerp(const Color(0xFF2C2C2C), raised, 0.8)!;
+    // The same tinted grounds as Home, so the app reads as one.
     Color inkAt(double alpha) =>
-        Color.alphaBlend(ink.withValues(alpha: alpha), neutralBg);
+        Color.alphaBlend(ink.withValues(alpha: alpha), bg);
     return CrowdTokens.dark.copyWith(
-      bg: neutralBg,
-      heroBg: neutralBg,
-      surface: neutralSurface,
-      optionCard: neutralSurface,
-      nearbyIdle: neutralSurface,
-      surface1Top: neutralSurface,
-      surface1Bottom: neutralSurface,
-      surface2Top: neutralRaised,
-      surface2Bottom: neutralRaised,
+      bg: bg,
+      heroBg: bg,
+      surface: surface,
+      optionCard: surface,
+      nearbyIdle: surface,
+      surface1Top: surface,
+      surface1Bottom: surface,
+      surface2Top: raised,
+      surface2Bottom: raised,
       accentQr: secondary,
       accentJoin: start,
       onAccentJoin: onStart,
-      nearbyActiveTop: neutralRaised,
-      nearbyActiveBottom: neutralRaised,
+      nearbyActiveTop: raised,
+      nearbyActiveBottom: raised,
       text: ink,
       onHero: ink,
       onAccentQr: onSecondary,
@@ -147,12 +143,12 @@ class HomePalette {
     return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
   }
 
-  const neutralSurface = Color(0xFF222222);
+  const surface = Color(0xFF222222);
   for (var step = 0; step < 10; step++) {
     final apca = CrowdColorMath.apcaContrast(darkInk, candidate).abs();
     if (apca >= 61.0 &&
         wcag(darkInk, candidate) >= 4.6 &&
-        wcag(neutralSurface, candidate) >= 4.6) {
+        wcag(surface, candidate) >= 4.6) {
       break;
     }
     l = (l + 0.015).clamp(0.68, 0.80);
