@@ -161,7 +161,7 @@ void main() {
     await pump(tester, read: () => status);
     expect(find.byIcon(Icons.mic_rounded), findsOneWidget);
     expect(find.byIcon(Icons.wifi_rounded), findsNothing);
-    expect(find.byIcon(Icons.groups_rounded), findsNothing);
+    expect(find.byIcon(Icons.smartphone_rounded), findsNothing);
     expect(
       find.text('Move closer to the speaker or turn the music up.'),
       findsNothing,
@@ -171,15 +171,42 @@ void main() {
     await tester.pump(ShowStatusOverlay.refresh);
     expect(find.byIcon(Icons.mic_rounded), findsNothing);
     expect(find.byIcon(Icons.wifi_rounded), findsOneWidget);
-    expect(find.text('Weak'), findsOneWidget);
+    expect(find.text('Weak'), findsNothing); // bars, no words
 
     status = host; // weak mic
     await tester.pump(ShowStatusOverlay.refresh);
-    expect(find.text('12 phones'), findsOneWidget);
+    expect(find.text('12'), findsOneWidget);
     expect(
       find.text('Move closer to the speaker or turn the music up.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('status is one row on top, exit line in the screen centre', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final locale in AppLocalizations.supportedLocales) {
+      await pump(tester, locale: locale);
+      final l10n = lookupAppLocalizations(locale);
+      final ys = [
+        Icons.mic_rounded,
+        Icons.smartphone_rounded,
+        Icons.wifi_rounded,
+      ].map((i) => tester.getCenter(find.byIcon(i)).dy).toList();
+      expect((ys.first - ys.last).abs(), lessThan(1), reason: '$locale');
+      expect((ys.first - ys[1]).abs(), lessThan(1), reason: '$locale');
+      expect(ys.first, lessThan(60), reason: '$locale');
+      final text = tester.getRect(find.text(l10n.visTapToExit));
+      final icon = tester.getRect(find.byIcon(Icons.touch_app_rounded));
+      final line = icon.expandToInclude(text);
+      expect((line.center.dx - 160).abs(), lessThan(1), reason: '$locale');
+      expect((line.center.dy - 284).abs(), lessThan(1), reason: '$locale');
+      expect(icon.right, lessThan(text.left), reason: '$locale');
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
   });
 
   testWidgets('fits a small screen with huge text in every locale', (
