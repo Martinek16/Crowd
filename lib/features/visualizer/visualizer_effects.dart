@@ -6284,11 +6284,12 @@ class FlashEffect extends VisualizerEffect {
     emitVisualEvent('fx', leadMs);
   }
 
-  // Black screen (issue-113, dark `fe_screen_black`): owner 2026-12-12 —
-  // "zaslon izklopljen, čisto črn brez da se spreminja". With it on, Flash
-  // paints only black; the torch alone carries the light. Off keeps the
-  // white screen flash that the front camera / crowd photos pick up.
-  bool _screenBlack = false;
+  // Black screen (issue-113, `fe_screen_black`): owner rule —
+  // "zaslon izklopljen, čisto črn brez da se spreminja". Default ON so Flash
+  // always paints solid black and only the rear torch carries the light (even
+  // offline or before remote config arrives). Setting `fe_screen_black: 0`
+  // explicitly re-enables the legacy white screen flash.
+  bool _screenBlack = true;
 
   bool get noPulseOff => _noPulseOff;
 
@@ -7040,10 +7041,9 @@ class FlashEffect extends VisualizerEffect {
       double deltaTimeMs) {
     // Solid black base.
     c.drawRect(Offset.zero & s, _blackPaint);
-    if (_screenBlack && !thermalScreenFallback) {
-      // Torch-only Flash: nothing but black, no afterglow left to fade in
-      // when the flag flips off mid-session (overridden on ThermalGuard L2+
-      // so rear-LED-disabled devices fall back to full-screen Flash).
+    if (_screenBlack) {
+      // Torch-only Flash: screen always stays solid black — never flash white,
+      // regardless of thermal state. Only the rear camera LED carries the light.
       _lum = 0.0;
       return;
     }

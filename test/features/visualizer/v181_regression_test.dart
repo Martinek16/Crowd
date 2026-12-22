@@ -1,4 +1,4 @@
-import 'dart:ui' show Canvas, Color, PictureRecorder, Size;
+import 'dart:ui' show Canvas, Color, ImageByteFormat, PictureRecorder, Size;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crowd/audio/audio_analyzer.dart';
@@ -228,6 +228,94 @@ void main() {
         expect((env.brightness - prev).abs(), lessThan(0.01));
         prev = env.brightness;
       }
+    });
+
+    test(
+        'Flash stays solid black by default even if thermalScreenFallback is set, and rear torch polarity lands ON on beat 1 / drop',
+        () async {
+      final flash = FlashEffect()
+        ..applyRemoteConfig({
+          'fe_basic_cadence': 1,
+          'fe_bc_drop_on': 1,
+          'fe_no_pulse_off': 1,
+        });
+      expect(flash.screenBlack, isTrue);
+      // Even if thermal fallback is flagged, screen must NEVER flash white.
+      flash.thermalScreenFallback = true;
+
+      final flashSettings = VisualizerSettings(
+        style: EffectStyle.flash,
+        palette: ColorPalette.values.first,
+      );
+
+      MusicalFrame frame(
+        int nowMs, {
+        bool strideEdge = false,
+        bool preDrop = false,
+        bool dropEdge = false,
+      }) {
+        return MusicalFrame(
+          nowMs: nowMs,
+          bpm: 120.0,
+          beatPhase: 0.0,
+          barPhase: 0.0,
+          isConfidentPulse: true,
+          isSilent: false,
+          energy: 0.8,
+          subBass: 0.7,
+          spectralCentroid: 0.5,
+          brightnessEnv: 0.8,
+          beatEdge: strideEdge,
+          downbeatEdge: strideEdge,
+          clockBeat: strideEdge,
+          clockStrideEdge: strideEdge,
+          isPreDropBreath: preDrop,
+          dropEdge: dropEdge,
+        );
+      }
+
+      // Starts OFF before first beat.
+      expect(flash.torchOn, isFalse);
+
+      // Beat 1 (stride edge): rear torch turns ON, painted screen stays black.
+      flash.onMusicalFrame(frame(1000, strideEdge: true), flashSettings);
+      expect(flash.torchOn, isTrue);
+      expect(flash.active, isTrue);
+
+      final rec = PictureRecorder();
+      flash.paint(
+        Canvas(rec),
+        const Size(4, 4),
+        const Color(0xFFFFFFFF),
+        const Color(0xFFFFFFFF),
+        flashSettings,
+        16.0,
+      );
+      final img = await rec.endRecording().toImage(4, 4);
+      final bytes = (await img.toByteData(format: ImageByteFormat.rawRgba))!
+          .buffer
+          .asUint8List();
+      for (var i = 0; i < bytes.length; i += 4) {
+        expect(bytes[i], 0, reason: 'R must stay pure black in Flash mode');
+        expect(bytes[i + 1], 0, reason: 'G must stay pure black in Flash mode');
+        expect(bytes[i + 2], 0, reason: 'B must stay pure black in Flash mode');
+      }
+
+      // Beat 3 (next stride edge, +1000 ms): rear torch turns OFF.
+      flash.onMusicalFrame(frame(2000, strideEdge: true), flashSettings);
+      expect(flash.torchOn, isFalse);
+
+      // Beat 5: ON again.
+      flash.onMusicalFrame(frame(3000, strideEdge: true), flashSettings);
+      expect(flash.torchOn, isTrue);
+
+      // Pre-drop breath: dips OFF so the drop explodes from dark -> ON.
+      flash.onMusicalFrame(frame(3500, preDrop: true), flashSettings);
+      expect(flash.torchOn, isFalse);
+
+      // Drop hit: ALWAYS lands ON (HIGH polarity).
+      flash.onMusicalFrame(frame(4000, dropEdge: true), flashSettings);
+      expect(flash.torchOn, isTrue);
     });
   });
 }

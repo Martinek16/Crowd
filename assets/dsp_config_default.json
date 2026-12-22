@@ -112,6 +112,7 @@
   "fe_basic_cadence": 1,
   "fe_bc_drop_on": 1,
   "fe_no_pulse_off": 1,
+  "fe_screen_black": 1,
   "fe_torch_sync": 1,
   "fl_delta_l": 0.1,
   "fl_enabled": 1,

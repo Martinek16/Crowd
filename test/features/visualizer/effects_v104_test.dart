@@ -244,30 +244,33 @@ void main() {
       return maxCh;
     }
 
-    test('flag on: screen stays solid black while the torch flashes',
+    test('default (flag on): screen stays solid black while the torch flashes',
         () async {
       final fx = FlashEffect()
-        ..applyRemoteConfig({'fe_screen_black': 1, 'fe_no_pulse_off': 0});
+        ..applyRemoteConfig({'fe_no_pulse_off': 0});
       expect(fx.screenBlack, isTrue);
       expect(await maxPixel(fx), 0);
     });
 
-    test('flag off (default): the white screen flash is unchanged', () async {
-      final fx = FlashEffect()..applyRemoteConfig({'fe_no_pulse_off': 0});
+    test('flag explicitly off (0): white screen flash can still be opted in',
+        () async {
+      final fx = FlashEffect()
+        ..applyRemoteConfig({'fe_screen_black': 0, 'fe_no_pulse_off': 0});
       expect(fx.screenBlack, isFalse);
       expect(await maxPixel(fx), greaterThan(60));
     });
 
-    test('bad values keep the default; 0 turns it back off', () {
+    test('bad values keep the default (true); 0 turns it off, >=0.5 turns on',
+        () {
       final fx = FlashEffect()
         ..applyRemoteConfig({'fe_screen_black': double.nan});
-      expect(fx.screenBlack, isFalse);
+      expect(fx.screenBlack, isTrue);
       fx.applyRemoteConfig({'fe_screen_black': 'yes'});
-      expect(fx.screenBlack, isFalse);
-      fx.applyRemoteConfig({'fe_screen_black': 0.7});
       expect(fx.screenBlack, isTrue);
       fx.applyRemoteConfig({'fe_screen_black': 0});
       expect(fx.screenBlack, isFalse);
+      fx.applyRemoteConfig({'fe_screen_black': 0.7});
+      expect(fx.screenBlack, isTrue);
     });
   });
 

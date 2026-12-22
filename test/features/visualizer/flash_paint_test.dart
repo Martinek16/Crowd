@@ -70,7 +70,8 @@ void main() {
 
   /// Two trusted beats at 120 BPM turn the flash ON (stride 2, 700 ms floor).
   FlashEffect litFlash() {
-    final flash = FlashEffect();
+    // the white screen flash is opt-in: by default the screen stays black
+    final flash = FlashEffect()..applyRemoteConfig({'fe_screen_black': 0});
     flash.onAnalyzedAudio(beat(500), 500, settings);
     flash.onAnalyzedAudio(beat(1000), 1000, settings);
     expect(flash.active, isTrue, reason: 'two trusted beats should light it');

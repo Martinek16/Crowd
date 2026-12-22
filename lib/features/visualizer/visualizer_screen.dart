@@ -4379,14 +4379,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
     }
 
-    // Toggle physical torch when in Flash mode — unless ThermalGuard L2+ forbids it.
+    // Toggle physical rear camera torch when in Flash mode — unless the device is
+    // in true critical thermal shutdown (L3). Never fall back to flashing the
+    // screen white (owner rule: Flash screen stays solid black).
     if (_currentEffect is FlashEffect) {
       final flash = _currentEffect as FlashEffect;
       final thermal = ThermalGuardLevel.fromThermalState(
         _brandRuntime?.thermalState ?? ThermalState.nominal,
       );
-      flash.thermalScreenFallback = !thermal.allowRearTorch;
-      if (!thermal.allowRearTorch) {
+      final rearTorchPermitted = thermal != ThermalGuardLevel.l3Critical;
+      flash.thermalScreenFallback = false;
+      if (!rearTorchPermitted) {
         TorchService.setTorch(false);
       } else if (flash.unifiedTorchLevel != null) {
         final lvl = flash.unifiedTorchLevel!;
