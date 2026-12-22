@@ -1237,8 +1237,92 @@ abstract class AppLocalizations {
   /// No description provided for @audioIntro.
   ///
   /// In en, this message translates to:
-  /// **'Crowd tunes itself to your phone. Check beat sync, or measure delay if lights feel late.'**
+  /// **'How well the lights follow the music on this phone.'**
   String get audioIntro;
+
+  /// No description provided for @audioPageTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone audio'**
+  String get audioPageTitle;
+
+  /// No description provided for @audioResetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset audio data?'**
+  String get audioResetTitle;
+
+  /// No description provided for @audioResetConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get audioResetConfirm;
+
+  /// No description provided for @audioShowsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows so far'**
+  String get audioShowsTitle;
+
+  /// No description provided for @audioShowsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Crowd adjusts itself a little after every show.'**
+  String get audioShowsHint;
+
+  /// No description provided for @audioResetBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Clears what this phone learned. Data already sent to us stays; delete it in Settings.'**
+  String get audioResetBody;
+
+  /// No description provided for @audioMeasureTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Measure speaker delay'**
+  String get audioMeasureTitle;
+
+  /// No description provided for @audioMeasureBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Plays a few clicks to find your speaker\'s delay. Needs a quiet room, no headphones, no music.'**
+  String get audioMeasureBody;
+
+  /// No description provided for @audioMeasureStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start'**
+  String get audioMeasureStart;
+
+  /// No description provided for @audioAdvPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone'**
+  String get audioAdvPhone;
+
+  /// No description provided for @audioAdvModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Model'**
+  String get audioAdvModel;
+
+  /// No description provided for @audioAdvMic.
+  ///
+  /// In en, this message translates to:
+  /// **'Microphone'**
+  String get audioAdvMic;
+
+  /// No description provided for @audioAdvScreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen'**
+  String get audioAdvScreen;
+
+  /// No description provided for @audioAdvClass.
+  ///
+  /// In en, this message translates to:
+  /// **'Performance'**
+  String get audioAdvClass;
 
   /// No description provided for @audioStatusNone.
   ///

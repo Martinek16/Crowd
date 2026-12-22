@@ -610,7 +610,51 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get audioIntro =>
-      'O Crowd ajusta-se sozinho ao teu telemóvel. Aqui vês quão bem as luzes acompanharam a música e podes corrigir se parecerem atrasadas.';
+      'Quão bem as luzes acompanham a música neste telemóvel.';
+
+  @override
+  String get audioPageTitle => 'Áudio do telemóvel';
+
+  @override
+  String get audioResetTitle => 'Repor os dados de áudio?';
+
+  @override
+  String get audioResetConfirm => 'Repor';
+
+  @override
+  String get audioShowsTitle => 'Shows até agora';
+
+  @override
+  String get audioShowsHint => 'O Crowd ajusta-se um pouco após cada show.';
+
+  @override
+  String get audioResetBody =>
+      'Apaga o que este telemóvel aprendeu. Os dados já enviados ficam; apaga-os nas Definições.';
+
+  @override
+  String get audioMeasureTitle => 'Medir o atraso da coluna';
+
+  @override
+  String get audioMeasureBody =>
+      'Toca alguns cliques e mede o atraso da coluna. Precisa de uma sala silenciosa, sem auscultadores nem música.';
+
+  @override
+  String get audioMeasureStart => 'Iniciar';
+
+  @override
+  String get audioAdvPhone => 'Telemóvel';
+
+  @override
+  String get audioAdvModel => 'Modelo';
+
+  @override
+  String get audioAdvMic => 'Microfone';
+
+  @override
+  String get audioAdvScreen => 'Ecrã';
+
+  @override
+  String get audioAdvClass => 'Desempenho';
 
   @override
   String get audioStatusNone => 'Ainda não';

@@ -609,8 +609,52 @@ class AppLocalizationsId extends AppLocalizations {
   String get reportDone => 'Selesai';
 
   @override
-  String get audioIntro =>
-      'Crowd menyesuaikan diri dengan ponselmu. Di sini kamu bisa melihat seberapa pas lampu mengikuti musik, dan memperbaikinya jika terasa terlambat.';
+  String get audioIntro => 'Seberapa pas lampu mengikuti musik di ponsel ini.';
+
+  @override
+  String get audioPageTitle => 'Audio ponsel';
+
+  @override
+  String get audioResetTitle => 'Reset data audio?';
+
+  @override
+  String get audioResetConfirm => 'Reset';
+
+  @override
+  String get audioShowsTitle => 'Show sejauh ini';
+
+  @override
+  String get audioShowsHint =>
+      'Crowd menyesuaikan diri sedikit setelah setiap show.';
+
+  @override
+  String get audioResetBody =>
+      'Menghapus yang dipelajari ponsel ini. Data yang sudah terkirim tetap ada; hapus di Pengaturan.';
+
+  @override
+  String get audioMeasureTitle => 'Ukur jeda speaker';
+
+  @override
+  String get audioMeasureBody =>
+      'Memutar beberapa klik dan mengukur jeda speaker. Perlu ruangan tenang, tanpa headphone dan musik.';
+
+  @override
+  String get audioMeasureStart => 'Mulai';
+
+  @override
+  String get audioAdvPhone => 'Ponsel';
+
+  @override
+  String get audioAdvModel => 'Model';
+
+  @override
+  String get audioAdvMic => 'Mikrofon';
+
+  @override
+  String get audioAdvScreen => 'Layar';
+
+  @override
+  String get audioAdvClass => 'Performa';
 
   @override
   String get audioStatusNone => 'Belum';

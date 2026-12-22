@@ -605,7 +605,52 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get audioIntro =>
-      'Crowd se sam prilagođava tvom telefonu. Ovdje vidiš koliko su dobro svjetla pratila glazbu i možeš ih popraviti ako kasne.';
+      'Koliko dobro svjetla prate glazbu na ovom telefonu.';
+
+  @override
+  String get audioPageTitle => 'Zvuk telefona';
+
+  @override
+  String get audioResetTitle => 'Poništiti zvučne podatke?';
+
+  @override
+  String get audioResetConfirm => 'Poništi';
+
+  @override
+  String get audioShowsTitle => 'Dosadašnji showovi';
+
+  @override
+  String get audioShowsHint =>
+      'Crowd se nakon svakog showa malo bolje prilagodi.';
+
+  @override
+  String get audioResetBody =>
+      'Briše što je ovaj telefon naučio. Već poslani podaci ostaju; obriši ih u Postavkama.';
+
+  @override
+  String get audioMeasureTitle => 'Izmjeri kašnjenje zvučnika';
+
+  @override
+  String get audioMeasureBody =>
+      'Pusti nekoliko klikova i izmjeri kašnjenje zvučnika. Treba tiha prostorija, bez slušalica i glazbe.';
+
+  @override
+  String get audioMeasureStart => 'Započni';
+
+  @override
+  String get audioAdvPhone => 'Telefon';
+
+  @override
+  String get audioAdvModel => 'Model';
+
+  @override
+  String get audioAdvMic => 'Mikrofon';
+
+  @override
+  String get audioAdvScreen => 'Zaslon';
+
+  @override
+  String get audioAdvClass => 'Performanse';
 
   @override
   String get audioStatusNone => 'Još ne';
