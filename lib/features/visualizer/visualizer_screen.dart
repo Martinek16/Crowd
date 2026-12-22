@@ -4396,7 +4396,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
 
     // Toggle physical torch when in Flash mode — unless the phone is critically hot.
-    if (_currentEffect is FlashEffect) {
+    // Not while leaving: audio frames still arrive for a moment, and would
+    // relight the torch just switched off.
+    if (_currentEffect is FlashEffect && !_exiting) {
       final flash = _currentEffect as FlashEffect;
       final thermal = ThermalGuardLevel.fromThermalState(
         _brandRuntime?.thermalState ?? ThermalState.nominal,
@@ -6056,6 +6058,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _slowTickerTimer = null;
     try {
       // Ensure torch is off before leaving
+      _calmTorch.forceOff(SessionClock.nowMs);
       TorchService.off();
       // Restore notification/ring volumes & native Stage Mode guards
       await _deviceStateChannel.unmuteForVisualizer();

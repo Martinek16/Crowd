@@ -24,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 var _micBusy = false;
 var _hasTorch = false;
 final _torch = <bool>[];
+var _slow = false;
 final _panel = <double>[];
 final _shot = GlobalKey();
 
@@ -46,7 +47,8 @@ void _mockPhone(WidgetTester tester) {
     'com.crowd.lightshow/platform',
     (c) {
       if (c.method == 'setTorch') _torch.add(c.arguments['enabled'] as bool);
-      return c.method == 'hasTorch' ? _hasTorch : null;
+      if (c.method == 'hasTorch') return _hasTorch;
+      return _slow ? Future<Object?>.delayed(const Duration(seconds: 1)) : null;
     },
   );
   mock('flutter.baseflow.com/permissions/methods', (c) => 1);
@@ -276,4 +278,46 @@ void main() {
     await _settle(tester);
   });
   }
+
+  testWidgets('leaving while the light is on does not relight it',
+      (tester) async {
+    _micBusy = true;
+    _hasTorch = true;
+    _torch.clear();
+    _mockPhone(tester);
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'visualizer_intro_host_shown': true,
+      carefulModeKey: true,
+      AppStateNotifier.showSettingsKey: jsonEncode({
+        'style': EffectStyle.flash.index,
+      }),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(_app(prefs));
+    Future<void> tick() async {
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+    }
+
+    for (var i = 0; i < 80 && !(_torch.isNotEmpty && _torch.last); i++) {
+      await tick();
+    }
+    expect(_torch.last, isTrue);
+    _slow = true; // the platform takes its time while the show closes
+    addTearDown(() => _slow = false);
+    final before = _torch.length;
+    await tester.binding.handlePopRoute();
+    await tick();
+    await tester.binding.handlePopRoute();
+    for (var i = 0; i < 40; i++) {
+      await tick();
+    }
+    final after = _torch.sublist(before);
+    expect(after, isNotEmpty);
+    expect(after, everyElement(isFalse));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _settle(tester, 12);
+  });
 }

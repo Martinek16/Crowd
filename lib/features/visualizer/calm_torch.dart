@@ -20,7 +20,10 @@ class CalmTorch {
     }
     final settle = want != _on && nowMs - _wantSinceMs >= minGapMs;
     final changed = _changedMs;
-    if ((edge || settle) && (changed == null || nowMs - changed >= minGapMs)) {
+    // Never against the effect: its "off" edge must not light a dark torch.
+    if (want != _on &&
+        (edge || settle) &&
+        (changed == null || nowMs - changed >= minGapMs)) {
       _on = !_on;
       _changedMs = nowMs;
     }
