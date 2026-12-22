@@ -7,6 +7,14 @@ a value change in `dsp_version_config`.** The current configuration state is in
 Entry format:
 
 ```
+### 2026-12-22 — the shared engine stops waiting while music plays (issue-157)
+**What:** no 8 s bar on an unsure tempo while music clearly plays (loud, low end, sure within 30 s); the wait for the beat ends after `sst_wait_ms` (8 s), or after 4 s on a loud clear beat. Show log `tick` rows gain `sm` and `su`.
+**Why:** on the owner's build-185 shows the engine's own holds were 80–97 % of Basic's extra waiting.
+**Flag / key:** `sst_flow_enabled` (off), `sst_wait_ms`
+**A/B expectation:** waiting seconds per minute of music down; speech changes slightly more often than with the bar.
+**Revert:** `tools/cfg_write.sh set sst_flow_enabled=0`
+**Outcome:** (not on a phone yet)
+
 ### YYYY-MM-DD — short title
 **What:** …
 **Why:** …

@@ -132,8 +132,28 @@ class ShowStateEngine {
   static const double _warmUpMs = 5000;
   static const double _silenceCalmMs = 1500;
 
+  /// `sst_flow_enabled` (issue-156, dark): lights never wait while music
+  /// plays. Measured on the owner's build-185 shows: most of the sticking was
+  /// this engine — one change per 8 s on an "unsure" tempo and waits of up to
+  /// 16 s for the bass, both with loud music.
+  ///  * No bar while music clearly plays: loud, low end there, and the tempo
+  ///    was sure within [_sureMemoryMs] (talk and applause have no low end).
+  ///  * The wait for the beat ends after `sst_wait_ms` (a riser's length), or
+  ///    after [_earlyMs] when it is loud with a clear beat again. The first
+  ///    returning hit still counts.
+  static const double _sureMemoryMs = 30000;
+  static const double _earlyMs = 4000;
+  static const double _earlyHeldMs = 2000;
+  static const double _playRel = 0.7;
+  static const double _playLow = 0.6;
+
   bool _enabled = false;
   bool get enabled => _enabled;
+  bool _flow = false;
+  double _waitMs = 8000;
+  double _lastSureMs = -1;
+  double _clearSinceMs = -1;
+  bool _waitOver = false; // this wait has ended, a hit is still awaited
 
   /// Charges one fast brightness step to the flash budget.
   bool Function(int nowMs)? chargeFast;
@@ -174,6 +194,9 @@ class ShowStateEngine {
     final on = cfgBool(cfg, 'sst_enabled') ?? _enabled;
     if (on != _enabled) reset();
     _enabled = on;
+    _flow = cfgBool(cfg, 'sst_flow_enabled') ?? _flow;
+    _waitMs =
+        cfgDouble(cfg, 'sst_wait_ms')?.clamp(4000.0, maxQuietMs) ?? _waitMs;
   }
 
   void reset() {
@@ -198,6 +221,9 @@ class ShowStateEngine {
     _barred = false;
     _unsureSinceMs = -1;
     _barOffMs = -100000;
+    _lastSureMs = -1;
+    _clearSinceMs = -1;
+    _waitOver = false;
     _step = _Level.usual;
     _stepSinceMs = 0;
     _stepRef = 0;
@@ -308,13 +334,21 @@ class ShowStateEngine {
     // The bar for a change: up only after a while of unsure tempo, down at
     // once, and then left down for a while.
     final sureRaw = sureness.isFinite ? sureness.clamp(0.0, 1.0) : 1.0;
+    if (!warm && !silent && sureRaw >= sureEnough) _lastSureMs = nowMs;
+    final playing = _flow &&
+        !silent &&
+        rel >= _playRel &&
+        lowRel >= _playLow &&
+        _lastSureMs >= 0 &&
+        nowMs - _lastSureMs <= _sureMemoryMs;
     _unsureSinceMs = sureRaw < unsureUnder
         ? (_unsureSinceMs < 0 ? nowMs : _unsureSinceMs)
         : -1;
-    if (_barred && (sureRaw >= sureEnough || hit)) {
+    if (_barred && (sureRaw >= sureEnough || hit || playing)) {
       _barred = false;
       _barOffMs = nowMs;
     } else if (!_barred &&
+        !playing &&
         _unsureSinceMs >= 0 &&
         nowMs - _unsureSinceMs >= _barInMs &&
         nowMs - _barOffMs >= _barRestMs &&
@@ -322,13 +356,30 @@ class ShowStateEngine {
       _barred = true;
     }
 
+    // With `sst_flow_enabled`: is the wait over although no hit came?
+    final loudNow = !silent && rel >= _hitRel;
+    _clearSinceMs = loudNow && rel >= 0.8 && sureRaw >= sureEnough
+        ? (_clearSinceMs < 0 ? nowMs : _clearSinceMs)
+        : -1;
+    if (!_gone) {
+      _waitOver = false;
+    } else if (_flow &&
+        (waited >= _waitMs ||
+            (waited >= _earlyMs &&
+                _clearSinceMs >= 0 &&
+                nowMs - _clearSinceMs >= _earlyHeldMs))) {
+      _waitOver = true;
+    }
+    // Music (not talk) goes on after the wait: normal changes, not calm ones.
+    final plays = loudNow && (lowRel >= 0.5 || sureRaw >= sureEnough);
+
     final ShowMode mode;
     var sure = 1.0;
     if (longSilent) {
       mode = ShowMode.calm;
-    } else if (_gone && waited < maxQuietMs) {
+    } else if (_gone && !_waitOver && waited < maxQuietMs) {
       mode = ShowMode.quietBeforeDrop;
-    } else if (_gone) {
+    } else if (_gone && !(_waitOver && plays)) {
       // It did not come back: calm, so the show moves again, slowly.
       mode = ShowMode.calm;
     } else if (nowMs - _dropMs < 8 * beatMs) {

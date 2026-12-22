@@ -4219,6 +4219,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       showLog.noPulse = effLog is SwapEffect
           ? effLog.isCalmNow
           : (musicalFrame == null ? null : !musicalFrame.isConfidentPulse);
+      showLog.showState = _show;
       showLog.tick(_lastWrittenBrightness);
     }
     // Drive visual effects with gated audio (Basic keeps its R4 SwapEffect
