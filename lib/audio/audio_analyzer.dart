@@ -1760,6 +1760,7 @@ class AudioAnalyzer {
       btlBeatAgeMs: features.btlBeatAgeMs,
       btlDownAgeMs: features.btlDownAgeMs,
       btlRunMs: features.btlRunMs,
+      bass: features.bands.isNotEmpty ? features.bands[0] : 0.0,
     );
     if (btlTracker.active) {
       effectiveBpm = btlTracker.bpm;

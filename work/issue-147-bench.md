@@ -68,3 +68,17 @@ unchanged. Every beat in about 30-40 % of the time. At most 3 changes a second
 (Pulse rings 4 on one real track). Known harm: `real_guitar_strum` is heard at
 double tempo and Basic loses half of its on-beat there. The 170 limit was set
 after looking at the held-out tracks. Not tried on a phone.
+
+## `btl_half_fix` (dark, 2026-12-22): the beat after a gap
+
+On the engine thread's clip the model reads eighths after the beat returns
+(231-240 BPM). Readings above 220 were thrown away. With the flag they are
+used: tempo from the last plain reading if within 6%, phase only within the
+half beat, and the half chosen by where the bass attacks are.
+
+Bench: clip is on the beat from about 38 s (-48..+64 ms; flag off: from about
+39.5 s); 32.5-37.5 s is still bad both ways. Corpus totals within 1 point
+either way (on-beat synth 83/73/70 -> 83/74/71, real 67/57/58 -> 67/57/59).
+Returns after a gap (no_pulse >= 2 s) do not improve overall. A first version
+that also acted on ordinary doubled readings broke `real_piano_entertainer`
+(83 -> 8 of 105) and was dropped. Small gain; not tried on a phone.
