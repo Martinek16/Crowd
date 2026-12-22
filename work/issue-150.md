@@ -76,3 +76,18 @@ a room 33-40 %. Speech can trigger a wait.
 - Calm clips bench for `InterludeDetector` through this engine.
 - Group guests follow the host's brightness, but hold / calm only via the host's colour.
 - Flow is not wired (not released).
+
+## 2026-12-22 evening: Flash = Basic, brightness steps, build 185
+
+- Flash with `sst_enabled` is a second `SwapEffect` with a light (`followBasic`):
+  on = primary, off = second, only the torch safety limit can differ. Test:
+  same change times over 3 min with gaps and hits, `fe_steady_pace` 0 and 1.
+  Group guests have no `ShowState`, so their Flash still runs its own path.
+- Brightness: three steps (50 / 70 / 95 %), slow glide, only a drop is fast.
+  Bench, 78 tracks: brightness moving 85 % of the time -> 8 % (2.5 changes/min).
+- Rhythm branch merged up to 72f1b0b. Switches for 185: `sst_enabled`,
+  `tempo_sure_enabled`, `fe_steady_pace`, `btl_half_fix`, `btl_bridge`.
+  `fe_fast_pace` off: Basic changes/min 62 -> 82 and about half of the gaps one
+  beat with it. Without it, live -> set: on-beat Basic .80 -> .78, Flash
+  .70 -> .78, Pulse .68 -> .67; odd steps .02/.22/.20 -> .03.
+- Not checked: phone, group guests, a new video.
