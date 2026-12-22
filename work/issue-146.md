@@ -48,3 +48,22 @@ archive.org pn031), changes after 10 s of 90 s, off -> on: a cappella 64->51, 77
 Caveats: hcx thresholds and arming were chosen on the same 78 tracks, so +0.18 total is not an
 improvement. Speech still changes (the goal is none). No large effect seen on rap. All inputs
 are Android-harness features from clean files, not an iPhone.
+
+## InterludeDetector (lib/audio, `interlude_enabled`, dark): song end, silence, talk
+Pure detector; the show reaction belongs to the shared engine thread. Not wired into effects.
+Model weights fitted offline (half of the 20 built clips + half the corpus); variants were then
+chosen on the other half, so the honest test is the fresh set below (new songs, talkers,
+applause; built after freezing). Built clips = song, applause, talk over PA, applause, song
+(half with simulated room + phone mic), plus quiet songs with singing after a loud one.
+Clips and builder on the PC only (C:\Crowd\crowd_x, crowd_gig, crowd_gig2).
+
+| | first set + 80 corpus tracks | fresh set (8 + 8 clips) |
+|---|---|---|
+| calm after the song ends | 3.4-8.3 s | -0.9 (during fade)-7.8 s |
+| share of talk held calm (from 6 s in) | 81 % | 80 % |
+| out of calm after next song starts | 0-6.1 s | 0.1-9.5 s |
+| false calm while music plays | 2.4 % | 3.6 % |
+
+All false calm is in quiet songs with singing (worst: a solo voice, 47 s); corpus music 2.75 s
+on one ballad. Basic's colour changes in the talk: about 60/min today, 13-17/min fall outside
+calm (entry delay and drop-outs). Android-harness features, no iPhone, no real concert.
