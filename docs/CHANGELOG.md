@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-22 — ordinary phones can upload less (issue-148)
+**What:** `telemetry_upload_level` 1 drops beat events, DSP log and show log; 2 also drops the event log. Phones in `telemetry_full_devices` send everything.
+**Why:** full telemetry does not fit the free database with many users.
+**Flag / key:** `remote_config.telemetry_upload_level` (default 0), `telemetry_full_devices`.
+**A/B expectation:** level 1 halves stored bytes, webapp rating unchanged; level 2 has no webapp rating.
+**Revert:** set the level to 0.
+**Outcome:** off; not yet tried on a phone.
+
 ### 2026-12-22 — force update can be revoked; wrong-type config values (issue-147)
 **What:** the update sheet re-reads `remote_config` and closes when the server lifts it; config values that are not numbers are converted or dropped.
 **Why:** a mistaken `force_update` locked phones for good; one text value aborted the whole config fan-out.

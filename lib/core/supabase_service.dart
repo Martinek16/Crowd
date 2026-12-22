@@ -18,6 +18,7 @@ import 'session_event_logger.dart';
 import 'show_log_recorder.dart';
 import 'supabase_outbox.dart';
 import 'device/device_checker.dart';
+import 'telemetry_upload_policy.dart';
 
 /// Supabase client — structured business data (crash stack traces, feedback,
 /// remote config, beta testers, ads).
@@ -33,7 +34,11 @@ abstract final class SupabaseService {
 
   static bool _initialized = false;
   static bool _telemetryOptIn = false;
-  static SupabaseClient get _db => Supabase.instance.client;
+  static SupabaseClient get _db => debugClient ?? Supabase.instance.client;
+
+  /// Test seam: a client pointed at a local server. Marks the service ready.
+  @visibleForTesting
+  static SupabaseClient? debugClient;
 
   /// True when Supabase was successfully initialized with credentials.
   /// False when the app was launched without --dart-define-from-file.
@@ -171,7 +176,7 @@ abstract final class SupabaseService {
 
   /// Guard helper — logs a warning and returns true when Supabase is not ready.
   static bool _notReady(String method) {
-    if (!_initialized) {
+    if (!_initialized && debugClient == null) {
       AppLogger.w('Supabase', '$method skipped — not initialized (missing dart-defines)');
       return true;
     }
@@ -868,6 +873,14 @@ abstract final class SupabaseService {
       return;
     }
 
+    final upload = await TelemetryUpload.current();
+    if (!upload.sendsRaw) {
+      // The heavy streams are dropped, so the row must not claim them.
+      telemetryTier = 0;
+      heavyReasons = null;
+    }
+    if (!upload.sendsEvents) events = null;
+
     // Phase 1: Core session metadata update (ended_at, duration_s, report, metrics).
     // Kept strictly lightweight (NO large events blob) so duration and closure
     // are guaranteed to land even on slow/flaky networks or long sessions.
@@ -958,6 +971,8 @@ abstract final class SupabaseService {
   /// One gzipped JSONL part. True when the server has it (a 409 "already
   /// exists" counts: an earlier attempt landed but its answer was lost).
   static Future<bool> uploadShowLogPart(String name, Uint8List gz) async {
+    // true = the recorder deletes the part instead of retrying it forever.
+    if (!(await TelemetryUpload.current()).sendsRaw) return true;
     if (_telemetryBlocked('uploadShowLogPart') || _notReady('uploadShowLogPart')) {
       return false;
     }
@@ -985,6 +1000,7 @@ abstract final class SupabaseService {
     @visibleForTesting Future<void> Function(Map<String, dynamic>)? debugExec,
   }) async {
     if (_telemetryBlocked('upsertShowLog')) return;
+    if (!(await TelemetryUpload.current()).sendsRaw) return;
     if (debugExec == null && _notReady('upsertShowLog')) return;
     final sessionId = row['session_id']?.toString() ?? '';
     try {
@@ -1023,6 +1039,8 @@ abstract final class SupabaseService {
         sessionId.isEmpty) {
       return;
     }
+
+    if (!(await TelemetryUpload.current()).sendsEvents) events = null;
 
     // 1. Heartbeat: duration, membership, venue and partial report.
     // Guaranteed to be lightweight (<1 KB) so progress updates never fail due to payload size.
@@ -1268,6 +1286,7 @@ abstract final class SupabaseService {
     int packetLossCount = 0,
     int totalPackets = 0,
   }) async {
+    if (!(await TelemetryUpload.current()).sendsRaw) return;
     if (_telemetryBlocked('sendBetaDspBatch') ||
         _notReady('sendBetaDspBatch') ||
         snapshots.isEmpty) {
@@ -1386,6 +1405,8 @@ abstract final class SupabaseService {
     required String sessionId,
     required List<Map<String, dynamic>> events,
   }) async {
+    // true = handled, so the caller does not keep the buffer for a retry.
+    if (!(await TelemetryUpload.current()).sendsRaw) return true;
     if (_telemetryBlocked('sendBeatEvents') ||
         _notReady('sendBeatEvents') ||
         events.isEmpty) {
