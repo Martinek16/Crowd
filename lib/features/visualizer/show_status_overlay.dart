@@ -46,8 +46,9 @@ class ShowStatusOverlay extends StatefulWidget {
   static const int exitTaps = 3;
   static const Duration armDelay = Duration(milliseconds: 600);
 
-  /// Quiet time needed after a too-early tap.
-  static const Duration rearmDelay = Duration(milliseconds: 350);
+  /// Quiet time needed after a too-early tap. Longer than [tapGap], so no
+  /// steady burst can ever add up to an exit.
+  static const Duration rearmDelay = Duration(milliseconds: 500);
 
   /// Longest gap between two of the exit taps.
   static const Duration tapGap = Duration(milliseconds: 450);
@@ -106,13 +107,16 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
   }
 
   void _onDown(PointerDownEvent e) {
-    _down.add(e.pointer);
     final size = MediaQuery.sizeOf(context);
     final p = e.position;
     final w = widget.edgeWidth;
     final onEdge =
         p.dx < w || p.dy < w || p.dx > size.width - w || p.dy > size.height - w;
-    if (_down.length > 1 || onEdge) {
+    // A thumb gripping the edge is ignored entirely, so it cannot block the
+    // taps that leave.
+    if (onEdge) return;
+    _down.add(e.pointer);
+    if (_down.length > 1) {
       _dropCandidate();
       return;
     }

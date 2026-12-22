@@ -261,6 +261,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get visTapToExit => '3× tippen zum Beenden';
 
   @override
+  String get visTapForStatus => '2× tippen: Status und Beenden';
+
+  @override
   String get visHoldToExit => 'Halten zum Beenden';
 
   @override
@@ -343,7 +346,8 @@ class AppLocalizationsDe extends AppLocalizations {
   String get introGuestTitle => 'Du bist dabei';
 
   @override
-  String get introTapExit => 'Tippe 3-mal auf den Bildschirm zum Beenden';
+  String get introTapExit =>
+      'Tippe 2-mal auf den Bildschirm für Status und Beenden';
 
   @override
   String get introTapToStart => 'Tippe irgendwo, um zu starten';

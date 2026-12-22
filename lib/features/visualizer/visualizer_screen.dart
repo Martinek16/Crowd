@@ -5812,14 +5812,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final ageMs =
         DateTime.now().millisecondsSinceEpoch - _lastPacketReceivedMs;
     return ShowStatus(
-      mic: guest || _audioController.isUsingFallback
+      mic: guest
           ? null
+          : _audioController.isUsingFallback
+          ? 0
           : _qIconEnabled
           ? soundQualityTier(_qLive, good: _qIconGood, bad: _qIconBad).index + 1
           : micBars(_signalRmsEma),
       guests: widget.role == VisualizerRole.host ? _connectedCount : null,
       link: guest
-          ? (_lastPacketReceivedMs == 0
+          ? (_isConnectionLost
+                ? LinkTier.offline
+                : _lastPacketReceivedMs == 0
                 ? LinkTier.checking
                 : ageMs < 2000
                 ? LinkTier.excellent
@@ -6385,7 +6389,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                             Text(
                               _holdToExitEnabled
                                   ? AppLocalizations.of(context).visHoldToExit
-                                  : AppLocalizations.of(context).visTapToExit,
+                                  : AppLocalizations.of(context).visTapForStatus,
                               style: CrowdTokens.tileMeta.copyWith(
                                 color: VisualizerOverlayTheme.textMuted,
                               ),

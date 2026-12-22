@@ -87,6 +87,26 @@ void main() {
     expect(exits, 1);
   });
 
+  testWidgets('no steady burst exits, at any pace', (tester) async {
+    for (final gap in [150, 300, 370, 400, 440, 480]) {
+      await pump(tester);
+      await tap(tester, 10, gap);
+      expect(exits, 0, reason: '$gap ms');
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
+  testWidgets('a thumb resting on the edge does not block leaving', (
+    tester,
+  ) async {
+    await pump(tester);
+    final thumb = await tester.startGesture(const Offset(5, 300));
+    await arm(tester);
+    await tap(tester, 3);
+    expect(exits, 1);
+    await thumb.up();
+  });
+
   testWidgets('doing nothing closes it, and the values are no longer read', (
     tester,
   ) async {

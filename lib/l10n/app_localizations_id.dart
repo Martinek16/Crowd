@@ -257,6 +257,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get visTapToExit => 'Ketuk 3× untuk keluar';
 
   @override
+  String get visTapForStatus => 'Ketuk 2× untuk status & keluar';
+
+  @override
   String get visHoldToExit => 'Tahan untuk keluar';
 
   @override
@@ -337,7 +340,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get introGuestTitle => 'Kamu bergabung';
 
   @override
-  String get introTapExit => 'Ketuk layar 3 kali untuk keluar';
+  String get introTapExit => 'Ketuk layar 2 kali untuk status dan keluar';
 
   @override
   String get introTapToStart => 'Ketuk di mana saja untuk mulai';

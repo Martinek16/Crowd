@@ -254,6 +254,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visTapToExit => 'Tap 3× to exit';
 
   @override
+  String get visTapForStatus => 'Tap 2× for status and exit';
+
+  @override
   String get visHoldToExit => 'Hold to exit';
 
   @override
@@ -335,7 +338,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get introGuestTitle => 'You\'re in';
 
   @override
-  String get introTapExit => 'Tap the screen 3 times to exit';
+  String get introTapExit => 'Tap the screen twice for status and exit';
 
   @override
   String get introTapToStart => 'Tap anywhere to start';
