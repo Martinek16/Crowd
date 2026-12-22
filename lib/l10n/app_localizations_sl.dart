@@ -15,9 +15,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get homeStartSubtitle => 'Spremeni glasbo v barvo';
 
   @override
-  String get actionContinue => 'Naprej';
-
-  @override
   String get betaSkip => 'Preskoči za zdaj';
 
   @override
@@ -258,6 +255,12 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get visTapToExit => 'Tapni 3× za izhod';
+
+  @override
+  String get visExitAgain => 'Tapni še enkrat za izhod';
+
+  @override
+  String get visExitWait => 'Ali počakaj in ostani';
 
   @override
   String get visHoldToExit => 'Pridrži za izhod';

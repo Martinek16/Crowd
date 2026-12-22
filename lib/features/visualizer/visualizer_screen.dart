@@ -73,6 +73,7 @@ import 'audio_status_banner.dart';
 import 'visualizer_intro_overlay.dart';
 import 'debug_overlay.dart';
 import 'hold_to_exit_indicator.dart';
+import 'exit_confirm_overlay.dart';
 import 'stage_gesture_controller.dart';
 import 'visualizer_overlay_theme.dart';
 import '../group_mode/group_repository.dart';
@@ -243,7 +244,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   // Stage Mode tap gesture hierarchy (1x: none, 2x: status only, 3x: controls)
   late final StageGestureController _stageGestureController;
-  bool _stageControlsVisible = false;
+  bool _exitConfirmVisible = false;
 
   // ── Concert Guard (Edge Palm Rejection) & Hold-to-Exit ─────────────────────
   bool _edgeGuardEnabled = true;
@@ -1297,7 +1298,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     _stageGestureController = StageGestureController(
       onShowStatus: _revealStageStatus,
-      onOpenControls: _openStageControls,
+      onOpenControls: _openExitConfirm,
     );
     unawaited(LocalNotificationsService.instance.enterStageMode());
     unawaited(_deviceStateChannel.setStageModeActive(true));
@@ -5776,14 +5777,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Stage Mode tap hierarchy:
   /// - 1× tap: no-op (no UI, no haptics — accidental-touch protection).
   /// - 2× tap: briefly reveals status only (auto-dismisses after 4 s).
-  /// - 3× tap: opens Stage Mode session controls / exit overlay.
+  /// - 3× tap: asks to exit; one more tap anywhere closes the show.
   void _handleTap() {
-    if (_stageControlsVisible) return;
+    if (_exitConfirmVisible) return;
     _stageGestureController.recordTap();
   }
 
   void _revealStageStatus() {
-    if (!mounted || _isDisposed || _stageControlsVisible) return;
+    if (!mounted || _isDisposed || _exitConfirmVisible) return;
     if (_qIconEnabled) {
       _qTier = soundQualityTier(_qLive, good: _qIconGood, bad: _qIconBad);
     }
@@ -5800,21 +5801,43 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     HapticFeedback.selectionClick();
   }
 
-  void _openStageControls() {
-    if (!mounted || _isDisposed) return;
+  void _openExitConfirm() {
+    if (!mounted || _isDisposed || _exitConfirmVisible) return;
     _statusBadgeTimer?.cancel();
+    _stageGestureController.reset();
     _hintEverDismissed = true;
     HapticFeedback.mediumImpact();
+    // Flash keeps the panel at minimum; lift it so the message can be read.
+    if (_currentStyle == EffectStyle.flash) _setPanelForExitConfirm(0.5);
     setState(() {
       _statusBadgeVisible = false;
       _qTier = null;
-      _stageControlsVisible = true;
+      _showHint = false;
+      _exitConfirmVisible = true;
     });
   }
 
-  void _closeStageControls() {
-    if (!mounted || _isDisposed) return;
-    setState(() => _stageControlsVisible = false);
+  void _closeExitConfirm() {
+    if (!mounted || _isDisposed || !_exitConfirmVisible) return;
+    if (_currentStyle == EffectStyle.flash) _setPanelForExitConfirm(0.0);
+    setState(() => _exitConfirmVisible = false);
+  }
+
+  void _setPanelForExitConfirm(double value) {
+    _lastWrittenPanel = double.nan;
+    try {
+      ScreenBrightness.instance.setApplicationScreenBrightness(value);
+    } catch (_) {}
+  }
+
+  /// Back gesture / button: the first one asks, the second one leaves, so an
+  /// edge swipe in a pocket cannot end the show on its own.
+  Future<void> _onShowBack() async {
+    if (_exitConfirmVisible || _showIntro) {
+      await _exitVisualizer();
+    } else {
+      _openExitConfirm();
+    }
   }
 
   /// Long press → toggle debug overlay, and stamp a `mark` event so a verbal
@@ -5961,7 +5984,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        await _exitVisualizer();
+        await _onShowBack();
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: platformOverlayStyle(iconBrightness: Brightness.light),
@@ -6419,110 +6442,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                   },
                 ),
 
-              // Stage Mode session controls overlay — opened only via 3× tap
-              // (1× tap does nothing, 2× tap briefly shows status only).
-              if (_stageControlsVisible)
+              // Exit confirmation — opened by 3× tap (or Back). One more tap
+              // anywhere exits; doing nothing keeps the show running.
+              if (_exitConfirmVisible)
                 Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _closeStageControls,
-                    child: Container(
-                      color: VisualizerOverlayTheme.backdrop,
-                      padding: EdgeInsets.fromLTRB(
-                        leftInset + CrowdTokens.s32,
-                        topInset + CrowdTokens.s24,
-                        rightInset + CrowdTokens.s32,
-                        bottomInset + CrowdTokens.s24,
-                      ),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: CrowdTokens.maxPageWidth,
-                          ),
-                          // On the dimmed show, no card around it.
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                (widget.session?.eventName.isNotEmpty ?? false)
-                                    ? widget.session!.eventName
-                                    : AppLocalizations.of(
-                                        context,
-                                      ).settingsOnline,
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: CrowdTokens.pageTitle.copyWith(
-                                  color: VisualizerOverlayTheme.text,
-                                ),
-                              ),
-                              if (widget.role == VisualizerRole.host &&
-                                  _connectedCount > 0) ...[
-                                const SizedBox(height: CrowdTokens.s8),
-                                Text(
-                                  AppLocalizations.of(
-                                    context,
-                                  ).homeNearbyPhones(_connectedCount),
-                                  textAlign: TextAlign.center,
-                                  style: CrowdTokens.intro.copyWith(
-                                    color: VisualizerOverlayTheme.textMuted,
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: CrowdTokens.s24),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  TextButton(
-                                    onPressed: _closeStageControls,
-                                    style: TextButton.styleFrom(
-                                      minimumSize: const Size(
-                                        CrowdTokens.minTarget,
-                                        CrowdTokens.minTarget,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: CrowdTokens.s16,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      AppLocalizations.of(
-                                        context,
-                                      ).actionContinue,
-                                      style: CrowdTokens.body.copyWith(
-                                        color: VisualizerOverlayTheme.textMuted,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: CrowdTokens.s24),
-                                  TextButton(
-                                    onPressed: () {
-                                      _closeStageControls();
-                                      unawaited(_exitVisualizer());
-                                    },
-                                    style: TextButton.styleFrom(
-                                      minimumSize: const Size(
-                                        CrowdTokens.minTarget,
-                                        CrowdTokens.minTarget,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: CrowdTokens.s16,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      AppLocalizations.of(context).actionExit,
-                                      style: CrowdTokens.body.copyWith(
-                                        color: VisualizerOverlayTheme.text,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
+                  child: ExitConfirmOverlay(
+                    title: AppLocalizations.of(context).visExitAgain,
+                    hint: AppLocalizations.of(context).visExitWait,
+                    edgeWidth: _edgeGuardEnabled ? _edgeGuardWidth : 0,
+                    onExit: () {
+                      _closeExitConfirm();
+                      unawaited(_exitVisualizer());
+                    },
+                    onDismiss: _closeExitConfirm,
                   ),
                 ),
 

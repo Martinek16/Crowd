@@ -15,9 +15,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get homeStartSubtitle => 'Transforme la musique en couleur';
 
   @override
-  String get actionContinue => 'Continuer';
-
-  @override
   String get betaSkip => 'Plus tard';
 
   @override
@@ -259,6 +256,12 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get visTapToExit => 'Appuie 3× pour quitter';
+
+  @override
+  String get visExitAgain => 'Touche encore pour quitter';
+
+  @override
+  String get visExitWait => 'Ou attends pour rester';
 
   @override
   String get visHoldToExit => 'Maintiens pour quitter';
