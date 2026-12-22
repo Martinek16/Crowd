@@ -3345,8 +3345,14 @@ class SwapEffect extends VisualizerEffect {
         _lastColorSwapMs > 0 &&
         hasSwapDrought &&
         ((_heardOnset && _heard.gapBeforeMs >= 1000.0) || isDrumlessBreakHit);
-    final bool allowBlh =
-        !_blhGridLock || !barCadenceLeads(nowMs) || a.isDropEdge;
+    // fe_steady_pace: while the grid leads, a drop brings no extra change in
+    // between (the grid is still re-placed by it).
+    final bool allowBlh = _clock.steadyPace
+        ? !barCadenceLeads(nowMs)
+        : !_blhGridLock || !barCadenceLeads(nowMs) || a.isDropEdge;
+    if (_clock.steadyPace && a.isDropEdge && barCadenceLeads(nowMs)) {
+      _barCadence.snapNextObservation(phaseOnly: false);
+    }
     if (allowBlh &&
         (!barCadenceLeads(nowMs) || a.isDropEdge || isDrumlessBreakHit) &&
         (a.isDropEdge || isBreakPause || hasSwapDrought) &&
