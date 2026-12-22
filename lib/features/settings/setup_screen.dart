@@ -1808,6 +1808,7 @@ class _EditShowSheetState extends State<_EditShowSheet> {
                           key: ValueKey(_seed),
                           seed: _seed,
                           size: 32,
+                          ink: t.accentStart,
                         ),
                       ),
                     ),
