@@ -82,28 +82,32 @@ Caveats: hcx thresholds and arming were chosen on the same 78 tracks, so +0.18 t
 improvement. Speech still changes (the goal is none). No large effect seen on rap. All inputs
 are Android-harness features from clean files, not an iPhone.
 
-## InterludeDetector (lib/audio, `interlude_enabled`, dark): song end, silence, talk
-Pure detector; the show reaction belongs to the shared engine thread. Not wired into effects.
-Clips and builder on the PC only (C:\Crowd\crowd_x, crowd_gig, crowd_gig2, crowd_gig3).
-Built clips = song, applause, talk over PA, applause, song (half with simulated room + phone
-mic), plus quiet songs with singing after a loud one.
+## TempoSureness (lib/audio, `tempo_sure_enabled`, dark): how sure is a steady tempo
+Owner: do not recognise talking; music has a steady tempo, talk and applause do not. Replaces
+InterludeDetector (removed). Output 0..1; 1 = change as usual, lower = raise the bar. No modes.
+Measure: pulse clarity of the native onset strength over 4 s (not the clock's confidence),
+rises at once, falls over 4 s, plus a fast return on a low-heavy loudness jump.
+Keys: `tempo_sure_lo` .10, `tempo_sure_hi` .45, `tempo_sure_fall_ms` 4000, `tempo_sure_jump` 1.6.
 
-Changes after the independent check: a second, fast path out of calm (owner: lights back in
-2-3 s with a new song) and a silence threshold relative to how loud the recording has been.
-The correction: the earlier "false calm in the corpus" figure used traces without chroma
-entropy and was not valid. Below, corpus traces have chroma.
+Colour changes per minute, today -> with a simulated bar (next change only after 8 s x
+(1 - sureness/0.7); the real rule is the engine's):
 
-| fresh set 3 (16 clips, built after freezing) | value |
-|---|---|
-| out of calm after next song starts | 0-2.1 s |
-| calm after the song ends | 2.2-8.6 s |
-| share of talk held calm (from 6 s in) | 23-100 %, mean 68 % |
-| false calm in songs around the talk | 6 clips 0 %, two 10-13 % |
-| quiet female a cappella after a loud song | 6-57 % calm (still a miss) |
+| material | minutes | today | with bar |
+|---|---|---|---|
+| talk | 13.8 | 61 | 16 |
+| applause | 2.4 | 57 | 12 |
+| talk over music bed | 11.0 | 56 | 27 |
+| singing without instruments | 9.3 | 51 | 21 |
+| piano | 10.9 | 51 | 28 |
+| ambient, no rhythm | 2.4 | 56 | 24 |
+| quiet songs | 27.9 | 57 | 30 |
+| normal songs | 118.8 | 62 | 57 |
 
-The fast path costs calm time during talk (mean 0.80-0.83 before, about 0.70 after, on the
-earlier sets). Known misses: synth piano chords in a room 97 % calm (room chords 41 %; real
-piano recordings 0 %), clean solo speech with low chroma entropy 0 % (real_speech_new_may_day),
-a quiet solo voice can read as talk. Retraining the model on chroma traces did not beat the
-kept weights. Calm must therefore mean "slow", never "stopped".
-Android-harness features, no iPhone, no real concert.
+Gig clips: calm after the song ends median 4 s (max 7), back after the next song starts median
+1.4 s (max 13). Unsure (< 0.5): 82 % of talk, 86 % of applause, 7 % of normal songs. Longest
+wait for a change inside a song 8.7 s (today 4.5): nothing freezes. Costs: slow songs lose
+most (synth ballad 72 BPM -72 %, waltz -51..64 %); 25 of 167 song parts lose over 20 %.
+Parameters were picked on these clips (small grid); set 3 alone: talk 62 -> 16, songs 61 -> 54,
+a cappella 51 -> 11. No beat timing changes: it only delays colour changes. Beat This! is not
+used (no model output in these traces). Android-harness features, no iPhone, no real concert.
+Scripts: project files dropwork/v12.
