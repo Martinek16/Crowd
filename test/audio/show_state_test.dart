@@ -323,6 +323,15 @@ void main() {
       expect(r.s.mode, ShowMode.calm);
     });
 
+    test('a song gap turns calm and the next song is no drop, though sureness '
+        'still reads high', () {
+      final r = flow()..play(20);
+      r.play(4, rms: 0.001, silent: true);
+      expect(r.s.mode, ShowMode.calm);
+      r.play(2);
+      expect(r.s.mode, isNot(ShowMode.drop));
+    });
+
     test('sst_wait_ms is clamped', () {
       final r = flow({'sst_wait_ms': 10})..play(20);
       r.play(3.5, low: 5, sureness: 0.3);

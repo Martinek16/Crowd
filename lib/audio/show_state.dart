@@ -291,7 +291,9 @@ class ShowStateEngine {
         ? (_lowGoneSinceMs < 0 ? nowMs : _lowGoneSinceMs)
         : -1;
     // Very quiet music is not silence: with a clear beat it stays music.
-    final still = silent && !(_flow && sureness >= sureEnough);
+    // Sureness falls only seconds after a song ends, so it needs the level too.
+    final still =
+        silent && !(_flow && rel >= _holdRel && sureness >= sureEnough);
     _silentSinceMs =
         still ? (_silentSinceMs < 0 ? nowMs : _silentSinceMs) : -1;
     final longSilent =
@@ -373,7 +375,6 @@ class ShowStateEngine {
     }
 
     // With `sst_flow_enabled`: is the wait over although no hit came?
-    final loudNow = !silent && rel >= _hitRel;
     // A snare-roll riser is loud and clear too: the low end tells them apart.
     _clearSinceMs = rel >= 0.8 && lowRel >= 0.5 && sureRaw >= sureEnough
         ? (_clearSinceMs < 0 ? nowMs : _clearSinceMs)
@@ -388,7 +389,10 @@ class ShowStateEngine {
       _waitOver = true;
     }
     // Music (not talk) goes on after the wait: normal changes, not calm ones.
-    final plays = loudNow && (lowRel >= 0.5 || sureRaw >= sureEnough);
+    // Judged over seconds, so a level near the limit does not flap.
+    final plays = !silent &&
+        _slow >= _hitRel * _ref &&
+        (lowRel >= 0.5 || sureRaw >= sureEnough);
 
     final ShowMode mode;
     var sure = 1.0;

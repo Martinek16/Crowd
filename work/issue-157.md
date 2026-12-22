@@ -61,3 +61,8 @@ Still behind 173, all 174 runs: waiting 0.71 / 0.72 / 0.28 against 0.52 / 0.37 /
 0.14 s/min (part is the asked riser hold: without the engine Basic is 0.55),
 Flash odd steps 1.9 against 0.7 % (Flash now follows Basic), Pulse on beat on
 the held-aside set. Not on a phone.
+
+Second review: a song gap still read as sure music, so the next song fired a
+drop (and with `tempo_sure_enabled=0` silence was never seen). "Very quiet but
+playing" now also needs the level (half the music's). The tables above were
+measured before this fix.
