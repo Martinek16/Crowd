@@ -632,6 +632,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   animation: _scrollController,
                   builder: (context, _) => HeroBackground(
                     color: palette.bg,
+                    glow: palette.glow,
                     heroHeight: m.hero,
                     topInset: media.padding.top,
                     progress: progress(),

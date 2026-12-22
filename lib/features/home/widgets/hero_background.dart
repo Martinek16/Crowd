@@ -16,6 +16,7 @@ class HeroBackground extends StatefulWidget {
   const HeroBackground({
     super.key,
     required this.color,
+    this.glow,
     required this.heroHeight,
     this.topInset = 0,
     this.progress = 0,
@@ -25,6 +26,9 @@ class HeroBackground extends StatefulWidget {
   });
 
   final Color color;
+
+  /// What the ground turns into at the foot of the screen; [color] if null.
+  final Color? glow;
   final double heroHeight;
   final double topInset;
   final double progress;
@@ -258,7 +262,19 @@ class _HeroBackgroundState extends State<HeroBackground> {
                     ),
                   ),
                 ),
-                Expanded(child: ColoredBox(color: bg)),
+                // Under the cards the ground warms slightly towards the foot
+                // of the screen.
+                Expanded(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [bg, widget.glow ?? bg],
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
