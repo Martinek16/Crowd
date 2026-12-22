@@ -857,7 +857,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'Tipp: Aktiviere Nicht stören oder den Flugmodus, damit keine Mitteilungen die Show stören.';
+      'Aktiviere **Nicht stören** oder den **Flugmodus**, damit keine Mitteilungen die Show stören.';
 
   @override
   String get preJoinCta => 'Join show';

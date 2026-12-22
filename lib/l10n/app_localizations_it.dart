@@ -852,7 +852,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'Suggerimento: attiva Non disturbare o la modalità aereo per evitare notifiche durante lo show.';
+      'Attiva **Non disturbare** o la **modalità aereo** per evitare notifiche durante lo show.';
 
   @override
   String get preJoinCta => 'Join show';

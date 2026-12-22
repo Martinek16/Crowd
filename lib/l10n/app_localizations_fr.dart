@@ -857,7 +857,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'Astuce : activez Ne pas déranger ou le mode Avion pour éviter les notifications pendant le show.';
+      'Activez **Ne pas déranger** ou le **mode Avion** pour éviter les notifications pendant le show.';
 
   @override
   String get preJoinCta => 'Join show';

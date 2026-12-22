@@ -845,7 +845,7 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'Namig: vklopi Ne moti ali letalski način, da obvestila ne motijo šova.';
+      'Vklopi **Ne moti** ali **letalski način**, da obvestila ne motijo šova.';
 
   @override
   String get preJoinCta => 'Pridruži se šovu';

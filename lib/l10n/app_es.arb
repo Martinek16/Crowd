@@ -276,7 +276,7 @@
   "notifReminderBody3": "Going out tonight? Bring the lights.",
   "notifChannelName": "Daily reminder",
   "notifChannelDesc": "Short evening reminder before tonight’s show.",
-  "iosShowDndTip": "Consejo: activa No molestar o el modo avión para que las notificaciones no interrumpan el show.",
+  "iosShowDndTip": "Activa **No molestar** o el **modo avión** para que las notificaciones no interrumpan el show.",
   "preJoinCta": "Join show",
   "hostLeaveTitle": "Show is still live",
   "hostLeaveBody": "{count, plural, =1{1 guest is connected.} other{{count} guests are connected.}}",

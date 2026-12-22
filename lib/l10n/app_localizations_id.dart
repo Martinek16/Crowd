@@ -849,7 +849,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'Tips: aktifkan Jangan Ganggu atau Mode Pesawat agar notifikasi tidak mengganggu pertunjukan.';
+      'Aktifkan **Jangan Ganggu** atau **Mode Pesawat** agar notifikasi tidak mengganggu pertunjukan.';
 
   @override
   String get preJoinCta => 'Join show';

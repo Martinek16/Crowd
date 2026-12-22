@@ -850,7 +850,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get iosShowDndTip =>
-      'Dica: ative Não perturbe ou o modo avião para que as notificações não interrompam o show.';
+      'Ative **Não perturbe** ou o **modo avião** para que as notificações não interrompam o show.';
 
   @override
   String get preJoinCta => 'Join show';

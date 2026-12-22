@@ -1367,7 +1367,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       onTap: startDisabled ? null : _start,
     );
 
-    final t = CrowdTokens.of(context);
     final actionRow = SizedBox(
       height: _barHeight,
       child: Row(
@@ -1393,12 +1392,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       children: [
         Padding(
           padding: const EdgeInsets.only(bottom: CrowdTokens.s8),
-          child: Text(
-            l10n.iosShowDndTip,
-            maxLines: 3,
-            textAlign: TextAlign.start,
-            style: CrowdTokens.footnote.copyWith(color: t.textMuted),
-          ),
+          child: _DndTip(l10n.iosShowDndTip),
         ),
         actionRow,
       ],
@@ -1573,6 +1567,53 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       await ScreenBrightness().resetApplicationScreenBrightness();
     } catch (_) {}
     if (mounted) setState(() => _qrOpen = false);
+  }
+}
+
+/// The iOS reminder above Start: an app cannot silence notifications there, so
+/// the host is asked to. The two settings to look for are in bold, each behind
+/// the icon iOS itself uses for it, so the line can be read at a glance.
+///
+/// [text] marks them with `**`; every locale names Do Not Disturb first and
+/// Airplane Mode second.
+class _DndTip extends StatelessWidget {
+  const _DndTip(this.text);
+
+  final String text;
+
+  static const _icons = [Icons.dark_mode_rounded, Icons.flight_rounded];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
+    final base = CrowdTokens.footnote.copyWith(color: t.textMuted);
+    final strong = base.copyWith(color: t.text, fontWeight: FontWeight.w700);
+    final iconSize = MediaQuery.textScalerOf(context).scale(14);
+    final parts = text.split('**');
+    var term = 0;
+    return Text.rich(
+      TextSpan(
+        children: [
+          for (var i = 0; i < parts.length; i++)
+            if (i.isEven)
+              TextSpan(text: parts[i])
+            else ...[
+              if (term < _icons.length)
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 3),
+                    child: Icon(_icons[term++], size: iconSize, color: t.text),
+                  ),
+                ),
+              TextSpan(text: parts[i], style: strong),
+            ],
+        ],
+      ),
+      style: base,
+      maxLines: 3,
+      textAlign: TextAlign.center,
+    );
   }
 }
 
