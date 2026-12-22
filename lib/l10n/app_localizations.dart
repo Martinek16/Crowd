@@ -1825,7 +1825,7 @@ abstract class AppLocalizations {
   /// No description provided for @carefulTitle.
   ///
   /// In en, this message translates to:
-  /// **'Comfort mode'**
+  /// **'Turn on comfort mode'**
   String get carefulTitle;
 
   /// No description provided for @carefulBody.
@@ -1837,13 +1837,13 @@ abstract class AppLocalizations {
   /// No description provided for @safetyNotSafe.
   ///
   /// In en, this message translates to:
-  /// **'It does not remove all risk and does not control other lights at the venue.'**
+  /// **'Flashing light can trigger seizures in some people, even in this mode.'**
   String get safetyNotSafe;
 
   /// No description provided for @safetyUnwell.
   ///
   /// In en, this message translates to:
-  /// **'If you feel unwell, stop and see a doctor.'**
+  /// **'If you have ever had one, ask a doctor before using Crowd. If you feel dizzy or unwell, stop and look away.'**
   String get safetyUnwell;
 
   /// No description provided for @homeNearbyWaiting.
@@ -1882,18 +1882,6 @@ abstract class AppLocalizations {
   /// **'{count} nearby'**
   String homeNearbyManyShort(int count);
 
-  /// No description provided for @comfortFlashesTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Fewer flashes'**
-  String get comfortFlashesTitle;
-
-  /// No description provided for @comfortFlashesBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Softer, slower changes'**
-  String get comfortFlashesBody;
-
   /// No description provided for @comfortLightTitle.
   ///
   /// In en, this message translates to:
@@ -1903,19 +1891,19 @@ abstract class AppLocalizations {
   /// No description provided for @comfortLightBody.
   ///
   /// In en, this message translates to:
-  /// **'Less bright, less blue'**
+  /// **'The screen is dimmer and warmer'**
   String get comfortLightBody;
 
   /// No description provided for @comfortMotionTitle.
   ///
   /// In en, this message translates to:
-  /// **'Less motion'**
+  /// **'No moving patterns'**
   String get comfortMotionTitle;
 
   /// No description provided for @comfortMotionBody.
   ///
   /// In en, this message translates to:
-  /// **'No moving rings or waves'**
+  /// **'Calm colour instead of rings and waves'**
   String get comfortMotionBody;
 
   /// No description provided for @comfortColoursTitle.
@@ -1927,14 +1915,8 @@ abstract class AppLocalizations {
   /// No description provided for @comfortColoursBody.
   ///
   /// In en, this message translates to:
-  /// **'Pairs that are easy to tell apart'**
+  /// **'Colours that look clearly different'**
   String get comfortColoursBody;
-
-  /// No description provided for @comfortPreviewNote.
-  ///
-  /// In en, this message translates to:
-  /// **'Test build: the four settings below do not work yet.'**
-  String get comfortPreviewNote;
 }
 
 class _AppLocalizationsDelegate

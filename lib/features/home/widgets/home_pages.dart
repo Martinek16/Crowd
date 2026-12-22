@@ -20,8 +20,9 @@ import '../../../core/device_param_store.dart';
 import '../../../core/logger.dart';
 import '../../../core/permissions_service.dart';
 import 'feedback_sheet.dart';
+import '../../../common/models.dart';
 import '../demo_shows.dart';
-import 'home_tiles.dart' show CrowdToggle;
+import 'home_palette.dart';
 import 'settings_page.dart';
 import '../../../common/crowd_sheet.dart';
 
@@ -772,14 +773,14 @@ class AboutPage extends StatelessWidget {
   }
 }
 
-/// Comfort mode (the "safety" page): one switch, and under it what else a
-/// person may not want to see, named by what the screen does, never by an
-/// illness.
+/// Comfort mode (the "safety" page): first one switch; when it is on, what else
+/// a person may want calmer opens under it, named by what the screen does,
+/// never by an illness. The warning sits at the bottom of the page.
 ///
 /// The main switch works today (careful mode: no Flash, no flashlight, calmer
-/// colour changes; this phone only). The four settings under it do nothing yet,
-/// so they are shown only in test builds ([showPreview]): a switch that
-/// protects nobody must not reach a user. Nothing here goes into telemetry.
+/// colour changes; this phone only). The options under it do nothing yet, so
+/// they are shown only in test builds ([showPreview]): a switch that protects
+/// nobody must not reach a user. Nothing here goes into telemetry.
 class SafetyPage extends ConsumerStatefulWidget {
   const SafetyPage({super.key, this.showPreview = DemoShows.enabled});
 
@@ -801,141 +802,87 @@ class _SafetyPageState extends ConsumerState<SafetyPage> {
     final t = CrowdTokens.of(context);
     final on = ref.watch(carefulModeProvider);
     final prefs = ref.watch(sharedPreferencesProvider);
-    final muted = CrowdTokens.body.copyWith(
-      fontSize: 13,
-      height: 18 / 13,
-      color: t.textMuted,
+    final settings = ref.watch(appStateProvider.select((s) => s.settings));
+    final palette = HomePalette.of(
+      resolveUiColors(settings),
+      accentOverride: curatedPaletteSpecs[settings.palette]?.uiAccentStart,
     );
-    final preview = [
+    // Only the basic ones start on.
+    final options = [
       (
-        comfortFewerFlashesKey,
-        l10n.comfortFlashesTitle,
-        l10n.comfortFlashesBody,
+        comfortSofterLightKey,
+        true,
+        Icons.brightness_4_rounded,
+        l10n.comfortLightTitle,
+        l10n.comfortLightBody,
       ),
-      (comfortSofterLightKey, l10n.comfortLightTitle, l10n.comfortLightBody),
-      (comfortLessMotionKey, l10n.comfortMotionTitle, l10n.comfortMotionBody),
+      (
+        comfortLessMotionKey,
+        true,
+        Icons.motion_photos_off_rounded,
+        l10n.comfortMotionTitle,
+        l10n.comfortMotionBody,
+      ),
       (
         comfortClearColoursKey,
+        false,
+        Icons.palette_rounded,
         l10n.comfortColoursTitle,
         l10n.comfortColoursBody,
       ),
     ];
     return CrowdSubpage(
       title: l10n.settingsSafety,
-      contentGap: CrowdTokens.s8,
+      intro: l10n.safetyIntro,
+      contentGap: CrowdTokens.s16,
+      bottomAction: Text(
+        '${l10n.safetyNotSafe} ${l10n.safetyUnwell}',
+        style: CrowdTokens.body.copyWith(
+          fontSize: 13,
+          height: 18 / 13,
+          color: t.textMuted,
+        ),
+      ),
       children: [
-        Text(l10n.safetyIntro, style: muted),
-        const SizedBox(height: CrowdTokens.s12),
-        _ComfortRow(
-          title: l10n.carefulTitle,
+        SettingsRow(
+          palette: palette,
+          icon: Icons.health_and_safety_rounded,
+          label: l10n.carefulTitle,
           body: l10n.carefulBody,
           value: on,
-          main: true,
+          last: !(on && widget.showPreview),
           onTap: () {
             _save(carefulModeKey, !on);
             ref.read(carefulModeProvider.notifier).state = !on;
           },
         ),
-        if (widget.showPreview) ...[
-          const SubpageDivider(),
-          const SizedBox(height: CrowdTokens.s8),
-          Text(
-            l10n.comfortPreviewNote,
-            style: muted.copyWith(fontSize: 12, color: t.statusWarn),
-          ),
-          for (final (key, title, body) in preview)
-            _ComfortRow(
-              title: title,
-              body: body,
-              value: prefs.getBool(key) ?? true,
-              enabled: on,
-              onTap: () {
-                _save(key, !(prefs.getBool(key) ?? true));
-                setState(() {});
-              },
-            ),
-        ],
-        const SizedBox(height: CrowdTokens.s12),
-        Text(l10n.safetyNotSafe, style: muted.copyWith(fontSize: 12)),
-        const SizedBox(height: CrowdTokens.s4),
-        Text(l10n.safetyUnwell, style: muted.copyWith(fontSize: 12)),
-      ],
-    );
-  }
-}
-
-/// A name, a few words on what it does, and its switch. The whole row is the
-/// target; a row that is not [enabled] is faded and does nothing.
-class _ComfortRow extends StatelessWidget {
-  const _ComfortRow({
-    required this.title,
-    required this.body,
-    required this.value,
-    required this.onTap,
-    this.enabled = true,
-    this.main = false,
-  });
-
-  final String title;
-  final String body;
-  final bool value;
-  final VoidCallback onTap;
-  final bool enabled;
-  final bool main;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = CrowdTokens.of(context);
-    final style = CrowdTokens.body.copyWith(
-      fontSize: main ? 17 : 15,
-      height: 20 / (main ? 17 : 15),
-      fontWeight: main ? FontWeight.w600 : FontWeight.w500,
-      color: t.text,
-    );
-    return MergeSemantics(
-      child: Semantics(
-        button: true,
-        enabled: enabled,
-        toggled: enabled && value,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: enabled
-              ? () {
-                  HapticFeedback.selectionClick();
-                  onTap();
-                }
-              : null,
-          child: Opacity(
-            opacity: enabled ? 1 : 0.4,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 48),
-              padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(title, style: style),
-                        Text(
-                          body,
-                          style: CrowdTokens.body.copyWith(
-                            fontSize: 12,
-                            height: 16 / 12,
-                            color: t.textMuted,
-                          ),
+        if (widget.showPreview)
+          AnimatedSize(
+            duration: CrowdTokens.medium,
+            curve: CrowdTokens.standard,
+            alignment: Alignment.topCenter,
+            child: !on
+                ? const SizedBox(width: double.infinity)
+                : Column(
+                    children: [
+                      for (final (i, (key, byDefault, icon, title, body))
+                          in options.indexed)
+                        SettingsRow(
+                          palette: palette,
+                          icon: icon,
+                          label: title,
+                          body: body,
+                          value: prefs.getBool(key) ?? byDefault,
+                          last: i == options.length - 1,
+                          onTap: () {
+                            _save(key, !(prefs.getBool(key) ?? byDefault));
+                            setState(() {});
+                          },
                         ),
-                      ],
-                    ),
+                    ],
                   ),
-                  const SizedBox(width: CrowdTokens.s12),
-                  CrowdToggle(value: enabled && value),
-                ],
-              ),
-            ),
           ),
-        ),
-      ),
+      ],
     );
   }
 }

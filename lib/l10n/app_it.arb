@@ -306,10 +306,10 @@
   "settingsBetaPoint3": "Meno arresti anomali",
   "settingsBetaNever": "* Non viene mai inviato: audio, dati personali o posizione.",
   "safetyIntro": "Adatta lo show a come ti senti.",
-  "carefulTitle": "Modalità comfort",
+  "carefulTitle": "Attiva la modalità comfort",
   "carefulBody": "Niente Flash né torcia, cambi di colore più calmi.",
-  "safetyNotSafe": "Non elimina ogni rischio e non controlla le altre luci del locale.",
-  "safetyUnwell": "Se ti senti male, fermati e consulta un medico.",
+  "safetyNotSafe": "La luce lampeggiante può causare crisi in alcune persone, anche in questa modalità.",
+  "safetyUnwell": "Se ne hai già avute, chiedi prima a un medico. Se ti gira la testa o ti senti male, fermati e distogli lo sguardo.",
   "homeNearbyWaiting": "In attesa di uno show",
   "homeNearbyWaitingMeta": "Compare qui da solo",
   "demoShowNoConnect": "Questo è uno show demo, non c'è nulla a cui collegarsi.",
@@ -323,13 +323,10 @@
       }
     }
   },
-  "comfortFlashesTitle": "Meno lampeggi",
-  "comfortFlashesBody": "Cambi più morbidi e lenti",
   "comfortLightTitle": "Luce più morbida",
-  "comfortLightBody": "Meno intensa, meno blu",
-  "comfortMotionTitle": "Meno movimento",
-  "comfortMotionBody": "Niente anelli o onde in movimento",
+  "comfortLightBody": "Lo schermo è più tenue e caldo",
+  "comfortMotionTitle": "Niente motivi in movimento",
+  "comfortMotionBody": "Un colore calmo, senza anelli né onde",
   "comfortColoursTitle": "Colori più chiari",
-  "comfortColoursBody": "Coppie facili da distinguere",
-  "comfortPreviewNote": "Versione di prova: le quattro opzioni qui sotto non funzionano ancora."
+  "comfortColoursBody": "Colori ben distinguibili"
 }

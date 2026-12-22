@@ -26,9 +26,9 @@ Widget _harness({
       locale: locale,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      theme: ThemeData.light(useMaterial3: true).copyWith(
-        extensions: const [CrowdTokens.dark],
-      ),
+      theme: ThemeData.light(
+        useMaterial3: true,
+      ).copyWith(extensions: const [CrowdTokens.dark]),
       home: const SettingsPage(),
     ),
   );
@@ -57,72 +57,85 @@ void main() {
     if (await tmpOutbox.exists()) await tmpOutbox.delete(recursive: true);
   });
 
-  testWidgets('Settings Delete my data triggers direct GDPR erasure sheet & resets state',
-      (tester) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{
-      'analytics_opt_in': true,
-      'device_id': '11111111-1111-4111-8111-111111111111',
-    });
-    final prefs = await SharedPreferences.getInstance();
-    SupabaseService.setTelemetryOptIn(true);
-    Analytics.setOptIn(true);
-    String? deletedDeviceId;
-    var posthogResets = 0;
-    SupabaseService.debugDeleteRpcOverride = (id) async {
-      deletedDeviceId = id;
-    };
-    Analytics.debugResetHook = () async => posthogResets++;
-    Analytics.debugOptOutHook = () async {};
+  testWidgets(
+    'Settings Delete my data triggers direct GDPR erasure sheet & resets state',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'analytics_opt_in': true,
+        'device_id': '11111111-1111-4111-8111-111111111111',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      SupabaseService.setTelemetryOptIn(true);
+      Analytics.setOptIn(true);
+      String? deletedDeviceId;
+      var posthogResets = 0;
+      SupabaseService.debugDeleteRpcOverride = (id) async {
+        deletedDeviceId = id;
+      };
+      Analytics.debugResetHook = () async => posthogResets++;
+      Analytics.debugOptOutHook = () async {};
 
-    await tester.pumpWidget(_harness(prefs: prefs, locale: const Locale('en')));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _harness(prefs: prefs, locale: const Locale('en')),
+      );
+      await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Delete my data'));
-    await tester.tap(find.text('Delete my data'));
-    await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Delete my data'));
+      await tester.tap(find.text('Delete my data'));
+      await tester.pumpAndSettle();
 
-    // Direct GDPR confirmation sheet (never feedback form redirect).
-    expect(find.text('Delete permanently'), findsOneWidget);
-    expect(find.text('Feedback'), findsNothing);
+      // Direct GDPR confirmation sheet (never feedback form redirect).
+      expect(find.text('Delete permanently'), findsOneWidget);
+      expect(find.text('Feedback'), findsNothing);
 
-    await tester.tap(find.text('Delete permanently'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete permanently'));
+      await tester.pumpAndSettle();
 
-    expect(deletedDeviceId, '11111111-1111-4111-8111-111111111111');
-    expect(posthogResets, 1);
-    expect(SupabaseService.telemetryOptIn, isFalse);
-    expect(prefs.getString('device_id'), isNull);
-    expect(find.text('Your data has been deleted.'), findsOneWidget);
-  });
+      expect(deletedDeviceId, '11111111-1111-4111-8111-111111111111');
+      expect(posthogResets, 1);
+      expect(SupabaseService.telemetryOptIn, isFalse);
+      expect(prefs.getString('device_id'), isNull);
+      expect(find.text('Your data has been deleted.'), findsOneWidget);
+    },
+  );
 
-  testWidgets('Settings GDPR deletion shows honest failure snackbar on RPC error (sl)',
-      (tester) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{
-      'analytics_opt_in': true,
-      'device_id': '22222222-2222-4222-8222-222222222222',
-    });
-    final prefs = await SharedPreferences.getInstance();
-    SupabaseService.setTelemetryOptIn(true);
-    SupabaseService.debugDeleteRpcOverride = (_) async {
-      throw const SocketException('offline');
-    };
+  testWidgets(
+    'Settings GDPR deletion shows honest failure snackbar on RPC error (sl)',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'analytics_opt_in': true,
+        'device_id': '22222222-2222-4222-8222-222222222222',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      SupabaseService.setTelemetryOptIn(true);
+      SupabaseService.debugDeleteRpcOverride = (_) async {
+        throw const SocketException('offline');
+      };
 
-    await tester.pumpWidget(_harness(prefs: prefs, locale: const Locale('sl')));
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        _harness(prefs: prefs, locale: const Locale('sl')),
+      );
+      await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Izbriši moje podatke'));
-    await tester.tap(find.text('Izbriši moje podatke'));
-    await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Izbriši moje podatke'));
+      await tester.tap(find.text('Izbriši moje podatke'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Trajno izbriši'), findsOneWidget);
-    await tester.tap(find.text('Trajno izbriši'));
-    await tester.pumpAndSettle();
+      expect(find.text('Trajno izbriši'), findsOneWidget);
+      await tester.tap(find.text('Trajno izbriši'));
+      await tester.pumpAndSettle();
 
-    expect(SupabaseService.telemetryOptIn, isTrue);
-    expect(prefs.getString('device_id'), '22222222-2222-4222-8222-222222222222');
-    expect(
-      find.text('Brisanje trenutno ni uspelo. Preveri povezavo in poskusi znova.'),
-      findsOneWidget,
-    );
-  });
+      expect(SupabaseService.telemetryOptIn, isTrue);
+      expect(
+        prefs.getString('device_id'),
+        '22222222-2222-4222-8222-222222222222',
+      );
+      expect(
+        find.text(
+          'Brisanje trenutno ni uspelo. Preveri povezavo in poskusi znova.',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }
