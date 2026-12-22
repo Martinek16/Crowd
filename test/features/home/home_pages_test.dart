@@ -460,32 +460,32 @@ void main() {
     ) async {
       final prefs = await pump(tester, preview: false);
       expect(find.byType(CrowdToggle), findsOneWidget);
-      expect(find.text('Fewer flashes'), findsNothing);
       expect(prefs.getBool(carefulModeKey), isNull);
-      await tester.tap(find.text('Comfort mode').last);
+      await tester.tap(find.text('Turn on comfort mode'));
       await tester.pumpAndSettle();
       expect(prefs.getBool(carefulModeKey), isTrue);
+      expect(find.byType(CrowdToggle), findsOneWidget);
     });
 
-    testWidgets('a test build adds four, usable only with the mode on', (
+    testWidgets('a test build opens three options once the mode is on', (
       tester,
     ) async {
       final prefs = await pump(tester, preview: true);
-      expect(find.byType(CrowdToggle), findsNWidgets(5));
-      expect(find.textContaining('do not work yet'), findsOneWidget);
-      await tester.tap(find.text('Less motion'));
+      expect(find.byType(CrowdToggle), findsOneWidget);
+      await tester.tap(find.text('Turn on comfort mode'));
       await tester.pumpAndSettle();
-      expect(prefs.getBool(comfortLessMotionKey), isNull);
-      await tester.tap(find.text('Comfort mode').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Less motion'));
+      final toggles = tester.widgetList<CrowdToggle>(find.byType(CrowdToggle));
+      expect(toggles.map((t) => t.value), [true, true, true, false]);
+      await tester.tap(find.text('No moving patterns'));
       await tester.pumpAndSettle();
       expect(prefs.getBool(comfortLessMotionKey), isFalse);
     });
 
     for (final size in const [Size(375, 667), Size(360, 640)]) {
-      testWidgets('fits $size without scrolling', (tester) async {
+      testWidgets('fits $size without scrolling, options open', (tester) async {
         await pump(tester, preview: true, size: size);
+        await tester.tap(find.text('Turn on comfort mode'));
+        await tester.pumpAndSettle();
         final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
         expect(scroll.position.maxScrollExtent, 0);
         expect(tester.takeException(), isNull);

@@ -306,10 +306,10 @@
   "settingsBetaPoint3": "Manj zrušitev",
   "settingsBetaNever": "* Nikoli se ne pošlje: zvok, osebni podatki ali lokacija.",
   "safetyIntro": "Prilagodi šov svojemu počutju.",
-  "carefulTitle": "Udobni način",
+  "carefulTitle": "Vklopi udobni način",
   "carefulBody": "Brez Flasha in svetilke, mirnejše menjave barv.",
-  "safetyNotSafe": "Ne odpravi vsega tveganja in ne nadzoruje drugih luči na prizorišču.",
-  "safetyUnwell": "Če se počutiš slabo, prenehaj in obišči zdravnika.",
+  "safetyNotSafe": "Utripajoča svetloba lahko pri nekaterih sproži epileptični napad, tudi v tem načinu.",
+  "safetyUnwell": "Če so se ti napadi že kdaj zgodili, se pred uporabo posvetuj z zdravnikom. Če se ti zvrti ali ti postane slabo, prenehaj in umakni pogled.",
   "homeNearbyWaiting": "Čakam na šov",
   "homeNearbyWaitingMeta": "Prikaže se kar sam",
   "demoShowNoConnect": "To je demo šov, tukaj se ni na kaj povezati.",
@@ -323,13 +323,10 @@
       }
     }
   },
-  "comfortFlashesTitle": "Manj utripanja",
-  "comfortFlashesBody": "Nežnejše, počasnejše menjave",
   "comfortLightTitle": "Mehkejša svetloba",
-  "comfortLightBody": "Manj svetlo, manj modre",
-  "comfortMotionTitle": "Manj gibanja",
-  "comfortMotionBody": "Brez premikajočih se obročev in valov",
+  "comfortLightBody": "Zaslon je temnejši in toplejši",
+  "comfortMotionTitle": "Brez gibljivih vzorcev",
+  "comfortMotionBody": "Mirna barva namesto obročev in valov",
   "comfortColoursTitle": "Razločnejše barve",
-  "comfortColoursBody": "Pari, ki jih lahko ločiš",
-  "comfortPreviewNote": "Testna različica: spodnje štiri nastavitve še ne delujejo."
+  "comfortColoursBody": "Barve, ki jih zlahka ločiš"
 }

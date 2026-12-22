@@ -36,15 +36,43 @@ class DemoShows {
         isLocked: false,
         isListable: true,
         lastSeen: now,
-        txtData: {'members': '$phones', 'avatar': avatar, 'pal': '${palette.index}'},
+        txtData: {
+          'members': '$phones',
+          'avatar': avatar,
+          'pal': '${palette.index}',
+        },
       );
     }
 
     return [
-      room('A1', 'Rooftop Party', 42, avatar: '3fa9c1', palette: ColorPalette.coral),
-      room('B2', 'Club Aurora', 128, avatar: '9b2e57', palette: ColorPalette.opulence),
-      room('C3', 'Birthday Ana', 7, avatar: 'c4d018', palette: ColorPalette.tenderness),
-      room('D4', 'City Festival', 560, avatar: '5e77a3', palette: ColorPalette.nature),
+      room(
+        'A1',
+        'Rooftop Party',
+        42,
+        avatar: '3fa9c1',
+        palette: ColorPalette.coral,
+      ),
+      room(
+        'B2',
+        'Club Aurora',
+        128,
+        avatar: '9b2e57',
+        palette: ColorPalette.opulence,
+      ),
+      room(
+        'C3',
+        'Birthday Ana',
+        7,
+        avatar: 'c4d018',
+        palette: ColorPalette.tenderness,
+      ),
+      room(
+        'D4',
+        'City Festival',
+        560,
+        avatar: '5e77a3',
+        palette: ColorPalette.nature,
+      ),
     ];
   }
 

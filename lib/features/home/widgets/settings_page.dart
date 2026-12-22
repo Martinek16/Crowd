@@ -198,7 +198,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SubpageSection(l10n.settingsSectionShow),
-        _Row(
+        SettingsRow(
           palette: palette,
           icon: Icons.brightness_6_rounded,
           label: l10n.settingsMusicBrightness,
@@ -208,7 +208,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ref.read(musicBrightnessProvider.notifier).state = !brightness;
           },
         ),
-        _Row(
+        SettingsRow(
           palette: palette,
           icon: Icons.health_and_safety_rounded,
           label: l10n.settingsSafety,
@@ -218,7 +218,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
         const SizedBox(height: CrowdTokens.s16),
         SubpageSection(l10n.settingsSectionGeneral),
-        _Row(
+        SettingsRow(
           palette: palette,
           icon: Icons.language_rounded,
           label: l10n.settingsLanguage,
@@ -227,14 +227,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           chevron: true,
           onTap: _pickLanguage,
         ),
-        _Row(
+        SettingsRow(
           palette: palette,
           icon: Icons.delete_outline_rounded,
           label: l10n.settingsDeleteData,
           chevron: true,
           onTap: _requestDeletion,
         ),
-        _Row(
+        SettingsRow(
           palette: palette,
           icon: Icons.info_outline_rounded,
           label: l10n.settingsAbout,
@@ -288,15 +288,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 }
 
-/// One setting on one line: its name, then a switch or what is picked now.
-class _Row extends StatelessWidget {
-  const _Row({
+/// One setting on one line: its name (and, under it, a few words if needed),
+/// then a switch or what is picked now.
+class SettingsRow extends StatelessWidget {
+  const SettingsRow({
+    super.key,
     required this.palette,
     required this.label,
     required this.onTap,
     required this.icon,
     this.value,
     this.detail,
+    this.body,
     this.chevron = false,
     this.last = false,
   });
@@ -310,6 +313,9 @@ class _Row extends StatelessWidget {
   final VoidCallback onTap;
   final bool? value;
   final String? detail;
+
+  /// What the setting does, on its own line under the name.
+  final String? body;
 
   /// The last row of a section has no line under it.
   final bool last;
@@ -356,7 +362,24 @@ class _Row extends StatelessWidget {
                     alignment: WrapAlignment.spaceBetween,
                     spacing: CrowdTokens.s16,
                     children: [
-                      Text(label, style: style),
+                      if (body case final b?)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(label, style: style),
+                            Text(
+                              b,
+                              style: style.copyWith(
+                                fontSize: 12,
+                                height: 16 / 12,
+                                fontWeight: FontWeight.w400,
+                                color: HomePalette.ink.withValues(alpha: 0.65),
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Text(label, style: style),
                       if (detail case final d?)
                         Text(
                           d,
@@ -372,9 +395,7 @@ class _Row extends StatelessWidget {
                 ),
                 if (value case final on?) ...[
                   const SizedBox(width: CrowdTokens.s16),
-                  CrowdToggle(
-                    value: on,
-                  ),
+                  CrowdToggle(value: on),
                 ],
                 if (chevron) ...[
                   const SizedBox(width: CrowdTokens.s8),

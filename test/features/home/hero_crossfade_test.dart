@@ -6,57 +6,60 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('stays static on the selected launch photo with no cycling or zoom', (
-    tester,
-  ) async {
-    const ground = Color(0xFF000000);
-    final key = GlobalKey();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: RepaintBoundary(
-          key: key,
-          child: const HeroBackground(
-            color: ground,
-            heroHeight: 300,
-            photoIndex: 1,
+  testWidgets(
+    'stays static on the selected launch photo with no cycling or zoom',
+    (tester) async {
+      const ground = Color(0xFF000000);
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RepaintBoundary(
+            key: key,
+            child: const HeroBackground(
+              color: ground,
+              heroHeight: 300,
+              photoIndex: 1,
+            ),
           ),
         ),
-      ),
-    );
-    await tester.runAsync(() async {
-      for (final photo in HeroBackground.photos) {
-        await precacheImage(photo, key.currentContext!);
-      }
-    });
-
-    Future<double> brightness() async {
-      late double sum;
+      );
       await tester.runAsync(() async {
-        final box =
-            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-        final image = await box.toImage();
-        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-        final bytes = data!.buffer.asUint8List();
-        sum = 0;
-        for (var i = 0; i < bytes.length; i += 4) {
-          sum += bytes[i] + bytes[i + 1] + bytes[i + 2];
+        for (final photo in HeroBackground.photos) {
+          await precacheImage(photo, key.currentContext!);
         }
-        sum /= bytes.length * 0.75;
       });
-      return sum;
-    }
 
-    // Past the photo's short fade-in.
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 500));
-    final initial = await brightness();
-    await tester.pump(const Duration(seconds: 10));
-    final later = await brightness();
-    expect(initial, greaterThan(1));
-    expect(later, equals(initial));
-    expect(find.byType(Transform), findsNothing);
-    await tester.pumpWidget(const SizedBox());
-  });
+      Future<double> brightness() async {
+        late double sum;
+        await tester.runAsync(() async {
+          final box =
+              key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+          final image = await box.toImage();
+          final data = await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          );
+          final bytes = data!.buffer.asUint8List();
+          sum = 0;
+          for (var i = 0; i < bytes.length; i += 4) {
+            sum += bytes[i] + bytes[i + 1] + bytes[i + 2];
+          }
+          sum /= bytes.length * 0.75;
+        });
+        return sum;
+      }
+
+      // Past the photo's short fade-in.
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 500));
+      final initial = await brightness();
+      await tester.pump(const Duration(seconds: 10));
+      final later = await brightness();
+      expect(initial, greaterThan(1));
+      expect(later, equals(initial));
+      expect(find.byType(Transform), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('half way up, the ground covers everything from the card down', (
     tester,

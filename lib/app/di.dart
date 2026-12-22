@@ -72,10 +72,9 @@ final carefulModeProvider = StateProvider<bool>(
   (ref) => ref.watch(sharedPreferencesProvider).getBool(carefulModeKey) ?? false,
 );
 
-// The finer comfort settings under the careful-mode switch. They are saved on
+// The finer comfort options under the careful-mode switch. They are saved on
 // the phone and nothing reads them yet, so SafetyPage shows them only in test
 // builds. Health-adjacent: never put them in telemetry.
-const comfortFewerFlashesKey = 'settings_comfort_fewer_flashes';
 const comfortSofterLightKey = 'settings_comfort_softer_light';
 const comfortLessMotionKey = 'settings_comfort_less_motion';
 const comfortClearColoursKey = 'settings_comfort_clear_colours';

@@ -957,17 +957,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get safetyIntro => 'Adapt the show to how you feel.';
 
   @override
-  String get carefulTitle => 'Comfort mode';
+  String get carefulTitle => 'Turn on comfort mode';
 
   @override
   String get carefulBody => 'No Flash or flashlight, calmer colour changes.';
 
   @override
   String get safetyNotSafe =>
-      'It does not remove all risk and does not control other lights at the venue.';
+      'Flashing light can trigger seizures in some people, even in this mode.';
 
   @override
-  String get safetyUnwell => 'If you feel unwell, stop and see a doctor.';
+  String get safetyUnwell =>
+      'If you have ever had one, ask a doctor before using Crowd. If you feel dizzy or unwell, stop and look away.';
 
   @override
   String get homeNearbyWaiting => 'Waiting for a show';
@@ -991,30 +992,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get comfortFlashesTitle => 'Fewer flashes';
-
-  @override
-  String get comfortFlashesBody => 'Softer, slower changes';
-
-  @override
   String get comfortLightTitle => 'Softer light';
 
   @override
-  String get comfortLightBody => 'Less bright, less blue';
+  String get comfortLightBody => 'The screen is dimmer and warmer';
 
   @override
-  String get comfortMotionTitle => 'Less motion';
+  String get comfortMotionTitle => 'No moving patterns';
 
   @override
-  String get comfortMotionBody => 'No moving rings or waves';
+  String get comfortMotionBody => 'Calm colour instead of rings and waves';
 
   @override
   String get comfortColoursTitle => 'Clearer colours';
 
   @override
-  String get comfortColoursBody => 'Pairs that are easy to tell apart';
-
-  @override
-  String get comfortPreviewNote =>
-      'Test build: the four settings below do not work yet.';
+  String get comfortColoursBody => 'Colours that look clearly different';
 }

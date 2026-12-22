@@ -347,7 +347,7 @@ read when a show starts. When on: Flash is mapped to Basic, the torch never fire
 them, dL 0.05 (only ever stricter than the plain / remote limits; 2/s is Crowd's own margin under the
 WCAG 2.2 SC 2.3.1 / ITU-R BT.1702 ceiling of 3/s). It is NOT passed on to other phones in a group, and telemetry does not record it.
 
-The same page has four finer settings (`comfort*` prefs in `di.dart`). Nothing reads them yet, so they
+With the switch on, the same page opens three finer options (`comfort*` prefs in `di.dart`). Nothing reads them yet, so they
 show only in `DEMO_SHOWS` builds.
 
 ## 7. Privacy, GDPR Erasure & Supabase RLS (`MS-09`)

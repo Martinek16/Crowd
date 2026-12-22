@@ -306,10 +306,10 @@
   "settingsBetaPoint3": "Menos fallos",
   "settingsBetaNever": "* Nunca se envía: sonido, datos personales ni ubicación.",
   "safetyIntro": "Adapta el show a cómo te sientes.",
-  "carefulTitle": "Modo confort",
+  "carefulTitle": "Activar modo confort",
   "carefulBody": "Sin Flash ni linterna, cambios de color más suaves.",
-  "safetyNotSafe": "No elimina todo el riesgo ni controla otras luces del lugar.",
-  "safetyUnwell": "Si te sientes mal, para y consulta a un médico.",
+  "safetyNotSafe": "La luz intermitente puede provocar convulsiones en algunas personas, incluso en este modo.",
+  "safetyUnwell": "Si has tenido alguna, consulta antes a un médico. Si te mareas o te sientes mal, para y aparta la vista.",
   "homeNearbyWaiting": "Esperando un show",
   "homeNearbyWaitingMeta": "Aparece aquí automáticamente",
   "demoShowNoConnect": "Este es un show de demostración, no hay nada a lo que conectarse.",
@@ -323,13 +323,10 @@
       }
     }
   },
-  "comfortFlashesTitle": "Menos destellos",
-  "comfortFlashesBody": "Cambios más suaves y lentos",
   "comfortLightTitle": "Luz más suave",
-  "comfortLightBody": "Menos brillo, menos azul",
-  "comfortMotionTitle": "Menos movimiento",
-  "comfortMotionBody": "Sin anillos ni olas en movimiento",
+  "comfortLightBody": "La pantalla es más tenue y cálida",
+  "comfortMotionTitle": "Sin patrones en movimiento",
+  "comfortMotionBody": "Color tranquilo en vez de anillos y olas",
   "comfortColoursTitle": "Colores más claros",
-  "comfortColoursBody": "Pares fáciles de distinguir",
-  "comfortPreviewNote": "Versión de prueba: los cuatro ajustes de abajo aún no funcionan."
+  "comfortColoursBody": "Colores que se distinguen bien"
 }

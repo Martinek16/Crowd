@@ -961,18 +961,18 @@ class AppLocalizationsSl extends AppLocalizations {
   String get safetyIntro => 'Prilagodi šov svojemu počutju.';
 
   @override
-  String get carefulTitle => 'Udobni način';
+  String get carefulTitle => 'Vklopi udobni način';
 
   @override
   String get carefulBody => 'Brez Flasha in svetilke, mirnejše menjave barv.';
 
   @override
   String get safetyNotSafe =>
-      'Ne odpravi vsega tveganja in ne nadzoruje drugih luči na prizorišču.';
+      'Utripajoča svetloba lahko pri nekaterih sproži epileptični napad, tudi v tem načinu.';
 
   @override
   String get safetyUnwell =>
-      'Če se počutiš slabo, prenehaj in obišči zdravnika.';
+      'Če so se ti napadi že kdaj zgodili, se pred uporabo posvetuj z zdravnikom. Če se ti zvrti ali ti postane slabo, prenehaj in umakni pogled.';
 
   @override
   String get homeNearbyWaiting => 'Čakam na šov';
@@ -996,30 +996,20 @@ class AppLocalizationsSl extends AppLocalizations {
   }
 
   @override
-  String get comfortFlashesTitle => 'Manj utripanja';
-
-  @override
-  String get comfortFlashesBody => 'Nežnejše, počasnejše menjave';
-
-  @override
   String get comfortLightTitle => 'Mehkejša svetloba';
 
   @override
-  String get comfortLightBody => 'Manj svetlo, manj modre';
+  String get comfortLightBody => 'Zaslon je temnejši in toplejši';
 
   @override
-  String get comfortMotionTitle => 'Manj gibanja';
+  String get comfortMotionTitle => 'Brez gibljivih vzorcev';
 
   @override
-  String get comfortMotionBody => 'Brez premikajočih se obročev in valov';
+  String get comfortMotionBody => 'Mirna barva namesto obročev in valov';
 
   @override
   String get comfortColoursTitle => 'Razločnejše barve';
 
   @override
-  String get comfortColoursBody => 'Pari, ki jih lahko ločiš';
-
-  @override
-  String get comfortPreviewNote =>
-      'Testna različica: spodnje štiri nastavitve še ne delujejo.';
+  String get comfortColoursBody => 'Barve, ki jih zlahka ločiš';
 }

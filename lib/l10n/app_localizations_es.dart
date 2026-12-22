@@ -963,7 +963,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get safetyIntro => 'Adapta el show a cómo te sientes.';
 
   @override
-  String get carefulTitle => 'Modo confort';
+  String get carefulTitle => 'Activar modo confort';
 
   @override
   String get carefulBody =>
@@ -971,10 +971,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get safetyNotSafe =>
-      'No elimina todo el riesgo ni controla otras luces del lugar.';
+      'La luz intermitente puede provocar convulsiones en algunas personas, incluso en este modo.';
 
   @override
-  String get safetyUnwell => 'Si te sientes mal, para y consulta a un médico.';
+  String get safetyUnwell =>
+      'Si has tenido alguna, consulta antes a un médico. Si te mareas o te sientes mal, para y aparta la vista.';
 
   @override
   String get homeNearbyWaiting => 'Esperando un show';
@@ -998,30 +999,20 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String get comfortFlashesTitle => 'Menos destellos';
-
-  @override
-  String get comfortFlashesBody => 'Cambios más suaves y lentos';
-
-  @override
   String get comfortLightTitle => 'Luz más suave';
 
   @override
-  String get comfortLightBody => 'Menos brillo, menos azul';
+  String get comfortLightBody => 'La pantalla es más tenue y cálida';
 
   @override
-  String get comfortMotionTitle => 'Menos movimiento';
+  String get comfortMotionTitle => 'Sin patrones en movimiento';
 
   @override
-  String get comfortMotionBody => 'Sin anillos ni olas en movimiento';
+  String get comfortMotionBody => 'Color tranquilo en vez de anillos y olas';
 
   @override
   String get comfortColoursTitle => 'Colores más claros';
 
   @override
-  String get comfortColoursBody => 'Pares fáciles de distinguir';
-
-  @override
-  String get comfortPreviewNote =>
-      'Versión de prueba: los cuatro ajustes de abajo aún no funcionan.';
+  String get comfortColoursBody => 'Colores que se distinguen bien';
 }
