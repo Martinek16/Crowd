@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../common/crowd_avatar.dart';
@@ -12,6 +14,29 @@ class ShowLook {
   const ShowLook._(this.palette, this.photoPalette);
 
   final HomePalette palette;
+
+  /// The list card and Connect: the show's primary colour, deepened just
+  /// enough for white text to read on it (3:1, the large-text floor).
+  Color get fill => _deepen(palette.start, HomePalette.ink, 3);
+
+  /// The tile behind the icon: the second colour, deepened so the dots in the
+  /// primary colour stand out on it.
+  Color get tile => _deepen(palette.secondary, palette.start, 2.2);
+
+  static double _contrast(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+  }
+
+  /// [color] with its lightness lowered until [against] reaches [ratio] on it.
+  /// Hue and saturation stay, so it is still the same colour.
+  static Color _deepen(Color color, Color against, double ratio) {
+    var hsl = HSLColor.fromColor(color);
+    while (_contrast(hsl.toColor(), against) < ratio && hsl.lightness > 0.08) {
+      hsl = hsl.withLightness(hsl.lightness - 0.02);
+    }
+    return hsl.toColor();
+  }
 
   /// Picks the photo behind the show page.
   final ColorPalette photoPalette;
@@ -57,16 +82,17 @@ class ShowLook {
       '${room.roomId}|${room.name}|${room.hostAddress}|${room.txtData}';
 }
 
-/// The show's generated icon on a tile in its second colour.
+/// The show's generated icon: dots in its primary colour on a tile in its
+/// second one.
 class ShowIcon extends StatelessWidget {
   const ShowIcon({
     super.key,
-    required this.palette,
+    required this.look,
     required this.seed,
     required this.size,
   });
 
-  final HomePalette palette;
+  final ShowLook look;
   final String? seed;
   final double size;
 
@@ -74,11 +100,11 @@ class ShowIcon extends StatelessWidget {
   Widget build(BuildContext context) => CrowdAvatar(
     seed: seed,
     size: size,
-    ground: palette.secondary,
-    ink: palette.onSecondary,
+    ground: look.tile,
+    ink: look.palette.start,
     emptyColor: Color.alphaBlend(
-      palette.onSecondary.withValues(alpha: 0.14),
-      palette.secondary,
+      look.palette.start.withValues(alpha: 0.16),
+      look.tile,
     ),
   );
 }
