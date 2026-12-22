@@ -1665,12 +1665,13 @@ abstract final class SupabaseService {
 
   // ── Remote config ─────────────────────────────────────────────────────────
 
-  /// Fetch all remote_config rows as a flat Map.
-  /// Returns empty map on network error (fail open). Retries transient network
-  /// failures (e.g. DNS not yet resolved right after launch) a few times with a
-  /// short backoff so a flaky cold-start network doesn't drop remote config for
-  /// the whole session. Non-network errors (permission/schema) fail open at once.
-  static Future<Map<String, dynamic>> fetchRemoteConfig() async {
+  /// Fetch all remote_config rows as a flat Map. An empty map means the server
+  /// answered with no rows; null means the fetch failed (the caller keeps what
+  /// it has). Retries transient network failures (e.g. DNS not yet resolved
+  /// right after launch) with a short backoff so a flaky cold-start network
+  /// doesn't drop remote config for the whole session. Non-network errors
+  /// (permission/schema) fail at once.
+  static Future<Map<String, dynamic>?> tryFetchRemoteConfig() async {
     const maxAttempts = 3;
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
@@ -1682,13 +1683,13 @@ abstract final class SupabaseService {
       } catch (e) {
         final retriable = _isNetworkError(e) && attempt < maxAttempts;
         AppLogger.w('Supabase',
-            'fetchRemoteConfig failed (attempt $attempt/$maxAttempts): $e'
+            'tryFetchRemoteConfig failed (attempt $attempt/$maxAttempts): $e'
             '${retriable ? ' — retrying' : ''}');
-        if (!retriable) return {};
+        if (!retriable) return null;
         await Future<void>.delayed(Duration(seconds: attempt));
       }
     }
-    return {};
+    return null;
   }
 
   /// Compare semantic version strings.

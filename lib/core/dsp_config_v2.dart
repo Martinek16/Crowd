@@ -64,10 +64,39 @@ class DspConfigV2 {
 
       final params = row['params'];
       if (params is Map) {
-        return Map<String, dynamic>.from(params);
+        return sanitizeParams(Map<String, dynamic>.from(params));
       }
     }
     return null;
+  }
+
+  /// Keys whose value is not a number; their readers check the type.
+  static const Set<String> _nonNumericKeys = {'alt_b', 'sync_click_devices'};
+
+  /// Makes every other value a finite number, or drops it so the consumer keeps
+  /// its default. Consumers read `cfg[k] as num?`, which throws on text and
+  /// would abort the whole fan-out.
+  static Map<String, dynamic> sanitizeParams(Map<String, dynamic> params) {
+    final out = <String, dynamic>{};
+    params.forEach((key, value) {
+      if (_nonNumericKeys.contains(key)) {
+        out[key] = value;
+        return;
+      }
+      final num? number = switch (value) {
+        num v => v,
+        bool v => v ? 1 : 0,
+        String v => num.tryParse(v.trim()) ??
+            switch (v.trim().toLowerCase()) {
+              'true' => 1,
+              'false' => 0,
+              _ => null,
+            },
+        _ => null,
+      };
+      if (number != null && number.isFinite) out[key] = number;
+    });
+    return out;
   }
 
   static int _idOf(Map<String, dynamic> row) {
@@ -115,8 +144,9 @@ class DspConfigV2 {
     if (raw == null || raw.isEmpty) return null;
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is Map<String, dynamic>) return decoded;
-      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      if (decoded is Map) {
+        return sanitizeParams(Map<String, dynamic>.from(decoded));
+      }
     } catch (_) {}
     return null;
   }
