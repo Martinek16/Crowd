@@ -7,21 +7,24 @@ import 'dart:typed_data';
 /// The OSF is resampled to 10 ms into a ring of [capacity] samples; a stall
 /// longer than 200 ms (the rms gate drops frames) is written as silence, not
 /// a ramp. [measure] takes the newest n samples, removes their mean, and
-/// scores every lag in 300–1000 ms by its autocorrelation peak (±1 lag)
+/// scores every lag from 300 ms to [maxLag] by its autocorrelation peak (±1 lag)
 /// minus the mean at 0.6/0.7/0.8/1.2/1.3/1.4 × the lag. The best lag wins:
 /// a steady pulse at ANY tempo is a peak above its own neighbourhood, a piano,
 /// a voice or noise is flat. No edges, no thresholds, no grid.
 ///
 /// Pure Dart, injected time.
 class PulsePeriodicity {
-  PulsePeriodicity(this.capacity) : _buf = Float64List(capacity);
+  PulsePeriodicity(this.capacity, {this.maxLag = 100})
+    : _buf = Float64List(capacity);
 
   /// Ring length in 10 ms samples.
   final int capacity;
 
+  /// Longest lag scored, in samples: 100 = 1 s.
+  final int maxLag;
+
   static const double stepMs = 10;
   static const int _minLag = 30; // 300 ms
-  static const int _maxLag = 100; // 1000 ms
   static const List<double> _sides = [0.6, 0.7, 0.8, 1.2, 1.3, 1.4];
 
   final Float64List _buf;
@@ -48,9 +51,9 @@ class PulsePeriodicity {
     final gap = dt > 200;
     final todo = n > capacity ? capacity : n;
     for (var k = n - todo + 1; k <= n; k++) {
-      _write(gap
-          ? (k == n ? v : 0.0)
-          : _lastV + (v - _lastV) * (k * stepMs / dt));
+      _write(
+        gap ? (k == n ? v : 0.0) : _lastV + (v - _lastV) * (k * stepMs / dt),
+      );
     }
     _lastT += n * stepMs;
     _lastV = v;
@@ -78,7 +81,7 @@ class PulsePeriodicity {
       e += x[i] * x[i];
     }
     if (e <= 1e-12) return (0.0, 0.0);
-    final hi = (_maxLag * _sides.last).round() + 1;
+    final hi = (maxLag * _sides.last).round() + 1;
     final ac = Float64List(hi + 1);
     for (var l = (_minLag * _sides.first).round(); l <= hi && l < n; l++) {
       var s = 0.0;
@@ -89,7 +92,7 @@ class PulsePeriodicity {
     }
     var best = double.negativeInfinity;
     var bestL = 0;
-    for (var l = _minLag; l <= _maxLag; l++) {
+    for (var l = _minLag; l <= maxLag; l++) {
       var peak = ac[l];
       if (ac[l - 1] > peak) peak = ac[l - 1];
       if (ac[l + 1] > peak) peak = ac[l + 1];

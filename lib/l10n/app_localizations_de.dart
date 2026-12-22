@@ -261,6 +261,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get visTapToExit => '3× tippen zum Beenden';
 
   @override
+  String get visLightTooWarm =>
+      'Handy zu warm. Das Licht kommt von selbst zurück.';
+
+  @override
   String get visTapForStatus => '2× tippen: Status und Beenden';
 
   @override

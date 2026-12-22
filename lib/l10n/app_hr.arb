@@ -73,6 +73,7 @@
   "visHostNotFound": "Domaćin nije pronađen",
   "visHostDisconnected": "Domaćin se odspojio",
   "visTapToExit": "Dodirni 3× za izlaz",
+  "visLightTooWarm": "Mobitel je pretopao. Svjetlo se vraća samo.",
   "visTapForStatus": "Dodirni 2× za stanje i izlaz",
   "visHoldToExit": "Drži za izlaz",
   "visPaused": "Pauzirano",

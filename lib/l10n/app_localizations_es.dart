@@ -258,6 +258,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get visTapToExit => 'Toca 3× para salir';
 
   @override
+  String get visLightTooWarm => 'Teléfono muy caliente. La luz volverá sola.';
+
+  @override
   String get visTapForStatus => 'Toca 2×: estado y salida';
 
   @override

@@ -13,7 +13,22 @@ class ShowState {
     required this.sure,
     required this.level,
     required this.sinceMs,
+    this.hit = false,
+    this.sureness = 1,
   });
+
+  /// How sure we are that a steady tempo plays, 0..1 (`TempoSureness`). Lower
+  /// = a higher bar for a change: fewer and softer, never stopped.
+  final double sureness;
+
+  /// Shortest time between two changes that [sureness] asks for.
+  double get barGapMs =>
+      ShowStateEngine.calmGapMs *
+      (1 - sureness / ShowStateEngine.sureEnough).clamp(0.0, 1.0);
+
+  /// True on the one frame where the sound comes back after a real quiet
+  /// part: the first beat. Effects change on it, whatever their cadence says.
+  final bool hit;
 
   final ShowMode mode;
 
@@ -27,11 +42,12 @@ class ShowState {
   /// Audio time at which [mode] began.
   final double sinceMs;
 
-  /// Colour (and torch) stay as they are: the breath before a drop. Never
-  /// longer than [ShowStateEngine.maxQuietMs].
+  /// The beat is gone and expected back: effects rest on their low side
+  /// (second colour, torch off) and wait. Never longer than
+  /// [ShowStateEngine.maxQuietMs].
   bool get holds => mode == ShowMode.quietBeforeDrop && sure >= 0.5;
 
-  /// Talking, a song's end, silence: changes continue, but slowly.
+  /// Silence, or a beat that did not come back: changes continue, but slowly.
   bool get calm => mode == ShowMode.calm && sure >= 0.5;
 
   /// Whether the effects may show a drop now. A doubtful one is not shown.
@@ -41,41 +57,79 @@ class ShowState {
   /// Calm never freezes: after [ShowStateEngine.calmGapMs] a change passes.
   bool allowsChange(num nowMs, num lastChangeMs) {
     if (holds) return false;
-    if (!calm || lastChangeMs <= 0) return true;
-    return nowMs - lastChangeMs >= ShowStateEngine.calmGapMs;
+    if (hit || lastChangeMs <= 0) return true;
+    return nowMs - lastChangeMs >=
+        (calm ? ShowStateEngine.calmGapMs : barGapMs);
   }
 }
 
+/// The three brightness steps.
+enum _Level { calm, usual, full }
+
 /// Combines what the other modules already hear into one [ShowState]
-/// (issue-148). It detects nothing of its own except the loudness arc.
+/// (issue-150). Its own listening: the loudness arc and the low end.
 ///
-/// Inputs: the beat clock's tempo, the raw loudness, the drop edge and the
-/// pre-drop breath from the analyzer, silence, and (when a detector gives it)
-/// calm with its sureness. Why the drop is re-judged here: the live drop
-/// detector fires far more often than music drops, so a drop with no quiet
-/// part before it lifts the light only a little, and drops are spaced out.
+/// The one rule that matters most (owner): when the beat goes away — usually
+/// a rising sound with no kick — the lights go to their low side and wait, and
+/// the returning first hit lands on the main colour with the light on. Which
+/// hit that is cannot be known for sure when it happens, so the reaction is in
+/// two steps: the change is immediate ([ShowState.hit], costs one ordinary
+/// change if wrong); the extra brightness of a drop comes only after the low
+/// end has stayed for [confirmMs] (mode drop). The live drop detector drives
+/// nothing here: it fires about nine false drops a minute (issue-146).
 ///
-/// Brightness moves slowly. Only a drop, or a real sudden jump or fall of the
-/// loudness, moves it fast, and each fast move is charged to the flash budget
-/// through [chargeFast]; refused = it glides like any other change.
+/// Brightness has three levels (calm, usual, full) and stays on one until the
+/// music really changes; small differences are ignored. It glides between
+/// them; only a confirmed drop moves it fast, charged to the flash budget
+/// through [chargeFast] (refused = it glides like any other change).
 ///
 /// Pure Dart, injected time.
 class ShowStateEngine {
   static const double normalLevel = 0.70;
-  static const double maxQuietMs = 8000;
-  static const double calmGapMs = 8000;
-  static const double dropGapMs = 8000;
+  static const double calmLevel = 0.50;
+  static const double fullLevel = 0.95;
 
-  /// A quiet part is this long at least; a gap between two kicks is not one.
+  /// A level is kept at least this long before loudness alone may move it.
+  static const double levelHoldMs = 4000;
+
+  /// The tempo must stay unsure this long before the bar rises, and once it
+  /// has fallen it stays down this long: the pace never goes up and down.
+  static const double _barInMs = 3000;
+  static const double _barRestMs = 8000;
+
+  /// Longest wait for the beat; then the show is calm (slow changes).
+  static const double maxQuietMs = 16000;
+  static const double calmGapMs = 8000;
+
+  /// Sureness from here up asks for no bar at all.
+  static const double sureEnough = 0.6;
+  static const double unsureUnder = 0.35;
+
+  /// After the first hit the bar is off for this long: the measure looks back
+  /// some seconds and has not caught up with the returned beat yet.
+  static const double _afterHitMs = 4000;
+  static const double dropGapMs = 8000;
+  static const double confirmMs = 600;
+
+  /// The loudness arc counts a part as quiet after this long.
   static const double minQuietMs = 1000;
 
-  /// Loudness under this share of the music's is a quiet part that holds.
+  /// Loudness under this share of the music's, or low end under [_goneLow],
+  /// means the beat is gone — after [_goneMs] / [_goneLowMs].
   static const double _holdRel = 0.5;
-  static const double _dropRel = 0.9;
+  static const double _goneMs = 500;
+  static const double _goneLow = 0.3;
+  static const double _goneLowMs = 1000;
+
+  /// The first hit: low end and loudness of the raw frame, against the music's.
+  static const double _hitLow = 0.8;
+  static const double _hitRel = 0.6;
+  static const double _hitGapMs = 1000; // a stray hit must not spend the real one
+
+  /// Share of the music's mean low end the confirm window needs.
+  static const double _confirmLow = 0.8;
   static const double _afterCalmMs = 15000;
   static const double _warmUpMs = 5000;
-  static const double _minJumpMs = 500;
-  static const double _fastGapMs = 2000;
   static const double _silenceCalmMs = 1500;
 
   bool _enabled = false;
@@ -88,17 +142,29 @@ class ShowStateEngine {
   double _fast = 0; // rms, ~0.3 s
   double _slow = 0; // rms, ~3 s: the part of the song playing now
   double _ref = 0; // rms of this music, ~20 s
-  double _lastQuietMs = -100000; // end of the last real quiet part
-  double _lowSinceMs = -1;
+  double _lowFast = 0; // low end, ~0.3 s
+  double _lowRef = 0; // low end of this music, ~20 s
+  double _lowGoneSinceMs = -1;
   double _deepSinceMs = -1;
+  bool _gone = false; // the beat is gone, a hit is awaited
+  double _goneSinceMs = 0;
+  double _hitMs = -100000;
+  double _confirmSum = 0;
+  int _confirmN = 0;
+  bool _confirming = false;
   double _calmMs = -100000; // last frame that was calm
   double _startMs = -1;
-  double _jumpSinceMs = -1;
   double _silentSinceMs = -1;
-  double _breathSinceMs = -1;
   double _dropMs = -100000;
-  double _dropSure = 0;
   double _fastMoveMs = -100000;
+  bool _barred = false; // the tempo is unsure: changes are rare
+  double _unsureSinceMs = -1;
+  double _barOffMs = -100000;
+  _Level _step = _Level.usual;
+  double _stepSinceMs = 0;
+  double _stepRef = 0; // the loudness that step stands for
+  double _louderSinceMs = -1;
+  double _softerSinceMs = -1;
   bool _moving = false; // a fast move in progress
   double _level = normalLevel;
   ShowMode _mode = ShowMode.normal;
@@ -115,159 +181,240 @@ class ShowStateEngine {
     _fast = 0;
     _slow = 0;
     _ref = 0;
-    _lastQuietMs = -100000;
-    _lowSinceMs = -1;
+    _lowFast = 0;
+    _lowRef = 0;
+    _lowGoneSinceMs = -1;
     _deepSinceMs = -1;
+    _gone = false;
+    _goneSinceMs = 0;
+    _hitMs = -100000;
+    _confirming = false;
     _calmMs = -100000;
     _startMs = -1;
-    _jumpSinceMs = -1;
     _silentSinceMs = -1;
-    _breathSinceMs = -1;
     _dropMs = -100000;
-    _dropSure = 0;
     _fastMoveMs = -100000;
     _moving = false;
+    _barred = false;
+    _unsureSinceMs = -1;
+    _barOffMs = -100000;
+    _step = _Level.usual;
+    _stepSinceMs = 0;
+    _stepRef = 0;
+    _louderSinceMs = -1;
+    _softerSinceMs = -1;
     _level = normalLevel;
     _mode = ShowMode.normal;
     _sinceMs = 0;
   }
 
+  /// [low] is the raw bass of the frame on any fixed scale.
   ShowState update({
     required double nowMs,
     required double rms,
+    required double low,
     required bool silent,
-    required bool dropEdge,
     required bool breath,
     required double bpm,
-    bool calm = false,
-    double calmSure = 0,
+    double sureness = 1,
   }) {
     final dt = _lastMs < 0 ? 0.0 : ((nowMs - _lastMs) / 1000).clamp(0.0, 0.25);
     _lastMs = nowMs;
     final r = rms.isFinite ? rms.clamp(0.0, 1.0) : 0.0;
+    final l = low.isFinite && low > 0 ? low : 0.0;
 
-    // Loudness arc. The reference follows the music in ~20 s and a much
-    // quieter sound only in ~45 s: a breakdown barely moves it, while a
-    // quieter song or a phone moved further away stops reading as "quiet".
-    // The first seconds only learn the level, so the show starts at usual.
+    // The references follow the music in ~20 s and something much quieter
+    // only in ~45 s: a breakdown barely moves them, while a quieter song or a
+    // phone moved further away stops reading as "gone". The first seconds only
+    // learn the level.
     _fast += (r - _fast) * _alpha(dt, 0.3);
+    _lowFast += (l - _lowFast) * _alpha(dt, 0.3);
     if (_ref <= 0) {
       if (!silent) {
         _ref = r;
+        _lowRef = l;
         _startMs = nowMs;
         _slow = r;
         _fast = r;
+        _lowFast = l;
       }
     } else if (!silent) {
       final warm = nowMs - _startMs < _warmUpMs;
       _ref += (r - _ref) * _alpha(dt, warm ? 1 : (r > _ref ? 20 : 45));
+      _lowRef +=
+          (l - _lowRef) * _alpha(dt, warm ? 1 : (l > _lowRef ? 20 : 45));
     }
     _slow += (r - _slow) * _alpha(dt, 3);
     final rel = _ref > 0 ? _fast / _ref : 1.0;
-    if (rel < 0.6) {
-      if (_lowSinceMs < 0) _lowSinceMs = nowMs;
-      if (nowMs - _lowSinceMs >= minQuietMs) _lastQuietMs = nowMs;
-    } else {
-      _lowSinceMs = -1;
-    }
+    final lowRel = _lowRef > 0 ? _lowFast / _lowRef : 1.0;
+    final warm = _startMs < 0 || nowMs - _startMs < _warmUpMs;
 
-    // Deep quiet while music was playing: the breath before a drop, also when
-    // the analyzer does not flag one.
-    if (rel < _holdRel && !silent) {
-      if (_deepSinceMs < 0) _deepSinceMs = nowMs;
-    } else {
-      _deepSinceMs = -1;
-    }
-
+    _deepSinceMs = rel < _holdRel
+        ? (_deepSinceMs < 0 ? nowMs : _deepSinceMs)
+        : -1;
+    _lowGoneSinceMs = lowRel < _goneLow
+        ? (_lowGoneSinceMs < 0 ? nowMs : _lowGoneSinceMs)
+        : -1;
     _silentSinceMs = silent ? (_silentSinceMs < 0 ? nowMs : _silentSinceMs) : -1;
     final longSilent =
         _silentSinceMs >= 0 && nowMs - _silentSinceMs >= _silenceCalmMs;
 
-    if (breath) {
-      if (_breathSinceMs < 0) _breathSinceMs = nowMs;
-    } else {
-      _breathSinceMs = -1;
+    // The beat goes: quiet, or no low end for a while.
+    final goes = !warm &&
+        ((_deepSinceMs >= 0 && nowMs - _deepSinceMs >= _goneMs) ||
+            (_lowGoneSinceMs >= 0 && nowMs - _lowGoneSinceMs >= _goneLowMs) ||
+            (breath && rel < 0.75));
+    final loud = !silent && r >= _hitRel * _ref && l >= _hitLow * _lowRef;
+    var hit = false;
+    if (_gone) {
+      if (loud) {
+        _gone = false;
+        _deepSinceMs = -1;
+        _lowGoneSinceMs = -1;
+        if (nowMs - _hitMs >= _hitGapMs) {
+          hit = true;
+          _hitMs = nowMs;
+          _confirming = true;
+          _confirmSum = 0;
+          _confirmN = 0;
+        }
+      } else if (rel >= 0.8 && lowRel >= 0.8) {
+        _gone = false; // it came back softly
+      }
+    } else if (goes && nowMs - _hitMs >= confirmMs) {
+      _gone = true;
+      _goneSinceMs = nowMs;
     }
 
-    // A drop: sure only after a quiet part and back at the music's loudness
-    // (a quieter song stays under it); an unsure one never blocks a sure one
-    // that follows.
-    if (dropEdge && !silent) {
-      // Speech and a new song after a pause are not drops.
-      final sure = nowMs - _lastQuietMs <= 3000 &&
-              math.max(r, _fast) >= _dropRel * _ref &&
-              nowMs - _calmMs > _afterCalmMs
-          ? 0.9
-          : 0.35;
-      if (nowMs - _dropMs >= dropGapMs || sure > _dropSure) {
-        _dropMs = nowMs;
-        _dropSure = sure;
+    // A drop: the low end stayed after the first hit. Speech and a new song
+    // after a pause are not drops.
+    var newDrop = false;
+    if (_confirming) {
+      _confirmSum += l;
+      _confirmN++;
+      if (nowMs - _hitMs >= confirmMs) {
+        _confirming = false;
+        if (_confirmSum / _confirmN >= _confirmLow * _lowRef &&
+            nowMs - _calmMs > _afterCalmMs &&
+            nowMs - _dropMs >= dropGapMs) {
+          _dropMs = nowMs;
+          newDrop = true;
+        }
       }
     }
     final beatMs = bpm > 40 && bpm.isFinite ? 60000 / bpm : 500.0;
-    final inDrop = nowMs - _dropMs < 8 * beatMs;
+    final waited = _gone ? nowMs - _goneSinceMs : 0.0;
+
+    // The bar for a change: up only after a while of unsure tempo, down at
+    // once, and then left down for a while.
+    final sureRaw = sureness.isFinite ? sureness.clamp(0.0, 1.0) : 1.0;
+    _unsureSinceMs = sureRaw < unsureUnder
+        ? (_unsureSinceMs < 0 ? nowMs : _unsureSinceMs)
+        : -1;
+    if (_barred && (sureRaw >= sureEnough || hit)) {
+      _barred = false;
+      _barOffMs = nowMs;
+    } else if (!_barred &&
+        _unsureSinceMs >= 0 &&
+        nowMs - _unsureSinceMs >= _barInMs &&
+        nowMs - _barOffMs >= _barRestMs &&
+        nowMs - _hitMs >= _afterHitMs) {
+      _barred = true;
+    }
 
     final ShowMode mode;
-    final double sure;
-    final double target;
-    if (calm || longSilent) {
+    var sure = 1.0;
+    if (longSilent) {
       mode = ShowMode.calm;
-      sure = longSilent ? 1.0 : calmSure.clamp(0.0, 1.0);
-      target = normalLevel - 0.30 * sure;
-    } else if (inDrop && _dropSure >= 0.5) {
-      mode = ShowMode.drop;
-      sure = _dropSure;
-      target = normalLevel + (1 - normalLevel) * sure;
-    } else if ((breath && rel < 0.75 && nowMs - _breathSinceMs < maxQuietMs) ||
-        (_deepSinceMs >= 0 &&
-            nowMs - _deepSinceMs >= _minJumpMs &&
-            nowMs - _deepSinceMs < maxQuietMs &&
-            nowMs - _calmMs > _afterCalmMs)) {
+    } else if (_gone && waited < maxQuietMs) {
       mode = ShowMode.quietBeforeDrop;
-      sure = ((1 - rel) / 0.5).clamp(0.0, 1.0);
-      target = normalLevel - 0.20 * sure;
+    } else if (_gone) {
+      // It did not come back: calm, so the show moves again, slowly.
+      mode = ShowMode.calm;
+    } else if (nowMs - _dropMs < 8 * beatMs) {
+      mode = ShowMode.drop;
+      sure = 0.9;
     } else {
       mode = ShowMode.normal;
-      sure = 1;
-      final warm = nowMs - _startMs < _warmUpMs;
-      final arc = _ref > 0 && !warm ? _slow / _ref - 1 : 0.0;
-      target = normalLevel + (arc * 0.5).clamp(-0.20, 0.15);
     }
-    if (mode == ShowMode.calm && sure >= 0.5) _calmMs = nowMs;
+    // Only real silence spoils the next drop, not a long wait.
+    if (longSilent) _calmMs = nowMs;
     if (mode != _mode) _sinceMs = nowMs;
-    final newDrop = mode == ShowMode.drop && _dropMs == nowMs;
     _mode = mode;
 
-    // Fast only for a sure drop or a sudden jump / fall of the loudness.
-    final jumped = !silent && _ref > 0 && (rel > 1.8 || rel < 0.35);
-    _jumpSinceMs =
-        jumped ? (_jumpSinceMs < 0 ? nowMs : _jumpSinceMs) : -1;
-    final sudden = jumped && nowMs - _jumpSinceMs >= _minJumpMs;
-    // Drops are spaced by [dropGapMs] already. The sink before a drop is
-    // never fast.
-    final wantsFast = newDrop ||
-        (sudden &&
-            mode != ShowMode.quietBeforeDrop &&
-            nowMs - _fastMoveMs >= _fastGapMs);
-    if (wantsFast &&
-        (target - _level).abs() >= 0.10 &&
+    // Which of the three levels the music is on.
+    void go(_Level to) {
+      if (to == _step) return;
+      _step = to;
+      _stepSinceMs = nowMs;
+      _stepRef = _slow;
+      _louderSinceMs = -1;
+      _softerSinceMs = -1;
+    }
+
+    // True once [now] has held for [ms] without a break.
+    bool held(double since, double ms) => since >= 0 && nowMs - since >= ms;
+    final arc = _ref > 0 ? _slow / _ref : 1.0;
+    if (newDrop) {
+      go(_Level.full);
+    } else if (mode == ShowMode.calm || mode == ShowMode.quietBeforeDrop) {
+      go(_Level.calm);
+    } else if (hit) {
+      go(_Level.usual);
+    } else if (!warm) {
+      final settled = nowMs - _stepSinceMs >= levelHoldMs;
+      // What the step stands for is learnt in its first seconds.
+      if (!settled) {
+        if (_step == _Level.full) _stepRef = math.max(_stepRef, _slow);
+        if (_step == _Level.calm) _stepRef = math.min(_stepRef, _slow);
+      }
+      final (louder, softer) = switch (_step) {
+        _Level.usual => (arc > 1.25, arc < 0.7 || _barred),
+        _Level.full => (false, _slow < 0.8 * _stepRef || _barred),
+        _Level.calm => (
+            !_barred && (_slow > 1.3 * _stepRef || arc > 0.95),
+            false
+          ),
+      };
+      _louderSinceMs =
+          louder ? (_louderSinceMs < 0 ? nowMs : _louderSinceMs) : -1;
+      _softerSinceMs =
+          softer ? (_softerSinceMs < 0 ? nowMs : _softerSinceMs) : -1;
+      if (settled && held(_louderSinceMs, 2000)) {
+        go(_step == _Level.calm ? _Level.usual : _Level.full);
+      } else if (settled && held(_softerSinceMs, 4000)) {
+        go(_step == _Level.full ? _Level.usual : _Level.calm);
+      }
+    }
+    final target = switch (_step) {
+      _Level.calm => calmLevel,
+      _Level.usual => normalLevel,
+      _Level.full => fullLevel,
+    };
+
+    if (newDrop &&
+        target > _level &&
         (chargeFast?.call(nowMs.round()) ?? true)) {
       _moving = true;
       _fastMoveMs = nowMs;
     }
-
-    final up = target > _level;
     if (_moving) {
       _level += (target - _level) * _alpha(dt, 0.10);
       if (nowMs - _fastMoveMs >= 400) _moving = false;
     } else {
-      final step = (target - _level) * _alpha(dt, up ? 1.5 : 2.5);
-      final max = (up ? 0.12 : 0.08) * dt;
-      _level += step.clamp(-max, max);
+      // A straight glide that ends exactly on the level and stays there.
+      final most = (target > _level ? 0.15 : 0.10) * dt;
+      _level += (target - _level).clamp(-most, most);
     }
     _level = _level.clamp(0.0, 1.0);
 
-    return ShowState(mode: mode, sure: sure, level: _level, sinceMs: _sinceMs);
+    return ShowState(
+        mode: mode,
+        sure: sure,
+        level: _level,
+        sinceMs: _sinceMs,
+        hit: hit,
+        sureness: _barred ? 0 : 1);
   }
 
   static double _alpha(double dt, double tau) => 1 - math.exp(-dt / tau);

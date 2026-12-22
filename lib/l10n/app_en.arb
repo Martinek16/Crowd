@@ -97,6 +97,7 @@
   "visHostNotFound": "Host not found",
   "visHostDisconnected": "Host disconnected",
   "visTapToExit": "Tap 3× to exit",
+  "visLightTooWarm": "Phone too warm. The light comes back by itself.",
   "visTapForStatus": "Tap 2× for status and exit",
   "visHoldToExit": "Hold to exit",
   "visPaused": "Paused",

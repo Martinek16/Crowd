@@ -73,6 +73,7 @@
   "visHostNotFound": "Host non trovato",
   "visHostDisconnected": "Host disconnesso",
   "visTapToExit": "Tocca 3× per uscire",
+  "visLightTooWarm": "Telefono troppo caldo. La luce torna da sola.",
   "visTapForStatus": "Tocca 2×: stato e uscita",
   "visHoldToExit": "Tieni premuto per uscire",
   "visPaused": "In pausa",

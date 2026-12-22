@@ -257,6 +257,9 @@ class AppLocalizationsSl extends AppLocalizations {
   String get visTapToExit => 'Tapni 3× za izhod';
 
   @override
+  String get visLightTooWarm => 'Telefon je pretopel. Luč se vrne sama.';
+
+  @override
   String get visTapForStatus => 'Tapni 2× za stanje in izhod';
 
   @override

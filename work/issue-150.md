@@ -52,9 +52,42 @@ piano is **not** recognised as calm. Changes stay at 1 flash/s or less in every 
   `min_app_version` with "1.0.0" only, never the build number, so the row reaches older builds
   too; they ignore `sst_enabled`, the only new key.
 
+## The wait and the first hit (owner, after watching the video)
+Replaces the drop rows of the table above.
+- Beat gone (loudness under half for 0.5 s, low end under 0.3 for 1 s, or breath): Basic moves to
+  the second colour once, Flash goes off, Pulse adds a ring every 4 s at most, light sinks to 50 %.
+- First loud hit with low end: Basic goes to the primary colour, Flash on, a Pulse ring, at once.
+- Extra drop brightness only if the low end stays for 0.6 s. The live drop detector (about nine
+  false drops a minute, issue-146) shows nothing while `sst_enabled` is on.
+- No beat for 16 s: calm (slow changes), never dark for good.
+- Includes 30dc16f (`fe_bc_drop_grid`, issue-147); the Flash grid runs on under the wait.
+Checked: critic's bench, 78 tracks, on-beat off -> on: Basic .80 -> .81, Flash .70 -> .68,
+Pulse .68 -> .66; odd steps Flash .22 -> .03, Pulse .20 -> .03. Not measured on the drops
+thread's 14 real tracks (audio on the PC). Mean 7 % of a track is spent waiting; piano chords in
+a room 33-40 %. Speech can trigger a wait.
+
 ## Open
+- Done: `TempoSureness` (eabef0a, `tempo_sure_enabled`) replaces talk detection. Under 0.7 the
+  next change waits 8 s x (1 - s/0.7), the light sinks up to 0.2, Basic blends under 0.35; off for
+  4 s after a first hit. Bench with it: changes/min outside music 45 -> 29, speech tracks 60 ->
+  15-40, on-beat unchanged (Basic .81 -> .80). The InterludeDetector rows above are obsolete.
 - Whether it looks right: phone only.
 - False sure drops remain possible; needs the better drop detector.
 - Calm clips bench for `InterludeDetector` through this engine.
 - Group guests follow the host's brightness, but hold / calm only via the host's colour.
 - Flow is not wired (not released).
+
+## 2026-12-22 evening: Flash = Basic, brightness steps, build 185
+
+- Flash with `sst_enabled` is a second `SwapEffect` with a light (`followBasic`):
+  on = primary, off = second, only the torch safety limit can differ. Test:
+  same change times over 3 min with gaps and hits, `fe_steady_pace` 0 and 1.
+  Group guests have no `ShowState`, so their Flash still runs its own path.
+- Brightness: three steps (50 / 70 / 95 %), slow glide, only a drop is fast.
+  Bench, 78 tracks: brightness moving 85 % of the time -> 8 % (2.5 changes/min).
+- Rhythm branch merged up to 72f1b0b. Switches for 185: `sst_enabled`,
+  `tempo_sure_enabled`, `fe_steady_pace`, `btl_half_fix`, `btl_bridge`.
+  `fe_fast_pace` off: Basic changes/min 62 -> 82 and about half of the gaps one
+  beat with it. Without it, live -> set: on-beat Basic .80 -> .78, Flash
+  .70 -> .78, Pulse .68 -> .67; odd steps .02/.22/.20 -> .03.
+- Not checked: phone, group guests, a new video.

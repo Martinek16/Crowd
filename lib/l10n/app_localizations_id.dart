@@ -257,6 +257,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get visTapToExit => 'Ketuk 3× untuk keluar';
 
   @override
+  String get visLightTooWarm =>
+      'Ponsel terlalu panas. Lampu akan menyala lagi sendiri.';
+
+  @override
   String get visTapForStatus => 'Ketuk 2× untuk status & keluar';
 
   @override

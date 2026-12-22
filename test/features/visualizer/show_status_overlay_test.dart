@@ -222,6 +222,21 @@ void main() {
     }
   });
 
+  testWidgets('says why the light cannot come on, only then', (tester) async {
+    var status = host;
+    await pump(tester, read: () => status);
+    expect(find.byIcon(Icons.flashlight_off_rounded), findsNothing);
+    for (final (why, text) in [
+      (NoLight.tooWarm, 'Phone too warm. The light comes back by itself.'),
+      (NoLight.noFlashlight, 'No flashlight on this device'),
+    ]) {
+      status = ShowStatus(mic: 3, noLight: why);
+      await tester.pump(ShowStatusOverlay.refresh);
+      expect(find.byIcon(Icons.flashlight_off_rounded), findsOneWidget);
+      expect(find.text(text), findsOneWidget);
+    }
+  });
+
   test('mic bars follow the RMS thresholds', () {
     expect(micBars(0), 0);
     expect(micBars(0.010), 1);

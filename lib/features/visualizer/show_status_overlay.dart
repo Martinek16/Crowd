@@ -7,10 +7,13 @@ import '../../l10n/app_localizations.dart';
 import '../group_mode/connection_plan.dart';
 import 'visualizer_overlay_theme.dart';
 
+/// Why the flashlight cannot light in Flash.
+enum NoLight { tooWarm, noFlashlight }
+
 /// What the overlay shows. A null field hides its row.
 @immutable
 class ShowStatus {
-  const ShowStatus({this.mic, this.guests, this.link});
+  const ShowStatus({this.mic, this.guests, this.link, this.noLight});
 
   /// How well this phone hears the music, 0..3 bars (null on a guest).
   final int? mic;
@@ -20,6 +23,9 @@ class ShowStatus {
 
   /// Group link (host and guest; null when alone).
   final LinkTier? link;
+
+  /// Flash only: set while the screen is black and the light cannot come on.
+  final NoLight? noLight;
 }
 
 /// Status over the running show, opened by a double tap: microphone, group,
@@ -172,6 +178,12 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
     final mic = _status.mic;
     final guests = _status.guests;
     final link = _status.link;
+    final noLight = _status.noLight;
+    final noLightText = switch (noLight) {
+      NoLight.tooWarm => l10n.visLightTooWarm,
+      NoLight.noFlashlight => l10n.settingsFlashNoHardware,
+      null => null,
+    };
     // Just below the notch / Dynamic Island, also with the system bars hidden.
     final top = math.max(
       MediaQuery.paddingOf(context).top,
@@ -179,6 +191,12 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
     );
 
     final items = <Widget>[
+      if (noLight != null)
+        Icon(
+          Icons.flashlight_off_rounded,
+          size: _iconSize,
+          color: CrowdTokens.dark.statusWarn,
+        ),
       if (mic != null) _StatusItem(icon: Icons.mic_rounded, bars: mic),
       if (guests != null)
         Semantics(
@@ -260,6 +278,16 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
                         ],
                       ),
                     ),
+                    if (noLightText != null) ...[
+                      const SizedBox(height: CrowdTokens.s8),
+                      Text(
+                        noLightText,
+                        textAlign: TextAlign.center,
+                        style: CrowdTokens.note.copyWith(
+                          color: VisualizerOverlayTheme.textMuted,
+                        ),
+                      ),
+                    ],
                     if (mic != null && mic <= 1) ...[
                       const SizedBox(height: CrowdTokens.s8),
                       Text(
