@@ -126,7 +126,7 @@ ThemeData buildCrowdTheme(CrowdTokens tokens) {
       contentTextStyle: CrowdTokens.body.copyWith(color: tokens.textMuted),
     ),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor: isDark ? tokens.optionCard : tokens.heroBg,
+      backgroundColor: isDark ? tokens.surface2Top : tokens.heroBg,
       contentTextStyle: CrowdTokens.body.copyWith(color: tokens.onHero),
       actionTextColor: tokens.statusWarn,
       behavior: SnackBarBehavior.floating,
@@ -226,11 +226,11 @@ ThemeData buildCrowdTheme(CrowdTokens tokens) {
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith(
         (states) =>
-            states.contains(WidgetState.selected) ? tokens.surface : null,
+            states.contains(WidgetState.selected) ? tokens.onAccentQr : null,
       ),
       trackColor: WidgetStateProperty.resolveWith(
         (states) =>
-            states.contains(WidgetState.selected) ? tokens.brandTeal : null,
+            states.contains(WidgetState.selected) ? tokens.accentQr : null,
       ),
     ),
   );

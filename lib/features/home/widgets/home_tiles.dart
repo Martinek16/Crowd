@@ -581,8 +581,10 @@ class BetaTile extends StatelessWidget {
                       ),
                       child: CrowdToggle(
                         value: value,
-                        foreground: ink,
-                        knob: palette.start,
+                        onTrack: palette.secondary,
+                        onKnob: palette.onSecondary,
+                        offTrack: palette.onStart.withValues(alpha: 0.25),
+                        offKnob: palette.onStart.withValues(alpha: 0.85),
                       ),
                     ),
                   ),
@@ -627,21 +629,35 @@ class BetaTile extends StatelessWidget {
   }
 }
 
-/// A toggle's state, drawn from the two colours of whatever holds it.
+/// The app's one switch. On is the palette's second colour (`accentQr`, the
+/// same colour as the QR button), off is a quiet ink tint, so on and off read
+/// at a glance in every palette. Pass the overrides only where the switch sits
+/// on a coloured card that needs its own pair.
 class CrowdToggle extends StatelessWidget {
   const CrowdToggle({
     super.key,
     required this.value,
-    required this.foreground,
-    required this.knob,
+    this.onTrack,
+    this.onKnob,
+    this.offTrack,
+    this.offKnob,
   });
 
   final bool value;
-  final Color foreground;
-  final Color knob;
+  final Color? onTrack;
+  final Color? onKnob;
+  final Color? offTrack;
+  final Color? offKnob;
 
   @override
   Widget build(BuildContext context) {
+    final t = CrowdTokens.of(context);
+    final track = value
+        ? (onTrack ?? t.accentQr)
+        : (offTrack ?? t.text.withValues(alpha: 0.18));
+    final knob = value
+        ? (onKnob ?? t.onAccentQr)
+        : (offKnob ?? t.text.withValues(alpha: 0.8));
     return AnimatedContainer(
       duration: CrowdTokens.fast,
       curve: CrowdTokens.standard,
@@ -650,7 +666,7 @@ class CrowdToggle extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       alignment: value ? Alignment.centerRight : Alignment.centerLeft,
       decoration: BoxDecoration(
-        color: foreground.withValues(alpha: value ? 0.9 : 0.22),
+        color: track,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Container(

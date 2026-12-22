@@ -383,8 +383,6 @@ class _Row extends StatelessWidget {
                   const SizedBox(width: CrowdTokens.s16),
                   CrowdToggle(
                     value: on,
-                    foreground: on ? palette.start : HomePalette.ink,
-                    knob: CrowdTokens.of(context).bg,
                   ),
                 ],
                 if (chevron) ...[

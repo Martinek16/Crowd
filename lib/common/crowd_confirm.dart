@@ -84,8 +84,7 @@ class _ConfirmSheet extends StatelessWidget {
                   Expanded(
                     child: CrowdButton(
                       label: cancel,
-                      fillColor: t.optionCard,
-                      onFillColor: t.text,
+                      variant: CrowdButtonVariant.soft,
                       onTap: () => Navigator.pop(context, false),
                     ),
                   ),

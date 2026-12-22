@@ -623,8 +623,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
                           padding: const EdgeInsets.only(top: CrowdTokens.gap),
                           child: CrowdButton(
                             label: l10n.actionCancel,
-                            fillColor: t.optionCard,
-                            onFillColor: t.text,
+                            variant: CrowdButtonVariant.soft,
                             onTap: () {
                               _connectGen++;
                               _joinAckSubscription?.cancel();

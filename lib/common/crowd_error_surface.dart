@@ -99,9 +99,7 @@ class CrowdErrorSurface extends StatelessWidget {
                             MaterialLocalizations,
                           )?.backButtonTooltip ??
                           'Back',
-                      variant: CrowdButtonVariant.quiet,
-                      fillColor: t.optionCard,
-                      onFillColor: t.text,
+                      variant: CrowdButtonVariant.soft,
                       icon: Icons.arrow_back_rounded,
                       onTap: () => Navigator.maybeOf(context)?.maybePop(),
                     ),

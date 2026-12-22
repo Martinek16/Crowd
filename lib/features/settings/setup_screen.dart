@@ -1000,8 +1000,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               opacity: !_isPublic && _tier == LinkTier.offline ? 0.35 : 1,
               child: CrowdToggle(
                 value: _isPublic,
-                foreground: _goldUnlocked && _isPublic ? _gold : t.accentQr,
-                knob: t.surface,
+                onTrack: _goldUnlocked ? _gold : null,
+                onKnob: _goldUnlocked ? t.bg : null,
               ),
             ),
             onTap: () => !_isPublic && _tier == LinkTier.offline
@@ -1015,8 +1015,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               sub: _invertHalf ? l10n.groupInvertOnSub : l10n.groupInvertOffSub,
               trailing: CrowdToggle(
                 value: _invertHalf,
-                foreground: t.accentQr,
-                knob: t.surface,
               ),
               onTap: () => _setInvertHalf(!_invertHalf),
             ),

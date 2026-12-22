@@ -834,8 +834,6 @@ class SafetyPage extends ConsumerWidget {
                     padding: const EdgeInsets.only(top: 2),
                     child: CrowdToggle(
                       value: on,
-                      foreground: on ? t.accentStart : t.text,
-                      knob: t.bg,
                     ),
                   ),
                 ],
