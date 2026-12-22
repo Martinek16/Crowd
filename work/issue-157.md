@@ -28,3 +28,9 @@ See `ShowStateEngine`. Basic, Flash and Pulse read the same `ShowState`.
 asks for changes on a fixed clock, so it does not compare with the show-log
 numbers above. His shows cannot be replayed: the logs hold no bass or sureness.
 Not on a phone.
+
+## Review
+- The early release now needs some low end back, so a riser with a snare roll
+  is held to `sst_wait_ms`. A 15 s riser is still released at 8 s.
+- Applause or talk with strong low end right after music keeps the pace for up
+  to `sst_sure_memory_ms` (30 s). At 10 s the bench waits 2.96 s/min, not 2.61.
