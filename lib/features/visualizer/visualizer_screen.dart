@@ -60,6 +60,7 @@ import '../../platform/channels/device_state_channel.dart';
 import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
 import 'content_dim.dart';
+import 'call_watch.dart';
 import 'visualizer_effects.dart';
 import 'calm_torch.dart';
 import 'flash_fade.dart';
@@ -554,6 +555,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   bool _freshAnalyzerThisShow = false;
   late final DeviceStateChannel _deviceStateChannel;
 
+  /// An accepted call ends the show (issue-160).
+  late final CallWatch _callWatch = CallWatch(
+    isInCall: () => _deviceStateChannel.isInCall(),
+    onCall: () => unawaited(_exitVisualizer()),
+  );
+
   // Disposed flag — set at the very start of dispose() so that any
   // pending async callbacks (stream events delivered after cancel())
   // can check this and skip setState / markNeedsBuild.
@@ -1011,6 +1018,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _udpTransport = ref.read(udpTransportProvider);
     _groupRepo = ref.read(groupRepositoryProvider);
     _deviceStateChannel = ref.read(deviceStateChannelProvider);
+    _callWatch.startIfForced();
     if (widget.role == VisualizerRole.client && widget.session != null) {
       _groupRepo.startBasicClient(widget.session!);
     }
@@ -1728,6 +1736,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _conductor.applyRemoteConfig(cfg);
     _showEngine.applyRemoteConfig(cfg);
     _tempoSureness.applyRemoteConfig(cfg);
+    _callWatch.applyRemoteConfig(cfg);
     _showClock.applyRemoteConfig(cfg);
     _sectionLevel.applyRemoteConfig(cfg);
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
@@ -3529,6 +3538,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   @override
   void dispose() {
     _isDisposed = true; // guard all pending async callbacks immediately
+    _callWatch.stop();
     CrashReporter.setRole('solo');
     // Fallback: close the session if _exitVisualizer() was never called
     // (e.g. OS killed the app). Fire-and-forget — dispose() is synchronous.
@@ -6039,6 +6049,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _cancelHold();
     if (_exiting) return;
     _exiting = true;
+    _callWatch.stop();
     // The host leaving the visualizer returns to the group setup screen — the
     // session STAYS ALIVE (GroupRepository keeps hosting and its heartbeat keeps
     // guests connected). Tell guests they are PAUSED (phase 3 = "host is
