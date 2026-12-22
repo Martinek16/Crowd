@@ -32,10 +32,6 @@ Specialist routing by domain/path:
 Model & Governance Guardrails:
 - Strict scope per role; no agent modifies `docs/SPEC.md` or locked Blueprint decisions autonomously; `product-lead` guards vision; use the cheapest model tier (`sonnet`/`haiku` for mechanical/UI/QA, `opus` for DSP/architecture/lead) that maintains quality.
 
-Review is required for Level 3-4, and at any level for anything touching flash safety, the audio
-engine (`lib/audio`, native capture), group connection or data deletion. Other Level 1-2 changes
-need `verify.py`; the reviewer is optional there.
-
 Rules of proportion:
 - Do not send an agent to rediscover what one Grep or one file read tells you.
 - Never spawn every agent. Each agent must have a question only it can answer.
@@ -66,7 +62,7 @@ Rules of proportion:
 
 ```
 IMPLEMENT -> python .claude/hooks/verify.py -> FAIL? diagnose root cause, fix, re-verify
-          -> qa-specialist (when review is required) -> CHANGES_REQUIRED (VETO)? fix BLOCKER/MAJOR, re-verify, re-review
+          -> qa-specialist (Level 2+) -> CHANGES_REQUIRED (VETO)? fix BLOCKER/MAJOR, re-verify, re-review
           -> PASS -> docs (product-lead, Level 2+ with behaviour/config change) -> report
 ```
 
@@ -82,7 +78,7 @@ IMPLEMENT -> python .claude/hooks/verify.py -> FAIL? diagnose root cause, fix, r
 ## 5. Done means
 
 - verify.py OK (no FAIL); every UNVERIFIED line listed in the report;
-- where review is required: reviewer PASS (or rejected findings justified);
+- Level 2+: reviewer PASS (or rejected findings justified);
 - audio/visual change: eval gate result (`make eval-compare BRANCH=<b>`, after commit; standing
   permission to commit to `infra/*` and feature branches, never merge to main);
 - docs + `work/issue-<n>.md` updated; flag, A/B expectation and revert line stated.

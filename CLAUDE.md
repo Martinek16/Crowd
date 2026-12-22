@@ -18,9 +18,8 @@ nothing. All tuning happens fleet-side via remote config + telemetry.
    asked. This is about replies; docs are written for their own readers. Code,
    identifiers and comments stay in English.
 2. **Never run `flutter build` or `flutter run`** in normal work. Installing and field
-   testing are the owner's. The app still ships for Android and iOS; the owner just has no
-   Android device to test on (since 2026-12-19), so phone testing is on iPhone (IPA from
-   GitHub Actions). Your job ends at green tests + clean analyze. Eval and cleanup
+   testing are the owner's (no Android device since 2026-12-19: iPhone, IPA from GitHub
+   Actions). Your job ends at green tests + clean analyze. Eval and cleanup
    batches use `flutter analyze` + tests (+ `make eval` once it exists); a full build only
    with the owner's explicit OK for that batch.
 3. **Commits and pushes** (owner, 2026-09-30): standing permission to commit and push to
@@ -95,14 +94,12 @@ investigate or review, load the `crowd-dev-workflow` skill and follow it.
 
 **Standing request from the owner (counts as "the user asked"):** spawn the project agents in
 `.claude/agents/` (the 7 governed roles) whenever the workflow calls for them — do not wait to be asked per task.
-Reviews are mandatory for Level 3-4 changes, and at any level for anything touching flash
-safety, the audio engine (`lib/audio`, native capture), group connection or data deletion.
-For other changes they are optional. When a review is mandatory:
+Mandatory, not optional:
 - judging a commit, branch or diff ("is it correct", "review", "before I merge") ->
   `qa-specialist` in its own context (+ `technical-architect` when the diff touches security,
   networking, permissions, or per-frame hot paths; + `brand-ui-designer` when user-visible UI
   changes); the lead merges and checks their findings;
-- the code change -> `qa-specialist` PASS before reporting done (`qa-specialist` holds
+- any Level 2+ code change -> `qa-specialist` PASS before reporting done (`qa-specialist` holds
   explicit rejection/veto authority);
 - Level 3-4 implementation -> `technical-architect` before the first edit.
 
