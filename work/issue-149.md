@@ -15,15 +15,12 @@ rest is compiling one file at a time.
 
 Not checked on a phone.
 
-## The 5 tests failing since 59aeb14 (1.0.0+182)
-`draw_gate_test` (3), `pure_two_color_test`, `section_level_test`. `SwapEffect.paint` now takes the
-1.8 s crossfade whenever `!_clock.leading && !_fsActive && _texturalNoveltyEnabled`, which is true
-by default. SPEC R4 forbids crossfades, so the tests are right. Proposed fix: `slowBlendMode` uses
-`_calmNow` only when UMS is off (checked: full suite green). Not applied; needs the owner's OK.
-Solo and host Basic ARE affected live (`basic_show_enabled` is unset, so the clean-cut early path is
-not taken). Synthetic probe with the bundled config: loud 70 and 128 BPM = sharp; quiet 128 BPM and
-noise without a beat = crossfade; guest = sharp. So it blends without a confident beat or in a quiet
-passage, not by tempo. Flow blends by design. Not checked on a phone.
+## The 5 colour tests (red since 1.0.0+182, updated 2026-12-22)
+All five failed for one reason: a fresh `SwapEffect` has no sure beat, so it blends. Rule from the
+owner (2026-12-22): soft when quiet or without a sure beat, sharp when loud with one. The behaviour
+is unchanged; the tests now name the sharp path, and `basic_blend_rule_test` checks on synthetic
+audio that a loud passage never blends. `docs/SPEC.md` R4 still says no crossfades (owner's file).
+Guests stay sharp while the host blends (`fast_start` never hands over in follower mode).
 
 ## Also read, not fixed
 - `fetchDspVersionConfig` has no timeout and `Future.wait` holds the whole config apply behind it.
