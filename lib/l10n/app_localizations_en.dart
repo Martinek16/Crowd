@@ -251,7 +251,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visHostDisconnected => 'Host disconnected';
 
   @override
-  String get visTapToExit => 'Tap 3× to exit';
+  String get visTapToExit => 'Tap again to exit';
 
   @override
   String get visLightTooWarm =>

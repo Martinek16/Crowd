@@ -67,7 +67,7 @@ Entry format:
 **Outcome:** bench only, not measured on a phone.
 
 ### 2026-12-22 — show status on two taps, exit from inside it (issue-147)
-**What:** 2 taps (or Back) open a status overlay: mic bars, connected phones and link (host) or link (guest), shown as one row of icons on top, and "Tap 3× to exit" in the screen centre. 3 quick taps inside it (or Back again) leave. Replaces the Continue / Exit card and the corner badges.
+**What:** 2 taps (or Back) open a status overlay: mic bars, connected phones and link (host) or link (guest), shown as one row of icons on top, and "Tap 3× to exit" in the screen centre. One more tap (or Back again) leaves; a group row only when phones are connected (owner, after phone test). Replaces the Continue / Exit card and the corner badges.
 **Why:** owner: accidental exits, and one calm status instead of small badges.
 **Flag / key:** none (UI).
 **A/B expectation:** n/a.

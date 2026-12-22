@@ -2,9 +2,8 @@ import 'dart:async';
 
 /// Stage Mode tap gesture (accidental-touch protection).
 ///
-/// One tap does nothing. Two quick taps open the status overlay; leaving the
-/// show is decided there (three more taps, see `ShowStatusOverlay`), so no
-/// single burst of taps can end a show.
+/// One tap does nothing. Two quick taps open the status overlay; one more tap
+/// there ends the show (see `ShowStatusOverlay`).
 class StageGestureController {
   StageGestureController({
     required this.onOpenStatus,

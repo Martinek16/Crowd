@@ -254,7 +254,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get visHostDisconnected => 'Povezava z gostiteljem prekinjena';
 
   @override
-  String get visTapToExit => 'Tapni 3× za izhod';
+  String get visTapToExit => 'Tapni še enkrat za izhod';
 
   @override
   String get visLightTooWarm => 'Telefon je pretopel. Luč se vrne sama.';

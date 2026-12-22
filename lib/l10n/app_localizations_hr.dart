@@ -253,7 +253,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get visHostDisconnected => 'Domaćin se odspojio';
 
   @override
-  String get visTapToExit => 'Dodirni 3× za izlaz';
+  String get visTapToExit => 'Dodirni još jednom za izlaz';
 
   @override
   String get visLightTooWarm => 'Mobitel je pretopao. Svjetlo se vraća samo.';

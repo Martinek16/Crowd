@@ -86,7 +86,7 @@
   "visSessionAutoClose": "Seja se bo samodejno zaprla čez 5 minut (omejitev 4 h).",
   "visHostNotFound": "Gostitelj ni najden",
   "visHostDisconnected": "Povezava z gostiteljem prekinjena",
-  "visTapToExit": "Tapni 3× za izhod",
+  "visTapToExit": "Tapni še enkrat za izhod",
   "visLightTooWarm": "Telefon je pretopel. Luč se vrne sama.",
   "visTapForStatus": "Tapni 2× za stanje in izhod",
   "visHoldToExit": "Pridrži za izhod",

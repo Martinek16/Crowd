@@ -5903,7 +5903,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   }
 
   /// Stage Mode taps: 1× nothing, 2× opens the status overlay, which explains
-  /// how to leave (3 more taps inside it).
+  /// how to leave (one more tap).
   void _handleTap() {
     if (_statusVisible) return;
     _stageGestureController.recordTap();
@@ -5944,6 +5944,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final ageMs =
         DateTime.now().millisecondsSinceEpoch - _lastPacketReceivedMs;
     final flash = _currentStyle == EffectStyle.flash;
+    final hosting =
+        widget.role == VisualizerRole.host && _connectedCount > 0;
     final hasTorch = !flash || (ref.read(hasTorchProvider).valueOrNull ?? true);
     final rearTorchAllowed = ThermalGuardLevel.fromThermalState(
       _brandRuntime?.thermalState ?? ThermalState.nominal,
@@ -5961,7 +5963,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           : _qIconEnabled
           ? soundQualityTier(_qLive, good: _qIconGood, bad: _qIconBad).index + 1
           : micBars(_signalRmsEma),
-      guests: widget.role == VisualizerRole.host ? _connectedCount : null,
+      // Alone there is no group: neither a count nor a connection.
+      guests: hosting ? _connectedCount : null,
       link: guest
           ? (_isConnectionLost
                 ? LinkTier.offline
@@ -5972,7 +5975,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                 : ageMs < 5000
                 ? LinkTier.good
                 : LinkTier.poor)
-          : widget.role == VisualizerRole.host
+          : hosting
           ? _hostLink
           : null,
     );
@@ -6585,7 +6588,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                 ),
 
               // Status — opened by 2× tap (or Back): how well the phone hears,
-              // the group link, and how to leave (3 more taps).
+              // the group link, and how to leave (one more tap).
               if (_statusVisible)
                 Positioned.fill(
                   key: const ValueKey('show-status'),
