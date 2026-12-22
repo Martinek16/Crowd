@@ -653,8 +653,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                           activeStyle: activeStyle,
                           torchUnavailable: torchUnavailable,
                         ),
-                        if (isFlashBlocked)
-                          _flashGuardNotice(),
+                        if (isFlashBlocked) _flashGuardNotice(),
                       ],
                     ),
                   ),
@@ -1014,9 +1013,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             _SettingRow(
               label: l10n.groupInvertLabel,
               sub: _invertHalf ? l10n.groupInvertOnSub : l10n.groupInvertOffSub,
-              trailing: CrowdToggle(
-                value: _invertHalf,
-              ),
+              trailing: CrowdToggle(value: _invertHalf),
               onTap: () => _setInvertHalf(!_invertHalf),
             ),
           if (_roomErrorText(l10n) case final roomErr?)
@@ -1349,10 +1346,6 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     );
   }
 
-  /// The invite code's module colour: near-white, never pure, so it stays
-  /// readable on every palette's ground without glaring.
-  static const Color _inviteQrInk = Color(0xFFF4F1EA);
-
   Future<void> _showInviteSheet() async {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
@@ -1364,8 +1357,13 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     } catch (_) {}
     if (!mounted) return;
 
+    final showName = _showName.trim().isEmpty ? _eventCode : _showName.trim();
     await showCrowdSheet<void>(
       context: context,
+      // The page ground, not the sheets' usual surface: the dark parts of the
+      // code are this colour, so there is no block around it (owner,
+      // 2026-12-22).
+      backgroundColor: t.bg,
       builder: (ctx) => SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -1417,15 +1415,16 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
               const SizedBox(height: CrowdTokens.s8),
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final maxByWidth =
-                      constraints.maxWidth - 2 * CrowdTokens.gutter;
-                  final maxByHeight = MediaQuery.sizeOf(context).height * 0.48;
-                  final side = min(maxByWidth, maxByHeight).clamp(140.0, 320.0);
+                  // As wide as the sheet allows: only the scanner's quiet
+                  // margin is left at the sides.
+                  final maxByWidth = constraints.maxWidth - 2 * CrowdTokens.s16;
+                  final maxByHeight = MediaQuery.sizeOf(context).height * 0.52;
+                  final side = min(maxByWidth, maxByHeight).clamp(140.0, 400.0);
                   // Light modules on the page ground, no card (owner,
-                  // 2026-12-21). The padding is the quiet zone a scanner needs
-                  // around the code; it is the ground colour, so it is not
-                  // seen as a frame.
-                  final qrInk = _goldUnlocked ? _gold : _inviteQrInk;
+                  // 2026-12-21), in the page's own ink so the sheet holds no
+                  // extra colour. The padding is the quiet zone a scanner needs
+                  // around the code.
+                  final qrInk = _goldUnlocked ? _gold : t.text;
                   return Semantics(
                     image: true,
                     label: l10n.groupInvite,
@@ -1450,7 +1449,23 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                   );
                 },
               ),
-              const SizedBox(height: CrowdTokens.s16),
+              // Which show the code leads to, on one line however long.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  CrowdTokens.gutter,
+                  CrowdTokens.s8,
+                  CrowdTokens.gutter,
+                  CrowdTokens.s24,
+                ),
+                child: Text(
+                  showName,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: CrowdTokens.pageTitle.copyWith(color: t.text),
+                ),
+              ),
             ],
           ),
         ),
