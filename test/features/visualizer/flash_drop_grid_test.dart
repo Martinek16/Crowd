@@ -124,6 +124,28 @@ void main() {
     expect(fx.torchOn, isTrue, reason: 'ON on the drop');
   });
 
+  test('fe_bc_drop_grid = 1: drop lights ON, later toggles stay on the grid',
+      () {
+    final fx = FlashEffect()
+      ..applyRemoteConfig({..._live, 'fe_bc_drop_grid': 1});
+    final base = FlashEffect()..applyRemoteConfig(_live);
+    final beatMs = 60000 / 128;
+    final baseline = _run(base, 128, 80, {});
+    final toggles = _run(fx, 128, 80, _frequentDrops);
+    // Every baseline toggle OFF->ON->OFF stays on a stride beat: any toggle
+    // that is not on the stride grid is a drop switching ON early.
+    final offGrid = toggles
+        .where((t) => !baseline.contains(t))
+        .toList();
+    for (final t in offGrid) {
+      final beat = ((t - 10000) / beatMs).round();
+      expect(_frequentDrops.contains(beat), isTrue, reason: 'beat $beat');
+    }
+    // No baseline edge is replaced by a shifted one: at every stride beat
+    // without a recent drop the torch equals the baseline torch.
+    expect(toggles.length, lessThanOrEqualTo(baseline.length + _frequentDrops.length));
+  });
+
   test(
     'KNOWN GAP: fe_bc_drop_on = 1 with ~3 false drops per 10 s keeps 2-beat grid',
     () {

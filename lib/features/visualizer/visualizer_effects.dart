@@ -4248,6 +4248,9 @@ class PulseEffectV2 extends VisualizerEffect {
   // `_cleanCurrentLifeMs` so faster tempo rings can never overtake older rings.
   bool _crSmooth = false;
   bool _crStride2 = false;
+  // issue-147 (dark `fe_bc_drop_grid`): a drop adds no ring off the grid; the
+  // next grid ring stays on the shared step.
+  bool _dropGrid = false;
   double _cleanCurrentLifeMs = 1500.0;
   bool get crSmoothActive => _clean && _crSmooth;
   bool get crStride2Active => _clean && _crStride2;
@@ -4373,6 +4376,8 @@ class PulseEffectV2 extends VisualizerEffect {
       if (on != _crSmooth) _cleanRings.clear();
       _crSmooth = on;
     }
+    final dropGrid = cfg['fe_bc_drop_grid'];
+    if (dropGrid is num && dropGrid.isFinite) _dropGrid = dropGrid >= 0.5;
     final crStride2 = cfg['pe_cr_stride_2'];
     if (crStride2 is num && crStride2.isFinite) {
       final on = crStride2 >= 0.5;
@@ -4607,7 +4612,8 @@ class PulseEffectV2 extends VisualizerEffect {
       emitVisualEvent('pu', frame.leadMs);
       return;
     }
-    if (frame.isSilent || (!frame.clockBeat && !(_crStride2 && frame.dropEdge))) {
+    final dropRing = _crStride2 && frame.dropEdge && !_dropGrid;
+    if (frame.isSilent || (!frame.clockBeat && !dropRing)) {
       return;
     }
     final bpm = frame.bpm;
@@ -4636,7 +4642,7 @@ class PulseEffectV2 extends VisualizerEffect {
     }
     final idx = frame.beatIdx >= 0 ? frame.beatIdx : _cleanBeatCount;
     if (frame.clockBeat) _cleanBeatCount++;
-    if (_cleanStride == 2 && idx.isOdd && !(_crStride2 && frame.dropEdge)) {
+    if (_cleanStride == 2 && idx.isOdd && !dropRing) {
       return;
     }
     if (_cleanRings.length >= cleanMaxRings) return;
@@ -6000,6 +6006,12 @@ class FlashEffect extends VisualizerEffect {
   // (using the 334 ms WCAG floor instead of the 600 ms groove floor) and dip
   // dark during a pre-drop breath so drops always explode from dark -> ON.
   bool _bcDropOn = false;
+  // issue-147 (dark `fe_bc_drop_grid`, with `fe_bc_drop_on`): a drop may only
+  // turn the torch ON early; the stride pattern keeps its parity underneath,
+  // so the steps after the drop stay on the grid. No pre-drop dip either.
+  bool _bcDropGrid = false;
+  bool _bcGridOn = false;
+  int _bcDropHoldAt = -1;
   bool get basicCadenceDropOn => _bcDropOn;
   // issue-145: unified continuous torch level (0..1) and thermal L2+ screen fallback.
   double? unifiedTorchLevel;
@@ -6334,6 +6346,11 @@ class FlashEffect extends VisualizerEffect {
       _bcDefer = bcDefer >= 0.5;
       if (!_bcDefer) _bcPending = false;
     }
+    final bcDropGrid = cfg['fe_bc_drop_grid'];
+    if (bcDropGrid is num && bcDropGrid.isFinite) {
+      _bcDropGrid = bcDropGrid >= 0.5;
+      _bcDropHoldAt = -1;
+    }
     final bcDropOn = cfg['fe_bc_drop_on'];
     if (bcDropOn is num && bcDropOn.isFinite) {
       _bcDropOn = bcDropOn >= 0.5;
@@ -6571,6 +6588,7 @@ class FlashEffect extends VisualizerEffect {
       _silentMs += dt;
       _bcPending = false;
       _bcLastDeferred = false;
+      _bcDropHoldAt = -1;
       if (_silentMs > _bcSilenceOffMs && _screenOn) _forceOff(nowMs);
       active = _screenOn;
       return;
@@ -6578,7 +6596,48 @@ class FlashEffect extends VisualizerEffect {
     _silentMs = 0;
     _dropFlash = false;
     _togglePending = false;
-    if (_bcDropOn) {
+    if (_bcDropOn && _bcDropGrid) {
+      if (frame.dropEdge && !frame.clockStrideEdge) {
+        if (!_screenOn &&
+            nowMs - _lastToggleMs >= VisualSafetySeam.hardMinTorchGapMs &&
+            safetySeam.admitTorchToggle(
+              nowMs,
+              minGapMs: VisualSafetySeam.hardMinTorchGapMs,
+            )) {
+          _screenOn = true;
+          _dropFlash = true;
+          _lastToggleMs = nowMs;
+          _bcDropHoldAt = nowMs;
+          _bcGridOn = false;
+          _bcPending = false;
+          _bcLastDeferred = false;
+          BetaTelemetryService.onColorSwap();
+          emitVisualEvent('fx', frame.leadMs);
+        }
+        active = _screenOn;
+        return;
+      }
+      if (_bcDropHoldAt >= 0 && frame.clockStrideEdge) {
+        // The grid moves on underneath the held-ON torch.
+        _bcGridOn = !_bcGridOn;
+        if (_bcGridOn) {
+          _bcDropHoldAt = -1; // pattern and torch agree again
+        } else if (nowMs - _bcDropHoldAt >=
+                bcFloorMs(_bcMinGapMs, _bcMinBeats, frame.bpm) &&
+            safetySeam.admitTorchToggle(
+              nowMs,
+              minGapMs: bcFloorMs(_bcMinGapMs, _bcMinBeats, frame.bpm),
+            )) {
+          _screenOn = false;
+          _lastToggleMs = nowMs;
+          _bcDropHoldAt = -1;
+          BetaTelemetryService.onColorSwap();
+          emitVisualEvent('fx', frame.leadMs);
+        }
+        active = _screenOn;
+        return;
+      }
+    } else if (_bcDropOn) {
       // Pre-drop breath: dip dark (respecting WCAG 334 ms floor) and HOLD dark
       // for the entire breath so coasting stride edges cannot flip the torch
       // back ON before the drop explodes from dark -> full torch ON.
