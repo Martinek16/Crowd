@@ -33,7 +33,7 @@ Report findings as `path:line — severity (BLOCKER/MAJOR/MINOR) — problem —
 
 ## 3. Offline Eval & Physical Bench Gates
 - **Eval gate:** Total corpus score `>= main`, **no track `-2`** (`tools/eval/eval.py` / `make eval-compare`). Inspect `events.run1.jsonl`, octave/drop/watchdog/speech regressions, `reference.json` fidelity, plus `tools/eval/phone_eval.py` (`--matrix base`, `--matrix collect1`) and `tools/eval/field_eval.py`. Note ABBA device runs vary up to 23 points between identical runs — read `eval/reports/` summaries.
-- **Physical bench (never invent a parallel bench):** Samsung SM-G780G on adb + JBL over BT (`tools/device/bench.sh`, `tools/device/matrix.py`, `tools/device/device_test.sh`). Speaker volume **never above 0.50**; JBL & phone sleep after ~5 min silence; laptop speaker is inaudible to phone; sync marker plays AFTER track; every A/B is ABBA. Multi-phone slow-mo 240 fps (`4.16 ms/frame`), 2.4 GHz crowd attenuation, and 100-110 dB SPL venue rules.
+- **Physical bench (unavailable since 2026-12-19, no Android device; use iPhone sessions + telemetry, never invent a parallel bench):** Samsung SM-G780G on adb + JBL over BT (`tools/device/bench.sh`, `tools/device/matrix.py`, `tools/device/device_test.sh`). Speaker volume **never above 0.50**; JBL & phone sleep after ~5 min silence; laptop speaker is inaudible to phone; sync marker plays AFTER track; every A/B is ABBA. Multi-phone slow-mo 240 fps (`4.16 ms/frame`), 2.4 GHz crowd attenuation, and 100-110 dB SPL venue rules.
 
 ## Final Verdict Lines
 - Code/Test Review: `VERDICT: PASS` or `VERDICT: CHANGES_REQUIRED (<n> blocker, <m> major)`
