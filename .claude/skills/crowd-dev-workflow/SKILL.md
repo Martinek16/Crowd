@@ -85,8 +85,7 @@ IMPLEMENT -> python .claude/hooks/verify.py -> FAIL? diagnose root cause, fix, r
 
 Never equate "code written" with done. If evidence is missing, the report says "untested".
 
-## 6. Report
+## 6. Report (Slovenian, short)
 
-Record files, evidence, flag, A/B expectation, verify/test/eval results, UNVERIFIED items and
-the revert line in `work/issue-<n>.md`. The reply to the owner follows CLAUDE.md rule 1: what is
-done (including anything unverified), what is running, what the owner must do.
+Kaj je spremenjeno (datoteke), zakaj (dokaz), flag in kako ga vklopiti, pričakovanje za A/B,
+rezultati verify/testov/eval, UNVERIFIED stvari, kaj mora lastnik narediti (APK, telefon), revert.

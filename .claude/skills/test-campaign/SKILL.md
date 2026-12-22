@@ -5,9 +5,6 @@ description: Run Crowd's device + phone-trace test campaign (issue-15) — use w
 
 # Test campaign (lead procedure)
 
-**Paused (2026-12-19):** the owner has no Android device, so the device steps below cannot
-run. Only the offline lever (step 2) applies; ask before relying on the `crowd_test` worktree.
-
 Source of truth: `C:\Crowd\crowd_test\work\issue-15.md` → "Campaign runbook" (levers L1–L6, F, gates,
 time). Worktree `C:\Crowd\crowd_test`, branch `feat/all-conditions`. Reply to the owner in Slovenian.
 

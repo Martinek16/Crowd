@@ -13,13 +13,10 @@ nothing. All tuning happens fleet-side via remote config + telemetry.
 
 ## Hard rules
 
-1. **Talk to the owner in Slovenian, very short, in everyday words** (owner, 2026-12-22):
-   what is done, what is still running, what is needed from the owner. Details only when
-   asked. This is about replies; docs are written for their own readers. Code,
-   identifiers and comments stay in English.
-2. **Never run `flutter build` or `flutter run`** in normal work. Installing and field
-   testing are the owner's (no Android device since 2026-12-19: iPhone, IPA from GitHub
-   Actions). Your job ends at green tests + clean analyze. Eval and cleanup
+1. **Talk to the user in Slovenian.** Short, plain explanations. Code, identifiers
+   and comments stay in English.
+2. **Never run `flutter build` or `flutter run`** in normal work. The user builds and
+   field-tests APKs himself. Your job ends at green tests + clean analyze. Eval and cleanup
    batches use `flutter analyze` + tests (+ `make eval` once it exists); a full build only
    with the owner's explicit OK for that batch.
 3. **Commits and pushes** (owner, 2026-09-30): standing permission to commit and push to
@@ -47,8 +44,7 @@ nothing. All tuning happens fleet-side via remote config + telemetry.
    (a pointer to this file for Antigravity — rules live only here).
 10. **Don't re-derive telemetry stats here.** Deep session analysis belongs in the
     webapp or on a cheaper model.
-11. **Chat naming** (owner, 2026-10-01, local Claude Code sessions; project threads set
-   their own titles): the first line of the first reply in a session is
+11. **Chat naming** (owner, 2026-10-01): the first line of the first reply in a session is
     its title — `[TAG] two to four words`, e.g. `[NET] Group connect fix`. Tags, by the
     owner's three session groups in the VS Code sidebar:
     - **APP** — `UI` screens, effects, l10n · `NET` group mode, sync, BLE/NAN ·
@@ -64,19 +60,18 @@ nothing. All tuning happens fleet-side via remote config + telemetry.
 
 ```bash
 flutter analyze --no-pub      # must be: No issues found (0 errors, 0 warnings, 0 infos)
-flutter test test/audio       # DSP suite
-flutter test                  # full suite (~4 min)
+flutter test test/audio       # DSP suite — 1185 tests green (~3 min), 2026-10-01
+flutter test                  # full suite — 2087 tests green, 2 skipped (~4 min), 2026-10-01
 python .claude/hooks/verify.py  # scoped: analyze + owning suites + Kotlin harness + hygiene
 flutter gen-l10n              # after editing lib/l10n/app_*.arb (9 locales)
 make eval                     # corpus through the real pipeline -> eval/score.json + report.html
 make eval-compare BRANCH=x    # x vs main, fails on a regression (tools/eval/README.md)
 make reference TRACKS=a,b     # corpus reference.json/.png (beat_this + HPSS; overrides win)
-make device-test              # corpus through an Android phone (none since 2026-12-19); BUILD=1 needs the owner's OK
+make device-test              # corpus through the phone (adb + speaker), same metrics; BUILD=1 needs the owner's OK
 scripts/new_worktree.sh <path> <branch> [start-point]   # worktree that can build
 ```
 
-Local work happens in `C:\Crowd\crowd` on `main` (owner, 2026-10-01; cloud sessions use
-their own branch): since the 2026-10-01
+Work happens in `C:\Crowd\crowd` on `main` (owner, 2026-10-01): since the 2026-10-01
 consolidation `main` is the one version — redesigned UI, the newest DSP/eval work and this
 dev system — and `C:\Crowd\crowd` is the only working tree. The untracked assets live there
 too (`dart_defines/`, `corpus/*/audio.wav`, `tools/corpus/.venv`, `eval/`, `tools/results/`).
@@ -98,7 +93,7 @@ Mandatory, not optional:
 - judging a commit, branch or diff ("is it correct", "review", "before I merge") ->
   `qa-specialist` in its own context (+ `technical-architect` when the diff touches security,
   networking, permissions, or per-frame hot paths; + `brand-ui-designer` when user-visible UI
-  changes); the lead merges and checks their findings;
+  changes); `product-lead` merges and checks findings;
 - any Level 2+ code change -> `qa-specialist` PASS before reporting done (`qa-specialist` holds
   explicit rejection/veto authority);
 - Level 3-4 implementation -> `technical-architect` before the first edit.
@@ -141,7 +136,7 @@ docs/             SPEC (the target), ARCHITECTURE (how it works now), FLAGS_AUDI
 
 Do not keep a file-by-file map here — it goes stale. To find code, run
 `graphify query "<question>"` (graph in `graphify-out/`), then `graphify update .`
-after changing code (skip both where graphify is not installed). Platform details → `crowd-native` skill; wire formats and
+after changing code. Platform details → `crowd-native` skill; wire formats and
 group-sync → `crowd-networking` skill.
 
 Entry points worth knowing: `audio_analyzer.dart` (orchestrator +
@@ -174,7 +169,7 @@ Every new pipeline module follows `grid_phase_bias.dart` / `tempo_octave_arbiter
    conventions, why this design.
 
 **Remote config flow — ONE table since 2026-09-30:** `dsp_config` (v2, JSONB `params`).
-The live row (`tools/cfg_write.sh show` says which) carries the COMPLETE config plus
+The live row (id 10, min_app_version 1.6.7) carries the COMPLETE config plus
 `cfg_source_v2_only` = 1; with it `visualizer_screen` ignores `dsp_version_config`
 (older builds merge that row underneath and get the identical map —
 `tools/eval/pull_config.py` reports any drift). Then `DspParams.applyMap(cfg)` +
@@ -208,7 +203,7 @@ module that parses its own prefix (`opg_*`, `toa_*`) never moves that count, so
 stats, watchdog fires) → Supabase at session end (`SupabaseOutbox` retries). Analysis
 happens in the webapp, never in-app.
 
-Workflow: implement dark-launched → owner installs the build → owner field-tests in the evening
+Workflow: implement dark-launched → user builds APK → user field-tests in the evening
 with `<flag>=1` as the B arm → compare telemetry against baseline → promote or kill
 via config, no app release needed.
 
@@ -244,8 +239,8 @@ EARLY. `offset = toNext <= beatMs/2 ? toNext : -(beatMs - toNext)`.
    documented A/B expectation (which telemetry metric moves, in which direction).
 4. New config keys ⇒ matching `supabase/*_migration.sql`, applied by you.
 5. Audio/visual change: `make eval` result against main, per the eval gate above.
-6. Flag, A/B expectation, analyze + test results and the revert line recorded in
-   `work/issue-<n>.md`; the chat reply follows rule 1.
+6. Short Slovenian report in chat: what changed, which flag enables it, what to expect
+   in the A/B, analyze + test results, and the revert line.
 
 ## Release checklist
 
