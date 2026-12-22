@@ -22,6 +22,10 @@ abstract final class StartupCoordinator {
   static const configCacheKey = 'remote_config_cache';
   static const configCacheAgeKey = 'remote_config_cache_age';
 
+  /// Test seam: replaces the `remote_config` fetch. null result = failed.
+  @visibleForTesting
+  static Future<Map<String, dynamic>?> Function()? fetchOverride;
+
   static bool isUpdateRequired(Map<String, dynamic> config) {
     final forceUpdate = config['force_update'] == true;
     final minVersion = config['min_app_version']?.toString() ?? '0.0.0';
@@ -51,20 +55,33 @@ abstract final class StartupCoordinator {
     }
   }
 
+  /// Fetch `remote_config` and persist it. An answer with no rows is stored
+  /// too, so a deleted row is forgotten; null means the fetch failed and the
+  /// cache was left as it was.
+  static Future<Map<String, dynamic>?> fetchFreshConfig() async {
+    try {
+      final config =
+          await (fetchOverride ?? SupabaseService.tryFetchRemoteConfig)();
+      if (config == null) return null;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(configCacheKey, json.encode(config));
+      await prefs.setInt(
+        configCacheAgeKey,
+        DateTime.now().millisecondsSinceEpoch,
+      );
+      AppHealthDiagnostics.instance.applyRemoteConfig(config);
+      return config;
+    } catch (_) {
+      // Offline / server error — keep the existing cache untouched.
+      return null;
+    }
+  }
+
   /// Fetch fresh remote config and persist it for the next launch. Never blocks
   /// navigation; runs fire-and-forget after Home is shown.
   static Future<void> refreshRemoteConfig() async {
+    await fetchFreshConfig();
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final config = await SupabaseService.fetchRemoteConfig();
-      if (config.isNotEmpty) {
-        await prefs.setString(configCacheKey, json.encode(config));
-        await prefs.setInt(
-          configCacheAgeKey,
-          DateTime.now().millisecondsSinceEpoch,
-        );
-        AppHealthDiagnostics.instance.applyRemoteConfig(config);
-      }
       if (AppInfo.version.isNotEmpty) {
         final v2 = await SupabaseService.fetchDspConfigV2(AppInfo.version);
         if (v2 != null && v2.isNotEmpty) {
@@ -124,60 +141,77 @@ abstract final class StartupCoordinator {
 
   /// The update gate, in the app's own sheet rather than a Material dialog.
   /// Opens the app store URL and does not dismiss while an update is required.
+  /// The server is asked again when the sheet opens, on every return to the
+  /// app and after the store button, so a gate switched on by mistake lifts.
   static Future<void> showForceUpdateDialog(
     BuildContext context,
     String message, {
     Map<String, dynamic>? config,
     Future<bool> Function(Uri uri)? launchStore,
-    Future<Map<String, dynamic>> Function()? refreshConfig,
+    Future<Map<String, dynamic>?> Function()? refreshConfig,
   }) async {
     if (!context.mounted) return;
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
+    BuildContext? sheetContext;
+    var closed = false;
+    Future<void> recheck() async {
+      final fresh = await (refreshConfig ?? fetchFreshConfig)();
+      final ctx = sheetContext;
+      // Only a real answer lifts the gate; a failed fetch leaves it up.
+      if (fresh == null || isUpdateRequired(fresh)) return;
+      if (closed || ctx == null || !ctx.mounted) return;
+      closed = true;
+      Navigator.pop(ctx);
+    }
+
+    final onResume = AppLifecycleListener(onResume: () => unawaited(recheck()));
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(recheck()));
     await showCrowdSheet<void>(
       context: context,
       isDismissible: false,
       enableDrag: false,
-      builder: (ctx) => PopScope(
-        canPop: false,
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(CrowdTokens.s24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  l10n.startupUpdateTitle,
-                  style: CrowdTokens.pageTitle.copyWith(color: t.text),
-                ),
-                const SizedBox(height: CrowdTokens.s12),
-                Text(
-                  message,
-                  style: CrowdTokens.intro.copyWith(color: t.textMuted),
-                ),
-                const SizedBox(height: CrowdTokens.s24),
-                CrowdButton(
-                  label: l10n.startupUpdateOpenStore,
-                  variant: CrowdButtonVariant.primary,
-                  onTap: () => unawaited(() async {
-                    await _openStore(config: config, launchStore: launchStore);
-                    if (refreshConfig != null) {
-                      final fresh = await refreshConfig();
-                      if (!isUpdateRequired(fresh) && ctx.mounted) {
-                        Navigator.pop(ctx);
-                      }
-                    }
-                  }()),
-                ),
-              ],
+      builder: (ctx) {
+        sheetContext = ctx;
+        return PopScope(
+          canPop: false,
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(CrowdTokens.s24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l10n.startupUpdateTitle,
+                    style: CrowdTokens.pageTitle.copyWith(color: t.text),
+                  ),
+                  const SizedBox(height: CrowdTokens.s12),
+                  Text(
+                    message,
+                    style: CrowdTokens.intro.copyWith(color: t.textMuted),
+                  ),
+                  const SizedBox(height: CrowdTokens.s24),
+                  CrowdButton(
+                    label: l10n.startupUpdateOpenStore,
+                    variant: CrowdButtonVariant.primary,
+                    onTap: () => unawaited(() async {
+                      await _openStore(
+                        config: config,
+                        launchStore: launchStore,
+                      );
+                      await recheck();
+                    }()),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
-    await refreshRemoteConfig();
+    onResume.dispose();
   }
 
   /// Non-blocking device profiling and remote-config refresh.
