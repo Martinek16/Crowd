@@ -43,6 +43,15 @@ project files `videos/staro_novo_efekti.mp4` (ccMixter clips, desktop render of 
 effect code; the old brightness path is re-stated in the render script). In it, talk over
 piano is **not** recognised as calm. Changes stay at 1 flash/s or less in every panel.
 
+## Phone test build 1.0.0+187
+- A drop is believed only when the sound is back to at least 0.9 of the usual loudness. After a
+  change to a song at 40 % or 30 % loudness the critic's test showed 4/15 and 7/45 false drops,
+  now 0. On the 78 traces only two synthetic tracks without a drop changed (fewer sure drops).
+- InterludeDetector updated to 9f7287f (drops thread), still off.
+- Switch-on: `supabase/dsp_config_2026_12_22_sst_migration.sql` (not applied). The app compares
+  `min_app_version` with "1.0.0" only, never the build number, so the row reaches older builds
+  too; they ignore `sst_enabled`, the only new key.
+
 ## Open
 - Whether it looks right: phone only.
 - False sure drops remain possible; needs the better drop detector.

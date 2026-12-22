@@ -106,6 +106,19 @@ void main() {
     expect(shown, 0);
   });
 
+  test('right after a change to a quieter song, no false drop is shown', () {
+    for (final gain in [0.4, 0.3]) {
+      final r = _Run()..play(60);
+      var shown = 0;
+      for (var i = 0; i < 20; i++) {
+        r.play(0.5, rms: 0.2 * gain, drop: true);
+        if (r.s.showsDrop) shown++;
+        r.play(3.5, rms: 0.2 * gain);
+      }
+      expect(shown, 0, reason: 'gain $gain');
+    }
+  });
+
   test('gaps between kicks are not a quiet part', () {
     final r = _Run()..play(20);
     for (var i = 0; i < 20; i++) {

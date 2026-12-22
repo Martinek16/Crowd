@@ -85,6 +85,11 @@ void main() {
     expect(f.states.any((s) => s.$2.calm), isFalse);
   });
 
+  test('a very quiet mic is not silence', () {
+    final f = _Feed()..song(30, rms: 0.006);
+    expect(f.states.any((s) => s.$2.calm), isFalse);
+  });
+
   test('talk after a song: calm within 10 s, and back within 3 s of the beat',
       () {
     final f = _Feed()..song(20);
