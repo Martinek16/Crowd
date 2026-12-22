@@ -21,3 +21,5 @@ Owner, 2026-12-22: in Flash the screen is pure black and stays the same in every
   Owner: Flash stays Flash. Comfort mode now slows only the light (`calm_torch.dart`, one change
   per 2 s on a beat edge, forced off at once for heat). No other effect is swapped. Tests:
   `calm_torch_test.dart`, `flash_black_screen_test.dart`, `setup_comfort_flash_test.dart`.
+- Build 185: the Pulse ring stayed over Your Show during the way back. `VisualizerPainter` did
+  not clip; now it does (all effects, all exits). Test: `show_exit_transition_test.dart`.

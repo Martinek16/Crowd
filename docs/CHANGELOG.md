@@ -18,6 +18,14 @@ Entry format:
 
 ---
 
+### 2026-12-22 — nothing of the show stays over the page that comes in (issue-151)
+**What:** the effect painter clips to the screen, so rings and glows leave together with the show's page.
+**Why:** owner on build 185: the Pulse ring stayed over Your Show during the swipe back.
+**Flag / key:** none.
+**A/B expectation:** n/a.
+**Revert:** revert the commit.
+**Outcome:** not yet seen on a phone.
+
 ### 2026-12-22 — comfort mode keeps Flash, with a slow light (issue-151)
 **What:** comfort mode no longer swaps Flash for Basic (alone, host or guest). The screen stays black; the flashlight changes on the effect's beat edges at most once per 2 s, plain on/off. The comfort switch text and the line under the effect picker say so.
 **Why:** owner: when everyone plays Flash, one phone must not blink with colours.
