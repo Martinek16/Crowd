@@ -46,6 +46,22 @@ class BeatThisLiveTracker {
   double _lastRunMs = 0.0;
   bool _active = false;
 
+  // `btl_half_fix` (issue-147, dark): when the model reports a beat every half
+  // beat (eighths, typically right after a gap), readings above 220 BPM were
+  // thrown away, so it was deaf for seconds, and its last beat is an on-beat or
+  // an off-beat by chance. With the flag the reading is used, but only the position within the half beat is taken from the
+  // model; which half is the beat is decided by where the bass attacks are.
+  /// Readings above this were thrown away before, and are eighths.
+  static const double _eighthsBpm = 220.0;
+  static const double _doubleHoldMs = 4000.0;
+  static const double _bassTauMs = 1500.0;
+  static const double _bassMin = 0.15;
+  bool _halfFix = false;
+  double _doubleUntilMs = 0.0;
+  double _steadyBpm = 0.0; // last tempo read plainly, with confidence
+  double _lastBass = 0.0;
+  double _bassRe = 0.0, _bassIm = 0.0;
+
   // Jump-dwell state for >6% tempo changes.
   double _pendingBpm = 0.0;
   double _pendingSinceMs = 0.0;
@@ -94,6 +110,8 @@ class BeatThisLiveTracker {
     if (jd != null) _jumpDwellMs = jd.clamp(0.0, 5000.0);
     final tau = d('btl_smooth_tau_ms');
     if (tau != null) _smoothTauMs = tau.clamp(0.0, 5000.0);
+    final hf = d('btl_half_fix');
+    if (hf != null) _halfFix = hf >= 0.5;
     final os = d('btl_octave_stick');
     if (os != null) _octaveStick = os >= 0.5;
   }
@@ -134,15 +152,23 @@ class BeatThisLiveTracker {
     double? btlBeatAgeMs,
     double? btlDownAgeMs,
     double? btlRunMs,
+    double bass = 0.0,
   }) {
     if (!nowMs.isFinite) return;
+    final level = bass.isFinite ? bass : 0.0;
+    final attack = math.max(0.0, level - _lastBass);
+    _lastBass = level;
 
     if (btlRunMs != null && btlRunMs.isFinite && btlRunMs >= 0.0) {
       _lastRunMs = btlRunMs;
     }
 
     final validBpm =
-        btlBpm != null && btlBpm.isFinite && btlBpm >= 45.0 && btlBpm <= 220.0;
+        btlBpm != null &&
+        btlBpm.isFinite &&
+        btlBpm >= 45.0 &&
+        // The model's shortest beat gap is 250 ms: eighths read up to 240.
+        btlBpm <= (_halfFix ? 250.0 : _eighthsBpm);
     final validConf = btlConf != null &&
         btlConf.isFinite &&
         btlConf >= _minConf &&
@@ -156,12 +182,21 @@ class BeatThisLiveTracker {
       _rawBpm = btlBpm;
       final folded = _foldToRange(btlBpm);
       final dtMs = _hasValid ? (nowMs - _lastFrameMs).clamp(0.0, 200.0) : 0.0;
+      final hadPhase = _hasValid && _bpm > 0.0;
 
       if (!_hasValid || _bpm <= 0.0) {
         _bpm = folded;
         _pendingBpm = 0.0;
       } else {
-        final candidate = _stickToOctave(folded, _bpm);
+        var candidate = _stickToOctave(folded, _bpm);
+        // An eighth is measured in coarse 20 ms steps (231 or 240 for 120):
+        // the tempo read plainly before is the better number.
+        if (_halfFix &&
+            nowMs < _doubleUntilMs &&
+            _steadyBpm > 0.0 &&
+            (candidate - _steadyBpm).abs() <= 0.06 * _steadyBpm) {
+          candidate = _steadyBpm;
+        }
         final relDiff = (candidate - _bpm).abs() / _bpm;
         if (relDiff <= 0.06) {
           _pendingBpm = 0.0;
@@ -197,7 +232,22 @@ class BeatThisLiveTracker {
 
       final periodMs = 60000.0 / _bpm;
       final rawPhase = (btlBeatAgeMs + _phaseLeadMs) / periodMs;
-      _phase = ((rawPhase % 1.0) + 1.0) % 1.0;
+      if (_halfFix && btlBpm > _eighthsBpm) {
+        _doubleUntilMs = nowMs + _doubleHoldMs;
+      } else if (btlConf >= 0.7 && (folded - _bpm).abs() <= 0.06 * _bpm) {
+        _steadyBpm = folded;
+      }
+      if (_halfFix && hadPhase && nowMs < _doubleUntilMs) {
+        final predicted = _phase + dtMs / periodMs;
+        var error = (rawPhase - predicted) % 0.5;
+        if (error > 0.25) error -= 0.5;
+        // An old last beat carries the tempo's error many times over.
+        if (btlBeatAgeMs > periodMs) error = 0.0;
+        _phase = (predicted + error) % 1.0;
+      } else {
+        _phase = ((rawPhase % 1.0) + 1.0) % 1.0;
+      }
+      if (_halfFix) _weighBass(attack, dtMs);
 
       if (btlDownAgeMs != null &&
           btlDownAgeMs.isFinite &&
@@ -222,13 +272,34 @@ class BeatThisLiveTracker {
         if (_bpm > 0.0 && dtMs > 0.0) {
           final periodMs = 60000.0 / _bpm;
           _phase = ((_phase + dtMs / periodMs) % 1.0 + 1.0) % 1.0;
+          if (_halfFix) _weighBass(attack, dtMs);
         }
         _active = _tempoSrc;
       }
     }
   }
 
+  /// Where in the beat the bass attacks sit. While the reading is a double,
+  /// attacks clearly on the far half move the beat there.
+  void _weighBass(double attack, double dtMs) {
+    final keep = math.exp(-dtMs / _bassTauMs);
+    final angle = 2 * math.pi * _phase;
+    _bassRe = _bassRe * keep + attack * math.cos(angle);
+    _bassIm = _bassIm * keep + attack * math.sin(angle);
+    final size = math.sqrt(_bassRe * _bassRe + _bassIm * _bassIm);
+    if (_lastFrameMs >= _doubleUntilMs) return;
+    if (size < _bassMin || _bassRe > -0.5 * size) return;
+    _phase = (_phase + 0.5) % 1.0;
+    _bassRe = -_bassRe;
+    _bassIm = -_bassIm;
+  }
+
   void reset() {
+    _doubleUntilMs = 0.0;
+    _steadyBpm = 0.0;
+    _lastBass = 0.0;
+    _bassRe = 0.0;
+    _bassIm = 0.0;
     _hasValid = false;
     _lastValidMs = 0.0;
     _lastFrameMs = 0.0;

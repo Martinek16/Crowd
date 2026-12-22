@@ -1,0 +1,116 @@
+/// `fe_fast_pace` (issue-147, dark): when the music is loud, fast and the tempo
+/// is sure, every effect changes on every beat instead of every second beat.
+///
+/// Owner, 2026-12-22: "fast music and DJ sets may change more often than today,
+/// for example on every beat, when the music really calls for it; calmer parts
+/// go back to fewer. The switch must follow the music and not flip."
+///
+/// Calmest sensible rule: all of tempo, sureness and loudness for [_inMs]
+/// without a break to switch on; off only after [_outMs] below the (lower)
+/// leave limits, or after 0.7 s of silence. Loudness is relative to the loudest
+/// this session has been, decaying slowly, so it works at any mic level.
+/// At most 170 BPM (above it the tempo heard is often double the real one): one
+/// change per beat there is 1.4 light flashes per second,
+/// under half of the 3 per second safety limit.
+library;
+
+import 'dart:math';
+
+class FastPace {
+  bool _enabled = false;
+  double _minBpm = 126;
+  double _inMs = 8000;
+  double _outMs = 8000;
+  double _level = 0.80;
+
+  static const double maxBpm = 170;
+  static const double _inConf = 0.80;
+  static const double _outConf = 0.60;
+  static const double _refTauMs = 45000;
+  static const double _fastTauMs = 1500;
+
+  static const double _silentRms = 0.004;
+  static const double _silenceMs = 700;
+
+  double _fast = 0, _ref = 0, _soundMs = 0;
+  double _sinceMs = -1, _lastMs = -1;
+
+  /// The last slow tempo read with confidence: a fast reading at twice it is
+  /// the same music heard double, not fast music.
+  static const double _doubleMemoryMs = 60000;
+  double _slowBpm = 0, _slowMs = 0;
+  bool _active = false;
+
+  bool get enabled => _enabled;
+  bool get active => _enabled && _active;
+
+  void applyRemoteConfig(Map<String, dynamic> cfg) {
+    double? d(String k, double lo, double hi) {
+      final v = cfg[k];
+      return v is num && v.isFinite ? v.toDouble().clamp(lo, hi) : null;
+    }
+
+    final on = d('fe_fast_pace', 0, 1);
+    if (on != null) _enabled = on >= 0.5;
+    _minBpm = d('fe_fast_min_bpm', 110, 170) ?? _minBpm;
+    _inMs = (d('fe_fast_in_s', 2, 30) ?? _inMs / 1000) * 1000;
+    _outMs = (d('fe_fast_out_s', 2, 30) ?? _outMs / 1000) * 1000;
+    _level = d('fe_fast_level', 0.5, 1.0) ?? _level;
+    if (!_enabled) reset();
+  }
+
+  void reset() {
+    _fast = 0;
+    _ref = 0;
+    _soundMs = 0;
+    _sinceMs = -1;
+    _lastMs = -1;
+    _slowBpm = 0;
+    _slowMs = 0;
+    _active = false;
+  }
+
+  /// One frame; [nowMs] is the caller's clock.
+  void update({
+    required double nowMs,
+    required double rms,
+    required double bpm,
+    required double confidence,
+  }) {
+    if (!_enabled || !nowMs.isFinite || !rms.isFinite) return;
+    final dt = _lastMs < 0 ? 16.0 : (nowMs - _lastMs).clamp(0.0, 200.0);
+    _lastMs = nowMs;
+    // Single frames between kicks read zero: only a real gap is silence.
+    if (rms >= _silentRms) _soundMs = nowMs;
+    _fast += (1 - exp(-dt / _fastTauMs)) * (rms - _fast);
+    if (nowMs - _soundMs >= _silenceMs) {
+      _active = false;
+      _sinceMs = -1;
+      return;
+    }
+    _ref = max(_ref * exp(-dt / _refTauMs), _fast);
+    final loud = _ref > 0 && _fast >= _ref * (_active ? _level - 0.15 : _level);
+    final sure = confidence >= (_active ? _outConf : _inConf);
+    if (confidence >= _inConf && bpm >= 60 && bpm <= 100) {
+      _slowBpm = bpm;
+      _slowMs = nowMs;
+    }
+    final doubled = _slowBpm > 0 &&
+        nowMs - _slowMs < _doubleMemoryMs &&
+        (bpm - 2 * _slowBpm).abs() <= 0.08 * bpm;
+    final quick = !doubled &&
+        bpm >= (_active ? _minBpm - 6 : _minBpm) &&
+        bpm <= maxBpm;
+    final wants = loud && sure && quick;
+    // [_sinceMs]: since when the other state has been asked for without a break.
+    if (wants == _active) {
+      _sinceMs = -1;
+      return;
+    }
+    if (_sinceMs < 0) _sinceMs = nowMs;
+    if (nowMs - _sinceMs >= (_active ? _outMs : _inMs)) {
+      _active = !_active;
+      _sinceMs = -1;
+    }
+  }
+}

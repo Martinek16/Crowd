@@ -40,7 +40,7 @@ import '../../audio/latency_calibration.dart';
 import '../../audio/swap_scheduler.dart';
 import '../../audio/host_grid_steer.dart';
 import '../../audio/grid_descriptor.dart';
-import '../../audio/interlude_detector.dart';
+import '../../audio/tempo_sureness.dart';
 import '../../audio/musical_conductor.dart';
 import '../../audio/show_state.dart';
 import '../../audio/section_level.dart';
@@ -739,8 +739,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _safetySeam.chargeBrightnessStep(SessionClock.nowMs));
   ShowState? _show;
 
-  /// Song end, silence and talking (`interlude_enabled`); feeds [_showEngine].
-  final InterludeDetector _interlude = InterludeDetector();
+  /// Is a steady tempo playing (`tempo_sure_enabled`); feeds [_showEngine].
+  final TempoSureness _tempoSureness = TempoSureness();
 
   late final MusicalConductor _conductor = MusicalConductor()
     ..showClock = _showClock
@@ -1048,6 +1048,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _showClock.calibrationLatencyLeadMs = v;
         for (final effect in _effectCache.values) {
           if (effect is SwapEffect) effect.calibrationLatencyLeadMs = v;
+          if (effect is FlashEffect) effect.basic.calibrationLatencyLeadMs = v;
         }
         // The shadow grid gets the SAME lead the live path applies. Nothing else
         // in this build supplies a capture latency, so without this line the
@@ -1439,7 +1440,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _adaptiveThresh.reset();
     _conductor.reset();
     _showEngine.reset();
-    _interlude.reset();
+    _tempoSureness.reset();
     _showClock.reset();
     _showClock.adaptiveLead.reset();
     _sectionLevel.reset();
@@ -1724,7 +1725,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _grpInvertEnabled = cfgBool(cfg, 'grp_invert_enabled') ?? _grpInvertEnabled;
     _conductor.applyRemoteConfig(cfg);
     _showEngine.applyRemoteConfig(cfg);
-    _interlude.applyRemoteConfig(cfg);
+    _tempoSureness.applyRemoteConfig(cfg);
     _showClock.applyRemoteConfig(cfg);
     _sectionLevel.applyRemoteConfig(cfg);
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
@@ -4147,14 +4148,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         widget.role == VisualizerRole.client &&
         _syncHostShcBeat &&
         _showClock.enabled;
-    final interlude = _interlude.onFrame(
+    final sureness = _tempoSureness.onFrame(
       nowMs: audioNowMs.toDouble(),
-      rms: analyzed.raw.rms,
       bands: analyzed.raw.bands,
       nativeOsf: analyzed.raw.nativeOsf ?? analyzed.gatedOsf,
-      chromaEntropy: analyzed.raw.chromaEntropy,
-      harmonicFlux: analyzed.raw.harmonicFlux,
-      spectralCentroid: analyzed.spectralCentroid,
     );
     // A group client keeps following its host; it decides nothing itself.
     _show = _showEngine.enabled && widget.role != VisualizerRole.client
@@ -4162,20 +4159,25 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             nowMs: audioNowMs.toDouble(),
             rms: analyzed.raw.rms,
             silent: _isSilent || analyzed.raw.rms < 0.004,
-            dropEdge: analyzed.isDropEdge,
+            // Raw bass; the normalised bands where a platform sends none.
+            low: analyzed.raw.nativeBassRaw ??
+                (analyzed.raw.bands.length > 1
+                    ? analyzed.raw.bands[0] + analyzed.raw.bands[1]
+                    : 0.0),
             breath: analyzed.isPreDropBreath,
             bpm: analyzed.bpm,
-            calm: interlude.calm,
-            calmSure: interlude.confidence,
+            sureness: sureness,
           )
         : null;
     _conductor.showState = _show;
+    final flashAsBasic = _show != null && _currentEffect is FlashEffect;
     final swapEffect = _currentEffect;
     if (swapEffect is SwapEffect) swapEffect.showState = _show;
     final musicalFrame = _conductor.update(
       gated,
       audioNowMs,
-      tickClock: _currentEffect is! SwapEffect,
+      // issue-150: with the shared state, Flash runs Basic, which ticks it.
+      tickClock: _currentEffect is! SwapEffect && !flashAsBasic,
       hostBeats: hostBeats,
       hostSection: _syncHostSection,
       hostBeatIdx: _syncHostBeatIdx,
@@ -4275,6 +4277,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       effNow.onMusicalFrame(musicalFrame, settings);
     } else if (musicalFrame != null && effNow is BarsEffect) {
       effNow.onMusicalFrame(musicalFrame, settings);
+    } else if (effNow is FlashEffect && _show != null) {
+      effNow.followBasic(gated, audioNowMs, settings, _show!);
     } else if (musicalFrame != null && effNow is FlashEffect) {
       effNow.onMusicalFrame(musicalFrame, settings);
     } else {
@@ -5703,7 +5707,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           if (_remoteConfig != null) flow.applyRemoteConfig(_remoteConfig!);
           return flow;
         case EffectStyle.flash:
-          final flash = FlashEffect(safetySeam: _safetySeam);
+          final flash = FlashEffect(
+            safetySeam: _safetySeam,
+            basicClock: _showClock,
+            basicSectionLevel: _sectionLevel,
+          );
+          // issue-150: the Basic inside Flash closes the same loops as Basic.
+          flash.basic.onRotation =
+              (nowMs) => _audioController.analyzer.notifyVisualRotation(nowMs);
+          flash.basic.onGridOffset = (offsetMs) =>
+              _audioController.analyzer.addGridOffsetSample(offsetMs);
+          flash.basic.calibrationLatencyLeadMs = _latCalLeadMs;
           if (_remoteConfig != null) flash.applyRemoteConfig(_remoteConfig!);
           // issue-119 / issue-128: report exact torch level steps (1 = on/off, >1 = dimmable).
           TorchService.levelSteps().then((steps) {

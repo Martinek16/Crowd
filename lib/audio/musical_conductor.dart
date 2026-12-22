@@ -92,6 +92,9 @@ class MusicalFrame {
   /// issue-134: the ShowClock leads this frame (in scope or coasting).
   final bool clockLeading;
 
+  /// issue-147: the ShowClock runs every beat (`fe_fast_pace`).
+  final bool fastPace;
+
   /// issue-143: true during a pre-drop breath / micro-silence from
   /// [BuildupDropDetector] (`bdd_enabled`) or [UnifiedMusicalState].
   final bool isPreDropBreath;
@@ -141,6 +144,7 @@ class MusicalFrame {
     this.clockBeat = false,
     this.clockStrideEdge = false,
     this.clockLeading = false,
+    this.fastPace = false,
     this.isPreDropBreath = false,
     this.show,
     this.unifiedState,
@@ -509,8 +513,9 @@ class MusicalConductor {
       isConfidentPulse: isConfidentPulse,
       beatEdge: beatEdge,
       downbeatEdge: downbeatEdge,
-      // issue-150: only a drop the shared state is sure of is shown.
-      dropEdge: dropEdge && (showState?.showsDrop ?? true),
+      // issue-150: with the shared state on, the drop detector shows nothing;
+      // the effects react to [ShowState.hit] and the level.
+      dropEdge: dropEdge && showState == null,
       // With the grid on, the flywheel's smoothed tempo: the effects pick
       // their stride from it (Pulse sharp 1/2 at 140, Flash 1/2/4), and the
       // raw published bpm wobbling across a threshold flips the stride.
@@ -553,6 +558,7 @@ class MusicalConductor {
               ? a.smcScreenBeatEdge
               : (useClock && clock.strideEdgeThisFrame)),
       clockLeading: a.smcActive || useClock,
+      fastPace: useClock && clock.fastPace,
       isPreDropBreath: !isSilent && a.isPreDropBreath,
       show: showState,
       unifiedState: ums,

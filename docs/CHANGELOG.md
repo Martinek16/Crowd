@@ -34,10 +34,18 @@ Entry format:
 **Revert:** revert the commit.
 **Outcome:** not yet checked on a phone.
 
+### 2026-12-22 — one engine for all effects (build 185, not switched on yet)
+**What:** shared show state; Flash is Basic with a light; three brightness steps; one steady pace.
+**Why:** owner: Flash inconsistent, brightness moved all the time, pace must not jump.
+**Flag / key:** `sst_enabled`, `tempo_sure_enabled`, `fe_steady_pace`, `btl_half_fix`, `btl_bridge`
+**A/B expectation:** Flash odd steps down, brightness changes down.
+**Revert:** deactivate the row in `supabase/dsp_config_2026_12_22_sst_migration.sql`
+**Outcome:** still measuring
+
 ### 2026-12-22 — one shared show state for all effects (issue-150, not merged)
-**What:** `ShowStateEngine` gives one mode (normal / quiet before a drop / drop / calm), how sure it is, and one brightness level (usual music 70 %). All screen effects use that brightness; Basic and Flash hold before a drop and slow down when calm; Pulse ring width follows it and rings keep a fixed minimum gap. Calm comes from `InterludeDetector`.
+**What:** `ShowStateEngine` gives one mode (normal / quiet before a drop / drop / calm), how sure it is, and one brightness level (usual music 70 %). All screen effects use that brightness; Basic and Flash hold before a drop and slow down when calm; Pulse ring width follows it and rings keep a fixed minimum gap. An unsure tempo (`TempoSureness`) raises the bar for a change. While the beat is gone the effects wait; the first hit lands on the primary colour and light.
 **Why:** owner: one engine that feeds every effect, and no flashing through talk.
-**Flag / key:** `sst_enabled`, `interlude_enabled` (both off).
+**Flag / key:** `sst_enabled`, `tempo_sure_enabled` (both off).
 **A/B expectation:** no colour changes and lower light in talk / song end; brightness visibly lower before a drop and higher at it.
 **Revert:** both keys 0.
 **Outcome:** bench only, not measured on a phone.
