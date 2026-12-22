@@ -212,7 +212,7 @@
   "audioAdvClass": "Leistung",
   "audioStatusNone": "Noch nicht",
   "audioTimingNone": "Nicht gemessen",
-  "homeNearbyPhones": "{count, plural, =1{1 Handy} other{{count} Handys}}",
+  "homeNearbyPhones": "{count, plural, =1{1 Gerät} other{{count} Geräte}}",
   "audioStatusLearned": "Nach {count} Shows",
   "audioTimingMs": "{ms} ms",
   "@homeNearbyPhones": {

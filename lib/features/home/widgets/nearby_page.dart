@@ -6,132 +6,144 @@ import 'package:crowd/l10n/app_localizations.dart';
 import '../../../app/di.dart';
 import '../../../common/app_router.dart';
 import '../../../common/crowd_tokens.dart';
-import '../../../common/crowd_avatar.dart';
-import '../../../common/models.dart';
 import '../../group_mode/discovered_room.dart';
 import '../../group_mode/event_info_screen.dart';
 import '../../group_mode/group_state.dart';
 import '../demo_shows.dart';
-import '../home_screen.dart' show homeGap, homeSidePad;
+import '../home_screen.dart' show homeGap;
 import '../home_nearby_controller.dart';
 import 'home_palette.dart';
 import 'home_tiles.dart';
 import 'home_pages.dart';
+import 'show_look.dart';
 
 /// Room picker for discovered Crowd shows on the shared [CrowdSubpage] shell.
 ///
-/// Watches live discovery state via [groupControllerProvider] (filtering to
-/// public listable rooms), falling back to [rooms] only before discovery starts
-/// or before any rooms arrive outside active discovery.
-class NearbyPage extends ConsumerWidget {
+/// Live from discovery: a new show is added at the end, a change (name,
+/// colours, guests) redraws the list, and a show that is gone stays in its
+/// place, dimmed and not tappable, until the page is left or it returns. Rows
+/// never move under a finger and the page never empties itself. [rooms] is what
+/// Home saw when it opened the page.
+class NearbyPage extends ConsumerStatefulWidget {
   const NearbyPage({super.key, required this.rooms});
 
   final List<DiscoveredRoom> rooms;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NearbyPage> createState() => _NearbyPageState();
+}
+
+class _NearbyPageState extends ConsumerState<NearbyPage> {
+  /// Every show seen while the page is open, in the order first seen.
+  final Map<String, DiscoveredRoom> _seen = {};
+
+  static List<DiscoveredRoom> _listable(List<DiscoveredRoom> rooms) =>
+      DemoShows.merge(
+        rooms,
+        now: DateTime.now(),
+      ).where((r) => r.isListable && !r.isLocked).toList(growable: false);
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final t = CrowdTokens.of(context);
-    final groupState = ref.watch(groupControllerProvider);
+    ref.watch(
+      groupControllerProvider.select(
+        (s) =>
+            '${s.status}|${_listable(s.discoveredRooms).map(ShowLook.signature).join()}',
+      ),
+    );
+    final groupState = ref.read(groupControllerProvider);
     final settings = ref.watch(appStateProvider.select((s) => s.settings));
-    final palette = HomePalette.of(
-      resolveUiColors(settings),
-      accentOverride: curatedPaletteSpecs[settings.palette]?.uiAccentStart,
-    );
-    // A low strip, well under Home's Start card.
-    final width = math.min(
-      MediaQuery.sizeOf(context).width,
-      CrowdTokens.maxContentWidth,
-    );
-    final row = (width - 2 * homeSidePad - 2 * homeGap) / 3.0;
-    final cardHeight = (row * 0.7).clamp(72.0, 88.0);
-    final liveRooms = DemoShows.merge(
-      groupState.discoveredRooms,
-      now: DateTime.now(),
-    ).where((r) => r.isListable && !r.isLocked).toList(growable: false);
-    final activeRooms =
+    final live = _listable(groupState.discoveredRooms);
+    final present =
         groupState.status == GroupConnectionStatus.discovering ||
-            liveRooms.isNotEmpty
-        ? liveRooms
-        : DemoShows.merge(
-            rooms,
-            now: DateTime.now(),
-          ).where((r) => r.isListable && !r.isLocked).toList(growable: false);
+            live.isNotEmpty
+        ? live
+        : _listable(widget.rooms);
+    if (_seen.isEmpty) {
+      for (final room in _listable(widget.rooms)) {
+        _seen[room.roomId] = room;
+      }
+    }
+    for (final room in present) {
+      _seen[room.roomId] = room;
+    }
+    final here = {for (final room in present) room.roomId};
 
     return CrowdSubpage(
       title: l10n.nearbySheetTitle,
       children: [
-        if (activeRooms.isEmpty)
+        for (final room in _seen.values)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: CrowdTokens.s24),
-            child: Center(
-              child: Text(
-                l10n.homeNearbyWaiting,
-                textAlign: TextAlign.center,
-                style: CrowdTokens.intro.copyWith(color: t.textMuted),
-              ),
-            ),
-          )
-        else
-          for (final room in activeRooms)
-            Padding(
-              padding: const EdgeInsets.only(bottom: homeGap),
+            key: ValueKey(room.roomId),
+            padding: const EdgeInsets.only(bottom: homeGap),
+            child: AnimatedOpacity(
+              opacity: here.contains(room.roomId) ? 1 : 0.35,
+              duration: CrowdTokens.medium,
               // Builder: the card's own context, so the show opens out of it.
               child: Builder(
                 builder: (card) => NearbyShowCard(
-                  palette: palette,
-                  height: cardHeight,
+                  palette: ShowLook.of(room, settings).palette,
                   name: room.name,
                   avatarSeed: room.txtData['avatar'],
-                  phonesLabel: l10n.homeNearbyPhones(
+                  count: HomeNearbyController.phonesIn(room),
+                  countLabel: l10n.homeNearbyPhones(
                     HomeNearbyController.phonesIn(room),
                   ),
-                  onTap: () => Navigator.push(
-                    context,
-                    appRoute(EventInfoScreen(room: room), from: card),
-                  ),
+                  onTap: here.contains(room.roomId)
+                      ? () => Navigator.push(
+                          context,
+                          appRoute(EventInfoScreen(room: room), from: card),
+                        )
+                      : null,
                 ),
               ),
             ),
+          ),
       ],
     );
   }
 }
 
-/// One show on the list page: full width and low,
-/// drawn like Home's cards — avatar, name, phone count, and an arrow on the
-/// right that says "open".
+/// One show on the list page, in the show's own colours: its icon, name, the
+/// number of devices, and an arrow that says "open".
 class NearbyShowCard extends StatelessWidget {
   const NearbyShowCard({
     super.key,
     required this.palette,
-    required this.height,
     required this.name,
     required this.avatarSeed,
-    required this.phonesLabel,
+    required this.count,
+    required this.countLabel,
     required this.onTap,
   });
 
   final HomePalette palette;
-  final double height;
   final String name;
   final String? avatarSeed;
-  final String phonesLabel;
-  final VoidCallback onTap;
+  final int count;
+  final String countLabel;
+
+  /// Null while the show is out of reach.
+  final VoidCallback? onTap;
+
+  static const double height = 84;
 
   @override
   Widget build(BuildContext context) {
-    final avatar = math.min(48.0, height - 24);
+    final ink = palette.onStart;
+    // Large text grows the card instead of clipping it.
+    final grow = math.max(1.0, MediaQuery.textScalerOf(context).scale(1));
     return CrowdTile(
-      color: palette.near,
-      height: height,
-      semanticLabel: '$name. $phonesLabel',
+      color: palette.start,
+      height: height * grow,
+      semanticLabel: '$name. $countLabel',
       onTap: onTap,
-      padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+      padding: const EdgeInsets.fromLTRB(16, 0, 10, 0),
       child: Row(
         children: [
-          CrowdAvatar(seed: avatarSeed, size: avatar),
-          const SizedBox(width: CrowdTokens.s12),
+          ShowIcon(palette: palette, seed: avatarSeed, size: 52),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -142,43 +154,23 @@ class NearbyShowCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: CrowdTokens.tileLabel.copyWith(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w600,
                     letterSpacing: -0.3,
-                    color: HomePalette.ink,
+                    color: ink,
                   ),
                 ),
                 const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.people_alt_rounded,
-                      size: 14,
-                      color: HomePalette.ink.withValues(alpha: 0.7),
-                    ),
-                    const SizedBox(width: CrowdTokens.s4),
-                    Flexible(
-                      child: Text(
-                        phonesLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: CrowdTokens.tileMeta.copyWith(
-                          color: HomePalette.ink.withValues(alpha: 0.7),
-                        ),
-                      ),
-                    ),
-                  ],
+                DeviceCount(
+                  count: count,
+                  label: countLabel,
+                  color: ink.withValues(alpha: 0.75),
                 ),
               ],
             ),
           ),
           const SizedBox(width: CrowdTokens.s8),
-          // A plain arrow, no disc: it says "open" without a second object.
-          const Icon(
-            Icons.chevron_right_rounded,
-            size: 30,
-            color: HomePalette.ink,
-          ),
+          Icon(Icons.chevron_right_rounded, size: 30, color: ink),
         ],
       ),
     );

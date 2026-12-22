@@ -46,25 +46,25 @@ void main() {
     }
   });
 
-  test('phone counts use the Slovenian and Croatian plural forms', () {
+  test('device counts use the Slovenian and Croatian plural forms', () {
     final sl = lookupAppLocalizations(const Locale('sl'));
     final hr = lookupAppLocalizations(const Locale('hr'));
     expect(
       [1, 2, 3, 4, 5, 101, 102, 103].map(sl.homeNearbyPhones),
       [
-        '1 telefon',
-        '2 telefona',
-        '3 telefoni',
-        '4 telefoni',
-        '5 telefonov',
-        '101 telefon',
-        '102 telefona',
-        '103 telefoni',
+        '1 naprava',
+        '2 napravi',
+        '3 naprave',
+        '4 naprave',
+        '5 naprav',
+        '101 naprava',
+        '102 napravi',
+        '103 naprave',
       ],
     );
     expect(
       [1, 3, 11, 21].map(hr.homeNearbyPhones),
-      ['1 telefon', '3 telefona', '11 telefona', '21 telefon'],
+      ['1 uređaj', '3 uređaja', '11 uređaja', '21 uređaj'],
     );
   });
 

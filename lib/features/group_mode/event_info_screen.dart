@@ -7,11 +7,10 @@ import '../../l10n/app_localizations.dart';
 import '../../common/app_router.dart';
 import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
-import '../../common/crowd_avatar.dart';
-import '../../common/models.dart';
 import '../home/demo_shows.dart';
 import '../home/widgets/hero_background.dart';
 import '../home/widgets/home_palette.dart';
+import '../home/widgets/show_look.dart';
 import '../../core/binary_protocol.dart';
 import '../../core/analytics.dart';
 import '../visualizer/visualizer_screen.dart';
@@ -23,6 +22,7 @@ import 'connection_prompts.dart';
 import 'discovered_room.dart';
 import 'group_repository.dart';
 import 'group_session.dart';
+import 'group_state.dart';
 import 'guest_roster.dart';
 import 'join_ack_codec.dart';
 import 'recent_rooms.dart';
@@ -110,12 +110,18 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     _joinResendTimers.clear();
   }
 
+  /// The show as it was last announced, so a new name or new colours reach
+  /// this page. Joining still goes by [EventInfoScreen.room].
+  DiscoveredRoom? _liveRoom;
+
+  DiscoveredRoom? get _shown => _liveRoom ?? widget.room;
+
   String get _eventName {
     // Discovered rooms carry the host's real name (via the announce beacon).
     // A typed/scanned code is unverified — show the code itself rather than
     // inventing a name for a room we haven't confirmed exists. A discovered
     // room with a blank name also falls back to its code.
-    final name = widget.room?.name.trim();
+    final name = _shown?.name.trim();
     if (name != null && name.isNotEmpty) return name;
     return _eventCode;
   }
@@ -455,27 +461,29 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     final l10n = AppLocalizations.of(context);
     final t = CrowdTokens.of(context);
     final settings = ref.watch(appStateProvider.select((s) => s.settings));
-    // The page wears the show's palette, not the guest's own: a red show is a
-    // red page. A host that does not send it (an older build) leaves the
-    // guest's own palette.
-    final hostPal = int.tryParse(widget.room?.txtData['pal'] ?? '');
-    final showPalette =
-        hostPal != null && hostPal >= 0 && hostPal < ColorPalette.values.length
-        ? ColorPalette.values[hostPal]
-        : null;
-    final palette = showPalette != null
-        ? HomePalette.of(
-            paletteUiColors[showPalette]!,
-            accentOverride: curatedPaletteSpecs[showPalette]?.uiAccentStart,
-          )
-        : HomePalette.of(
-            resolveUiColors(settings),
-            accentOverride: curatedPaletteSpecs[settings.palette]?.uiAccentStart,
-          );
+    final roomId = widget.room?.roomId;
+    DiscoveredRoom? find(GroupState s) {
+      for (final r in s.discoveredRooms) {
+        if (r.roomId == roomId) return r;
+      }
+      return null;
+    }
+
+    ref.watch(
+      groupControllerProvider.select((s) {
+        final r = find(s);
+        return r == null ? null : ShowLook.signature(r);
+      }),
+    );
+    // A show that drops out of discovery keeps its last look on this page.
+    _liveRoom = find(ref.read(groupControllerProvider)) ?? _liveRoom;
+    // The page wears the show's colours, not the guest's own.
+    final look = ShowLook.of(_shown, settings);
+    final palette = look.palette;
     final media = MediaQuery.of(context);
 
-    final members = int.tryParse(widget.room?.txtData['members'] ?? '') ?? 0;
-    final description = widget.room?.txtData['description'];
+    final members = int.tryParse(_shown?.txtData['members'] ?? '') ?? 0;
+    final description = _shown?.txtData['description'];
     final photo = (widget.room?.roomId ?? _eventCode).codeUnits.fold<int>(
       0,
       (a, b) => a + b,
@@ -493,7 +501,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
               heroHeight: media.size.height * 0.6,
               topInset: media.padding.top,
               photoIndex: HeroBackground.photoIndexFor(
-                showPalette ?? settings.palette,
+                look.photoPalette,
                 photo,
               ),
             ),
@@ -532,43 +540,52 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
                               mainAxisAlignment: MainAxisAlignment.end,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                if (widget.room != null)
-                                  CrowdAvatar(
-                                    seed: widget.room?.txtData['avatar'],
-                                    size: 64,
-                                  ),
-                                const SizedBox(height: CrowdTokens.s16),
-                                Text(
-                                  _eventName,
-                                  maxLines: 3,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: CrowdTokens.tileTitle.copyWith(
-                                    fontSize: 32,
-                                    height: 36 / 32,
-                                    fontWeight: FontWeight.w500,
-                                    letterSpacing: -0.9,
-                                    color: HomePalette.ink,
-                                  ),
-                                ),
-                                if (members > 0) ...[
-                                  const SizedBox(height: CrowdTokens.s8),
-                                  Row(
-                                    children: [
-                                      Icon(
-                                        Icons.people_alt_rounded,
-                                        size: 16,
-                                        color: t.textMuted,
+                                Row(
+                                  children: [
+                                    // The same tile as on the list card.
+                                    if (widget.room != null) ...[
+                                      ShowIcon(
+                                        palette: palette,
+                                        seed: _shown?.txtData['avatar'],
+                                        size: 56,
                                       ),
-                                      const SizedBox(width: CrowdTokens.s4),
-                                      Text(
-                                        l10n.homeNearbyPhones(members),
-                                        style: CrowdTokens.body.copyWith(
-                                          color: t.textMuted,
-                                        ),
-                                      ),
+                                      const SizedBox(width: 14),
                                     ],
-                                  ),
-                                ],
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            _eventName,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: CrowdTokens.tileTitle
+                                                .copyWith(
+                                                  fontSize: 28,
+                                                  height: 32 / 28,
+                                                  fontWeight: FontWeight.w500,
+                                                  letterSpacing: -0.8,
+                                                  color: HomePalette.ink,
+                                                ),
+                                          ),
+                                          if (members > 0) ...[
+                                            const SizedBox(
+                                              height: CrowdTokens.s4,
+                                            ),
+                                            DeviceCount(
+                                              count: members,
+                                              label: l10n.homeNearbyPhones(
+                                                members,
+                                              ),
+                                              color: t.textMuted,
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
                                 if (description != null) ...[
                                   const SizedBox(height: CrowdTokens.s16),
                                   Text(

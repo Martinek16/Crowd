@@ -212,7 +212,7 @@
   "audioAdvClass": "Performa",
   "audioStatusNone": "Belum",
   "audioTimingNone": "Belum diukur",
-  "homeNearbyPhones": "{count, plural, other{{count} ponsel}}",
+  "homeNearbyPhones": "{count, plural, other{{count} perangkat}}",
   "audioStatusLearned": "Setelah {count} show",
   "audioTimingMs": "{ms} ms",
   "@homeNearbyPhones": {

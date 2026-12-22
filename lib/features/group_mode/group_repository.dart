@@ -669,6 +669,11 @@ class GroupRepository {
   Future<void> startHosting(GroupSession session) async {
     await _awaitPendingStop();
     _hostSession = session;
+    _stopBeaconUpdates();
+    _beaconName = session.eventName;
+    _beaconPalette = session.paletteIndex;
+    _beaconColors = session.paletteColorsHex;
+    _beaconRev = _newRev();
     roomStatus.hostStarted(SessionClock.nowMs, isPublic: session.isPublic);
     _nanDataPath = _nanDataPathEnabled();
     _netLowLatency = _netLowLatencyEnabled();
@@ -717,6 +722,11 @@ class GroupRepository {
     _clientTimeoutTimer = Timer.periodic(_clientTimeoutCheckInterval, (_) {
       _pruneStaleClients();
     });
+
+    // The guest count is part of what the room says about itself.
+    _beaconMembersSub = _memberCountController.stream.listen(
+      (_) => _beaconChanged(),
+    );
 
     // Presence beacon — broadcast room info so guests auto-discover it on the LAN
     // (works with plain Wi-Fi, no NAN required). Sent immediately, then every 2 s.
@@ -820,20 +830,7 @@ class GroupRepository {
       _nanWarningEmitted = false;
       final serviceInfo = utf8.decode(
         _fitNanPayload(
-          {
-            'roomId': session.roomId,
-            'name': session.eventName,
-            'isLocked': session.isLocked,
-            'isPublic': session.isPublic,
-            if (session.maxGuests != null) 'maxGuests': session.maxGuests,
-            // Six hex characters that draw this phone's avatar. Not an identifier:
-            // see [DeviceAvatar]. Additive on the wire — a guest on an older build
-            // ignores the key.
-            if (DeviceAvatar.cachedSeed != null)
-              'avatar': DeviceAvatar.cachedSeed,
-            'members': memberCount,
-            if (session.paletteIndex != null) 'pal': session.paletteIndex,
-          },
+          _roomInfo(session),
           'name',
           headerBytes: 0,
         ),
@@ -868,6 +865,76 @@ class GroupRepository {
     _emitNetworkWarning('eventErrNanWifiOff');
   }
 
+  // ─── What the room says about itself ──────────────────────────────────────
+
+  String? _beaconName;
+  int? _beaconPalette;
+  String? _beaconColors;
+  int _beaconRev = 0;
+  Timer? _republishTimer;
+  StreamSubscription<int>? _beaconMembersSub;
+
+  /// How long changes are collected before Bonjour/NSD is updated, so a swipe
+  /// through the palettes or a burst of joins re-registers once.
+  static const Duration beaconRepublishDelay = Duration(seconds: 2);
+
+  /// Room info for every announcement (UDP beacon, NAN, Bonjour/NSD). All keys
+  /// past `isPublic` are additive: an older guest ignores what it does not know.
+  Map<String, dynamic> _roomInfo(GroupSession session) => {
+    'roomId': session.roomId,
+    'name': _beaconName ?? session.eventName,
+    'isLocked': session.isLocked,
+    'isPublic': session.isPublic,
+    if (session.maxGuests != null) 'maxGuests': session.maxGuests,
+    // Six hex characters that draw this phone's avatar. Not an identifier:
+    // see [DeviceAvatar].
+    if (DeviceAvatar.cachedSeed != null) 'avatar': DeviceAvatar.cachedSeed,
+    'members': memberCount,
+    'pal': ?_beaconPalette,
+    'cc': ?_beaconColors,
+    // Grows with every change, so a guest that hears the same room on two
+    // channels never lets an older announcement overwrite a newer one.
+    'v': _beaconRev,
+  };
+
+  static int _newRev() => DateTime.now().millisecondsSinceEpoch ~/ 100;
+
+  /// Host: the show's name or colours changed while it is announced. The UDP
+  /// beacon carries it within a second and Bonjour/NSD is re-registered. NAN is
+  /// left alone: re-publishing there closes every guest's data link.
+  void updateHostShow({String? name, int? paletteIndex, String? colors}) {
+    if (_hostSession == null) return;
+    final newName = name ?? _beaconName;
+    final newPalette = paletteIndex ?? _beaconPalette;
+    // Colours travel with a custom palette only, so a curated one clears them.
+    final newColors = paletteIndex != null ? colors : _beaconColors;
+    if (newName == _beaconName &&
+        newPalette == _beaconPalette &&
+        newColors == _beaconColors) {
+      return;
+    }
+    _beaconName = newName;
+    _beaconPalette = newPalette;
+    _beaconColors = newColors;
+    _beaconChanged();
+  }
+
+  void _beaconChanged() {
+    _beaconRev = _newRev();
+    if (!_lanDirect || (_republishTimer?.isActive ?? false)) return;
+    _republishTimer = Timer(beaconRepublishDelay, () {
+      final session = _hostSession;
+      if (session != null) unawaited(_startMdnsHost(session));
+    });
+  }
+
+  void _stopBeaconUpdates() {
+    _republishTimer?.cancel();
+    _republishTimer = null;
+    unawaited(_beaconMembersSub?.cancel());
+    _beaconMembersSub = null;
+  }
+
   // ─── Bonjour/NSD bridge without Wi-Fi Aware (issue-110) ───────────────────
 
   /// Host: advertise the room over Bonjour (iOS) / NSD (Android) on the LAN,
@@ -878,18 +945,7 @@ class GroupRepository {
       if (_hostSession == null) return;
       final info = utf8.decode(
         _fitNanPayload(
-          {
-            'roomId': session.roomId,
-            'name': session.eventName,
-            'isLocked': session.isLocked,
-            'isPublic': session.isPublic,
-            if (session.maxGuests != null) 'maxGuests': session.maxGuests,
-            if (DeviceAvatar.cachedSeed != null)
-              'avatar': DeviceAvatar.cachedSeed,
-            'members': memberCount,
-            if (session.paletteIndex != null) 'pal': session.paletteIndex,
-            'ip': ?ip,
-          },
+          {..._roomInfo(session), 'ip': ?ip},
           'name',
           headerBytes: 0,
         ),
@@ -996,16 +1052,7 @@ class GroupRepository {
     final session = _hostSession;
     if (session == null) return;
     unawaited(_refreshSubnetBroadcasts());
-    final info = jsonEncode({
-      'roomId': session.roomId,
-      'name': session.eventName,
-      'isLocked': session.isLocked,
-      'isPublic': session.isPublic,
-      if (session.maxGuests != null) 'maxGuests': session.maxGuests,
-      if (DeviceAvatar.cachedSeed != null) 'avatar': DeviceAvatar.cachedSeed,
-      'members': memberCount,
-      if (session.paletteIndex != null) 'pal': session.paletteIndex,
-    });
+    final info = jsonEncode(_roomInfo(session));
     final packet = BinaryPacket(
       type: PacketType.roomAnnounce,
       payload: Uint8List.fromList(utf8.encode(info)),
@@ -1042,6 +1089,8 @@ class GroupRepository {
           if (data['members'] != null) 'members': data['members'].toString(),
           if (data['avatar'] != null) 'avatar': data['avatar'].toString(),
           if (data['pal'] != null) 'pal': data['pal'].toString(),
+          if (data['cc'] != null) 'cc': data['cc'].toString(),
+          if (data['v'] != null) 'v': data['v'].toString(),
         },
       );
       if (!_discoveryController.isClosed) {
@@ -1231,6 +1280,8 @@ class GroupRepository {
           if (data['members'] != null) 'members': data['members'].toString(),
           if (data['avatar'] != null) 'avatar': data['avatar'].toString(),
           if (data['pal'] != null) 'pal': data['pal'].toString(),
+          if (data['cc'] != null) 'cc': data['cc'].toString(),
+          if (data['v'] != null) 'v': data['v'].toString(),
         },
       );
       if (room.roomId.isNotEmpty && !_discoveryController.isClosed) {
@@ -1443,6 +1494,10 @@ class GroupRepository {
             if (data['members'] != null) 'members': data['members'].toString(),
             if (data['avatar'] != null) 'avatar': data['avatar'].toString(),
             if (data['pal'] != null) 'pal': data['pal'].toString(),
+            if (data['cc'] != null) 'cc': data['cc'].toString(),
+            if (data['v'] != null) 'v': data['v'].toString(),
+          if (data['cc'] != null) 'cc': data['cc'].toString(),
+          if (data['v'] != null) 'v': data['v'].toString(),
           },
         );
         if (room.roomId.isNotEmpty && !_discoveryController.isClosed) {
@@ -2312,6 +2367,7 @@ class GroupRepository {
     _clientTimeoutTimer = null;
     _announceTimer?.cancel();
     _announceTimer = null;
+    _stopBeaconUpdates();
     _roster.reset();
     _joinLimiter.reset();
     _hostSession = null;
@@ -2359,6 +2415,7 @@ class GroupRepository {
     _approvalExpiryTimer?.cancel();
     _clientTimeoutTimer?.cancel();
     _announceTimer?.cancel();
+    _stopBeaconUpdates();
     _hostHeartbeatTimer?.cancel();
     _packetSubscription?.cancel();
     _udpMergeSubscription?.cancel();

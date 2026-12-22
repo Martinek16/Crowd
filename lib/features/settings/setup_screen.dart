@@ -440,6 +440,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       groupSessionId: _hostGroupSessionId,
       invertHalf: _invertHalf,
       paletteIndex: ref.read(appStateProvider).settings.palette.index,
+      paletteColorsHex: customColorsHex(ref.read(appStateProvider).settings),
     );
   }
 
@@ -1066,6 +1067,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         : result.name.trim();
     if (next != _showName) {
       _editConfig(() => _showName = next);
+      // Guests see the new name right away; Start re-hosts as before.
+      _groupController.updateHostShow(name: next);
       unawaited(_persistCode());
     }
   }

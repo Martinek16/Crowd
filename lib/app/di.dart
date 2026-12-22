@@ -11,6 +11,7 @@ import '../features/group_mode/group_session.dart';
 import '../core/app_health_diagnostics.dart';
 import '../core/udp_transport.dart';
 import '../common/app_state.dart';
+import '../common/models.dart';
 import '../audio/audio_reactive_controller.dart';
 import '../core/device/device_checker.dart';
 import '../platform/channels/wifi_aware_channel.dart';
@@ -189,7 +190,26 @@ final groupRepositoryProvider = Provider((ref) {
 // Group Controller
 final groupControllerProvider =
     StateNotifierProvider<GroupController, GroupState>((ref) {
-      return GroupController(ref.watch(groupRepositoryProvider));
+      final controller = GroupController(ref.watch(groupRepositoryProvider));
+      // A hosting phone's colours go out with its announcements, wherever they
+      // are changed (Your Show or during the show).
+      ref.listen(
+        appStateProvider.select(
+          (s) => (
+            s.settings.palette,
+            s.settings.customColor1,
+            s.settings.customColor2,
+          ),
+        ),
+        (_, _) {
+          final settings = ref.read(appStateProvider).settings;
+          controller.updateHostShow(
+            paletteIndex: settings.palette.index,
+            colors: customColorsHex(settings),
+          );
+        },
+      );
+      return controller;
     });
 
 // The group config the host built on Setup, handed to VisualizerScreen. A cold

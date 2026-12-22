@@ -659,7 +659,7 @@ class AppLocalizationsId extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count ponsel',
+      other: '$count perangkat',
     );
     return '$_temp0';
   }

@@ -655,10 +655,10 @@ class AppLocalizationsSl extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count telefonov',
-      few: '$count telefoni',
-      two: '$count telefona',
-      one: '$count telefon',
+      other: '$count naprav',
+      few: '$count naprave',
+      two: '$count napravi',
+      one: '$count naprava',
     );
     return '$_temp0';
   }

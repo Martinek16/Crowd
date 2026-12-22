@@ -212,7 +212,7 @@
   "audioAdvClass": "Zmogljivost",
   "audioStatusNone": "Še ne",
   "audioTimingNone": "Ni izmerjeno",
-  "homeNearbyPhones": "{count, plural, one{{count} telefon} two{{count} telefona} few{{count} telefoni} other{{count} telefonov}}",
+  "homeNearbyPhones": "{count, plural, one{{count} naprava} two{{count} napravi} few{{count} naprave} other{{count} naprav}}",
   "audioStatusLearned": "Po {count} šovih",
   "audioTimingMs": "{ms} ms",
   "@homeNearbyPhones": {
