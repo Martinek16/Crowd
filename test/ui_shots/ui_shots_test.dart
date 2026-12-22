@@ -45,6 +45,11 @@ const _palettes = String.fromEnvironment('SHOTS_PALETTE');
 const _devicesSel = String.fromEnvironment('SHOTS_DEVICES');
 const _dark = bool.fromEnvironment('SHOTS_DARK');
 
+/// Milliseconds after the first frame to shoot, e.g. `0,150,300,500,900`: the
+/// launch sequence frame by frame (Home's launch overlay only runs once per
+/// process, so use one palette and one screen).
+const _frames = String.fromEnvironment('SHOTS_FRAMES');
+
 class _Device {
   const _Device(this.name, this.size, this.pad, {this.dpr = 3, this.hinge});
   final String name;
@@ -320,6 +325,26 @@ void main() {
                 await precacheImage(photo, key.currentContext!);
               }
             });
+            if (_frames.isNotEmpty) {
+              var at = 0;
+              await tester.pump();
+              for (final ms in _frames.split(',').map(int.parse)) {
+                await tester.pump(Duration(milliseconds: ms - at));
+                at = ms;
+                await tester.runAsync(() async {
+                  final boundary =
+                      key.currentContext!.findRenderObject()!
+                          as RenderRepaintBoundary;
+                  final img = await boundary.toImage(pixelRatio: 1.0);
+                  final png = await img.toByteData(
+                    format: ui.ImageByteFormat.png,
+                  );
+                  File(
+                    '$_out/${id}__f${ms.toString().padLeft(4, '0')}.png',
+                  ).writeAsBytesSync(png!.buffer.asUint8List());
+                });
+              }
+            }
             for (var i = 0; i < 20; i++) {
               await tester.pump(const Duration(milliseconds: 100));
             }
