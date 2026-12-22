@@ -201,4 +201,21 @@ void main() {
       expect(any('beat_sample'), isFalse);
     });
   });
+
+  test('a stalled legacy config fetch gives up', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((_) {}); // never answers
+    SupabaseService.debugClient = SupabaseClient(
+      'http://127.0.0.1:${server.port}',
+      'test-key',
+    );
+    addTearDown(() async {
+      SupabaseService.debugClient = null;
+      await server.close(force: true);
+    });
+    final row = await SupabaseService.fetchDspVersionConfig(
+      '1.0.0',
+    ).timeout(const Duration(seconds: 6));
+    expect(row, isNull);
+  });
 }
