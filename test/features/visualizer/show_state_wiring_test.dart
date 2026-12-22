@@ -12,51 +12,67 @@ import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _hold = ShowState(
-    mode: ShowMode.quietBeforeDrop, sure: 1, level: 0.5, sinceMs: 0);
+  mode: ShowMode.quietBeforeDrop,
+  sure: 1,
+  level: 0.5,
+  sinceMs: 0,
+);
 const _hit = ShowState(
-    mode: ShowMode.normal, sure: 1, level: 0.6, sinceMs: 0, hit: true);
+  mode: ShowMode.normal,
+  sure: 1,
+  level: 0.6,
+  sinceMs: 0,
+  hit: true,
+);
 
 ShowState _normal(double level) =>
     ShowState(mode: ShowMode.normal, sure: 1, level: level, sinceMs: 0);
 
-MusicalFrame _f(int t,
-        {int idx = 0,
-        double bpm = 128,
-        bool beat = false,
-        bool drop = false,
-        ShowState? show}) =>
-    MusicalFrame(
-      nowMs: t,
-      isSilent: false,
-      isConfidentPulse: true,
-      beatEdge: beat,
-      downbeatEdge: false,
-      dropEdge: drop,
-      bpm: bpm,
-      barPhase: 0,
-      energy: 0.7,
-      subBass: 0.3,
-      spectralCentroid: 0.5,
-      brightnessEnv: 0.8,
-      beatIdx: idx,
-      clockBeat: beat,
-      clockStrideEdge: beat && idx.isEven,
-      clockLeading: true,
-      show: show,
-    );
+MusicalFrame _f(
+  int t, {
+  int idx = 0,
+  double bpm = 128,
+  bool beat = false,
+  bool drop = false,
+  ShowState? show,
+}) => MusicalFrame(
+  nowMs: t,
+  isSilent: false,
+  isConfidentPulse: true,
+  beatEdge: beat,
+  downbeatEdge: false,
+  dropEdge: drop,
+  bpm: bpm,
+  barPhase: 0,
+  energy: 0.7,
+  subBass: 0.3,
+  spectralCentroid: 0.5,
+  brightnessEnv: 0.8,
+  beatIdx: idx,
+  clockBeat: beat,
+  clockStrideEdge: beat && idx.isEven,
+  clockLeading: true,
+  show: show,
+);
 
-final _flash =
-    VisualizerSettings(palette: ColorPalette.nature, style: EffectStyle.flash);
-final _pulse =
-    VisualizerSettings(palette: ColorPalette.nature, style: EffectStyle.pulse);
-
+final _flash = VisualizerSettings(
+  palette: ColorPalette.nature,
+  style: EffectStyle.flash,
+);
+final _pulse = VisualizerSettings(
+  palette: ColorPalette.nature,
+  style: EffectStyle.pulse,
+);
 
 /// Runs Pulse clean rings through changing tempos and re-phased beats; returns the smallest gap
 /// between neighbouring rings seen on any frame.
 (double, int) _rings(ShowState? Function(int beat) show) {
   final fx = PulseEffectV2()
-    ..applyRemoteConfig(
-        {'pe_sharp': 1, 'pe_clean_rings': 1, 'pe_cr_smooth': 1});
+    ..applyRemoteConfig({
+      'pe_sharp': 1,
+      'pe_clean_rings': 1,
+      'pe_cr_smooth': 1,
+    });
   var minGap = 1.0;
   var most = 0;
   var t = 10000.0;
@@ -67,16 +83,25 @@ final _pulse =
     final beatMs = 60000 / bpm;
     for (var at = 0.0; at < beatMs; at += 16) {
       fx.onMusicalFrame(
-          // Every 17th beat the clock re-phases: one extra beat soon after.
-          _f((t + at).round(),
-              idx: i,
-              bpm: bpm,
-              beat: at == 0 || (i % 17 == 5 && at == 96),
-              show: show(i)),
-          _pulse);
+        // Every 17th beat the clock re-phases: one extra beat soon after.
+        _f(
+          (t + at).round(),
+          idx: i,
+          bpm: bpm,
+          beat: at == 0 || (i % 17 == 5 && at == 96),
+          show: show(i),
+        ),
+        _pulse,
+      );
       final rec = PictureRecorder();
-      fx.paint(Canvas(rec), const Size(400, 800), const Color(0xFF000000),
-          const Color(0xFFFFFFFF), _pulse, 16);
+      fx.paint(
+        Canvas(rec),
+        const Size(400, 800),
+        const Color(0xFF000000),
+        const Color(0xFFFFFFFF),
+        _pulse,
+        16,
+      );
       rec.endRecording().dispose();
       final e = fx.debugCleanRingEdges; // oldest first
       most = max(most, e.length);
@@ -109,14 +134,17 @@ void main() {
       t += 500;
       fx.showState = show;
       fx.onAnalyzedAudio(
-          analyzer.analyze(AudioFeatures.fromMap({
+        analyzer.analyze(
+          AudioFeatures.fromMap({
             'type': 'features',
             't': t,
             'rms': rms,
             'bands': [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
-          })),
-          t,
-          _pulse);
+          }),
+        ),
+        t,
+        _pulse,
+      );
     }
 
     frame(_normal(0.7), 0.3);
@@ -129,23 +157,25 @@ void main() {
     expect(fx.isShowingA, isTrue);
   });
 
-  test('Flash changes at the same moments as Basic, gaps and hits included',
-      () {
-    final swap = SwapEffect()
-      ..applyRemoteConfig({'fe_basic_cadence': 1});
-    final flash = FlashEffect()
-      ..applyRemoteConfig({'fe_basic_cadence': 1});
-    final engine = ShowStateEngine()..applyRemoteConfig({'sst_enabled': 1});
-    final a1 = AudioAnalyzer(), a2 = AudioAnalyzer();
-    final basicAt = <int>[], flashAt = <int>[];
-    var col = swap.isShowingA, torch = flash.torchOn;
-    final rng = Random(3);
-    for (var t = 1000; t < 180000; t += 20) {
-      // 120 BPM kicks; every 40 s a 4 s gap; loudness wanders.
-      final gap = t % 40000 > 36000;
-      final kick = !gap && t % 500 < 60;
-      final rms = gap ? 0.02 : (kick ? 0.4 : 0.15) + rng.nextDouble() * 0.05;
-      AnalyzedAudio feed(AudioAnalyzer a) => a.analyze(AudioFeatures.fromMap({
+  for (final steady in [0, 1]) {
+    test('Flash changes with Basic and the first hit after a gap lands on the '
+        'primary colour (fe_steady_pace $steady)', () {
+      final swap = SwapEffect()
+        ..applyRemoteConfig({'fe_basic_cadence': 1, 'fe_steady_pace': steady});
+      final flash = FlashEffect()
+        ..applyRemoteConfig({'fe_basic_cadence': 1, 'fe_steady_pace': steady});
+      final engine = ShowStateEngine()..applyRemoteConfig({'sst_enabled': 1});
+      final a1 = AudioAnalyzer(), a2 = AudioAnalyzer();
+      final basicAt = <int>[], flashAt = <int>[];
+      var col = swap.isShowingA, torch = flash.torchOn;
+      final rng = Random(3);
+      for (var t = 1000; t < 180000; t += 20) {
+        // 120 BPM kicks; every 40 s a 4 s gap; loudness wanders.
+        final gap = t % 40000 > 36000;
+        final kick = !gap && t % 500 < 60;
+        final rms = gap ? 0.02 : (kick ? 0.4 : 0.15) + rng.nextDouble() * 0.05;
+        AnalyzedAudio feed(AudioAnalyzer a) => a.analyze(
+          AudioFeatures.fromMap({
             'type': 'features',
             't': t,
             'rms': rms,
@@ -154,45 +184,56 @@ void main() {
             'nativeOsf': kick ? 0.9 : 0.05,
             'nativeIsBeat': kick && t % 500 < 20,
             'pllBpm': 120.0,
-          }));
-      final x = feed(a1), y = feed(a2);
-      final show = engine.update(
+          }),
+        );
+        final x = feed(a1), y = feed(a2);
+        final show = engine.update(
           nowMs: t.toDouble(),
           rms: rms,
           low: kick ? 100 : (gap ? 1 : 20),
           silent: false,
           breath: false,
-          bpm: 120);
-      swap.showState = show;
-      swap.onAnalyzedAudio(x, t, _flash);
-      flash.followBasic(y, t, _flash, show);
-      if (swap.isShowingA != col) basicAt.add(t);
-      if (flash.torchOn != torch) flashAt.add(t);
-      col = swap.isShowingA;
-      torch = flash.torchOn;
-      expect(flash.torchOn, swap.isShowingA, reason: 'at $t');
-    }
-    expect(basicAt.length, greaterThan(100));
-    // Basic's very first swap goes to the second colour: the light is already
-    // off then.
-    expect(flashAt, basicAt.skip(1));
-  });
+          bpm: 120,
+        );
+        swap.showState = show;
+        swap.onAnalyzedAudio(x, t, _flash);
+        flash.followBasic(y, t, _flash, show);
+        if (swap.isShowingA != col) basicAt.add(t);
+        if (flash.torchOn != torch) flashAt.add(t);
+        col = swap.isShowingA;
+        torch = flash.torchOn;
+        // The first hit after each gap.
+        if (t > 40000 && t % 40000 == 100) {
+          expect(swap.isShowingA, isTrue, reason: 'hit at $t');
+        }
+        expect(flash.torchOn, swap.isShowingA, reason: 'at $t');
+      }
+      expect(basicAt.length, greaterThan(100));
+      // Basic's very first swap goes to the second colour: the light is already
+      // off then.
+      expect(flashAt, basicAt.skip(1));
+    });
+  }
 
   test('Pulse: rings never come closer than the fixed gap', () {
     for (final level in [0.0, 0.7, 1.0]) {
       final (gap, most) = _rings((_) => _normal(level));
       expect(most, greaterThan(1), reason: 'level $level');
-      expect(gap,
-          greaterThanOrEqualTo(PulseEffectV2.cleanMinGapFrac - 1e-6),
-          reason: 'level $level');
+      expect(
+        gap,
+        greaterThanOrEqualTo(PulseEffectV2.cleanMinGapFrac - 1e-6),
+        reason: 'level $level',
+      );
     }
   });
 
-  test('Pulse: without the state nothing keeps that gap (the guard is real)',
-      () {
-    final (gap, _) = _rings((_) => null);
-    expect(gap, lessThan(PulseEffectV2.cleanMinGapFrac));
-  });
+  test(
+    'Pulse: without the state nothing keeps that gap (the guard is real)',
+    () {
+      final (gap, _) = _rings((_) => null);
+      expect(gap, lessThan(PulseEffectV2.cleanMinGapFrac));
+    },
+  );
 
   test('Pulse: fewer rings before a drop, but never an empty screen', () {
     final (_, usual) = _rings((_) => _normal(0.7));

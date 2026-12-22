@@ -100,3 +100,18 @@ hits and the memory takes them. Whole corpus on-beat: synthetic 83/73/70 ->
 83/75/72, real 67/57/58 -> 66/55/56 (the bridge also acts on some dips inside
 a song, e.g. `real_fotf_straight`). Settings were picked on these tracks.
 Not tried on a phone.
+
+## `fe_steady_pace` (dark, 2026-12-22): one pace, changed rarely
+
+One stride for every effect: 2 beats, or 1 while `fe_fast_pace` asks for it for
+4 s; after a change at least 8 bars (`fe_steady_hold_bars`); unsure tempo keeps
+the old one; the grid applies it at a bar start. While the grid leads, a drop
+no longer adds a change between beats.
+
+Candidate set for build 185: `fe_fast_pace`, `fe_steady_pace`, `btl_half_fix`,
+`btl_bridge` = 1. Basic (the reference Flash follows), live -> candidate:
+pace changes/min 0.6 -> 1.2/1.3; odd steps synthetic 8.0 -> 5.0 %, real
+9.0 -> 5.6 %; on-beat synthetic 83 -> 79, real 67 -> 73; longest stretch at one
+pace (median share of a song) 100 -> 68/81 %. After a gap (inserted, 2/4/8 s)
+39/30/42 -> 63/62/66; returns already in the recordings 88/81/81 -> 77/72/78.
+The odd steps left are mostly the grid moving half a beat (1.5 and 2.5).
