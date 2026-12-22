@@ -364,7 +364,7 @@ class OptionTile extends StatelessWidget {
 }
 
 /// The 2×2 events block: one photo per slide, turning on its own every seven
-/// seconds; a swipe or a tap turns it sooner. Photos only, so screen readers
+/// seconds; a swipe turns it sooner (a tap does nothing). Photos only, so screen readers
 /// skip it.
 class HomeEventCarousel extends StatefulWidget {
   const HomeEventCarousel({
@@ -426,7 +426,8 @@ class _HomeEventCarouselState extends State<HomeEventCarousel> {
       color: widget.palette.surface,
       height: widget.height,
       semanticLabel: '',
-      onTap: _next,
+      // Swipe only: a tap does nothing, with no haptic and no press shrink.
+      onTap: null,
       child: PageView.builder(
         controller: _pages,
         onPageChanged: (page) {
@@ -467,7 +468,8 @@ class QrTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CrowdTile(
-    color: palette.raised,
+    // Calmed a touch towards the ink, like the Start card.
+    color: Color.lerp(palette.secondary, HomePalette.ink, 0.12)!,
     height: height,
     padding: EdgeInsets.all(height * 0.165),
     semanticLabel: label,
@@ -539,9 +541,10 @@ class BetaTile extends StatelessWidget {
             ),
           ),
           const SizedBox(height: CrowdTokens.s8),
-          for (final point in note
-              .split(RegExp(r'(?<=[.!?])\s+'))
-              .where((s) => s.trim().isNotEmpty))
+          for (final point
+              in note
+                  .split(RegExp(r'(?<=[.!?])\s+'))
+                  .where((s) => s.trim().isNotEmpty))
             Padding(
               padding: const EdgeInsets.only(bottom: 3),
               child: Text(

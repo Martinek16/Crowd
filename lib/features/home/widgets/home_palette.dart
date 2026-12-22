@@ -29,11 +29,23 @@ class HomePalette {
       rawAccent,
       darkInk: darkInk,
     );
+    // The second colour of the pair, normalized like the first: the QR card.
+    final rawSecondary = accentOverride != null
+        ? (pair.length > 1 ? pair[1] : pair.first)
+        : pair.first;
+    final (secondaryColor, onSecondaryColor) = _normalizeUiAccent(
+      rawSecondary,
+      darkInk: darkInk,
+    );
     return HomePalette._(
-      bg: a(0.225, 0.022),
-      surface: a(0.285, 0.028),
-      raised: a(0.35, 0.036),
-      near: a(0.34, 0.04),
+      // Only a whisper of the palette hue, and the same on Home as on the
+      // inner pages (see [tokens]), so the app reads as one.
+      bg: a(0.215, 0.016),
+      surface: a(0.27, 0.019),
+      raised: a(0.32, 0.022),
+      near: a(0.32, 0.024),
+      secondary: secondaryColor,
+      onSecondary: onSecondaryColor,
       onNear: ink,
       start: startColor,
       onStart: onStartColor,
@@ -45,6 +57,8 @@ class HomePalette {
     required this.surface,
     required this.raised,
     required this.near,
+    required this.secondary,
+    required this.onSecondary,
     required this.onNear,
     required this.start,
     required this.onStart,
@@ -58,6 +72,10 @@ class HomePalette {
 
   /// The QR card, one step above [surface].
   final Color raised;
+
+  /// The pair's second colour (QR card) and its ink.
+  final Color secondary;
+  final Color onSecondary;
 
   /// The nearby card and its ink.
   final Color near;
@@ -74,9 +92,10 @@ class HomePalette {
   /// grounds (no palette hue tint) paired with the normalized palette accent
   /// for `Go live` and subtle active controls.
   CrowdTokens tokens() {
-    const neutralBg = Color(0xFF171717);
-    const neutralSurface = Color(0xFF222222);
-    const neutralRaised = Color(0xFF2C2C2C);
+    // Same whisper of hue as Home's ground, so the app reads as one.
+    final neutralBg = Color.lerp(const Color(0xFF171717), bg, 0.8)!;
+    final neutralSurface = Color.lerp(const Color(0xFF222222), surface, 0.8)!;
+    final neutralRaised = Color.lerp(const Color(0xFF2C2C2C), raised, 0.8)!;
     Color inkAt(double alpha) =>
         Color.alphaBlend(ink.withValues(alpha: alpha), neutralBg);
     return CrowdTokens.dark.copyWith(
@@ -89,14 +108,14 @@ class HomePalette {
       surface1Bottom: neutralSurface,
       surface2Top: neutralRaised,
       surface2Bottom: neutralRaised,
-      accentQr: neutralRaised,
+      accentQr: secondary,
       accentJoin: start,
       onAccentJoin: onStart,
       nearbyActiveTop: neutralRaised,
       nearbyActiveBottom: neutralRaised,
       text: ink,
       onHero: ink,
-      onAccentQr: ink,
+      onAccentQr: onSecondary,
       textMuted: inkAt(0.68),
       textSubtle: inkAt(0.58),
       accentStart: start,

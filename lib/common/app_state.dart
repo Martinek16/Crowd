@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,8 +52,10 @@ class AppStateNotifier extends StateNotifier<AppStateData> {
 
   /// Teal + orange, Basic: what a new install opens on. Mono is the last tile
   /// in the grid and never the one already selected.
-  static VisualizerSettings get defaultSettings =>
-      VisualizerSettings(palette: ColorPalette.nature, style: EffectStyle.basic);
+  static VisualizerSettings get defaultSettings => VisualizerSettings(
+    palette: ColorPalette.nature,
+    style: EffectStyle.basic,
+  );
 
   /// The stored pick, or [defaultSettings] when there is none or it does not
   /// parse. A retired palette moves to Fire & Ice, and so does a Custom pick
@@ -78,6 +81,30 @@ class AppStateNotifier extends StateNotifier<AppStateData> {
     }
   }
 
+  /// Opens the app on a different curated palette each launch: random, never
+  /// the one stored. Runs in `main` before the first frame, so the launch
+  /// screen and Home already share it. A custom pair is the user's own work and
+  /// is left alone. Returns the palette now stored.
+  static ColorPalette shuffleLaunchPalette(
+    SharedPreferences prefs, {
+    math.Random? random,
+  }) {
+    final stored = loadShowSettings(prefs);
+    if (stored.palette == ColorPalette.custom) return stored.palette;
+    final choices = [
+      for (final p in curatedPaletteSpecs.keys)
+        if (p != stored.palette) p,
+    ];
+    final pick = choices[(random ?? math.Random()).nextInt(choices.length)];
+    unawaited(
+      prefs.setString(
+        showSettingsKey,
+        jsonEncode(stored.copyWith(palette: pick).toJson()),
+      ),
+    );
+    return pick;
+  }
+
   void _save(VisualizerSettings Function(VisualizerSettings stored) change) {
     final prefs = _prefs;
     if (prefs == null) return;
@@ -101,8 +128,9 @@ class AppStateNotifier extends StateNotifier<AppStateData> {
     Color? color3,
     bool persist = true,
   }) {
-    final cleanedC3 =
-        color3 != null && color3.toARGB32() == 0xFFFFFFFF ? null : color3;
+    final cleanedC3 = color3 != null && color3.toARGB32() == 0xFFFFFFFF
+        ? null
+        : color3;
     VisualizerSettings custom(VisualizerSettings s) => s.copyWith(
       palette: ColorPalette.custom,
       customColor1: color1,
