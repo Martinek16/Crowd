@@ -681,6 +681,11 @@ class SwapEffect extends VisualizerEffect {
   /// The shared show state (issue-148); null while `sst_enabled` is off.
   ShowState? showState;
 
+  /// A drop this effect may show. The beat alignment still follows every raw
+  /// drop edge (issue-150: hiding those cost on-beat on the bench).
+  bool _shownDrop(AnalyzedAudio a) =>
+      a.isDropEdge && (showState?.showsDrop ?? true);
+
   bool _calmBlocks(int nowMs, String path) {
     final shared = showState;
     if (shared != null && !shared.allowsChange(nowMs, _lastColorSwapMs)) {
@@ -2934,7 +2939,7 @@ class SwapEffect extends VisualizerEffect {
                 ((a.raw.nativeOsf ?? a.gatedOsf) >= osfFloor ||
                     a.gatedOnset >= 0.45)));
     _heardOnset =
-        _beatPresence.onsetEdge || liveNbEdge || kickOnset || a.isDropEdge;
+        _beatPresence.onsetEdge || liveNbEdge || kickOnset || _shownDrop(a);
     _prevNatBeat = natBeat;
     if (_heardOnset || _beatPresence.regularEdge) {
       onHeardOnset?.call(_beatPresence.onsetEdge, nbEdge,
@@ -3036,7 +3041,7 @@ class SwapEffect extends VisualizerEffect {
           : 15;
       final dwellElapsed =
           _calmEnergyEnteredMs < 0 || (nowMs - _calmEnergyEnteredMs) >= 2500;
-      if (a.isDropEdge ||
+      if (_shownDrop(a) ||
           a.energyLevel >= _calmEnergyThresh + 0.22 ||
           (dwellElapsed &&
               (a.energyLevel >= _calmEnergyThresh + 0.12 ||
@@ -3351,11 +3356,11 @@ class SwapEffect extends VisualizerEffect {
         hasSwapDrought &&
         ((_heardOnset && _heard.gapBeforeMs >= 1000.0) || isDrumlessBreakHit);
     final bool allowBlh =
-        !_blhGridLock || !barCadenceLeads(nowMs) || a.isDropEdge;
+        !_blhGridLock || !barCadenceLeads(nowMs) || _shownDrop(a);
     if (allowBlh &&
-        (!barCadenceLeads(nowMs) || a.isDropEdge || isDrumlessBreakHit) &&
-        (a.isDropEdge || isBreakPause || hasSwapDrought) &&
-        (a.isDropEdge ||
+        (!barCadenceLeads(nowMs) || _shownDrop(a) || isDrumlessBreakHit) &&
+        (_shownDrop(a) || isBreakPause || hasSwapDrought) &&
+        (_shownDrop(a) ||
             isDrumlessBreakHit ||
             _heard.takeHit(
                 nowMs: nowMs.toDouble(), onset: _heardOnset, bpm: a.bpm))) {
@@ -3695,7 +3700,7 @@ class SwapEffect extends VisualizerEffect {
 
     // Metronomic cadence: count the grid tick whether or not the chain shows
     // it, then let the metronome — not the evidence — decide the colour.
-    _cmDropPending = _cmDropPending || a.isDropEdge;
+    _cmDropPending = _cmDropPending || _shownDrop(a);
     var cmSwap = false;
     if (r.due) {
       cmSwap = _metronome.onTick(
@@ -4248,9 +4253,9 @@ class PulseEffectV2 extends VisualizerEffect {
   bool _addCleanRing(int lifeMs, int n, ShowState? show) {
     final ring = _CleanRing(lifeMs, n);
     if (show != null) {
-      if (show.calm &&
-          _cleanRings.isNotEmpty &&
-          _cleanRings.last.ageMs < 4000) {
+      // Calm, or the breath before a drop: fewer rings, never none.
+      final slowMs = show.calm ? 4000 : (show.holds ? 2000 : 0);
+      if (_cleanRings.isNotEmpty && _cleanRings.last.ageMs < slowMs) {
         return false;
       }
       ring.widthFrac = (0.20 + 0.30 * show.level).clamp(0.30, 0.50);
@@ -4660,7 +4665,6 @@ class PulseEffectV2 extends VisualizerEffect {
     if (frame.isSilent || (!frame.clockBeat && !(_crStride2 && frame.dropEdge))) {
       return;
     }
-    if (frame.show?.holds ?? false) return;
     final bpm = frame.bpm;
     if (!bpm.isFinite || bpm <= 0) return;
     if (_crStride2) {

@@ -138,8 +138,10 @@ void main() {
     expect(gap, lessThan(PulseEffectV2.cleanMinGapFrac));
   });
 
-  test('Pulse: no new ring while holding', () {
-    final (_, most) = _rings((_) => _hold);
-    expect(most, 0);
+  test('Pulse: fewer rings before a drop, but never an empty screen', () {
+    final (_, usual) = _rings((_) => _normal(0.7));
+    final (_, held) = _rings((_) => _hold);
+    expect(held, greaterThan(0));
+    expect(held, lessThan(usual));
   });
 }

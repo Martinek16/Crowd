@@ -2466,7 +2466,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       final (floor, ceiling) = _brightnessRange();
       // Room above the usual ceiling that only a sure drop reaches.
       final top = min(ceiling + 0.12 * _maxBrightness, 0.9 * _maxBrightness);
-      _smoothBrightness = floor + show.level * (top - floor);
+      // The level is a share of the show's maximum: usual music is 70 %.
+      _smoothBrightness = max(floor, show.level * top);
       _writeBrightness(_smoothBrightness, fast: true);
       return;
     }
@@ -4054,7 +4055,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     // Apply noise gate — suppresses reactions to ambient noise below threshold.
     // Silence detector and debug display always use the original signal.
-    var gated = _applyNoiseGate(analyzed);
+    final gated = _applyNoiseGate(analyzed);
     final showLog = _showLog;
     if (showLog != null) {
       if (!showLog.started) {
@@ -4127,10 +4128,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           )
         : null;
     _conductor.showState = _show;
-    // issue-150: effects react only to a drop the shared state is sure of.
-    if (gated.isDropEdge && !(_show?.showsDrop ?? true)) {
-      gated = gated.copyWith(isDropEdge: false);
-    }
     final swapEffect = _currentEffect;
     if (swapEffect is SwapEffect) swapEffect.showState = _show;
     final musicalFrame = _conductor.update(

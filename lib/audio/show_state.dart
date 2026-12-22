@@ -68,6 +68,11 @@ class ShowStateEngine {
 
   /// A quiet part is this long at least; a gap between two kicks is not one.
   static const double minQuietMs = 1000;
+
+  /// Loudness under this share of the music's is a quiet part that holds.
+  static const double _holdRel = 0.5;
+  static const double _afterCalmMs = 15000;
+  static const double _warmUpMs = 5000;
   static const double _minJumpMs = 500;
   static const double _fastGapMs = 2000;
   static const double _silenceCalmMs = 1500;
@@ -84,6 +89,9 @@ class ShowStateEngine {
   double _ref = 0; // rms of this music, ~20 s
   double _lastQuietMs = -100000; // end of the last real quiet part
   double _lowSinceMs = -1;
+  double _deepSinceMs = -1;
+  double _calmMs = -100000; // last frame that was calm
+  double _startMs = -1;
   double _jumpSinceMs = -1;
   double _silentSinceMs = -1;
   double _breathSinceMs = -1;
@@ -108,6 +116,9 @@ class ShowStateEngine {
     _ref = 0;
     _lastQuietMs = -100000;
     _lowSinceMs = -1;
+    _deepSinceMs = -1;
+    _calmMs = -100000;
+    _startMs = -1;
     _jumpSinceMs = -1;
     _silentSinceMs = -1;
     _breathSinceMs = -1;
@@ -134,17 +145,21 @@ class ShowStateEngine {
     _lastMs = nowMs;
     final r = rms.isFinite ? rms.clamp(0.0, 1.0) : 0.0;
 
-    // Loudness arc. The reference freezes in quiet parts, so it stays the
-    // level of the music and not of the pause.
+    // Loudness arc. The reference follows the music in ~20 s and a much
+    // quieter sound only in ~45 s: a breakdown barely moves it, while a
+    // quieter song or a phone moved further away stops reading as "quiet".
+    // The first seconds only learn the level, so the show starts at usual.
     _fast += (r - _fast) * _alpha(dt, 0.3);
     if (_ref <= 0) {
       if (!silent) {
         _ref = r;
+        _startMs = nowMs;
         _slow = r;
         _fast = r;
       }
-    } else if (!silent && r > _ref * 0.5) {
-      _ref += (r - _ref) * _alpha(dt, 20);
+    } else if (!silent) {
+      final warm = nowMs - _startMs < _warmUpMs;
+      _ref += (r - _ref) * _alpha(dt, warm ? 1 : (r > _ref ? 20 : 45));
     }
     _slow += (r - _slow) * _alpha(dt, 3);
     final rel = _ref > 0 ? _fast / _ref : 1.0;
@@ -153,6 +168,14 @@ class ShowStateEngine {
       if (nowMs - _lowSinceMs >= minQuietMs) _lastQuietMs = nowMs;
     } else {
       _lowSinceMs = -1;
+    }
+
+    // Deep quiet while music was playing: the breath before a drop, also when
+    // the analyzer does not flag one.
+    if (rel < _holdRel && !silent) {
+      if (_deepSinceMs < 0) _deepSinceMs = nowMs;
+    } else {
+      _deepSinceMs = -1;
     }
 
     _silentSinceMs = silent ? (_silentSinceMs < 0 ? nowMs : _silentSinceMs) : -1;
@@ -168,7 +191,11 @@ class ShowStateEngine {
     // A drop: sure only after a quiet part; an unsure one never blocks a sure
     // one that follows.
     if (dropEdge && !silent) {
-      final sure = nowMs - _lastQuietMs <= 3000 ? 0.9 : 0.35;
+      // Speech and a new song after a pause are not drops.
+      final sure = nowMs - _lastQuietMs <= 3000 &&
+              nowMs - _calmMs > _afterCalmMs
+          ? 0.9
+          : 0.35;
       if (nowMs - _dropMs >= dropGapMs || sure > _dropSure) {
         _dropMs = nowMs;
         _dropSure = sure;
@@ -188,16 +215,22 @@ class ShowStateEngine {
       mode = ShowMode.drop;
       sure = _dropSure;
       target = normalLevel + (1 - normalLevel) * sure;
-    } else if (breath && rel < 0.75 && nowMs - _breathSinceMs < maxQuietMs) {
+    } else if ((breath && rel < 0.75 && nowMs - _breathSinceMs < maxQuietMs) ||
+        (_deepSinceMs >= 0 &&
+            nowMs - _deepSinceMs >= _minJumpMs &&
+            nowMs - _deepSinceMs < maxQuietMs &&
+            nowMs - _calmMs > _afterCalmMs)) {
       mode = ShowMode.quietBeforeDrop;
       sure = ((1 - rel) / 0.5).clamp(0.0, 1.0);
       target = normalLevel - 0.20 * sure;
     } else {
       mode = ShowMode.normal;
       sure = 1;
-      final arc = _ref > 0 ? _slow / _ref - 1 : 0.0;
-      target = normalLevel + (arc * 0.35).clamp(-0.15, 0.15);
+      final warm = nowMs - _startMs < _warmUpMs;
+      final arc = _ref > 0 && !warm ? _slow / _ref - 1 : 0.0;
+      target = normalLevel + (arc * 0.5).clamp(-0.20, 0.15);
     }
+    if (mode == ShowMode.calm && sure >= 0.5) _calmMs = nowMs;
     if (mode != _mode) _sinceMs = nowMs;
     final newDrop = mode == ShowMode.drop && _dropMs == nowMs;
     _mode = mode;

@@ -94,6 +94,18 @@ void main() {
     expect(r.maxStep, lessThanOrEqualTo(0.12 * 0.02 + 1e-9));
   });
 
+  test('after a much quieter song, false drops are not believed for long', () {
+    final r = _Run()..play(60);
+    r.play(60, rms: 0.08); // 40 % of the loudness, no quiet part
+    var shown = 0;
+    for (var i = 0; i < 15; i++) {
+      r.play(0.5, rms: 0.08, drop: true);
+      if (r.s.showsDrop) shown++;
+      r.play(3.5, rms: 0.08);
+    }
+    expect(shown, 0);
+  });
+
   test('gaps between kicks are not a quiet part', () {
     final r = _Run()..play(20);
     for (var i = 0; i < 20; i++) {

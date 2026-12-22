@@ -509,7 +509,8 @@ class MusicalConductor {
       isConfidentPulse: isConfidentPulse,
       beatEdge: beatEdge,
       downbeatEdge: downbeatEdge,
-      dropEdge: dropEdge,
+      // issue-150: only a drop the shared state is sure of is shown.
+      dropEdge: dropEdge && (showState?.showsDrop ?? true),
       // With the grid on, the flywheel's smoothed tempo: the effects pick
       // their stride from it (Pulse sharp 1/2 at 140, Flash 1/2/4), and the
       // raw published bpm wobbling across a threshold flips the stride.
