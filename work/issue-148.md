@@ -24,3 +24,6 @@ update the list then. Turning it on:
 Expiry: `remote_config` rows, no migration. No live change made.
 Only builds with this code obey it. Crash reports, ratings and feedback are
 unaffected.
+
+Known limit: writes queued offline while a phone was still on level 0 (at most
+one backlog, e.g. a first launch without network) are sent as they are.

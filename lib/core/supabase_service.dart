@@ -408,7 +408,9 @@ abstract final class SupabaseService {
           .from('dsp_version_config')
           .select()
           .eq('app_version', appVersion)
-          .limit(1);
+          .limit(1)
+          // The config apply waits for this one too.
+          .timeout(const Duration(seconds: 3));
       if (rows.isNotEmpty) return Map<String, dynamic>.from(rows.first);
       return null;
     } catch (e) {
