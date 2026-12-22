@@ -51,19 +51,26 @@ are Android-harness features from clean files, not an iPhone.
 
 ## InterludeDetector (lib/audio, `interlude_enabled`, dark): song end, silence, talk
 Pure detector; the show reaction belongs to the shared engine thread. Not wired into effects.
-Model weights fitted offline (half of the 20 built clips + half the corpus); variants were then
-chosen on the other half, so the honest test is the fresh set below (new songs, talkers,
-applause; built after freezing). Built clips = song, applause, talk over PA, applause, song
-(half with simulated room + phone mic), plus quiet songs with singing after a loud one.
-Clips and builder on the PC only (C:\Crowd\crowd_x, crowd_gig, crowd_gig2).
+Clips and builder on the PC only (C:\Crowd\crowd_x, crowd_gig, crowd_gig2, crowd_gig3).
+Built clips = song, applause, talk over PA, applause, song (half with simulated room + phone
+mic), plus quiet songs with singing after a loud one.
 
-| | first set + 80 corpus tracks | fresh set (8 + 8 clips) |
-|---|---|---|
-| calm after the song ends | 3.4-8.3 s | -0.9 (during fade)-7.8 s |
-| share of talk held calm (from 6 s in) | 81 % | 80 % |
-| out of calm after next song starts | 0-6.1 s | 0.1-9.5 s |
-| false calm while music plays | 2.4 % | 3.6 % |
+Changes after the independent check: a second, fast path out of calm (owner: lights back in
+2-3 s with a new song) and a silence threshold relative to how loud the recording has been.
+The correction: the earlier "false calm in the corpus" figure used traces without chroma
+entropy and was not valid. Below, corpus traces have chroma.
 
-All false calm is in quiet songs with singing (worst: a solo voice, 47 s); corpus music 2.75 s
-on one ballad. Basic's colour changes in the talk: about 60/min today, 13-17/min fall outside
-calm (entry delay and drop-outs). Android-harness features, no iPhone, no real concert.
+| fresh set 3 (16 clips, built after freezing) | value |
+|---|---|
+| out of calm after next song starts | 0-2.1 s |
+| calm after the song ends | 2.2-8.6 s |
+| share of talk held calm (from 6 s in) | 23-100 %, mean 68 % |
+| false calm in songs around the talk | 6 clips 0 %, two 10-13 % |
+| quiet female a cappella after a loud song | 6-57 % calm (still a miss) |
+
+The fast path costs calm time during talk (mean 0.80-0.83 before, about 0.70 after, on the
+earlier sets). Known misses: synth piano chords in a room 97 % calm (room chords 41 %; real
+piano recordings 0 %), clean solo speech with low chroma entropy 0 % (real_speech_new_may_day),
+a quiet solo voice can read as talk. Retraining the model on chroma traces did not beat the
+kept weights. Calm must therefore mean "slow", never "stopped".
+Android-harness features, no iPhone, no real concert.
