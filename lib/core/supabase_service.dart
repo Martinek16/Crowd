@@ -971,11 +971,13 @@ abstract final class SupabaseService {
   /// One gzipped JSONL part. True when the server has it (a 409 "already
   /// exists" counts: an earlier attempt landed but its answer was lost).
   static Future<bool> uploadShowLogPart(String name, Uint8List gz) async {
-    // true = the recorder deletes the part instead of retrying it forever.
-    if (!(await TelemetryUpload.current()).sendsRaw) return true;
-    if (_telemetryBlocked('uploadShowLogPart') || _notReady('uploadShowLogPart')) {
-      return false;
+    if (_telemetryBlocked('uploadShowLogPart')) return false;
+    if (!(await TelemetryUpload.current()).sendsRaw) {
+      // true = the recorder deletes the part instead of retrying it forever.
+      AppLogger.w('Supabase', 'uploadShowLogPart $name dropped: upload level');
+      return true;
     }
+    if (_notReady('uploadShowLogPart')) return false;
     try {
       await _db.storage.from('show-logs').uploadBinary(
             name,
@@ -1543,6 +1545,8 @@ abstract final class SupabaseService {
     required Map<String, dynamic> payload,
     required int offset,
   }) async {
+    // false = nothing stored, so the delta offsets stay where they are.
+    if (!(await TelemetryUpload.current()).sendsRaw) return false;
     if (_telemetryBlocked('sendRowDelta') || _notReady('sendRowDelta')) {
       return false;
     }

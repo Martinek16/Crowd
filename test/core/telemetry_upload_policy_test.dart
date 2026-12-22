@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crowd/core/beta_telemetry_service.dart';
 import 'package:crowd/core/supabase_service.dart';
 import 'package:crowd/core/telemetry_upload_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +28,10 @@ void main() {
     test('levels for an ordinary phone', () {
       expect(
         TelemetryUpload.resolve(_cfg(1), _ordinary),
+        TelemetryUpload.noRaw,
+      );
+      expect(
+        TelemetryUpload.resolve(_cfg(1.0), _ordinary),
         TelemetryUpload.noRaw,
       );
       expect(
@@ -160,6 +165,31 @@ void main() {
       expect(any('"telemetry_tier":0'), isTrue);
       expect(any('beta_'), isFalse);
       expect(any('show'), isFalse);
+    });
+
+    Future<void> deltaCheckpoint() async {
+      BetaTelemetryService.resetDeltaForTest();
+      await BetaTelemetryService.flushDeltaForTest(
+        's',
+        [
+          {'t_s': 1},
+        ],
+        [
+          {'t_s': 1},
+        ],
+      );
+    }
+
+    test('delta checkpoints obey the level too', () async {
+      await phone(_ordinary, 1);
+      await deltaCheckpoint();
+      expect(sent, isEmpty);
+      expect(BetaTelemetryService.dspDeltaSent, 0);
+
+      await phone(_testPhone, 2);
+      await deltaCheckpoint();
+      expect(any('beta_dsp_log'), isTrue);
+      expect(any('beta_beat_events'), isTrue);
     });
 
     test('level 2 sends only the session row and report', () async {
