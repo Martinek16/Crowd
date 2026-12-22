@@ -690,34 +690,46 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get netExcellentBody =>
-      'Handys im selben Netzwerk wie dieses finden die Show von selbst. Manche Gästenetzwerke blockieren das.';
+  String netExplainExcellent(int max) {
+    return 'Die Verbindung ist sehr gut: Handys im selben Netzwerk finden sich von selbst, daher können bis zu $max Gäste beitreten.';
+  }
 
   @override
-  String get netGoodBody =>
-      'Kein Netzwerk nötig: Handys sprechen direkt mit diesem. Die ersten paar sind am schnellsten. Nur Android-Handys in der Nähe.';
+  String get netDoExcellent =>
+      'Alle ins selbe Netzwerk und so nah am Router wie möglich. Je näher die Handys, desto stabiler.';
 
   @override
-  String get netPoorBody =>
-      'Kein Netzwerk nötig: Handys sprechen direkt mit diesem, aber langsam. Nur wenige Android-Handys in der Nähe.';
+  String netExplainGood(int max) {
+    return 'Die Verbindung ist gut: Android-Handys in der Nähe verbinden sich direkt, ohne Netzwerk. Ein Handy hält nur begrenzt viele direkte Verbindungen, daher können bis zu $max Gäste beitreten.';
+  }
 
   @override
-  String get netOfflineBody2 =>
-      'Andere Handys finden dieses noch nicht. Die Show läuft auf diesem Handy trotzdem.';
+  String netExplainPoor(int max) {
+    return 'Die Verbindung ist schwach: Android-Handys in der Nähe verbinden sich direkt, aber langsam, und jedes weitere bremst mehr. Daher können bis zu $max Gäste beitreten.';
+  }
+
+  @override
+  String get netDoLink =>
+      'Für mehr Gäste alle Handys ins selbe Netzwerk bringen. Die Handys so nah beieinander halten wie möglich.';
+
+  @override
+  String get netExplainOfflineIos =>
+      'Dieses iPhone findet gerade keine anderen Handys, daher kann niemand beitreten. Die Show auf diesem Handy läuft trotzdem.';
+
+  @override
+  String get netDoOfflineIos =>
+      'Alle Handys ins selbe Netzwerk: zu Hause, im Lokal oder am Hotspot eines Handys.';
+
+  @override
+  String get netExplainOfflineAndroid =>
+      'Dieses Handy findet gerade keine anderen Handys, daher kann niemand beitreten. Die Show auf diesem Handy läuft trotzdem.';
+
+  @override
+  String get netDoOfflineAndroid =>
+      'Siehst du die Schaltfläche Einschalten, tippe darauf und lege den Schalter um; du musst dich mit nichts verbinden. Sonst alle Handys ins selbe Netzwerk.';
 
   @override
   String get netImproveTitle => 'So wird es besser';
-
-  @override
-  String get netTipsExcellent => 'Gäste nutzen dasselbe Netzwerk wie du.';
-
-  @override
-  String get netTipsLink =>
-      'Für mehr Gäste alle Handys in ein Netzwerk: zu Hause, vor Ort oder der Hotspot eines Handys.\nHandys nah an deinem halten.\nCrowd „Geräte in der Nähe“ erlauben.';
-
-  @override
-  String get netTipsOffline =>
-      'Alle Handys in ein Netzwerk: zu Hause, vor Ort oder der Hotspot eines Handys.';
 
   @override
   String get netHeadChecking => 'Verbindung wird geprüft …';
