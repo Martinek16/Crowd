@@ -153,19 +153,18 @@ abstract final class StartupCoordinator {
     if (!context.mounted) return;
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
-    BuildContext? sheetContext;
+    // The route, not a context: a closing sheet can rebuild after a new one.
+    ModalRoute<Object?>? sheetRoute;
     var closed = false;
     Future<void> recheck() async {
       final fresh = await (refreshConfig ?? fetchFreshConfig)();
-      final ctx = sheetContext;
       // Only a real answer lifts the gate; a failed fetch leaves it up.
       if (fresh == null || isUpdateRequired(fresh)) return;
-      if (closed || ctx == null || !ctx.mounted) return;
       // Remove the sheet itself: a deep link may have pushed a screen over it.
-      final route = ModalRoute.of(ctx);
-      if (route == null || !route.isActive) return;
+      final route = sheetRoute;
+      if (closed || route == null || !route.isActive) return;
       closed = true;
-      Navigator.of(ctx).removeRoute(route);
+      route.navigator!.removeRoute(route);
     }
 
     final onResume = AppLifecycleListener(onResume: () => unawaited(recheck()));
@@ -178,7 +177,8 @@ abstract final class StartupCoordinator {
         isDismissible: false,
         enableDrag: false,
         builder: (ctx) {
-          sheetContext = ctx;
+          final current = ModalRoute.of(ctx);
+          if (current != null && current.isActive) sheetRoute = current;
           return PopScope(
             canPop: false,
             child: SafeArea(
