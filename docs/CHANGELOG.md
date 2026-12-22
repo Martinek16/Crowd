@@ -18,7 +18,7 @@ Entry format:
 
 ---
 
-### 2026-12-22 — Microphone: stays off in the background, comes back after a refusal (issue-146)
+### 2026-12-22 — Microphone: stays off in the background, comes back after a refusal (issue-149)
 **What:** Leaving the app now cancels the audio watchdog, and nothing opens the mic while backgrounded. A show on demo frames asks for the real mic again: on Retry, on return to the app, and every 15 s. Overlapping starts no longer leave two frame listeners.
 **Why:** The watchdog restarted the mic 4 s after leaving the app; Retry did nothing because `start()` returned early on demo frames.
 **Flag / key:** none (bug fix).
