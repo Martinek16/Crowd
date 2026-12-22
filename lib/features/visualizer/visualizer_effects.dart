@@ -1239,6 +1239,24 @@ class SwapEffect extends VisualizerEffect {
   double _onsetRefreshFrac = 0;
   // Let a deliberate chain hold suppress the watchdog rescue. se_wd_respect_hold.
   bool _wdRespectHold = false;
+  // `hcx_enabled` (dark): with no regular beat for a couple of bars (beatless
+  // piano, pad, speech, applause) the colour changes ONLY on a harmonic-change
+  // edge (HarmonicChangeGate: a new note / chord, never speech) and otherwise
+  // stands still; the watchdog stays out. A beat-ful passage is untouched, so
+  // this cannot freeze normal music (calm_enabled did). Needs the native
+  // harmonic branch to be alive, else the legacy gauntlet runs unchanged.
+  bool _hcxEnabled = false;
+  double _hcxMinGapMs = 3500.0;
+  double _hcxMaxPresence = 0.20;
+  int _hcxMinBars = 2;
+  // Safety valve against a mis-read beat (phone mics rated some drum music
+  // 0.06 presence): after this long without any colour change the legacy
+  // gauntlet (watchdog) gets the frame back.
+  double _hcxMaxStillMs = 30000.0;
+  int _hcxAliveMs = -1000000;
+  @visibleForTesting
+  bool get debugHcxActive => _hcxActive;
+  bool _hcxActive = false;
   // Hold colour through musical gaps, breakdown pauses, or pre-drop silence. se_wd_gap_hold.
   bool _wdGapHold = false;
   double _wdGapMaxHoldMs = 25000.0;
@@ -2378,6 +2396,16 @@ class SwapEffect extends VisualizerEffect {
     }
     final wdHold = (cfg['se_wd_respect_hold'] as num?)?.toDouble();
     if (wdHold != null) _wdRespectHold = wdHold >= 0.5;
+    final hcxOn = (cfg['hcx_enabled'] as num?)?.toDouble();
+    if (hcxOn != null) _hcxEnabled = hcxOn >= 0.5;
+    final hcxGap = (cfg['hcx_min_gap_ms'] as num?)?.toDouble();
+    if (hcxGap != null) _hcxMinGapMs = hcxGap.clamp(1500.0, 10000.0);
+    final hcxPres = (cfg['hcx_max_presence'] as num?)?.toDouble();
+    if (hcxPres != null) _hcxMaxPresence = hcxPres.clamp(0.05, 0.40);
+    final hcxStill = (cfg['hcx_max_still_ms'] as num?)?.toDouble();
+    if (hcxStill != null) _hcxMaxStillMs = hcxStill.clamp(5000.0, 120000.0);
+    final hcxBars = (cfg['hcx_min_bars'] as num?)?.toDouble();
+    if (hcxBars != null) _hcxMinBars = hcxBars.round().clamp(1, 8);
     final wdGapHold = (cfg['se_wd_gap_hold'] as num?)?.toDouble();
     if (wdGapHold != null) _wdGapHold = wdGapHold >= 0.5;
     final wdGapMax = (cfg['se_wd_gap_max_hold_ms'] as num?)?.toDouble();
@@ -2808,6 +2836,39 @@ class SwapEffect extends VisualizerEffect {
     _logPhase(a);
   }
 
+  /// `hcx_enabled`: true when this frame belongs to the beatless regime and the
+  /// legacy swap paths (incl. the watchdog) must stay out. The only colour
+  /// change here is a harmonic-change edge at least [_hcxMinGapMs] after the
+  /// last swap. Brightness keeps moving elsewhere (SPEC R1: never-freeze is
+  /// guaranteed by brightness in NO PULSE, the colour may stand).
+  bool _hcxHandle(AnalyzedAudio a, int nowMs, bool silentFrame) {
+    _hcxActive = false;
+    if (!_hcxEnabled || silentFrame) return false;
+    final ent = a.raw.chromaEntropy;
+    if (ent > 0.0 && ent < 0.999) _hcxAliveMs = nowMs;
+    if (nowMs - _hcxAliveMs > 3000) return false; // harmonic branch not alive
+    if (_beatPresence.bars < _hcxMinBars ||
+        _beatPresence.presence >= _hcxMaxPresence) {
+      return false; // a beat is audible: normal music, normal paths
+    }
+    if (_lastColorSwapMs > 0 && nowMs - _lastColorSwapMs >= _hcxMaxStillMs) {
+      return false; // valve: let the never-freeze net act
+    }
+    _hcxActive = true;
+    if (a.isHarmonicChangeEdge &&
+        (_lastColorSwapMs <= 0 || nowMs - _lastColorSwapMs >= _hcxMinGapMs)) {
+      _lastVisualEventMs = nowMs;
+      _lastColorSwapMs = nowMs;
+      _beatsSinceColorSwap = 0;
+      _showing = !_showingA;
+      _barCadence.noteExternalSwap(nowMs.toDouble(), bpm: a.bpm);
+      onRotation?.call(nowMs);
+      _logPath('hcx');
+      BeatProbe.instance.onSwap(nowMs, 'hcx', 0);
+    }
+    return true;
+  }
+
   /// Commit a colour swap from the global never-freeze watchdog. Same
   /// bookkeeping as [_commitUnifiedSwap] but with a softer VSM peak — it is a
   /// keep-alive, not a beat. Path tag 'wd' so session logs show exactly how
@@ -3112,6 +3173,9 @@ class SwapEffect extends VisualizerEffect {
       _evidence.update(a, nowMs, dtMsFollower);
       return;
     }
+
+    // hcx (dark): beatless passage → colour moves only on a harmonic change.
+    if (_hcxHandle(a, nowMs, silentFrame)) return;
 
     // ── Global never-freeze watchdog ─────────────────────────────────────────
     // Absolute guarantee across ALL regimes (incl. true silence and startup):
