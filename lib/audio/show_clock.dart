@@ -109,6 +109,9 @@ class ShowClock {
   bool _masterHasBeat = false;
   bool forTorch = false;
   bool get masterLeads => _master;
+
+  /// The shared state wants a change every four beats (`scg_enabled`).
+  bool slowPace = false;
   bool get masterHasBeat => _masterHasBeat;
 
   /// The start is held by the master clock: no beat yet, the colour breathes.
@@ -834,6 +837,7 @@ class ShowClock {
     }
     _mode = ShowClockMode.inScope;
     _activeMs = nowMs;
+    _bar.slow = slowPace;
     _setPace(a, nowMs, calm);
     final beat = forTorch ? a.smcTorchBeat : a.smcScreenBeat;
     final lead = _masterLead(a);

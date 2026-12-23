@@ -138,7 +138,9 @@ Map<String, dynamic> _run(
                   : 0.0), //SHOW
           breath: raw.isPreDropBreath, //SHOW
           bpm: raw.bpm, //SHOW
-          sureness: sure); //SHOW
+          sureness: sure, //SHOW
+          beatConf: raw.raw.bmlConf, //SHOW
+          lowBand: raw.raw.bands.firstOrNull); //SHOW
     } //SHOW
     conductor.showState = show; //SHOW
     swap.showState = show; //SHOW

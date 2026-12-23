@@ -20,11 +20,14 @@ import 'dart:math';
 import 'package:crowd/audio/analyzed_noise_gate.dart';
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
+import 'package:crowd/audio/show_state.dart';
+import 'package:crowd/audio/tempo_sureness.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/core/dsp_config_v2.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/core/show_log.dart';
 import 'package:crowd/features/visualizer/brightness_env.dart';
+import 'package:crowd/features/visualizer/unified_brightness_envelope.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,7 +85,8 @@ void main() {
         // the point — it shows what the phone's DateTime.now() does to R7.
         final events = _replay(File(tracePath), cfg, cfgDelayMs,
             clock: clock, rng: Random(seed * 1000 + run), tempoLog: tempoLog,
-            bml: t['bml'] as String?);
+            bml: t['bml'] as String?,
+            show: job['show'] == true || cfgBool(cfg, 'scg_enabled') == true);
         File('${out.path}/events.run$run.jsonl').writeAsStringSync(events);
         stdout.writeln('${t['name']} run $run: ${out.path}');
       }
@@ -109,7 +113,7 @@ Map<String, dynamic> _nativeConfig(Map<String, dynamic> cfg) {
 /// device log replaces it), never earlier than the previous frame.
 String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
     {required String clock, required Random rng, bool tempoLog = false,
-    String? bml}) {
+    String? bml, bool show = false}) {
   // The beat model's recorded output (tools/bench); without it the eval runs
   // on the old trackers, as `make eval` does.
   final model = bml == null ? null : BmlReplay(bml);
@@ -127,6 +131,12 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
     style: EffectStyle.basic,
   );
   final brt = _BrightnessModel(resolveColors(settings), cfg);
+  // The shared state the app runs since build 186. Off unless asked for, so
+  // older totals stay comparable (issue-177).
+  final engine = ShowStateEngine();
+  final sureness = TempoSureness();
+  final wide = UnifiedBrightnessEnvelope();
+  var lastShowMs = -1;
 
   final lines = <String>[];
   // The phone's own show-log class: same rows, same schema, same code.
@@ -185,6 +195,9 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
       analyzer.applyRemoteConfig(cfg);
       effect.applyRemoteConfig(cfg);
       brt.configure(cfg);
+      if (show) engine.applyRemoteConfig(cfg);
+      sureness.applyRemoteConfig(cfg);
+      wide.applyRemoteConfig(cfg);
       noiseFloor = noiseFloorFromConfig(cfg, noiseFloor);
       cfgApplied = true;
       log.marker('cfg');
@@ -221,10 +234,40 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
         'perl': r1(analyzer.periodLagMs),
       });
     }
+    final sure = sureness.onFrame(
+        nowMs: t.toDouble(),
+        bands: raw.raw.bands,
+        nativeOsf: raw.raw.nativeOsf ?? raw.gatedOsf);
+    if (engine.enabled) {
+      effect.showState = engine.update(
+          nowMs: t.toDouble(),
+          rms: raw.raw.rms,
+          silent: a.raw.rms <= 0 || raw.raw.rms < 0.004,
+          low: raw.raw.nativeBassRaw ??
+              (raw.raw.bands.length > 1
+                  ? raw.raw.bands[0] + raw.raw.bands[1]
+                  : 0.0),
+          breath: raw.isPreDropBreath,
+          bpm: raw.bpm,
+          sureness: sure,
+          beatConf: raw.raw.bmlConf,
+          chromaEntropy: raw.raw.chromaEntropy,
+          lowBand: raw.raw.bands.firstOrNull);
+      wide.stepShow(
+          show: effect.showState!,
+          dtSec: lastShowMs < 0 ? 0 : (t - lastShowMs) / 1000,
+          autoBrightnessEnabled: true);
+      lastShowMs = t;
+    }
     // VisualizerScreen: brightness first, then the effect, same frame.
     if (t >= nextBrtMs) {
       log.noPulse = effect.isCalmNow;
-      log.tick(brt.step(t, effect));
+      final state = effect.showState;
+      log.tick(state == null
+          ? brt.step(t, effect)
+          : wide.enabled
+              ? wide.brightness
+              : brt.ofLevel(state.level));
       nextBrtMs = t + 100;
     }
     var now = t;
@@ -269,6 +312,10 @@ class _BrightnessModel {
     final stepped = (cfgDouble(cfg, 'brt_stepped') ?? 0) >= 0.5;
     _modelled = _env && !stepped;
   }
+
+  /// The shared state's level, as `_updateAutoBrightness` writes it.
+  double ofLevel(double level) =>
+      max(floor, level * min(ceiling + 0.12, 0.9));
 
   double step(int nowMs, SwapEffect eff) {
     if (!_modelled) return double.nan;

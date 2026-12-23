@@ -20,6 +20,7 @@ import '../../app/di.dart';
 import '../../common/custom_palette_guardrails.dart';
 import '../../common/crowd_tokens.dart';
 import '../../common/platform_system_ui.dart';
+import '../../common/crowd_color_math.dart';
 import '../../common/models.dart';
 import '../../audio/audio_features.dart';
 import '../../audio/audio_reactive_bridge.dart';
@@ -1217,10 +1218,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // Also keep full render rate while UnifiedBrightnessEnvelope is still
       // gliding down into silence so fade-outs never step at 4 FPS.
       final umsForIdle = _lastAnalyzed?.unifiedState;
-      final ubeAnimating = _unifiedBrightness.enabled &&
-          (!_isSilent ||
-              (umsForIdle != null &&
-                  _unifiedBrightness.isSettlingFor(umsForIdle)));
+      final wide = _wideLightShow;
+      final ubeAnimating = wide != null
+          ? _unifiedBrightness.isMovingFor(wide)
+          : _unifiedBrightness.enabled &&
+              (!_isSilent ||
+                  (umsForIdle != null &&
+                      _unifiedBrightness.isSettlingFor(umsForIdle)));
       final breathing = _showClock.masterHolding && !_isSilent;
       if (_brandActive || ubeAnimating || breathing || _startBreath.active) {
         idle = false;
@@ -1238,16 +1242,26 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // decay; respects user's "Brightness follows the music" toggle and
       // ThermalGuard L0-L3.
       final ums = _lastAnalyzed?.unifiedState;
-      if (_unifiedBrightness.enabled && ums != null) {
+      if (wide != null || (_unifiedBrightness.enabled && ums != null)) {
         final thermal = ThermalGuardLevel.fromThermalState(
           _brandRuntime?.thermalState ?? ThermalState.nominal,
         );
-        _contentGain = _unifiedBrightness.step(
-          state: ums,
-          dtSec: _paintDeltaMs / 1000.0,
-          autoBrightnessEnabled: _autoBrightness,
-          thermal: thermal,
-        );
+        final painted = wide != null
+            ? _unifiedBrightness.stepShow(
+                show: wide,
+                dtSec: _paintDeltaMs / 1000.0,
+                autoBrightnessEnabled: _autoBrightness,
+                thermal: thermal,
+              )
+            : _unifiedBrightness.step(
+                state: ums!,
+                dtSec: _paintDeltaMs / 1000.0,
+                autoBrightnessEnabled: _autoBrightness,
+                thermal: thermal,
+              );
+        // The envelope answers in screen values; the painter wants light and
+        // encodes it itself. Handed on as it was, half as bright looked 80 %.
+        _contentGain = CrowdColorMath.srgbToLinear(painted);
         _smoothBrightness = _unifiedBrightness.brightness;
       }
       if (_brandBurstRemainingMs > 0) {
@@ -2505,6 +2519,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _maxBrightness += (_maxBrightnessTarget - _maxBrightness) * 0.05;
   }
 
+  /// The shared state when it leads the wide painted brightness
+  /// (`ube_enabled`, issue-177). Not in a group: guests get one number for
+  /// their panel, and it would not be the same shade.
+  ShowState? get _wideLightShow =>
+      _unifiedBrightness.enabled && widget.role == VisualizerRole.solo
+      ? _show
+      : null;
+
   void _updateAutoBrightness(
     AnalyzedAudio audio, {
     double? conductorBrightnessEnv,
@@ -2513,12 +2535,24 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // issue-145: When UnifiedBrightnessEnvelope is active, completely bypass
     // legacy MusicalConductor.brightnessEnv and legacy 4000 ms decay. Keep OS
     // panel brightness locked high (subject only to ThermalGuard L0-L3).
-    if (_unifiedBrightness.enabled && audio.unifiedState != null) {
+    final wide = _wideLightShow;
+    if (wide != null ||
+        (_unifiedBrightness.enabled && audio.unifiedState != null)) {
       final thermal = ThermalGuardLevel.fromThermalState(
         _brandRuntime?.thermalState ?? ThermalState.nominal,
       );
-      final osTarget = (thermal.osBrightnessCap * _deviceBrightnessFactor)
-          .clamp(0.15, 1.0);
+      var osTarget = thermal.osBrightnessCap * _deviceBrightnessFactor;
+      if (wide != null) {
+        // A low battery still dims the panel; the show log gets what is seen.
+        if (nowMs - _lastBrightnessUpdateMs >= 100) {
+          _lastBrightnessUpdateMs = nowMs;
+          _easeMaxBrightnessCap();
+        }
+        osTarget = min(osTarget, _maxBrightness);
+        _lastWrittenBrightness = _smoothBrightness;
+        BetaTelemetryService.onVisualBrightness(_smoothBrightness);
+      }
+      osTarget = osTarget.clamp(0.15, 1.0);
       if ((osTarget - _lastUnifiedOsCap).abs() > 0.01) {
         _lastUnifiedOsCap = osTarget;
         try {
@@ -4255,6 +4289,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             breath: analyzed.isPreDropBreath,
             bpm: analyzed.bpm,
             sureness: sureness,
+            beatConf: analyzed.raw.bmlConf,
+            chromaEntropy: analyzed.raw.chromaEntropy,
+            lowBand: analyzed.raw.bands.firstOrNull,
           )
         : null;
     _conductor.showState = _show;

@@ -556,6 +556,10 @@ class BarCadence {
 
   /// Forget the phase track only (lock paused) — the pattern and the tempo
   /// survive, so a short dropout resumes the same cadence.
+  /// The beat is doubtful (`scg_enabled`): the calm stride under the master
+  /// clock, whatever Basic's own calm state says.
+  bool slow = false;
+
   // The master clock's beat number seen last (-1 = none yet).
   int _masterBeat = -1;
   bool _masterCounting = false;
@@ -626,7 +630,7 @@ class BarCadence {
   /// above [masterHalfBpm] (light flashes would come near the safety limit).
   static const double masterHalfBpm = 166;
   int _masterStride(double bpm) {
-    if (calm) {
+    if (calm || slow) {
       _strideWhy = 'calm';
       return 4 * 60000 / bpm <= 4500 ? 4 : 2;
     }

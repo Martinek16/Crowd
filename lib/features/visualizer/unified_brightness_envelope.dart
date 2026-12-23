@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../../audio/show_state.dart';
 import '../../audio/unified_musical_state.dart';
 import '../../core/device/device_checker.dart';
 import '../../core/dsp_params.dart';
@@ -68,8 +69,8 @@ class UnifiedBrightnessEnvelope {
   bool get enabled => _enabled;
   double get brightness => _bEnv;
 
-  /// Linear sRGB paint gain (`V_sRGB = B_env^1.364`) ready for
-  /// `VisualizerPainter.dimGain` (`ContentDim.modulateGrey`).
+  /// The multiplier for stored (sRGB) colour values, `V = B_env^1.364`. The
+  /// painter's `dimGain` is linear light: `CrowdColorMath.srgbToLinear` first.
   double get srgbGain => stevensGain(_bEnv);
 
   static double stevensGain(double bEnv) =>
@@ -86,6 +87,7 @@ class UnifiedBrightnessEnvelope {
     _smoothEnergy = 0.45;
     _energySeeded = false;
     _lastNowMs = -1.0;
+    _breathMs = 0;
   }
 
   /// True while the brightness envelope is still gliding toward its target
@@ -217,6 +219,63 @@ class UnifiedBrightnessEnvelope {
     final clampedDelta = rawDelta.clamp(-maxStep, maxStep);
     _bEnv = (_bEnv + clampedDelta).clamp(minBrightness, maxBrightness);
 
+    return math.min(stevensGain(_bEnv), thermal.maxPaintGain);
+  }
+
+  /// The brightness of each step of the shared state (issue-177): a few fixed
+  /// levels far apart, reached in one glide and then left alone.
+  static const Map<ShowLight, double> levels = {
+    ShowLight.rest: 0.24,
+    ShowLight.breath: 0.34,
+    ShowLight.open: 0.50,
+    ShowLight.calm: 0.50,
+    ShowLight.usual: 0.74,
+    ShowLight.full: 1.00,
+  };
+  static const double _breathDepth = 0.18;
+
+  /// Per second: up, down. The rise to a drop is the fastest, and still slower
+  /// than the 0.08 in 100 ms that reads as a jump (SPEC R3).
+  static const double _dropPerS = 0.72;
+  static const double _upPerS = 0.22;
+  static const double _downPerS = 0.12;
+  static const double _breathPerS = 0.30;
+  double _breathMs = 0;
+
+  /// True while a glide or a breath is under way.
+  bool isMovingFor(ShowState show) =>
+      show.light == ShowLight.open ||
+      (levels[show.light]! - _bEnv).abs() > 0.004;
+
+  /// As [step], led by the shared state: with it on there is one director, and
+  /// [UnifiedMusicalState] (its sections changed 17 times a minute on the
+  /// bench) does not move the light.
+  double stepShow({
+    required ShowState show,
+    required double dtSec,
+    required bool autoBrightnessEnabled,
+    ThermalGuardLevel thermal = ThermalGuardLevel.l0Nominal,
+  }) {
+    final dt = dtSec.isFinite ? dtSec.clamp(0.0, 0.25) : 0.01667;
+    if (!autoBrightnessEnabled) {
+      _bEnv = maxBrightness;
+      return math.min(1.0, thermal.maxPaintGain);
+    }
+    var target = levels[show.light]!;
+    if (show.light == ShowLight.open) {
+      _breathMs += dt * 1000;
+      target -= _breathDepth *
+          (0.5 -
+              0.5 *
+                  math.cos(
+                      2 * math.pi * _breathMs / ShowStateEngine.breathPeriodMs));
+    } else {
+      _breathMs = 0;
+    }
+    final up = show.showsDrop ? _dropPerS : _upPerS;
+    final down = show.light == ShowLight.breath ? _breathPerS : _downPerS;
+    _bEnv = (_bEnv + (target - _bEnv).clamp(-down * dt, up * dt))
+        .clamp(minBrightness, maxBrightness);
     return math.min(stevensGain(_bEnv), thermal.maxPaintGain);
   }
 

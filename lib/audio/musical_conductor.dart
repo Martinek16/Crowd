@@ -268,7 +268,9 @@ class MusicalConductor {
   }) {
     if (!_enabled) return null;
 
-    final ums = a.unifiedState;
+    // One director: with the shared state the effects see no second one
+    // (issue-177).
+    final ums = showState == null ? a.unifiedState : null;
     _noiseGate.update(a.raw.rms, nowMs.toDouble());
     final isSilentLegacy = !_noiseGate.isOpen;
     final isSilent =
@@ -277,6 +279,7 @@ class MusicalConductor {
     final clock = showClock;
     final shc = clock != null && clock.enabled && !hostBeats;
     if (shc && tickClock) {
+      clock.slowPace = showState?.slow ?? false;
       clock.tickStandalone(
         nowMs: nowMs,
         a: a,

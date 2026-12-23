@@ -692,12 +692,18 @@ class SwapEffect extends VisualizerEffect {
   bool _restingLow = false;
   double _cutMs = 0;
 
+  /// Last frame without a beat (`scg_enabled`): the watchdog counts from here,
+  /// or it fires on the very frame the beat is back, beside it.
+  int _beatlessMs = 0;
+
   bool _calmBlocks(int nowMs, String path) {
     // The one change to the low side is what the wait itself asks for.
     if (path == 'rest') return false;
     final shared = showState;
-    if (shared != null && !shared.allowsChange(nowMs, _lastColorSwapMs)) {
-      return true;
+    if (shared != null) {
+      if (!shared.allowsChange(nowMs, _lastColorSwapMs)) return true;
+      // Without a beat a change needs the grid; no net may make one up.
+      if (shared.noForced && !shared.hit && path != 'bl') return true;
     }
     // bl_dh_rate below the tempo level holds the off-grid paths like the calm
     // path does — but only while the grid leads: a slower rate with random
@@ -2993,7 +2999,8 @@ class SwapEffect extends VisualizerEffect {
     // Runs AFTER _beatPresence, _evidenceGate, and _heard.onFrame so hearing
     // telemetry (hoffr50 / hoffr_n / sgap) stays 100% live for webapp scoring.
     final ums = a.unifiedState;
-    if (ums != null && !followerMode && !basicActive) {
+    // Never beside the shared state: it leads, on the one clock (issue-177).
+    if (ums != null && showState == null && !followerMode && !basicActive) {
       _umsActive = true;
       _bpm = a.bpm > 0 ? a.bpm : _bpm;
       _bpmConfidence = a.bpmConfidence;
@@ -3152,10 +3159,13 @@ class SwapEffect extends VisualizerEffect {
     // not.
     // Before the silent-frame returns: the gap before a drop can be silent.
     final shared = groupBasicShow == null && !followerMode ? showState : null;
+    _clock.slowPace = shared?.slow ?? false;
     if (shared != null) {
+      if (shared.noForced) _beatlessMs = nowMs;
       if (!shared.holds && !shared.over) {
         _restingLow = false;
-      } else if (!_restingLow && !_showingA) {
+      } else if (!_restingLow && (!_showingA || shared.locked)) {
+        // Without a beat the colour stands as it is.
         _restingLow = true;
       } else if (!_restingLow &&
           _commitUnifiedSwap(nowMs, a, forced: true, path: 'rest')) {
@@ -3261,7 +3271,8 @@ class SwapEffect extends VisualizerEffect {
         !(_heard.enabled && !_heardOnset && (silentFrame || _evidence.isSilent)) &&
         (_lastColorSwapMs <= 0 ||
             (!deliberateHold &&
-                nowMs - _lastColorSwapMs >= _watchdogMaxHoldMs))) {
+                nowMs - max(_lastColorSwapMs, _beatlessMs) >=
+                    _watchdogMaxHoldMs))) {
       _commitWatchdogSwap(nowMs, a);
       _unifiedChain.notePriorFire(nowMs.toDouble());
       _texturalNovelty.notePriorFire(nowMs.toDouble());
@@ -4380,6 +4391,7 @@ class PulseEffectV2 extends VisualizerEffect {
   bool _addCleanRing(int lifeMs, int n, ShowState? show) {
     final ring = _CleanRing(lifeMs, n);
     if (show != null) {
+      if (show.locked) return false;
       // Calm, or the breath before a drop: fewer rings, never none.
       final slowMs = show.calm || show.holds
           ? 4000
@@ -4862,6 +4874,11 @@ class PulseEffectV2 extends VisualizerEffect {
     if (frame.clockBeat) _cleanBeatCount++;
     if (frame.fastPace && bpm <= FastPace.maxBpm) _cleanStride = 1;
     if (_cleanStride == 2 && idx.isOdd && !dropRing) {
+      return;
+    }
+    // Doubtful beat: every fourth, like every other effect.
+    if ((frame.show?.slow ?? false) &&
+        (idx % 4 != 0 || frame.nowMs - _lastCleanRingMs < frame.show!.slowGapMs)) {
       return;
     }
     if (_cleanRings.length >= cleanMaxRings) return;
@@ -5747,6 +5764,7 @@ class BarsEffect extends VisualizerEffect {
   int _seamMs(int nowMs) => safetySeam.limiter.strictGapMs > 0
       ? safetyClockMs?.call() ?? nowMs
       : nowMs;
+  int _lastGlowMs = 0;
   int _paintClockMs = 0;
   Color _lastColorA = const Color(0xFF101014);
   Color? _lastBandHighlight;
@@ -5870,7 +5888,16 @@ class BarsEffect extends VisualizerEffect {
       _gridLocked = false;
     }
 
-    if (frame.beatEdge && safetySeam.admitBeatGlow(_seamMs(frame.nowMs))) {
+    // Doubtful or no beat: every fourth beat or none, like the other effects.
+    final show = frame.show;
+    final quietBeat = show != null &&
+        show.noForced &&
+        (!show.allowsChange(frame.nowMs, _lastGlowMs) ||
+            (show.slow && frame.beatIdx % 4 != 0));
+    if (frame.beatEdge &&
+        !quietBeat &&
+        safetySeam.admitBeatGlow(_seamMs(frame.nowMs))) {
+      _lastGlowMs = frame.nowMs;
       final intensity = (frame.energy * 0.85).clamp(0.25, 1.0);
       if (intensity > _beatPulse) _beatPulse = intensity;
     }
@@ -6135,6 +6162,7 @@ class BarsEffect extends VisualizerEffect {
     _beatPulse   = 0.0;
     _bpm         = 0.0;
     _dropPunch   = 0.0;
+    _lastGlowMs = 0;
     _paintClockMs = 0;
     _swing       = 0.0;
     _swingSmooth = 0.0;
@@ -6537,6 +6565,9 @@ class FlashEffect extends VisualizerEffect {
     basic._clock.forTorch = true;
     basic.onAnalyzedAudio(a, nowMs, settings);
     basic._clock.forTorch = false;
+    // Without a beat the light rests off. Basic is not on screen here, so its
+    // colour goes along and the next change on a beat is the light coming on.
+    if (show.locked && basic._showingA) basic._showing = false;
     // Once the music is over the light ends off, whatever Basic shows.
     final want = basic.isShowingA && !show.over;
     if (_screenOn != want &&

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../core/dsp_params.dart';
+import 'speech_calm_gate.dart';
 
 /// What the music is doing, as every effect sees it (issue-148).
 enum ShowMode { normal, quietBeforeDrop, drop, calm }
@@ -17,7 +18,33 @@ class ShowState {
     this.sureness = 1,
     this.over = false,
     this.maxGapMs = ShowStateEngine.calmGapMs,
+    this.pace = CalmStep.none,
+    this.guarded = false,
+    this.slowGapMs = 0,
+    this.light = ShowLight.usual,
   });
+
+  /// How far the pace has stepped down for want of a beat (`scg_enabled`).
+  final CalmStep pace;
+
+  /// Shortest time between two changes while [slow]: a bit under four beats.
+  final double slowGapMs;
+
+  /// The calm gate is on: it, not a safety net, answers for a missing beat.
+  final bool guarded;
+
+  /// The brightness step the music is on, for `ube_enabled`.
+  final ShowLight light;
+
+  /// No beat to follow: colours and torch stand, the brightness breathes.
+  bool get locked => pace == CalmStep.hold;
+
+  /// A change every four beats at most.
+  bool get slow => pace != CalmStep.none;
+
+  /// No beat is heard, so a forced change would be a change without a reason
+  /// (SPEC R1/R6). With the gate off always false: the nets work as before.
+  bool get noForced => guarded && (slow || calm || holds || over);
 
   /// The longest a calm or barred state may space two changes. 4 s while there
   /// is any sound (`sst_flow_enabled`): on the owner's phone 24 of the 32
@@ -68,14 +95,30 @@ class ShowState {
   /// Whether a colour / torch change may happen now, given the previous one.
   /// Calm never freezes: after [ShowStateEngine.calmGapMs] a change passes.
   bool allowsChange(num nowMs, num lastChangeMs) {
-    if (holds || over) return false;
+    if (holds || over || locked) return false;
     if (hit || lastChangeMs <= 0) return true;
+    if (slow && nowMs - lastChangeMs < slowGapMs) return false;
     return nowMs - lastChangeMs >=
         math.min(calm ? ShowStateEngine.calmGapMs : barGapMs, maxGapMs);
   }
 }
 
-/// The three brightness steps.
+/// The brightness steps.
+enum ShowLight {
+  /// The music is over.
+  rest,
+
+  /// The beat is gone and awaited.
+  breath,
+
+  /// Nothing to follow: slow breathing.
+  open,
+  calm,
+  usual,
+  full,
+}
+
+/// The three levels the loudness moves between.
 enum _Level { calm, usual, full }
 
 /// Combines what the other modules already hear into one [ShowState]
@@ -142,6 +185,13 @@ class ShowStateEngine {
   /// Share of the music's mean low end the confirm window needs.
   static const double _confirmLow = 0.8;
   static const double _afterCalmMs = 15000;
+
+  /// This much music before the gate closes makes its level worth keeping.
+  static const double _afterMusicMs = 10000;
+  static const double _breakGapMs = 3000;
+
+  /// Less low end than this after a hit in a closed gate: it was a word.
+  static const double _wordLow = 0.5;
   static const double _warmUpMs = 5000;
   static const double _silenceCalmMs = 1500;
 
@@ -182,6 +232,12 @@ class ShowStateEngine {
   static const double _steadySofterMs = 8000;
   static const double _steadySofterArc = 0.5;
 
+  /// `scg_enabled`: one slow breath without a beat, and the fastest a drop may
+  /// lift the brightness, per second.
+  static const double breathPeriodMs = 6400;
+  static const double _breathDepth = 0.15;
+  static const double _fastPerS = 0.70;
+
   /// With the steady flag the drop light comes only after a real break: a gap
   /// (riser or quiet part) of [_breakMs] and more.
   static const double _breakMs = 4000;
@@ -199,6 +255,16 @@ class ShowStateEngine {
   bool _waitOver = false; // this wait has ended, a hit is still awaited
   double _lastBreakMs = -100000;
   bool _softer = false; // a quieter part (`sst_quiet_enabled`)
+
+  /// Is there a beat at all (`scg_enabled`, issue-177)?
+  final SpeechCalmGate calmGate = SpeechCalmGate();
+
+  /// Music has played: what it was like is kept while the gate is closed, so
+  /// its first hit can be told from a loud word.
+  bool _afterMusic = false;
+  double _musicMs = 0;
+  double _breathMs = 0;
+  bool _wasDoubtful = false;
 
   /// Charges one fast brightness step to the flash budget.
   bool Function(int nowMs)? chargeFast;
@@ -240,6 +306,7 @@ class ShowStateEngine {
     final on = cfgBool(cfg, 'sst_enabled') ?? _enabled;
     if (on != _enabled) reset();
     _enabled = on;
+    calmGate.applyRemoteConfig(cfg);
     _flow = cfgBool(cfg, 'sst_flow_enabled') ?? _flow;
     _quiet = cfgBool(cfg, 'sst_quiet_enabled') ?? _quiet;
     _steady = cfgBool(cfg, 'sst_steady_level_enabled') ?? _steady;
@@ -287,6 +354,11 @@ class ShowStateEngine {
     _level = normalLevel;
     _mode = ShowMode.normal;
     _sinceMs = 0;
+    calmGate.reset();
+    _afterMusic = false;
+    _musicMs = 0;
+    _breathMs = 0;
+    _wasDoubtful = false;
   }
 
   /// [low] is the raw bass of the frame on any fixed scale.
@@ -298,11 +370,26 @@ class ShowStateEngine {
     required bool breath,
     required double bpm,
     double sureness = 1,
+    double? beatConf,
+    double? chromaEntropy,
+    double? lowBand,
   }) {
     final dt = _lastMs < 0 ? 0.0 : ((nowMs - _lastMs) / 1000).clamp(0.0, 0.25);
     _lastMs = nowMs;
     final r = rms.isFinite ? rms.clamp(0.0, 1.0) : 0.0;
     final l = low.isFinite && low > 0 ? low : 0.0;
+    final guarded = calmGate.enabled;
+    var pace = calmGate.update(
+      nowMs: nowMs,
+      sureness: sureness,
+      beatConf: beatConf,
+      chromaEntropy: chromaEntropy,
+      lowBand: lowBand,
+    );
+    if (pace == CalmStep.none && !silent) _musicMs += dt * 1000;
+    if (_musicMs >= _afterMusicMs) _afterMusic = true;
+    // Talking teaches nothing about how loud the music is.
+    final learns = !(pace == CalmStep.hold && _afterMusic);
 
     // The references follow the music in ~20 s and something much quieter
     // only in ~45 s: a breakdown barely moves them, while a quieter song or a
@@ -319,7 +406,7 @@ class ShowStateEngine {
         _fast = r;
         _lowFast = l;
       }
-    } else if (!silent) {
+    } else if (!silent && learns) {
       final warm = nowMs - _startMs < _warmUpMs;
       _ref += (r - _ref) * _alpha(dt, warm ? 1 : (r > _ref ? 20 : 45));
       _lowRef += (l - _lowRef) * _alpha(dt, warm ? 1 : (l > _lowRef ? 20 : 45));
@@ -361,12 +448,24 @@ class ShowStateEngine {
         _gone = false;
         _deepSinceMs = -1;
         _lowGoneSinceMs = -1;
-        if (shown && nowMs - _hitMs >= _hitGapMs) {
+        if (shown &&
+            nowMs - _hitMs >= _hitGapMs &&
+            (pace != CalmStep.hold || _afterMusic)) {
           hit = true;
           _hitMs = nowMs;
           _confirming = true;
           _confirmSum = 0;
           _confirmN = 0;
+          // Between two sentences it is quiet too, but not for long. Once the
+          // gate has closed the music's own level is kept, and a hit up there
+          // is the music.
+          if (guarded &&
+              _afterMusic &&
+              (pace == CalmStep.hold ||
+                  nowMs - _goneSinceMs >= _breakGapMs)) {
+            calmGate.openForHit(nowMs);
+            pace = CalmStep.none;
+          }
         }
       } else if (rel >= 0.8 && lowRel >= 0.8) {
         _gone = false; // it came back softly
@@ -385,7 +484,9 @@ class ShowStateEngine {
       _confirmN++;
       if (nowMs - _hitMs >= confirmMs) {
         _confirming = false;
-        if (_confirmSum / _confirmN >= _confirmLow * _lowRef &&
+        final stays = _confirmSum / _confirmN >= _confirmLow * _lowRef;
+        if (_confirmSum / _confirmN < _wordLow * _lowRef) calmGate.hitWasNone();
+        if (stays &&
             nowMs - _calmMs > _afterCalmMs &&
             (!_steady || nowMs - _lastBreakMs < 3000) &&
             nowMs - _dropMs >= dropGapMs) {
@@ -494,9 +595,12 @@ class ShowStateEngine {
     final arc = _ref > 0 ? _slow / _ref : 1.0;
     if (newDrop) {
       go(_Level.full);
-    } else if (mode == ShowMode.calm || mode == ShowMode.quietBeforeDrop) {
+    } else if (mode == ShowMode.calm ||
+        mode == ShowMode.quietBeforeDrop ||
+        pace == CalmStep.hold) {
       go(_Level.calm);
-    } else if (hit) {
+    } else if (hit || (_wasDoubtful && pace == CalmStep.none && _slow >= _holdRel * _ref)) {
+      // The beat is back, so is the light (SPEC R3).
       go(_Level.usual);
     } else if (!warm) {
       final settled =
@@ -506,11 +610,12 @@ class ShowStateEngine {
         if (_step == _Level.full) _stepRef = math.max(_stepRef, _slow);
         if (_step == _Level.calm) _stepRef = math.min(_stepRef, _slow);
       }
+      final doubtful = _barred || pace == CalmStep.slow;
       final (louder, softer) = switch (_step) {
-        _Level.usual => (arc > 1.25, arc < (_steady ? _steadySofterArc : 0.7) || _barred),
-        _Level.full => (false, _slow < 0.8 * _stepRef || _barred),
+        _Level.usual => (arc > 1.25, arc < (_steady ? _steadySofterArc : 0.7) || doubtful),
+        _Level.full => (false, _slow < 0.8 * _stepRef || doubtful),
         _Level.calm => (
-          !_barred && (_slow > 1.3 * _stepRef || arc > 0.95),
+          !doubtful && (_slow > 1.3 * _stepRef || arc > 0.95),
           false,
         ),
       };
@@ -528,8 +633,14 @@ class ShowStateEngine {
         go(_step == _Level.full ? _Level.usual : _Level.calm);
       }
     }
+    // Without a beat only the brightness moves: a slow breath.
+    _breathMs = pace == CalmStep.none ? 0 : _breathMs + dt * 1000;
+    _wasDoubtful = pace != CalmStep.none;
     final target = switch (_step) {
-      _Level.calm => calmLevel,
+      _Level.calm =>
+        calmLevel -
+            _breathDepth *
+                (0.5 - 0.5 * math.cos(2 * math.pi * _breathMs / breathPeriodMs)),
       _Level.usual => normalLevel,
       _Level.full => fullLevel,
     };
@@ -541,8 +652,10 @@ class ShowStateEngine {
       _fastMoveMs = nowMs;
     }
     if (_moving) {
-      _level += (target - _level) * _alpha(dt, 0.10);
-      if (nowMs - _fastMoveMs >= 400) _moving = false;
+      final step = (target - _level) * _alpha(dt, 0.10);
+      // A rise that reads as a jump is none (SPEC R3: 0.08 in 100 ms).
+      _level += guarded ? math.min(step, _fastPerS * dt) : step;
+      if (nowMs - _fastMoveMs >= (guarded ? 1000 : 400)) _moving = false;
     } else {
       // A straight glide that ends exactly on the level and stays there.
       final most = (target > _level ? 0.15 : 0.10) * dt;
@@ -550,7 +663,30 @@ class ShowStateEngine {
     }
     _level = _level.clamp(0.0, 1.0);
 
+    final over =
+        _flow &&
+        (longSilent ||
+            (_gone &&
+                waited >= _waitMs &&
+                _slow < _overRel * _ref &&
+                sureRaw < sureEnough));
     return ShowState(
+      pace: pace,
+      guarded: guarded,
+      slowGapMs: pace == CalmStep.none
+          ? 0
+          : (4 * beatMs <= 4500 ? 3.75 : 1.75) * beatMs,
+      light: over
+          ? ShowLight.rest
+          : pace != CalmStep.none
+          ? ShowLight.open
+          : mode == ShowMode.quietBeforeDrop
+          ? ShowLight.breath
+          : switch (_step) {
+              _Level.calm => ShowLight.calm,
+              _Level.usual => ShowLight.usual,
+              _Level.full => ShowLight.full,
+            },
       mode: mode,
       sure: sure,
       level: _level,
@@ -560,13 +696,7 @@ class ShowStateEngine {
       maxGapMs: _flow && !silent
           ? (quiet ? _quietGapMs : _flowGapMs)
           : calmGapMs,
-      over:
-          _flow &&
-          (longSilent ||
-              (_gone &&
-                  waited >= _waitMs &&
-                  _slow < _overRel * _ref &&
-                  sureRaw < sureEnough)),
+      over: over,
     );
   }
 
