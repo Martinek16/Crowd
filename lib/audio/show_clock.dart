@@ -101,8 +101,20 @@ class ShowClock {
   int _startSureLastMs = -1;
   double _startSureBpm = 0;
 
+  /// The master clock leads (`smc_enabled`): this object then only counts its
+  /// beats, for every effect alike. [forTorch]: the light is the torch, which
+  /// needs its own switch-on time on top of the lead.
+  bool _master = false;
+  bool _masterHold = false;
+  bool forTorch = false;
+  bool get masterLeads => _master;
+
+  /// The start is held by the master clock: no beat yet, the colour breathes.
+  bool get masterHolding => _masterHold;
+
   /// True while the start of the show is held: no tempo is sure yet.
   bool get startHolding =>
+      _masterHold ||
       _startCalmMs > 0 &&
       _modelTempo &&
       _startCalmFromMs >= 0 &&
@@ -708,7 +720,7 @@ class ShowClock {
   /// mid-pattern (a realign IS an uneven gap); a stretch out of the lead, a
   /// frame gap > 1 s, a reseed or a coast resume re-anchors it.
   void _publish(AnalyzedAudio a, int nowMs, double leadMs) {
-    _leadMs = leadMs;
+    _leadMs = _master && a.smcLocked ? _masterLead(a) : leadMs;
     _beatThisFrame = false;
     if (_mode == ShowClockMode.none ||
         (_lastPublishMs >= 0 && nowMs - _lastPublishMs > 1000)) {
@@ -724,13 +736,9 @@ class ShowClock {
     if (beats == _lastBeats) return;
     _lastBeats = beats;
     _beatThisFrame = true;
-    // The beat fires a lead before the edge, so the bar position that counts
-    // is the UPCOMING beat's (bar_cadence `_onBeat` uses the same rule).
     final bpb = a.beatsPerBar > 0 ? a.beatsPerBar : 4;
     _bpb = bpb;
-    final upcoming = a.beatInBar < 0
-        ? -1
-        : (a.beatPhase > 0.5 ? a.beatInBar + 1 : a.beatInBar) % bpb;
+    final upcoming = _upcoming(a, bpb);
     if (!_anchored && upcoming == 0) {
       // Never realigned mid-pattern; only (re)anchored after a gap, reseed
       // or resume, where the beats in between were not counted anyway.
@@ -750,6 +758,9 @@ class ShowClock {
   /// The start hold, once per frame. The owner calls it before anything may
   /// change: the fast start returns before the grid ever runs.
   void startFrame(AnalyzedAudio a, int nowMs) {
+    _master = a.smcActive;
+    _masterHold = a.smcActive && a.smcHold;
+    if (_master) return;
     _startRelease(a, nowMs);
     _startStep(a, nowMs);
   }
@@ -795,6 +806,75 @@ class ShowClock {
     }
   }
 
+  /// Every effect's frame while the master clock leads.
+  bool _runMaster(
+    AnalyzedAudio a,
+    int nowMs, {
+    required bool inScope,
+    required bool calm,
+  }) {
+    _coastStarted = false;
+    _coastedMs = 0;
+    _coastExpiredMs = -1;
+    _live = true;
+    _liveSrc = 'smc';
+    _onsetSteer = false;
+    _pllTrusted = true;
+    _wasInScope = inScope;
+    if (!inScope) {
+      _mode = ShowClockMode.none;
+      _bar.stopMaster();
+      return false;
+    }
+    _mode = ShowClockMode.inScope;
+    _activeMs = nowMs;
+    _setPace(a, nowMs, calm);
+    final beat = forTorch ? a.smcTorchBeat : a.smcScreenBeat;
+    final lead = _masterLead(a);
+    final beatMs = 60000.0 / a.bpm;
+    var toNext = (a.msToNextBeat - lead) % beatMs;
+    if (toNext <= 0) toNext += beatMs;
+    final bpb = a.beatsPerBar > 0 ? a.beatsPerBar : 4;
+    return _bar.onMaster(
+      nowMs: nowMs.toDouble(),
+      beat: beat,
+      bpm: a.bpm,
+      msToNext: toNext,
+      leadMs: lead,
+      barPos: _upcoming(a, bpb),
+      barSure: a.smcBarSure,
+      beatsPerBar: bpb,
+    );
+  }
+
+  double _masterLead(AnalyzedAudio a) =>
+      forTorch ? a.smcTorchLeadMs : a.smcScreenLeadMs;
+
+  /// The beat fires a lead before it is heard, so the place in the bar that
+  /// counts is the UPCOMING beat's (bar_cadence `_onBeat`, same rule).
+  static int _upcoming(AnalyzedAudio a, int bpb) => a.beatInBar < 0
+      ? -1
+      : (a.beatPhase > 0.5 ? a.beatInBar + 1 : a.beatInBar) % bpb;
+
+  /// One pace for every effect; nothing else sets the stride.
+  void _setPace(AnalyzedAudio a, int nowMs, bool calm) {
+    _fastPace.update(
+      nowMs: nowMs.toDouble(),
+      rms: a.raw.rms,
+      bpm: a.bpm,
+      confidence: a.bpmConfidence,
+    );
+    if (calm) return;
+    _bar.strideOverride = _steady.enabled
+        ? _steady.update(
+            nowMs: nowMs.toDouble(),
+            wanted: _fastPace.active ? 1 : 2,
+            bpm: a.bpm,
+            confidence: a.bpmConfidence,
+          )
+        : (_fastPace.active ? 1 : null);
+  }
+
   bool _run({
     required AnalyzedAudio a,
     required int nowMs,
@@ -806,6 +886,7 @@ class ShowClock {
     if (_firstRunMs < 0) _firstRunMs = nowMs;
     if (a.btlActive) _modelSeen = true;
     startFrame(a, nowMs);
+    if (_master) return _runMaster(a, nowMs, inScope: inScope, calm: calm);
     _mode = ShowClockMode.none;
     _coastStarted = false;
     _coastedMs = 0;
@@ -1048,6 +1129,8 @@ class ShowClock {
     _stepOver = false;
     _stepPrevOnset = 0;
     _bar.reset();
+    _master = false;
+    _masterHold = false;
     _antiphase.reset();
     _onsetPhase.reset();
     _opOsf.reset();

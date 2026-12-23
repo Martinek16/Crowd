@@ -23,6 +23,7 @@ import 'beat_this_live_tracker.dart';
 import 'buildup_drop_detector.dart';
 import 'harmonic_change_gate.dart';
 import 'hypermeter_tracker.dart';
+import 'master_clock_feed.dart';
 import 'single_master_clock.dart';
 import 'structure_classifier.dart';
 import 'unified_musical_state.dart';
@@ -369,6 +370,21 @@ class AnalyzedAudio {
   /// True when `SingleMasterClock` (`smc_enabled`) is active and initialized.
   final bool smcActive;
 
+  /// The master clock has a beat to show; [smcHold]: sound but no beat yet at
+  /// the start, the first colour stands.
+  final bool smcLocked;
+  final bool smcHold;
+
+  /// The first beat of the bar ([beatInBar] 0) is certain.
+  final bool smcBarSure;
+
+  /// Number of the last beat the screen / the torch is due to have shown, and
+  /// how long before the heard beat (ms) each of them fires.
+  final int smcScreenBeat;
+  final int smcTorchBeat;
+  final double smcScreenLeadMs;
+  final double smcTorchLeadMs;
+
   /// True on the frame `HarmonicChangeGate` (`hcg_enabled`) fires a calm chord
   /// crossfade (`xi > max(0.28, mu + 1.8*sigma)` and `chromaEntropy <= 0.88`).
   final bool isHarmonicChangeEdge;
@@ -439,6 +455,13 @@ class AnalyzedAudio {
     this.smcTorchBeatEdge = false,
     this.smcTorchPhase = 0.0,
     this.smcActive = false,
+    this.smcLocked = false,
+    this.smcHold = false,
+    this.smcBarSure = false,
+    this.smcScreenBeat = 0,
+    this.smcTorchBeat = 0,
+    this.smcScreenLeadMs = 0.0,
+    this.smcTorchLeadMs = 0.0,
     this.isHarmonicChangeEdge = false,
   });
 
@@ -507,6 +530,8 @@ class AnalyzedAudio {
     bool? smcTorchBeatEdge,
     double? smcTorchPhase,
     bool? smcActive,
+    bool? smcLocked,
+    bool? smcHold,
     bool? isHarmonicChangeEdge,
   }) => AnalyzedAudio(
     raw: raw ?? this.raw,
@@ -574,6 +599,13 @@ class AnalyzedAudio {
     smcTorchBeatEdge: smcTorchBeatEdge ?? this.smcTorchBeatEdge,
     smcTorchPhase: smcTorchPhase ?? this.smcTorchPhase,
     smcActive: smcActive ?? this.smcActive,
+    smcLocked: smcLocked ?? this.smcLocked,
+    smcHold: smcHold ?? this.smcHold,
+    smcBarSure: smcBarSure,
+    smcScreenBeat: smcScreenBeat,
+    smcTorchBeat: smcTorchBeat,
+    smcScreenLeadMs: smcScreenLeadMs,
+    smcTorchLeadMs: smcTorchLeadMs,
     isHarmonicChangeEdge: isHarmonicChangeEdge ?? this.isHarmonicChangeEdge,
   );
 
@@ -679,13 +711,12 @@ class AudioAnalyzer {
   final DropRecoveryController _dropRecovery = DropRecoveryController();
   final BuildupDropDetector buildupDrop = BuildupDropDetector();
   final SingleMasterClock masterClock = SingleMasterClock();
+  late final MasterClockFeed clockFeed = MasterClockFeed(masterClock);
   final MusicalStateEngine musicalStateEngine = MusicalStateEngine();
   final HarmonicChangeGate harmonicGate = HarmonicChangeGate();
   final StructureClassifier structureClassifier = StructureClassifier();
   final HypermeterTracker hypermeter = HypermeterTracker();
   double _prevSmcKickEnergy = 0.0;
-  double _lastFallbackSmcMs = -1000.0;
-  double _lastBtlFusionMs = -100000.0;
 
   AcousticClippingReconstructor get clippingReconstructor => _clippingReconstructor;
   MuffledMicCompensator get muffledMic => _muffledMic;
@@ -1502,6 +1533,7 @@ class AudioAnalyzer {
       // issue-115: nor may the last song's tempo hold back the next one's.
       supportGate.reset();
       btlTracker.reset();
+      clockFeed.reset();
       gapBridge.reset();
       gapTempoHold.reset();
     }
@@ -2366,67 +2398,43 @@ class AudioAnalyzer {
     final smcKickRise = (smcKickEnergy - _prevSmcKickEnergy).clamp(0.0, 1.0);
     _prevSmcKickEnergy = smcKickEnergy;
     if (masterClock.enabled) {
-      masterClock.stepTo(nowD);
-      final btlBpm = features.btlBpm;
-      final btlConf = features.btlConf;
-      final btlAge = features.btlBeatAgeMs;
-      if (btlBpm != null &&
-          btlConf != null &&
-          btlAge != null &&
-          btlBpm >= 45.0 &&
-          btlBpm <= 220.0 &&
-          btlConf >= 0.25 &&
-          btlAge >= 0.0 &&
-          btlAge <= 4000.0) {
-        _lastBtlFusionMs = nowD;
-        masterClock.fuseBtlMeasurement(
-          bpm: btlBpm,
-          beatAgeMs: btlAge,
-          confidence: btlConf,
-          nowMs: nowD,
-        );
-      } else if ((nowD - _lastBtlFusionMs) > 6000.0) {
-        // DSP fallback cold-start seed & 4 Hz (~240 ms) cadence fusion when
-        // BTL is warming up or running in offline eval.py.
-        final fallbackBpm = (effectiveBpm >= 50.0 && effectiveBpm <= 200.0)
-            ? effectiveBpm
-            : (_beatDetector.bpm >= 50.0 && _beatDetector.bpm <= 200.0
-                ? _beatDetector.bpm
-                : 0.0);
-        final fallbackConf = effectiveConf >= 0.15
-            ? effectiveConf
-            : (_beatDetector.bpm > 0 ? 0.35 : 0.0);
-        final dueFallback =
-            !masterClock.initialized ||
-            (nowD - _lastFallbackSmcMs) >= 240.0 ||
-            effectiveIsBeat;
-        if (fallbackBpm > 0.0 && fallbackConf >= 0.15 && dueFallback) {
-          _lastFallbackSmcMs = nowD;
-          final periodMs = 60000.0 / fallbackBpm;
-          final phaseAge = effectiveIsBeat
-              ? 0.0
-              : effectivePhase.clamp(0.0, 1.0) * periodMs;
-          masterClock.fuseBtlMeasurement(
-            bpm: fallbackBpm,
-            beatAgeMs: phaseAge,
-            confidence: (fallbackConf * 0.70).clamp(0.25, 0.85),
-            nowMs: nowD,
-            frameDelaySec: 0.0,
-          );
-        }
-      }
-      if (smcKickRise >= 0.22 && smcKickEnergy >= 0.45) {
+      clockFeed.onFrame(
+        nowMs: nowD,
+        rms: features.rms,
+        modelBpm: features.btlBpm,
+        modelConf: features.btlConf,
+        modelBeatAgeMs: features.btlBeatAgeMs,
+        modelDownAgeMs: features.btlDownAgeMs,
+        trackerBpm: btlTracker.active ? btlTracker.bpm : null,
+        trackerBeatAgeMs: btlTracker.bpm > 0
+            ? btlTracker.phase * 60000.0 / btlTracker.bpm
+            : 0.0,
+        trackerHalfBeats: btlTracker.halfBeats(nowD),
+        fold: btlTracker.foldToRange,
+        beatsPerBar: _beatClock.beatsPerBar,
+        sub: bands.isNotEmpty ? bands[0] : 0.0,
+        bass: bands.length > 1 ? bands[1] : 0.0,
+        oldBpm: effectiveBpm,
+        oldPhase: effectivePhase,
+        oldConf: effectiveConf,
+      );
+      if (masterClock.kicks && smcKickRise >= 0.22 && smcKickEnergy >= 0.45) {
         masterClock.fuseDspKickOnset(
           kickStrength: smcKickEnergy,
           nowMs: nowD,
         );
       }
     }
-    final smcActive = masterClock.enabled && masterClock.initialized;
-    final publishedBpm = smcActive ? masterClock.bpm : effectiveBpm;
-    final publishedPhase = smcActive ? masterClock.screenPhaseFrac : effectivePhase;
+    // The beat itself is published without any lead; the lead is in the two
+    // beat numbers only, so nobody can take it twice.
+    final smcActive = masterClock.enabled;
+    final smcLocked = smcActive && clockFeed.locked(nowD);
+    final smcBar = smcLocked ? masterClock.beatInBar : -1;
+    final publishedBpm = smcLocked ? masterClock.bpm : effectiveBpm;
+    final publishedPhase =
+        smcLocked ? masterClock.beatPhaseFrac : effectivePhase;
     final publishedMsToNext =
-        smcActive ? masterClock.msToNextScreenBeat : msToNextBeatCalc;
+        smcLocked ? masterClock.msToNextBeat : msToNextBeatCalc;
 
     // ── Phase 2: HypermeterTracker, StructureClassifier, HarmonicChangeGate ─
     final btlDownEdge =
@@ -2558,9 +2566,13 @@ class AudioAnalyzer {
       normalizedOnset: agResult.normalizedOnset,
       normalizedRms: agResult.normalizedRms,
       bpm: publishedBpm,
-      bpmConfidence: unifiedConf, // v1.1.2: fused native PLL + flywheel state
+      bpmConfidence: smcLocked
+          ? (clockFeed.fresh(nowD) ? max(effectiveConf, 0.85) : 0.55)
+          : smcActive
+              ? min(unifiedConf, 0.20)
+              : unifiedConf, // v1.1.2: fused native PLL + flywheel state
       beatPhase: publishedPhase,
-      isBeat: smcActive ? masterClock.screenBeatEdge : effectiveIsBeat,
+      isBeat: smcLocked ? masterClock.screenBeatEdge : effectiveIsBeat,
       spectralCentroid: centroid.clamp(0.0, 1.0),
       energyLevel: _smoothEnergy.clamp(0.0, 1.0),
       energyProfile: _currentProfile,
@@ -2575,12 +2587,14 @@ class AudioAnalyzer {
       medianPulseIntervalMs: pulseResult.medianIntervalMs,
       isOnBeatPulse: isOnBeatPulse,
       msToNextBeat: publishedMsToNext,
-      beatClockState: _beatClock.confidence,
+      beatClockState: smcActive
+          ? (smcLocked ? BeatConfidence.locked : BeatConfidence.searching)
+          : _beatClock.confidence,
       flywheelPhase: _beatClock.phase,
       bpmVelocity: _beatClock.bpmVelocity,
       onsetThreshold: _beatDetector.adaptiveOnsetThreshold,
       barIndex: _beatClock.barIndex,
-      beatInBar: currentBeatInBar,
+      beatInBar: smcBar >= 0 ? smcBar : currentBeatInBar,
       beatsPerBar: _beatClock.beatsPerBar,
       isDownbeat: isDownbeatEdge,
       beatIntensity: _beatIntensity,
@@ -2616,10 +2630,17 @@ class AudioAnalyzer {
       gridAnchor: gapBridge.anchors,
       isPreDropBreath: preDropBreathNow,
       unifiedState: unifiedState,
-      smcScreenBeatEdge: smcActive && masterClock.screenBeatEdge,
-      smcTorchBeatEdge: smcActive && masterClock.torchBeatEdge,
-      smcTorchPhase: smcActive ? masterClock.torchPhaseFrac : 0.0,
+      smcScreenBeatEdge: smcLocked && masterClock.screenBeatEdge,
+      smcTorchBeatEdge: smcLocked && masterClock.torchBeatEdge,
+      smcTorchPhase: smcLocked ? masterClock.torchPhaseFrac : 0.0,
       smcActive: smcActive,
+      smcLocked: smcLocked,
+      smcBarSure: smcLocked && masterClock.barSure,
+      smcHold: smcActive && clockFeed.holding(nowD),
+      smcScreenBeat: masterClock.screenBeat,
+      smcTorchBeat: masterClock.torchBeat,
+      smcScreenLeadMs: masterClock.screenLeadTotalSec * 1000,
+      smcTorchLeadMs: masterClock.torchLeadTotalSec * 1000,
       isHarmonicChangeEdge: harmonicChangeEdge,
     );
   }
@@ -2883,14 +2904,12 @@ class AudioAnalyzer {
     _vocalScreamGate.reset();
     _dropRecovery.reset();
     buildupDrop.reset();
-    masterClock.reset();
+    clockFeed.reset();
     musicalStateEngine.reset();
     harmonicGate.reset();
     structureClassifier.reset();
     hypermeter.reset();
     _prevSmcKickEnergy = 0.0;
-    _lastFallbackSmcMs = -1000.0;
-    _lastBtlFusionMs = -100000.0;
     _pulseDetector.reset();
     _venueCalibrator.reset();
     _nfTracker.reset();

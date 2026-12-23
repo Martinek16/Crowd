@@ -331,7 +331,7 @@ class MusicalConductor {
     final bool beatEdge;
     final bool downbeatEdge;
     final bool dropEdge;
-    if (a.smcActive && !hostBeats) {
+    if (a.smcActive && !hostBeats && !useClock) {
       _dropPendingMs = -1;
       beatEdge = isConfidentPulse && a.smcScreenBeatEdge;
       downbeatEdge = beatEdge && a.isDownbeat;
@@ -395,7 +395,10 @@ class MusicalConductor {
     }
 
     final beatsPerBar = a.beatsPerBar > 0 ? a.beatsPerBar : 4;
-    final rawBarPhase = (a.beatInBar + a.beatPhase) / beatsPerBar;
+    // Both parts from one clock, or Flow's tide would jump by a beat.
+    final rawBarPhase = a.smcActive && useClock
+        ? (clock.pos + clock.beatPhaseAt(nowMs)) / beatsPerBar
+        : (a.beatInBar + a.beatPhase) / beatsPerBar;
     final barPhase = ((rawBarPhase % 1.0) + 1.0) % 1.0;
 
     // Monotonic beat index & continuous beat phase (unified solo + Group Mode).
@@ -411,7 +414,7 @@ class MusicalConductor {
     }
 
     final double beatPhase;
-    if (a.smcActive && !hostBeats) {
+    if (a.smcActive && !hostBeats && !useClock) {
       beatPhase = a.beatPhase.clamp(0.0, 1.0);
     } else if (useClock) {
       final shcPhase = clock.beatPhaseAt(nowMs);
@@ -534,7 +537,7 @@ class MusicalConductor {
       // With the grid on, the flywheel's smoothed tempo: the effects pick
       // their stride from it (Pulse sharp 1/2 at 140, Flash 1/2/4), and the
       // raw published bpm wobbling across a threshold flips the stride.
-      bpm: a.smcActive && !hostBeats && a.bpm.isFinite && a.bpm > 0
+      bpm: a.smcActive && !useClock && !hostBeats && a.bpm.isFinite && a.bpm > 0
           ? a.bpm.clamp(0.0, 300.0)
           : (useClock && clock.bpm > 0
               ? clock.bpm.clamp(0.0, 300.0)
@@ -564,12 +567,12 @@ class MusicalConductor {
       isHostBeat: hostBeats,
       clockBeat: hostBeats
           ? (!isSilent && a.isBeat)
-          : a.smcActive
+          : a.smcActive && !useClock
           ? (!isSilent && a.smcScreenBeatEdge)
           : (useClock && !isSilent && clock.beatThisFrame),
       clockStrideEdge: !hostBeats &&
           !isSilent &&
-          (a.smcActive
+          (a.smcActive && !useClock
               ? a.smcScreenBeatEdge
               : (useClock && clock.strideEdgeThisFrame)),
       clockLeading: a.smcActive || useClock,
@@ -582,8 +585,8 @@ class MusicalConductor {
       unifiedState: ums,
       smcActive: a.smcActive,
       torchBeatEdge: isConfidentPulse &&
-          (a.smcActive ? a.smcTorchBeatEdge : beatEdge),
-      torchPhase: a.smcActive ? a.smcTorchPhase : beatPhase,
+          (a.smcActive && !useClock ? a.smcTorchBeatEdge : beatEdge),
+      torchPhase: a.smcActive && !useClock ? a.smcTorchPhase : beatPhase,
     );
     _lastFrame = frame;
     return frame;

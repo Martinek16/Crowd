@@ -6,7 +6,8 @@
 //
 //   BENCH_JOB=job.json flutter test tools/bench/bench.dart
 // job: {"config": "<json path>", "set": {key: value,…} (overlay, optional),
-//       "tracks": [{"name":…, "trace":…, "btl":…}], "out": "<dir>"}
+//       "tracks": [{"name":…, "trace":…, "btl":…}], "out": "<dir>",
+//       "effects": ["basic", …] (optional, default all four)}
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -59,7 +60,7 @@ class _Btl {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('bench: corpus through the real chain, all three effects', () {
+  test('bench: corpus through the real chain, all four effects', () {
     final jobPath = Platform.environment['BENCH_JOB'];
     if (jobPath == null) {
       stdout.writeln('BENCH_JOB not set — nothing to do');
@@ -71,10 +72,12 @@ void main() {
         jsonDecode(File(job['config'] as String).readAsStringSync()) as Map);
     final cfg = {...base, ...((job['set'] as Map?)?.cast<String, dynamic>() ?? {})};
     final outDir = Directory(job['out'] as String)..createSync(recursive: true);
+    final effects = (job['effects'] as List?)?.cast<String>() ??
+        const ['basic', 'flash', 'pulse', 'flow'];
     for (final t in (job['tracks'] as List).cast<Map<String, dynamic>>()) {
       final name = t['name'] as String;
       final res = <String, dynamic>{};
-      for (final fx in const ['basic', 'flash', 'pulse']) {
+      for (final fx in effects) {
         res[fx] = _run(File(t['trace'] as String),
             t['btl'] == null ? null : _Btl(t['btl'] as String), cfg, fx);
       }
@@ -94,13 +97,14 @@ Map<String, dynamic> _run(
   final swap = SwapEffect();
   final flash = FlashEffect();
   final pulse = PulseEffectV2();
+  final flow = BarsEffect();
   final engine = ShowStateEngine(); //SHOW
   final sureness = TempoSureness(); //SHOW
   final settings = VisualizerSettings(
       palette: ColorPalette.values.first,
       style: fx == 'basic'
           ? EffectStyle.basic
-          : (fx == 'flash' ? EffectStyle.flash : EffectStyle.pulse));
+          : (fx == 'flash' ? EffectStyle.flash : EffectStyle.pulse)); // Flow has no own settings
   final events = <List<num>>[]; // [t, bpm]
   final drops = <int>[];
   final silent = <List<int>>[];
@@ -134,6 +138,7 @@ Map<String, dynamic> _run(
       swap.applyRemoteConfig(cfg);
       flash.applyRemoteConfig(cfg);
       pulse.applyRemoteConfig(cfg);
+      flow.applyRemoteConfig(cfg);
       engine.applyRemoteConfig(cfg); //SHOW
       sureness.applyRemoteConfig(cfg); //SHOW
       noiseFloor = noiseFloorFromConfig(cfg, noiseFloor);
@@ -195,6 +200,10 @@ Map<String, dynamic> _run(
         wasOn = flash.torchOn;
         if (!frame.isSilent) ev(t);
       }
+    } else if (fx == 'flow') {
+      // What Flow shows of a beat: its glow (the tide itself never jumps).
+      flow.onMusicalFrame(frame, settings);
+      if (frame.beatEdge && !frame.isSilent) ev(t);
     } else {
       pulse.onMusicalFrame(frame, settings);
       final rec = ui.PictureRecorder();

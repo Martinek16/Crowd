@@ -2613,7 +2613,9 @@ class SwapEffect extends VisualizerEffect {
   bool _commitUnifiedSwap(int nowMs, AnalyzedAudio a,
       {bool forced = false, String? path, bool parked = false}) {
     // fe_start_calm_s: until a sure tempo only the start steps change colour.
+    // The first hit after a quiet part shows at once, sure tempo or not.
     if (path != 'rest' &&
+        !(path == 'hit' && _clock.masterLeads) &&
         (_startHeld || (!followerMode && _clock.startStepRecent(nowMs)))) {
       _logBlock('start');
       return false;
@@ -3310,6 +3312,9 @@ class SwapEffect extends VisualizerEffect {
     } else {
       _densityCadence.reset();
     }
+    // The master clock has its own start; the fast start would run on the old
+    // trackers' tempo.
+    if (_clock.masterLeads) _fsHanded = true;
     if (_fsActive && _fastStartFrame(a, nowMs)) return;
 
     // ── Grid-vs-music offset telemetry (anticipation phase 1) ────────────────
@@ -3682,6 +3687,10 @@ class SwapEffect extends VisualizerEffect {
         _barCadence.overrideCapMs = _density.rateEnabled ? _density.capMs : 0;
         _barCadence.strideOverride = sectionStrideOverride;
       }
+      if (_clock.masterLeads && inScope) {
+        _appliedFireLeadMs =
+            _clock.forTorch ? a.smcTorchLeadMs : a.smcScreenLeadMs;
+      }
       final edge = _clock.tickBasic(
         a: a,
         nowMs: nowMs,
@@ -3781,6 +3790,10 @@ class SwapEffect extends VisualizerEffect {
         });
       }
     }
+
+    // While the master clock is on, nothing else keeps time: without its beat
+    // only the beat-less path above and the watchdog may change the colour.
+    if (_clock.masterLeads) return;
 
     // Metronomic cadence: count the grid tick whether or not the chain shows
     // it, then let the metronome — not the evidence — decide the colour.
@@ -6465,7 +6478,9 @@ class FlashEffect extends VisualizerEffect {
   void followBasic(AnalyzedAudio a, int nowMs, VisualizerSettings settings,
       ShowState show) {
     basic.showState = show;
+    basic._clock.forTorch = true;
     basic.onAnalyzedAudio(a, nowMs, settings);
+    basic._clock.forTorch = false;
     // Once the music is over the light ends off, whatever Basic shows.
     final want = basic.isShowingA && !show.over;
     if (_screenOn != want &&

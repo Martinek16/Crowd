@@ -89,6 +89,13 @@ class BeatThisLiveTracker {
   double get conf => _conf;
   double get phase => _phase;
   int get beatInBar => _beatInBar;
+
+  /// The model lately named every half beat; which half is the beat is then
+  /// this tracker's call, so its [phase] is to be used, not the model's.
+  bool halfBeats(double nowMs) => _halfFix && nowMs < _doubleUntilMs;
+
+  /// A raw reading put in the allowed tempo range.
+  double foldToRange(double bpm) => _foldToRange(bpm);
   double get lastRunMs => _lastRunMs;
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {

@@ -292,6 +292,16 @@ class BarCadence {
   /// the new colour gets its full, equal display duration (50/50 duty cycle).
   void noteExternalSwap(double nowMs, {double? bpm}) {
     _lastSwapMs = nowMs; // read only by the bl_octave_stride 0.5x guard
+    if (_masterCounting) {
+      // The change belongs to the nearest beat; the pace counts on from there.
+      if (_stride == 0) {
+        _externalAnchor = true;
+      } else {
+        final toNext = _nextMs - nowMs;
+        _count = toNext < 0.5 * 60000.0 / _anchorBpm ? -1 : 0;
+      }
+      return;
+    }
     if (!symmetryGuard) return;
     final effectiveBpm = (bpm != null && bpm > 0 && bpm.isFinite)
         ? bpm
@@ -477,6 +487,8 @@ class BarCadence {
 
   /// Clear all evidence. Called by the owner on a state regression.
   void reset() {
+    _masterBeat = -1;
+    _masterCounting = false;
     _anchorBpm = 0;
     _octave = 0;
     _sectionOct = 0;
@@ -544,6 +556,93 @@ class BarCadence {
 
   /// Forget the phase track only (lock paused) — the pattern and the tempo
   /// survive, so a short dropout resumes the same cadence.
+  // The master clock's beat number seen last (-1 = none yet).
+  int _masterBeat = -1;
+  bool _masterCounting = false;
+  bool _barAligned = false;
+  int _besideBar = 0;
+
+  /// One frame led by the master clock (issue-175): it says when a beat is,
+  /// nothing here moves it; only which beat is a change is decided. [beat] is
+  /// the clock's beat number, [msToNext] until it goes up by one, [barPos] the
+  /// place in the bar of that beat (-1 unknown). True = change now.
+  bool onMaster({
+    required double nowMs,
+    required int beat,
+    required double bpm,
+    required double msToNext,
+    required double leadMs,
+    required int barPos,
+    required bool barSure,
+    required int beatsPerBar,
+  }) {
+    if (!(bpm > 0)) return false;
+    _leadMs = leadMs;
+    _anchorBpm = bpm;
+    _periodAdjMs = 0;
+    _nextMs = nowMs + msToNext;
+    _lastEdgeMs = nowMs;
+    if (_masterBeat < 0 || !_masterCounting) {
+      if (!_masterCounting) _seeds++;
+      _masterCounting = true;
+      _barAligned = false;
+      _besideBar = 0;
+      _stride = 0;
+      _externalAnchor = false;
+      _masterBeat = beat;
+      return false;
+    }
+    if (beat <= _masterBeat) return false;
+    final passed = beat - _masterBeat;
+    _masterBeat = beat;
+    _noteBeat(nowMs);
+    final target = _masterStride(bpm);
+    if (_stride == 0) {
+      _stride = target;
+      // Straight away on the first beat, unless the bar says which it is.
+      _count = _externalAnchor ? 1 : (barPos >= 0 ? barPos : 0);
+      _externalAnchor = false;
+    } else {
+      _count += passed;
+      final bar = max(beatsPerBar > 0 ? beatsPerBar : 4, max(target, _stride));
+      if (target != _stride && _count % bar == 0) _stride = target;
+      // Changes belong on the first beat of the bar: moved there once as soon
+      // as the bar is certain, later only after four bars beside it, because
+      // the move itself is one uneven step.
+      if (barSure && _count % _stride != barPos % _stride) {
+        _besideBar += passed;
+        if (!_barAligned || _besideBar >= 16) {
+          _count = barPos;
+          _besideBar = 0;
+        }
+      } else {
+        _besideBar = 0;
+      }
+      if (barSure) _barAligned = true;
+    }
+    final swap = _count % _stride == 0;
+    if (swap) _lastSwapMs = nowMs;
+    return swap;
+  }
+
+  /// Beats per change: the shared pace, slower in calm music, never every beat
+  /// above [masterHalfBpm] (light flashes would come near the safety limit).
+  static const double masterHalfBpm = 168;
+  int _masterStride(double bpm) {
+    if (calm) {
+      _strideWhy = 'calm';
+      return 4 * 60000 / bpm <= 4500 ? 4 : 2;
+    }
+    _strideWhy = strideOverride != null ? 'ovr' : 'smc';
+    final want = strideOverride ?? (preferStride2 ? 2 : 1);
+    return bpm > masterHalfBpm ? max(2, want) : max(1, want);
+  }
+
+  void stopMaster() {
+    _masterCounting = false;
+    pause();
+  }
+
   void pause() {
     _prevQ = -1;
     _nextMs = -1;

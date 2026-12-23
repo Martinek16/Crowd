@@ -31,6 +31,22 @@ class SingleMasterClock {
   double _phi = 0.0;
   double _omega = defaultOmega;
 
+  // What the lights follow: [_phi] with every correction spread out, so a
+  // change never comes more than [_slew] of a beat early or late (issue-175).
+  double _out = 0.0;
+  double _slew = 0.15;
+
+  bool _kicks = true;
+  double _rKick = 0.0035;
+
+  // Measurement noise of one reading: beats^2 and (beats/s)^2.
+  double _r00 = 0.001;
+  double _r11 = 0.012;
+
+  // Where the bar starts, from the model's downbeats: votes per beat of a bar.
+  final List<double> _barVotes = List<double>.filled(8, 0.0);
+  int _bpb = 4;
+
   // 2x2 symmetric error covariance P = [[p00, p01], [p01, p11]].
   double _p00 = 0.25;
   double _p01 = 0.0;
@@ -66,6 +82,9 @@ class SingleMasterClock {
   int _inflationCount = 0;
 
   bool get enabled => _enabled;
+
+  /// `smc_kicks`: bass hits near a beat correct the clock too.
+  bool get kicks => _kicks;
   bool get initialized => _initialized;
   double get phi => _phi;
   double get omega => _omega;
@@ -81,7 +100,35 @@ class SingleMasterClock {
   int get beatIndex => _beatIndex;
 
   /// Continuous predicted screen phase (beats), including 12 ms PSS early bias.
-  double get screenPhase => _phi + _omega * (_screenLeadSec + tauPssBiasSec);
+  double get screenPhase => _out + _omega * screenLeadTotalSec;
+
+  /// How long before the heard beat the screen changes (s).
+  double get screenLeadTotalSec => _screenLeadSec + tauPssBiasSec;
+
+  /// How long before the heard beat the torch is commanded (s).
+  double get torchLeadTotalSec => screenLeadTotalSec + _torchHalLatencySec;
+
+  /// The heard beat itself, without any lead (beats).
+  double get beatPhaseFrac => _frac(_out);
+  double get msToNextBeat => (1.0 - beatPhaseFrac) * beatPeriodMs;
+
+  /// Number of the beat the screen / the torch has already shown.
+  int get screenBeat => screenPhase.floor();
+  int get torchBeat => torchPhase.floor();
+
+  /// Position in the bar of the last heard beat, -1 while unknown.
+  int get beatInBar => _barStart < 0 ? -1 : (_out.floor() - _barStart) % _bpb;
+
+  /// The model has named the same first beat of the bar over and over.
+  bool get barSure => _barStart >= 0 && _barVotes[_barStart] >= 3.0;
+
+  int get _barStart {
+    var best = 0;
+    for (var i = 1; i < _bpb; i++) {
+      if (_barVotes[i] > _barVotes[best]) best = i;
+    }
+    return _barVotes[best] < 1.5 ? -1 : best;
+  }
 
   /// Fractional screen phase in `[0, 1)`.
   double get screenPhaseFrac => _frac(screenPhase);
@@ -89,7 +136,7 @@ class SingleMasterClock {
   /// Continuous predicted rear-LED torch phase (beats), compensating both
   /// visual/audio lead and measured Android/iOS HAL torch turn-on latency.
   double get torchPhase =>
-      _phi + _omega * (_screenLeadSec + tauPssBiasSec + _torchHalLatencySec);
+      _out + _omega * torchLeadTotalSec;
 
   /// Fractional torch phase in `[0, 1)`.
   double get torchPhaseFrac => _frac(torchPhase);
@@ -119,8 +166,13 @@ class SingleMasterClock {
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     _enabled = cfgBool(cfg, 'smc_enabled') ?? _enabled;
+    _kicks = cfgBool(cfg, 'smc_kicks') ?? _kicks;
+    _rKick = cfgDouble(cfg, 'smc_r_kick')?.clamp(1e-4, 1.0) ?? _rKick;
     _sigmaOmega =
         cfgDouble(cfg, 'smc_sigma_w')?.clamp(0.005, 0.15) ?? _sigmaOmega;
+    _r00 = cfgDouble(cfg, 'smc_r_phase')?.clamp(1e-5, 0.1) ?? _r00;
+    _r11 = cfgDouble(cfg, 'smc_r_tempo')?.clamp(1e-5, 1.0) ?? _r11;
+    _slew = cfgDouble(cfg, 'smc_slew')?.clamp(0.02, 0.5) ?? _slew;
     final scrLeadMs = cfgDouble(cfg, 'smc_screen_lead_ms');
     if (scrLeadMs != null) {
       _screenLeadSec = (scrLeadMs / 1000.0).clamp(0.015, 0.110);
@@ -133,6 +185,8 @@ class SingleMasterClock {
 
   void reset() {
     _phi = 0.0;
+    _out = 0.0;
+    _barVotes.fillRange(0, _barVotes.length, 0.0);
     _omega = defaultOmega;
     _p00 = 0.25;
     _p01 = 0.0;
@@ -160,8 +214,68 @@ class SingleMasterClock {
     _torchWarmupSamples = 0;
   }
 
+  /// Starts on (or jumps to) a tempo with a beat heard at [beatAtMs]. The beat
+  /// numbers never go back, and lights already running glide to the new place.
+  void seed({
+    required double bpm,
+    required double beatAtMs,
+    required double nowMs,
+  }) {
+    if (!bpm.isFinite || bpm <= 0 || !beatAtMs.isFinite || !nowMs.isFinite) {
+      return;
+    }
+    _omega = (bpm / 60.0).clamp(minOmega, maxOmega);
+    final frac = _frac(_omega * (nowMs - beatAtMs) / 1000.0);
+    if (_initialized) {
+      _phi = _out + _wrapHalf(frac - _frac(_out));
+    } else {
+      _phi = _out.ceilToDouble() + frac;
+      _out = _phi;
+      _lastScreenBeatFloor = screenPhase.floor();
+      _lastTorchBeatFloor = torchPhase.floor();
+    }
+    _p00 = 0.15;
+    _p01 = 0.0;
+    _p11 = 0.08;
+    _barVotes.fillRange(0, _barVotes.length, 0.0);
+    _initialized = true;
+    _lastNowMs = nowMs;
+    _lastMeasurementMs = nowMs;
+    _fusionCount++;
+  }
+
+  /// The beat is on the other side: the lights glide there.
+  void shiftHalfBeat() {
+    _phi += _phi > _out ? -0.5 : 0.5;
+    _barVotes.fillRange(0, _barVotes.length, 0.0);
+  }
+
+  /// How far (beats) the clock is from a beat heard at [beatAtMs]; positive =
+  /// the clock is behind it. [halfBeats]: the model names every half beat, so
+  /// only the place inside the half beat counts.
+  double phaseError(double beatAtMs, double nowMs, {bool halfBeats = false}) {
+    final at = _phi - _omega * (nowMs - beatAtMs) / 1000.0;
+    return halfBeats ? 0.5 * _wrapHalf(-_frac(2.0 * at)) : _wrapHalf(-_frac(at));
+  }
+
+  /// A downbeat the model heard at [downAtMs].
+  void noteDownbeat(double downAtMs, double nowMs, int beatsPerBar) {
+    if (!_initialized || !downAtMs.isFinite) return;
+    final bpb = beatsPerBar.clamp(2, 8);
+    if (bpb != _bpb) {
+      _bpb = bpb;
+      _barVotes.fillRange(0, _barVotes.length, 0.0);
+    }
+    final beat = (_phi - _omega * (nowMs - downAtMs) / 1000.0).round();
+    for (var i = 0; i < _bpb; i++) {
+      _barVotes[i] *= 0.9;
+    }
+    _barVotes[beat % _bpb] += 1.0;
+  }
+
   /// Frame-rate Kalman prediction step. Advances continuous phase and covariance
-  /// by `dtSec` (clamped to `[0, 0.25]` s) and detects screen/torch beat edges.
+  /// by `dtSec` (the error growth capped at 0.25 s; the beat itself runs on
+  /// through a hole in the sound) and detects screen/torch beat edges.
   void predict(double dtSec, {double? nowMs}) {
     _screenBeatEdge = false;
     _torchBeatEdge = false;
@@ -173,7 +287,10 @@ class SingleMasterClock {
     if (nowMs != null && nowMs.isFinite) _lastNowMs = nowMs;
 
     // x_{k|k-1} = F x_{k-1}
-    _phi += _omega * dt;
+    final advance = _omega * dtSec.clamp(0.0, 10.0);
+    _phi += advance;
+    final reach = _slew * advance;
+    _out += advance + (_phi - advance - _out).clamp(-reach, reach);
 
     // P_{k|k-1} = F P F^T + Q
     final q = _sigmaOmega * _sigmaOmega;
@@ -263,6 +380,7 @@ class SingleMasterClock {
     if (!_initialized) {
       _omega = omegaMeas;
       _phi = (omegaMeas * tauD);
+      _out = _phi;
       _p00 = 0.04 / conf;
       _p01 = 0.0;
       _p11 = 0.02 / conf;
@@ -275,17 +393,48 @@ class SingleMasterClock {
       return;
     }
 
-    // Measurement noise R = diag(r00, r11), inversely scaled by confidence.
-    final invConf2 = 1.0 / (conf * conf);
-    final r00 = 0.0025 * invConf2; // ~0.05 beat std at conf=1
-    final r11 = 0.0016 * invConf2; // ~0.04 beats/s (~2.4 BPM) std at conf=1
-
     // Innovation:
     //   y_phi = wrap[-0.5, 0.5)(0 - frac(phi - omega * tauD))
     //   y_w   = omega_BTL - omega
     final predictedAtBeat = _phi - _omega * tauD;
-    final yPhi = _wrapHalf(-_frac(predictedAtBeat));
-    final yW = omegaMeas - _omega;
+    _update(
+      yPhi: _wrapHalf(-_frac(predictedAtBeat)),
+      yW: omegaMeas - _omega,
+      tauD: tauD,
+      conf: conf,
+      nowMs: nowMs,
+    );
+  }
+
+  /// One reading [MasterClockFeed] has let through: [error] from [phaseError].
+  void fusePhase({
+    required double bpm,
+    required double error,
+    required double conf,
+    required double nowMs,
+    required double ageMs,
+  }) {
+    if (!_initialized || !bpm.isFinite || bpm <= 0) return;
+    _update(
+      yPhi: error,
+      yW: (bpm / 60.0).clamp(minOmega, maxOmega) - _omega,
+      tauD: (ageMs / 1000.0).clamp(0.0, 4.0),
+      conf: conf.clamp(0.25, 1.0),
+      nowMs: nowMs,
+    );
+  }
+
+  void _update({
+    required double yPhi,
+    required double yW,
+    required double tauD,
+    required double conf,
+    required double nowMs,
+  }) {
+    // Measurement noise R = diag(r00, r11), inversely scaled by confidence.
+    final invConf2 = 1.0 / (conf * conf);
+    final r00 = _r00 * invConf2; // ~0.05 beat std at conf=1
+    final r11 = _r11 * invConf2; // ~0.04 beats/s (~2.4 BPM) std at conf=1
 
     // H = [[1, -tauD], [0, 1]]. Compute S = H P H^T + R.
     var s00 = _p00 - 2.0 * tauD * _p01 + tauD * tauD * _p11 + r00;
@@ -375,7 +524,7 @@ class SingleMasterClock {
 
     final strength = kickStrength.clamp(0.45, 1.0);
     // R_kick ~ (0.045 beat)^2 at strength=1, looser at 0.45.
-    final r = 0.0020 / (strength * strength);
+    final r = _rKick / (strength * strength);
     final s = _p00 + r;
     if (s <= 1e-12) return false;
 
