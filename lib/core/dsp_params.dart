@@ -1535,6 +1535,16 @@ abstract final class DspParams {
         'Dark launch (issue-140): run on-device Beat This! Live (INT8 ONNX / '
         'iOS CoreML) every 240 ms on background thread. 0 = unloaded.',
   );
+  static final nativeBtlFastStart = DspParam(
+    'native_btl_fast_start',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Dark launch (issue-164, iOS): load the Beat This model for the CPU '
+        'first and move to the Neural Engine copy when that is ready. The '
+        'first load after an install otherwise takes tens of seconds.',
+  );
   static final nativeBtlThresh = DspParam(
     'native_btl_thresh',
     defaultValue: 0.0,
@@ -2200,6 +2210,7 @@ abstract final class DspParams {
     pllKickPhase,
     nativeMicSrc, nativeMicFieldDim, nativeInputGain, nativePcmFloat,
     nativeTsLpfEnabled, nativeBtlEnabled, nativeBtlThresh,
+    nativeBtlFastStart,
     natSalienceLock, natSalienceMin,
     // Learner
     learnScoreV2, learnScoreV3, learnLegacyRulesOff, learnLeadEnabled,
@@ -2286,6 +2297,7 @@ abstract final class DspParams {
     'native_ts_lpf_enabled',
     'native_btl_enabled',
     'native_btl_thresh',
+    'native_btl_fast_start',
   };
 
   /// Build the native subset of the config map (strips Dart-only keys).

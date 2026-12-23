@@ -368,6 +368,10 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if let v = num("native_octave_sticky_frames") { octaveStickyFrames = min(max(Int(v.rounded()), 1), 1000) }
         if let v = num("native_reblend_conf")         { reblendConfThresh = Float(min(max(v, 0.05), 0.60)) }
         if let v = num("native_input_gain")           { inputGainCfg = Float(min(max(v, -1.0), 1.0)) }
+        // Before native_btl_enabled: enabling starts the load.
+        if let v = num("native_btl_fast_start") {
+            btlEngine.setFastStart(v >= 0.5)
+        }
         if let v = num("native_btl_enabled") {
             btlEngine.setEnabled(v >= 0.5)
         }
@@ -1602,6 +1606,7 @@ private final class BeatThisLiveEngine {
     private var enabled = false
     private var sclmThresh: Float = defaultSclmThresh
     private var busy = false
+    private var fastStart = false
     private var loadFailed = false
     private var resetGen: UInt64 = 0
     private var mlModel: MLModel?
@@ -1717,6 +1722,12 @@ private final class BeatThisLiveEngine {
         }
     }
 
+    func setFastStart(_ on: Bool) {
+        stateLock.lock()
+        fastStart = on
+        stateLock.unlock()
+    }
+
     func setThreshold(_ thresh: Float) {
         stateLock.lock()
         sclmThresh = min(max(thresh, -1.0), 2.0)
@@ -1737,12 +1748,29 @@ private final class BeatThisLiveEngine {
                 stateLock.lock(); loadFailed = true; stateLock.unlock()
                 return
             }
+            stateLock.lock()
+            let quick = fastStart
+            stateLock.unlock()
+            // The first Neural Engine load after an install is compiled on the
+            // phone (tens of seconds); the CPU copy is ready at once.
             let config = MLModelConfiguration()
-            config.computeUnits = .all
+            config.computeUnits = quick ? .cpuOnly : .all
             let model = try MLModel(contentsOf: modelUrl, configuration: config)
             stateLock.lock()
             mlModel = model
             stateLock.unlock()
+            if quick {
+                DispatchQueue.global(qos: .utility).async { [weak self] in
+                    let config = MLModelConfiguration()
+                    config.computeUnits = .all
+                    guard let full = try? MLModel(contentsOf: modelUrl, configuration: config)
+                    else { return } // the CPU copy stays
+                    guard let self = self else { return }
+                    self.stateLock.lock()
+                    self.mlModel = full
+                    self.stateLock.unlock()
+                }
+            }
         } catch {
             stateLock.lock(); loadFailed = true; stateLock.unlock()
         }
