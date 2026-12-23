@@ -31,6 +31,10 @@ void main() {
     final cfg =
         jsonDecode(Platform.environment['CFG'] ?? '{"sst_flow_enabled":1}')
             as Map<String, dynamic>;
+    // OUT: a directory for each log's change times and levels. SURE: what an
+    // older log without `su` is assumed to have had (0 or 1).
+    final out = Platform.environment['OUT'];
+    final assumed = int.parse(Platform.environment['SURE'] ?? '1');
     for (final path in paths.split(',')) {
       final rows = [
         for (final l in File(path).readAsLinesSync())
@@ -48,6 +52,7 @@ void main() {
       var same = 0, compared = 0;
       // Brightness: a level counts once it has stood for a second.
       var level = 0.0, levelSince = 0.0, plateau = -1.0, levelChanges = 0;
+      final levels = <List<num>>[];
       final end = (ticks.last['t'] as int).toDouble();
       for (var t = 0.0; t <= end; t += 20) {
         var newTick = false;
@@ -66,7 +71,7 @@ void main() {
           low: (r['lo'] as num?)?.toDouble() ?? rms * 500,
           breath: false,
           bpm: bpm,
-          sureness: ((r['sr'] ?? r['su'] ?? 1) as num).toDouble(),
+          sureness: ((r['sr'] ?? r['su'] ?? assumed) as num).toDouble(),
         );
         if (newTick && r['sm'] != null) {
           compared++;
@@ -95,7 +100,16 @@ void main() {
         } else if (t - levelSince >= 1000 && (level - plateau).abs() > 0.05) {
           if (plateau >= 0) levelChanges++;
           plateau = level;
+          levels.add([t.round(), level]);
         }
+      }
+      if (out != null) {
+        File('$out/${path.split('/').last}.json').writeAsStringSync(
+          jsonEncode({
+            'ev': [for (final c in changes) c.round()],
+            'levels': levels,
+          }),
+        );
       }
       final sound =
           ticks.where((r) => (r['rms'] as num) > 0.02).length / 600.0;
