@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import AVFoundation
+import CallKit
 import Accelerate
 import CoreML
 
@@ -16,6 +17,18 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     /// frames stop. Numbers and reasons only.
     private var audioNotes: [String] = []
     private var configObserver: NSObjectProtocol?
+
+    /// issue-176 (dark native_audio_fast_restart): bring the microphone back
+    /// after 1 s without frames instead of waiting 4 s for Dart's watchdog.
+    private var fastRestart = false
+    private var stallTimer: Timer?
+    private var lastFastRestartAt = 0.0
+    private let callObserver = CXCallObserver()
+    private let frameLock = NSLock()
+    /// 0 = no frame since capture (re)started, so a slow start is not a stall.
+    private var lastFrameAt = 0.0
+    private static let stallSec = 1.0
+    private static let fastRestartGapSec = 3.0
 
     // Configuration
     private var featureHz: Double = 45.0
@@ -389,6 +402,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if let v = num("native_octave_sticky_frames") { octaveStickyFrames = min(max(Int(v.rounded()), 1), 1000) }
         if let v = num("native_reblend_conf")         { reblendConfThresh = Float(min(max(v, 0.05), 0.60)) }
         if let v = num("native_input_gain")           { inputGainCfg = Float(min(max(v, -1.0), 1.0)) }
+        if let v = num("native_audio_fast_restart") { fastRestart = v >= 0.5 }
         if let v = num("native_btl_enabled") {
             btlEngine.setEnabled(v >= 0.5)
         }
@@ -446,7 +460,13 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             // Only noted: a configuration change stops the engine silently.
             configObserver = NotificationCenter.default.addObserver(
                 forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: nil
-            ) { [weak self] _ in self?.note("config_change") }
+            ) { [weak self] _ in
+                self?.note("config_change")
+                DispatchQueue.main.async {
+                    guard let self = self, !self.audioEngine.isRunning else { return }
+                    self.restartStalled("config_change")
+                }
+            }
         }
         if isRunning {
             if audioEngine.isRunning {
@@ -503,6 +523,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             audioEngine.prepare()
             try audioEngine.start()
             isRunning = true
+            startStallTimer()
             startTime = Date().timeIntervalSince1970
             result?(nil)
         } catch {
@@ -518,6 +539,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         audioEngine.inputNode.removeTap(onBus: 0)
         audioEngine.stop()
         isRunning = false
+        stallTimer?.invalidate()
+        stallTimer = nil
         btlEngine.reset()
     }
 
@@ -599,6 +622,11 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             let session = AVAudioSession.sharedInstance()
             try session.setActive(true)
             applyInputGain(session)  // an interruption resets the analog stage
+            // installTap raises, uncatchably, while there is no input.
+            guard audioEngine.inputNode.outputFormat(forBus: 0).sampleRate > 0 else {
+                audioDrops += 1
+                return
+            }
             setupAudioTap()
             audioEngine.prepare()
             try audioEngine.start()
@@ -606,6 +634,44 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             NSLog("[Crowd/Audio] restart after interruption failed: \(error.localizedDescription)")
             audioDrops += 1
         }
+    }
+
+    private func setLastFrame(_ at: Double) {
+        frameLock.lock()
+        lastFrameAt = at
+        frameLock.unlock()
+    }
+
+    private func startStallTimer() {
+        stallTimer?.invalidate()
+        setLastFrame(0)
+        stallTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            self?.checkStall()
+        }
+    }
+
+    private func checkStall() {
+        frameLock.lock()
+        let last = lastFrameAt
+        frameLock.unlock()
+        guard last > 0, CACurrentMediaTime() - last > Self.stallSec else { return }
+        restartStalled("no_frames")
+    }
+
+    /// issue-176: one early try. If it does not bring frames back, Dart's 4 s
+    /// watchdog still does what it did before. Any call, ringing included, is
+    /// left to the interruption handlers.
+    private func restartStalled(_ why: String) {
+        let now = CACurrentMediaTime()
+        guard fastRestart, isRunning,
+              now - lastFastRestartAt > Self.fastRestartGapSec,
+              UIApplication.shared.applicationState != .background,
+              !callObserver.calls.contains(where: { !$0.hasEnded }) else { return }
+        lastFastRestartAt = now
+        setLastFrame(0)
+        note("fast_restart \(why)")
+        audioEngine.stop()
+        restartAfterInterruption()
     }
 
     private func setupAudioTap() {
@@ -688,6 +754,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         let frames = Int(buffer.frameLength)
         guard frames > 0 else { return }
         let ptr = channelData[0]
+        setLastFrame(CACurrentMediaTime())
 
         if btlEngine.isEnabled {
             btlEngine.pushPcm(samples: ptr, count: frames, sampleRate: currentSampleRate, nowMs: callbackStart * 1000.0)

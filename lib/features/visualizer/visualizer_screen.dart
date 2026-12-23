@@ -3182,6 +3182,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   }
 
   bool _isBackgrounded = false;
+  int? _lastFrameMs;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -3197,6 +3198,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         state == AppLifecycleState.hidden) {
       if (_isBackgrounded) return;
       _isBackgrounded = true;
+      _lastFrameMs = null;
       _cancelHold();
       Analytics.appBackgrounded(wasInGroup: widget.role != VisualizerRole.solo);
       _calmTorch.forceOff(SessionClock.nowMs);
@@ -3694,11 +3696,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       }
     }
     // issue-172: why the frames stopped, read before the restart wipes it.
-    AudioReactiveBridge().getAudioDiag().then((d) {
-      if (d != null && mounted && !_isDisposed) {
-        _sessionEventLogger.logError('audio_diag', d);
-      }
-    });
+    _logAudioDiag();
     _analyzedSubscription?.cancel();
     _analyzedSubscription = null;
     _audioWatchdog?.cancel();
@@ -3722,11 +3720,26 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     });
   }
 
+  void _logAudioDiag() {
+    AudioReactiveBridge().getAudioDiag().then((d) {
+      if (d != null && mounted && !_isDisposed) {
+        _sessionEventLogger.logError('audio_diag', d);
+      }
+    });
+  }
+
   void _onAnalyzedData(AnalyzedAudio analyzed) {
     if (widget.role == VisualizerRole.host) _groupRepo.observeBasic(analyzed);
 
     if (!mounted || _isDisposed) return;
     _resetWatchdog();
+    // issue-176: a fast restart ends before the watchdog would log anything.
+    if (DspParams.nativeAudioFastRestart.value >= 0.5) {
+      final now = SessionClock.nowMs;
+      final gap = now - (_lastFrameMs ?? now);
+      _lastFrameMs = now;
+      if (gap > 1000 && gap < 30000) _logAudioDiag();
+    }
     // Covers every road onto demo frames, a mid-show stream error included.
     // A guest's frames come from the host: its own mic is not the show.
     if (widget.role != VisualizerRole.client &&

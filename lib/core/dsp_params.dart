@@ -1544,6 +1544,16 @@ abstract final class DspParams {
         'Beat This! Live SCLM beat logit threshold (issue-140). 0.0 = 50% '
         'probability (recommended for live phone mic); 1.0 = 73% (studio).',
   );
+  static final nativeAudioFastRestart = DspParam(
+    'native_audio_fast_restart',
+    defaultValue: 0,
+    min: 0,
+    max: 1,
+    description:
+        'Dark launch (issue-176, iOS): restart the microphone after 1 s without '
+        'frames, or at once when an engine configuration change stopped it, '
+        'instead of after the 4 s watchdog. Never during a call.',
+  );
   // Octave fix (deploy-polish 2026-07-03): the resonator bank has no octave
   // logic, so ~96 BPM music can lock at 192 (half-beat colour swaps + stride
   // parity flips). Demotion keys off beat-strength ALTERNATION (weak hi-hat
@@ -2200,6 +2210,7 @@ abstract final class DspParams {
     pllKickPhase,
     nativeMicSrc, nativeMicFieldDim, nativeInputGain, nativePcmFloat,
     nativeTsLpfEnabled, nativeBtlEnabled, nativeBtlThresh,
+    nativeAudioFastRestart,
     natSalienceLock, natSalienceMin,
     // Learner
     learnScoreV2, learnScoreV3, learnLegacyRulesOff, learnLeadEnabled,
@@ -2286,6 +2297,7 @@ abstract final class DspParams {
     'native_ts_lpf_enabled',
     'native_btl_enabled',
     'native_btl_thresh',
+    'native_audio_fast_restart',
   };
 
   /// Build the native subset of the config map (strips Dart-only keys).
