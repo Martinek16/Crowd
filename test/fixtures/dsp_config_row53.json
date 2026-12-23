@@ -316,5 +316,8 @@
   "fe_fast_out_s": 30,
   "fe_fast_level": 0.7,
   "fe_steady_hold_bars": 32,
-  "native_btl_preload": 1
+  "native_btl_preload": 1,
+  "fe_start_calm_s": 8,
+  "fe_gap_keep_tempo": 1,
+  "btl_hold_dwell_ms": 4000
 }

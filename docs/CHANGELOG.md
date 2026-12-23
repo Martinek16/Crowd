@@ -7,6 +7,14 @@ a value change in `dsp_version_config`.** The current configuration state is in
 Entry format:
 
 ```
+### 2026-12-23 — 189: calm start, tempo kept over a dropout, long-held tempo held
+**What:** merged issue-170..173; the bundled config is `dsp_config` row 53 plus `fe_start_calm_s=8`, `fe_gap_keep_tempo=1`, `btl_hold_dwell_ms=4000`; build number 189.
+**Why:** the first seconds of a show were chaotic on 188; each switch has the critic's approval for a phone try.
+**Flag / key:** the three above; `fe_steady_tempo_guard` stays off.
+**A/B expectation:** not measured on a phone yet.
+**Revert:** revert the commit; set the three keys to 0 live.
+**Outcome:** pending the first 189 show.
+
 ### 2026-12-23 — 188: bundled config follows row 51, model preload on
 **What:** `assets/dsp_config_default.json` follows `dsp_config` row 52 (five faster-pace keys, `shc_lead_auto=0`) plus `native_btl_preload`; build number 188.
 **Why:** the bundled copy must be the combination that was checked; the preload is the fix for the chaotic first seconds (issue-164).
