@@ -70,21 +70,25 @@ class ShowClock {
   int _firstRunMs = -1;
 
   /// `fe_start_calm_s` (issue-171, dark): at the start of a show hold the
-  /// changes until a sure model reading and the published tempo have agreed for
-  /// [_startSureMs], at most this long from the first frame in scope. 0 = off.
+  /// changes until sure model readings and the published tempo (or its half or
+  /// double) have agreed for [_startSureMs], at most this long from the first
+  /// frame. 0 = off.
   double _startCalmMs = 0;
   int _startCalmFromMs = -1;
-  bool _startCalmRan = false;
   bool _startCalmDone = false;
   static const double _startSureConf = 0.5;
   static const double _startSureTol = 0.06;
   static const int _startSureMs = 1000;
   int _startSureFromMs = -1;
+  int _startSureLastMs = -1;
   double _startSureBpm = 0;
 
   /// True while the start of the show is held: no tempo is sure yet.
   bool get startHolding =>
-      _startCalmMs > 0 && _modelTempo && _startCalmRan && !_startCalmDone;
+      _startCalmMs > 0 &&
+      _modelTempo &&
+      _startCalmFromMs >= 0 &&
+      !_startCalmDone;
 
   /// True while every beat is a change.
   bool get fastPace =>
@@ -672,31 +676,45 @@ class ShowClock {
     if (_lastTickMs >= 0 && nowMs < _lastTickMs - 1000) reset();
   }
 
-  void _startCalm(AnalyzedAudio a, int nowMs, bool inScope) {
-    _startCalmRan = true;
+  /// The start hold, once per frame. The owner calls it before anything may
+  /// change: the fast start returns before the grid ever runs.
+  void startFrame(AnalyzedAudio a, int nowMs) {
     if (_startCalmDone) return;
-    if (inScope && _startCalmFromMs < 0) _startCalmFromMs = nowMs;
+    if (_startCalmFromMs < 0 || nowMs < _startCalmFromMs) {
+      _startCalmFromMs = nowMs;
+    }
     // A reading the model is unsure of says nothing either way.
     final model = a.raw.btlBpm ?? 0;
-    if (inScope &&
-        a.btlActive &&
+    final read = a.btlActive &&
         (a.raw.btlConf ?? 0) >= _startSureConf &&
-        model > 0) {
-      if ((a.bpm / model - 1).abs() > _startSureTol) {
+        model > 0 &&
+        a.bpm > 0;
+    var release = false;
+    if (read) {
+      final r = a.bpm / model;
+      final agrees = (r - 1).abs() <= _startSureTol ||
+          (r / 2 - 1).abs() <= _startSureTol ||
+          (r * 2 - 1).abs() <= _startSureTol;
+      if (!agrees) {
         _startSureFromMs = -1;
-      } else if (_startSureFromMs < 0 ||
-          (model / _startSureBpm - 1).abs() > _startSureTol) {
-        _startSureFromMs = nowMs;
-        _startSureBpm = model;
+      } else {
+        // One run, not two lone readings far apart.
+        if (_startSureFromMs < 0 ||
+            nowMs - _startSureLastMs > _startSureMs ||
+            (model / _startSureBpm - 1).abs() > _startSureTol) {
+          _startSureFromMs = nowMs;
+          _startSureBpm = model;
+        }
+        _startSureLastMs = nowMs;
+        release = nowMs - _startSureFromMs >= _startSureMs;
       }
     }
-    if (_startSureFromMs >= 0 && nowMs - _startSureFromMs >= _startSureMs) {
+    if (release) {
       _startCalmDone = true;
       // Nothing measured on the unsure tempo carries over: the grid starts
       // on the next beat.
       if (_startCalmMs > 0 && _modelTempo) _bar.reset();
-    } else if (_startCalmFromMs >= 0 &&
-        nowMs - _startCalmFromMs >= _startCalmMs) {
+    } else if (nowMs - _startCalmFromMs >= _startCalmMs) {
       _startCalmDone = true;
     }
   }
@@ -711,7 +729,7 @@ class ShowClock {
   }) {
     if (_firstRunMs < 0) _firstRunMs = nowMs;
     if (a.btlActive) _modelSeen = true;
-    _startCalm(a, nowMs, inScope);
+    startFrame(a, nowMs);
     _mode = ShowClockMode.none;
     _coastStarted = false;
     _coastedMs = 0;
@@ -945,7 +963,6 @@ class ShowClock {
     _modelSeen = false;
     _firstRunMs = -1;
     _startCalmFromMs = -1;
-    _startCalmRan = false;
     _startCalmDone = false;
     _startSureFromMs = -1;
     _bar.reset();

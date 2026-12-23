@@ -2612,8 +2612,8 @@ class SwapEffect extends VisualizerEffect {
   /// True when the colour actually changed.
   bool _commitUnifiedSwap(int nowMs, AnalyzedAudio a,
       {bool forced = false, String? path, bool parked = false}) {
-    // fe_start_calm_s: after the first change, hold until a sure tempo.
-    if (_clock.startHolding && _lastColorSwapMs > 0 && path != 'rest') {
+    // fe_start_calm_s: the first colour stands until a sure tempo.
+    if (_startHeld && path != 'rest') {
       _logBlock('start');
       return false;
     }
@@ -2791,6 +2791,9 @@ class SwapEffect extends VisualizerEffect {
     onBeatPulse?.call();
   }
 
+  /// `fe_start_calm_s`. A follower's colour is the host's.
+  bool get _startHeld => _clock.startHolding && !followerMode;
+
   /// Code-level WCAG floor for this instance — see [absoluteFloorBlocks].
   bool _absoluteFloorBlocks(int nowMs) => absoluteFloorBlocks(
         nowMs: nowMs,
@@ -2817,6 +2820,7 @@ class SwapEffect extends VisualizerEffect {
   /// whether textural is finding segment edges or just timing out.
   void _commitTexturalSwap(int nowMs, AnalyzedAudio a,
       {bool maxHoldForced = false}) {
+    if (_startHeld) return;
     if (_calmBlocks(nowMs, maxHoldForced ? 'txm' : 'tx')) {
       _logBlock('calm');
       return;
@@ -2850,6 +2854,7 @@ class SwapEffect extends VisualizerEffect {
   /// keep-alive, not a beat. Path tag 'wd' so session logs show exactly how
   /// often the safety net (rather than a musical decision) carried the visual.
   void _commitWatchdogSwap(int nowMs, AnalyzedAudio a) {
+    if (_startHeld) return;
     if (_calmBlocks(nowMs, 'wd')) {
       _logBlock('calm');
       return;
@@ -2879,6 +2884,7 @@ class SwapEffect extends VisualizerEffect {
   @override
   void onAnalyzedAudio(AnalyzedAudio a, int nowMs, VisualizerSettings settings) {
     BeatProbe.instance.onFrame(a, nowMs);
+    _clock.startFrame(a, nowMs);
     final bands = a.raw.bands;
     if (_sectionLevel.onFrame(
       nowMs: nowMs.toDouble(),
@@ -4306,6 +4312,7 @@ class PulseEffectV2 extends VisualizerEffect {
   // always finish.
   bool _clean = false;
   final List<_CleanRing> _cleanRings = [];
+  bool _wasStartHold = false;
   int _cleanStride = 0; // 0 = not chosen yet
   int _cleanN = 0;
   int _cleanBeatCount = 0;
@@ -4779,7 +4786,14 @@ class PulseEffectV2 extends VisualizerEffect {
       }
     }
     // fe_start_calm_s: a ring every second beat until the tempo is sure.
-    if (frame.startHold) _cleanStride = 2;
+    if (frame.startHold) {
+      _cleanStride = 2;
+      _wasStartHold = true;
+    } else if (_wasStartHold) {
+      // Chosen afresh, or 140-150 BPM would keep the held pace.
+      _wasStartHold = false;
+      if (!_crStride2) _cleanStride = bpm > 145 ? 2 : 1;
+    }
     final idx = frame.beatIdx >= 0 ? frame.beatIdx : _cleanBeatCount;
     if (frame.clockBeat) _cleanBeatCount++;
     if (frame.fastPace && bpm <= FastPace.maxBpm) _cleanStride = 1;

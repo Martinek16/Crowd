@@ -33,6 +33,7 @@ void main() {
           btlConf: has ? conf : null,
         ),
       );
+      c.startFrame(a, t);
       basic(c, t, a);
       if (t > 0 && !c.startHolding) return t;
     }
@@ -47,6 +48,42 @@ void main() {
 
   test('released once sure readings have agreed for a second', () {
     expect(releasedAt(on), closeTo(3000, 60));
+  });
+
+  test('half and double of the model tempo agree', () {
+    expect(releasedAt(on, model: 65), closeTo(3000, 60));
+    expect(releasedAt(on, model: 260), closeTo(3000, 60));
+  });
+
+  test('one sure reading does not release', () {
+    final c = ShowClock()
+      ..applyRemoteConfig({'btl_tempo_src': 1, ...on});
+    for (var t = 0; t < 7000; t += 21) {
+      final f = frame(t, bpm: 130);
+      c.startFrame(
+          f.copyWith(
+              btlActive: true,
+              raw: AudioFeatures(
+                env: 0,
+                onset: 0,
+                bands: f.raw.bands,
+                rms: f.raw.rms,
+                peak: f.raw.peak,
+                timestamp: t,
+                btlBpm: 130,
+                btlConf: t >= 2000 && t < 2040 ? 0.9 : 0.2,
+              )),
+          t);
+      expect(c.startHolding, isTrue, reason: 't=$t');
+    }
+  });
+
+  test('the cap runs without a beat ever in scope', () {
+    final c = ShowClock()..applyRemoteConfig({'btl_tempo_src': 1, ...on});
+    for (var t = 0; t <= 8000; t += 20) {
+      c.startFrame(frame(t), t);
+    }
+    expect(c.startHolding, isFalse);
   });
 
   test('an unsure or different reading waits for the cap', () {

@@ -10,14 +10,21 @@ on it.
 | Basic b25da21a | 2.8 s | 1.2 s, 1.8 s (174 BPM) |
 | Pulse 6e466678 | 3.8 s | 6 rings (106-188 BPM) |
 
-`fe_start_calm_s` (default 0, not in the live row): after the first change hold until model
-readings with confidence >= 0.5 and the published tempo have agreed (6 %) for 1 s, at most
-this many seconds (8 proposed); then the grid starts afresh. Pulse rings every second beat
-while held.
+`fe_start_calm_s` (default 0, not in the live row): the first colour stands (Flash: the light
+stays on) until model readings with confidence >= 0.5 and the published tempo (or its half or
+double) have agreed for 1 s, with the current frame among them; at most this many seconds
+from the first frame. Then the grid starts afresh. The fast start, textural and watchdog
+changes are held too. Pulse rings every second beat while held. A group follower is not held.
 
-On the three 188 logs that releases at 3.9 s (Basic, 125 BPM), 2.6 s (Flash, 133) and 7.3 s
-(Pulse, 132). Without the 1 s Pulse was released at 3.8 s on a wrong 111 BPM.
+Replayed on the 10 Hz logs of the three 188 shows, cap 5 s (the figure the owner was given)
+against 8 s:
 
-Figures are read from the 10 Hz show logs, which have no audio features, so the fresh grid
-after release is not replayed. Not proven on a phone. The flag is inert offline (no model)
-except that every track then waits for the cap: do not judge it with `make eval`.
+| show | cap 5 s | cap 8 s |
+|---|---|---|
+| Basic b25da21a | released 3.9 s on 125 BPM | the same |
+| Flash e8f1d06d | released 2.6 s on 133 BPM | the same |
+| Pulse 6e466678 | cap at 5.0 s on a wrong 111 BPM, right about 1 s later | released 7.3 s on 132 BPM |
+
+Read from logs without audio features, so the fresh grid after release is not replayed. Not
+proven on a phone. Offline there is no model and every track waits for the cap: do not judge
+the flag with `make eval`.
