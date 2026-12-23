@@ -3225,6 +3225,7 @@ class SwapEffect extends VisualizerEffect {
         barCadenceLeads(nowMs) &&
         nowMs - _firstFrameMs < _watchdogMaxHoldMs;
     if (_watchdogEnabled &&
+        !_startHeld &&
         !fsHold &&
         !startHold &&
         // evidence_gate D: a rescue swap in a silent room IS the artefact.
@@ -3424,6 +3425,7 @@ class SwapEffect extends VisualizerEffect {
       _barCadence.snapNextObservation(phaseOnly: false);
     }
     if (allowBlh &&
+        !_startHeld &&
         (!barCadenceLeads(nowMs) || _shownDrop(a) || isDrumlessBreakHit) &&
         (_shownDrop(a) || isBreakPause || hasSwapDrought) &&
         (_shownDrop(a) ||
@@ -3458,6 +3460,7 @@ class SwapEffect extends VisualizerEffect {
     // is the one that opens every session, so leaving it under the chain's tag
     // puts a startup artefact inside the cadence count it is measured against.
     if ((_wasSilent || _lastColorSwapMs <= 0) &&
+        !_startHeld &&
         !_evidence.isSilent &&
         !_fsActive &&
         !barCadenceLeads(nowMs)) {

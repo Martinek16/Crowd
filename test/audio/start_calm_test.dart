@@ -1,5 +1,12 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/show_clock.dart';
+import 'package:crowd/common/models.dart';
+import 'package:crowd/core/dsp_params.dart';
+import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'show_clock_test.dart' show basic, frame, live;
@@ -7,6 +14,8 @@ import 'show_clock_test.dart' show basic, frame, live;
 /// `fe_start_calm_s` (issue-171): held until the model and the published
 /// tempo first agree, or the cap.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   /// Frames at [bpm]; the model says [model] with [conf] from [modelAt] ms.
   int? releasedAt(
     Map<String, dynamic> cfg, {
@@ -56,24 +65,25 @@ void main() {
   });
 
   test('one sure reading does not release', () {
-    final c = ShowClock()
-      ..applyRemoteConfig({'btl_tempo_src': 1, ...on});
+    final c = ShowClock()..applyRemoteConfig({'btl_tempo_src': 1, ...on});
     for (var t = 0; t < 7000; t += 21) {
       final f = frame(t, bpm: 130);
       c.startFrame(
-          f.copyWith(
-              btlActive: true,
-              raw: AudioFeatures(
-                env: 0,
-                onset: 0,
-                bands: f.raw.bands,
-                rms: f.raw.rms,
-                peak: f.raw.peak,
-                timestamp: t,
-                btlBpm: 130,
-                btlConf: t >= 2000 && t < 2040 ? 0.9 : 0.2,
-              )),
-          t);
+        f.copyWith(
+          btlActive: true,
+          raw: AudioFeatures(
+            env: 0,
+            onset: 0,
+            bands: f.raw.bands,
+            rms: f.raw.rms,
+            peak: f.raw.peak,
+            timestamp: t,
+            btlBpm: 130,
+            btlConf: t >= 2000 && t < 2040 ? 0.9 : 0.2,
+          ),
+        ),
+        t,
+      );
       expect(c.startHolding, isTrue, reason: 't=$t');
     }
   });
@@ -84,6 +94,61 @@ void main() {
       c.startFrame(frame(t), t);
     }
     expect(c.startHolding, isFalse);
+  });
+
+  test('the grid keeps counting and no colour changes while held', () {
+    final doc =
+        jsonDecode(
+              File('test/fixtures/swap_golden_config.json').readAsStringSync(),
+            )
+            as Map;
+    final cfg = Map<String, dynamic>.from(doc['merged'] as Map)
+      ..removeWhere((_, v) => v is! num)
+      ..['btl_tempo_src'] = 1
+      ..['fe_start_calm_s'] = 8;
+    DspParams.resetAll();
+    DspParams.applyMap(cfg);
+    addTearDown(DspParams.resetAll);
+    // A recorded native trace; it has no model readings, so the hold runs out
+    // its 8 s.
+    final file = Directory('test/audio/goldens')
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.jsonl.gz'))
+        .reduce((a, b) => a.path.compareTo(b.path) < 0 ? a : b);
+    final analyzer = AudioAnalyzer()..applyRemoteConfig(cfg);
+    final effect = SwapEffect()..applyRemoteConfig(cfg);
+    final settings = VisualizerSettings(
+      palette: ColorPalette.values.first,
+      style: EffectStyle.basic,
+    );
+    final beats = <int>[];
+    var changes = 0, second = 0, t0 = -1;
+    var was = effect.isShowingA;
+    for (final line in const LineSplitter().convert(
+      utf8.decode(gzip.decode(file.readAsBytesSync())),
+    )) {
+      if (line.trim().isEmpty) continue;
+      final map = jsonDecode(line) as Map<String, dynamic>;
+      if (map['type'] != 'features') continue;
+      final t = (map['t'] as num).toInt();
+      if (t0 < 0) t0 = t;
+      if (t - t0 >= 8000) break;
+      effect.onAnalyzedAudio(
+        analyzer.analyze(AudioFeatures.fromMap(map)),
+        t,
+        settings,
+      );
+      if (effect.isShowingA != was) changes++;
+      was = effect.isShowingA;
+      if (t - t0 >= (second + 1) * 1000) {
+        second++;
+        beats.add(effect.showClock.barCadence.beats);
+      }
+    }
+    expect(changes, 0);
+    // A refused watchdog used to end every frame and stall the grid at 6 s.
+    expect(beats.last, greaterThan(beats[beats.length - 2]), reason: '$beats');
   });
 
   test('an unsure or different reading waits for the cap', () {
