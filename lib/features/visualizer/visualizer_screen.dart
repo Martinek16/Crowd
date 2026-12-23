@@ -347,6 +347,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   /// Torch driver levels (issue-119); 1 until the platform answers.
   int _torchLevelSteps = 1;
+  /// `fe_torch_follow` (off): in Flash the torch is as strong as Basic's screen
+  /// would be bright, taken when it turns on. Not on an on/off torch.
+  bool _torchFollow = false;
+  double _torchFollowLevel = 0; // 0 = the light is off
   String? _showLogModel;
   // Colour decision → rendered frame (FrameTiming), for the show log / eval.
   DisplayLatencyMeter? _dispMeter;
@@ -1821,6 +1825,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         : null;
     _sectionLevel.applyRemoteConfig(cfg);
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
+    _torchFollow = cfgBool(cfg, 'fe_torch_follow') ?? _torchFollow;
     // issue-135: delta telemetry checkpoints + off-frame checkpoint work.
     SupabaseService.applyTelemetryConfig(cfg);
     _telOffload = cfgBool(cfg, 'tel_offload_enabled') ?? _telOffload;
@@ -4628,6 +4633,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         TorchService.setLevel(
           quantiseTorchLevel(flash.torchLevel, _torchLevelSteps),
         );
+      } else if (_torchFollow && _torchLevelSteps > 1 && _show != null) {
+        if (!flash.active) {
+          _torchFollowLevel = 0;
+          TorchService.setTorch(false);
+        } else {
+          // Latched: the strength never moves while the light is on.
+          if (_torchFollowLevel <= 0) {
+            _torchFollowLevel = quantiseTorchLevel(
+                UnifiedBrightnessEnvelope.levels[_show!.light]!,
+                _torchLevelSteps);
+          }
+          TorchService.setLevel(_torchFollowLevel);
+        }
       } else {
         TorchService.setTorch(flash.active);
       }

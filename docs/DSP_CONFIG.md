@@ -584,3 +584,4 @@ order by e.key;
 | `smc_start_fold_bpm` | 0 (off) | 140..200 | the show does not start above this; half is taken |
 | `scg_first_hold_ms` | 300 | 300..20000 | how long before the first sure beat the gate waits to hold |
 | `scg_open_conf` | 0 (off) | 0.5..0.99 | the model alone this sure for 1 s ends a hold |
+| `fe_torch_follow` | 0 (off) | 0/1 | Flash: torch strength follows the music's brightness step |
