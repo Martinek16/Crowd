@@ -78,12 +78,12 @@ flutter_native_splash:
   # separates them with transparency instead. Neither file is bundled — both are
   # read from the path at build time.
   #
-  # 2026-12-22: both platforms show the "Crowd." wordmark in neutral colours
-  # as the launch image (rendered by test/ui_shots/launch_splash_gen_test.dart
-  # from the same widget Flutter's first frame uses). The OS splash is static
-  # and cannot take the palette picked at runtime, so Flutter starts on the
-  # identical picture, then the ground and the dot take the palette. Android
-  # 12+ shows only a 192 dp circle of its icon, so the word is smaller there.
+  # 2026-12-23: both platforms show the "Crowd." wordmark as the launch image
+  # (rendered by test/ui_shots/launch_splash_gen_test.dart from the same widget
+  # Flutter's first frame uses). The OS splash is static and cannot take the
+  # palette picked at runtime, so the launch screen never does: fixed colours,
+  # then a fade into Home. Android 12+ shows only a 192 dp circle of its icon,
+  # so the word is smaller there.
   # `splash_blank.png` is only what the generator reads; do not run
   # `flutter_native_splash:create` over these launch images.
   color: "#161513"
