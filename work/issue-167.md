@@ -19,5 +19,7 @@ No `br`/`bc` in these shows (568fb77), so nothing new on the tempo guard.
 
 Faster pace with the five corrected keys (issue-166), shows not used to pick
 them: 412a0ee2 4 changes, at least 222 s apart, every beat in 56 % of its loud
-126-170 music; 23dca4a7 (Pulse, 10 min) never. Pulse rings keep their own
-stride anyway.
+126-170 music; 23dca4a7 (Pulse, full log of 23 min; the first figure here came
+from a 10-min part) 1 change: every beat from 10:15 to 20:05, 590 of 1370 s.
+Full log, phone measures: no stop over 4 s, no second stuck. Pulse rings keep their
+own stride anyway.

@@ -54,3 +54,19 @@ Flash shows with the same probe code.
 Open: the light's absolute delay against the sound cannot be read from a log
 (input delay and torch light-up are not measured). The loudest frame follows the
 light call by about 70 ms in shows with lead 60 and 100-115 ms with lead 90.
+
+## 187, all three shows (2026-12-23)
+
+Webapp rule from the database: Flash bdc22e3b 27 % (33 of 125 windows judged), Basic 412a0ee2
+47 % (91), Pulse 23dca4a7 52 % (88).
+
+Independent check (change times against the loudness rhythm of the show log, clear 10 s
+windows): the change is in the show's usual place (within 70 ms) in Flash 78 to 95 %, Basic 87
+to 88 %, Pulse 81 to 87 %. Of the webapp's failed windows, in Flash 8 of 8, Basic 24 of 28 and
+Pulse 17 of 21 had the lights in that usual place: the regular-onset train locked to another hit.
+So "consistent with its usual place" is about 80 to 90 %; how late that place is against the
+sound cannot be read from these logs (the `kick` rows of 188 can).
+
+Why the effects differ: Flash windows need 5 pairs and only 33 were judged; which other hit
+the onset train locks to depends on the music of the show; and Flash reported lead 0
+(issue-169).
