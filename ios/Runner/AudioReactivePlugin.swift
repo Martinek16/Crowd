@@ -311,7 +311,12 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             btlEngine.preload()
             result(nil)
         case "getModelLoad":
-            result(btlEngine.loadTimes())
+            var load = btlEngine.loadTimes()
+            // The input delay, for reading the show log's `kick` rows.
+            let session = AVAudioSession.sharedInstance()
+            load?["inLatMs"] = session.inputLatency * 1000.0
+            load?["bufMs"] = session.ioBufferDuration * 1000.0
+            result(load)
         case "setPublishedTempo":
             // No restart (unlike setConfig): just the latest published tempo.
             if let args = call.arguments as? [String: Any],

@@ -38,7 +38,11 @@ import '../audio/show_state.dart';
 /// `header` is the first row and carries the build / config / device identity
 /// in extra fields. Pure Dart: time comes in, nothing is read from a clock.
 class ShowLog {
-  ShowLog(this.sink);
+  ShowLog(this.sink, {int Function()? now})
+      : _now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
+
+  /// Wall clock, the epoch the native frame times are on.
+  final int Function() _now;
 
   /// Receives one finished JSONL line per row (no trailing newline).
   final void Function(String line) sink;
@@ -58,6 +62,13 @@ class ShowLog {
   bool? _noPulse;
   int _heldT = -1;
   String _heldWhy = '';
+
+  // issue-168: how far each change is from the kick the microphone heard.
+  static const int _kickBeforeMs = 250, _kickAfterMs = 300, _kickRefMs = 2000;
+  double _lastBass = -1;
+  int _frameT = -1, _prevFrameT = -1;
+  final List<(int, double)> _rises = [];
+  final List<(int, String)> _changes = [];
 
   int get colour => _colour;
   bool get started => _t0 != null;
@@ -96,6 +107,7 @@ class ShowLog {
   void frame(int tMs, AnalyzedAudio a) {
     _t0 ??= tMs;
     _t = tMs - _t0!;
+    _kickFrame(tMs, a);
     _bpm = a.bpm;
     _conf = a.bpmConfidence;
     _lconf = a.liveConf;
@@ -109,9 +121,65 @@ class ShowLog {
     _prevPhase = a.beatPhase;
   }
 
+  void _kickFrame(int tMs, AnalyzedAudio a) {
+    final bands = a.raw.bands;
+    final bass =
+        a.raw.nativeBassRaw ??
+        (bands.length > 1 ? bands[0] + bands[1] : 0.0);
+    if (!bass.isFinite) return;
+    _prevFrameT = _frameT;
+    _frameT = tMs;
+    if (_lastBass >= 0) {
+      _rises.add((tMs, bass > _lastBass ? bass - _lastBass : 0.0));
+    }
+    _lastBass = bass;
+    _rises.removeWhere((r) => tMs - r.$1 > _kickRefMs);
+    while (_changes.isNotEmpty && tMs - _changes.first.$1 >= _kickAfterMs) {
+      final (cmd, path) = _changes.removeAt(0);
+      _kickRow(cmd, path);
+    }
+  }
+
+  /// A `kick` row: `ko` = ms from the attack to the change (positive: the
+  /// change came after it), `at` = the change on the log's clock, `res` = the
+  /// gap between the last two frames. No row when no clear attack is near.
+  void _kickRow(int cmd, String path) {
+    var ref = 0.0;
+    for (final (_, rise) in _rises) {
+      if (rise > ref) ref = rise;
+    }
+    if (ref <= 0) return;
+    int? attack;
+    var strength = 0.0;
+    for (final (t, rise) in _rises) {
+      if (rise < 0.4 * ref) continue;
+      if (t < cmd - _kickBeforeMs || t > cmd + _kickAfterMs) continue;
+      if (attack == null || (t - cmd).abs() < (attack - cmd).abs()) {
+        attack = t;
+        strength = rise / ref;
+      }
+    }
+    if (attack == null) return;
+    _row('kick', {
+      'ko': cmd - attack,
+      'at': cmd - _t0!,
+      'k': (strength * 100).round() / 100,
+      'of': path,
+      'res': _frameT - _prevFrameT,
+    });
+  }
+
+  void _changed(String path) {
+    final now = _now();
+    // Frame times on another clock (simulated audio): nothing to compare.
+    if (_frameT < 0 || (now - _frameT).abs() > 2000) return;
+    _changes.add((now, path));
+  }
+
   /// A committed colour swap, tagged with SwapEffect's path.
   void swap(String path) {
     _colour = 1 - _colour;
+    _changed(path);
     _row('swap:$path');
   }
 
@@ -124,6 +192,7 @@ class ShowLog {
   void effectEvent(String path,
       {int? c, Map<String, Object?> extra = const {}}) {
     if (c != null) _colour = c;
+    _changed(path);
     _row('swap:$path', extra);
   }
 
