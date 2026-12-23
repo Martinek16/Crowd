@@ -76,8 +76,13 @@ are the seconds in which one of them is already sure again, and the 4 s after a 
 - `ube_enabled` acts in a solo show only; the host sends guests one panel number.
 - Flash is dark while held (torch off, black screen), as decided; where the hold is wrong (the
   waltz) that is 11.6 s of dark.
-- Groups: guests on Pulse and Flow still get the host's beats while the host holds, and an inverted
-  guest may stay lit up to 2.5 s after it. To settle before the flags go on for groups.
+- Groups: fixed (kShowHoldFlag bit 6 on syncTick byte 74, backward compatible): while the host
+  holds (`locked || holds || over`), host suppresses `isBeat`/downbeat and sets `kShowHoldFlag`
+  (0x40), forcing an immediate syncTick; Pulse/Flow guests get zero beats and inverted Flash guests
+  turn OFF at 0 ms instead of waiting 2.5 s.
+- Leaving wide brightness (`_wideLed: true -> false`, e.g. switching into Flash or disabling
+  `ube_enabled` mid-show) now resets `_contentGain = 1.0` and `_lastUnifiedOsCap = -1.0` so the
+  screen can never stay dimmed. `_wideLightShow` also excludes `EffectStyle.flash`.
 - Flow makes no new glow while held, but its colour tide keeps flowing at the tempo.
 - Not on a phone: the take-over from panel to painted brightness (iOS' panel scale is not linear),
   the look of the breathing and of the wide range on an OLED, and heat.

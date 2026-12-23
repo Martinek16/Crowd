@@ -198,12 +198,38 @@ const int kClockStateFlagMask = 0x03 << kClockStateFlagShift;
 /// Older clients read bits 0, 1 and 2..3 only, so it is invisible to them.
 const int kShowClockBeatFlag = 0x10;
 
+/// issue-177: flags-byte bit 6 — host's shared `ShowState` is holding
+/// (`locked || holds || over`), so Pulse/Flow guests suppress beats and
+/// inverted Flash guests turn OFF immediately instead of waiting out the
+/// 2.5 s stale-torch timeout. Older clients ignore bit 6; older hosts write 0.
+const int kShowHoldFlag = 0x40;
+
+/// Decode whether the host signalled a ShowState hold in flags byte 74.
+bool decodeShowHoldFlag(int flags) => (flags & kShowHoldFlag) != 0;
+
+/// Decide whether an inverted group Flash guest should light its torch.
+/// While the host is holding ([hostHold]), the inverted half turns OFF
+/// immediately; against an older host ([hostHold] == false) it falls back to
+/// the [_invertHoldStaleMs] cycling timeout.
+bool shouldInvertedGuestTorchRun({
+  required bool hostTorchOn,
+  required bool hostHold,
+  required int nowMs,
+  required int lastHostTorchChangedMs,
+  int staleMs = 2500,
+}) {
+  if (hostHold || hostTorchOn) return false;
+  return nowMs - lastHostTorchChangedMs < staleMs;
+}
+
 /// Write the host ShowClock's beat into a syncTick payload [buf] (layout in
 /// visualizer_screen `_buildSyncPayload`): beatPhase [48..52), isBeat [60],
 /// msToNextBeat [62..66), flywheelPhase [66..70), all f32 LE. Returns the
 /// flags byte (74) with [kShowClockBeatFlag] set and bit 0 (downbeat) taken
-/// from the clock: set only on a beat that starts a bar. [buf] must hold at
-/// least 75 bytes. Pure; the screen calls it only under `shc_enabled`.
+/// from the clock: set only on a beat that starts a bar. When [hold] is true,
+/// `isBeat` and `downbeat` are cleared and [kShowHoldFlag] is set so both new
+/// and legacy guests stay calm while the host holds. [buf] must hold at least
+/// 75 bytes. Pure; the screen calls it only under `shc_enabled`.
 int writeShowClockBeat(
   Uint8List buf, {
   required double phase,
@@ -211,15 +237,18 @@ int writeShowClockBeat(
   required bool isBeat,
   required bool downbeat,
   required int flags,
+  bool hold = false,
 }) {
+  final emitBeat = isBeat && !hold;
   final bd = ByteData.sublistView(buf);
   bd.setFloat32(48, phase, Endian.little);
-  buf[60] = isBeat ? 1 : 0;
+  buf[60] = emitBeat ? 1 : 0;
   bd.setFloat32(62, msToNext, Endian.little);
   bd.setFloat32(66, phase, Endian.little);
-  return (flags & ~0x01) |
+  return (flags & ~(0x01 | kShowHoldFlag)) |
       kShowClockBeatFlag |
-      (isBeat && downbeat ? 0x01 : 0);
+      (emitBeat && downbeat ? 0x01 : 0) |
+      (hold ? kShowHoldFlag : 0);
 }
 
 /// Encode [state] into the flags-byte bits. Returns the bits already shifted,

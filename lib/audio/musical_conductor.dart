@@ -262,6 +262,7 @@ class MusicalConductor {
     int nowMs, {
     bool tickClock = false,
     bool hostBeats = false,
+    bool hostHold = false,
     DynRate? hostSection,
     int? hostBeatIdx,
     bool? hostAccent,
@@ -277,7 +278,7 @@ class MusicalConductor {
         ums != null ? ums.section == UnifiedSection.silence : isSilentLegacy;
 
     final clock = showClock;
-    final shc = clock != null && clock.enabled && !hostBeats;
+    final shc = clock != null && clock.enabled && !hostBeats && !hostHold;
     if (shc && tickClock) {
       clock.slowPace = showState?.slow ?? false;
       clock.tickStandalone(
@@ -305,7 +306,10 @@ class MusicalConductor {
 
     final bool isConfidentPulse;
     final bool gridConfident;
-    if (ums != null) {
+    if (hostHold) {
+      isConfidentPulse = false;
+      gridConfident = false;
+    } else if (ums != null) {
       isConfidentPulse = !isSilent && ums.isRhythmic;
       gridConfident = isConfidentPulse;
     } else {
@@ -406,7 +410,9 @@ class MusicalConductor {
 
     // Monotonic beat index & continuous beat phase (unified solo + Group Mode).
     final int beatIdx;
-    if (useClock) {
+    if (hostHold) {
+      beatIdx = -1;
+    } else if (useClock) {
       beatIdx = clock.pos;
     } else if (hostBeats && hostBeatIdx != null && hostBeatIdx >= 0) {
       beatIdx = hostBeatIdx;
@@ -568,12 +574,15 @@ class MusicalConductor {
       isAccentBeat: isAccentBeat,
       isSecondaryAccent: isSecondaryAccent,
       isHostBeat: hostBeats,
-      clockBeat: hostBeats
+      clockBeat: hostHold
+          ? false
+          : hostBeats
           ? (!isSilent && a.isBeat)
           : a.smcActive && !useClock
           ? (!isSilent && a.smcScreenBeatEdge)
           : (useClock && !isSilent && clock.beatThisFrame),
-      clockStrideEdge: !hostBeats &&
+      clockStrideEdge: !hostHold &&
+          !hostBeats &&
           !isSilent &&
           (a.smcActive && !useClock
               ? a.smcScreenBeatEdge

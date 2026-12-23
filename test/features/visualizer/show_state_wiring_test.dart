@@ -483,5 +483,61 @@ void main() {
 
       expect(run(true), run(false));
     });
+
+    test('hostHold suppresses guest Pulse/Flow beats, beatIdx, and ambient rings', () {
+      final conductor = MusicalConductor()
+        ..applyRemoteConfig({'mc_enabled': 1, 'egb_enabled': 1});
+      final pulse = PulseEffectV2()
+        ..applyRemoteConfig({
+          'pe_sharp': 1,
+          'pe_clean_rings': 1,
+          'pe_cr_smooth': 1,
+          'smc_enabled': 1,
+        });
+      var rings = 0;
+      pulse.onVisualEvent = (_, _) => rings++;
+      final analyzer = AudioAnalyzer();
+      const heldShow = ShowState(
+        mode: ShowMode.calm,
+        sure: 1,
+        level: 0.5,
+        sinceMs: 0,
+        pace: CalmStep.hold,
+        guarded: true,
+      );
+      // Run 8 s of strong beats with hostHold=true (including non-shc fallback
+      // where hostBeats=false and host sends non-zero bpm/phase).
+      for (var t = 1000; t <= 9000; t += 20) {
+        final kick = t % 500 < 40;
+        final a = analyzer.analyze(
+          AudioFeatures.fromMap({
+            'type': 'features',
+            't': t,
+            'rms': kick ? 0.5 : 0.2,
+            'bands': [kick ? 1.0 : 0.1, kick ? 1.0 : 0.1, 0.3, 0.3, 0.3, 0.3],
+            'onset': kick ? 0.9 : 0.05,
+            'nativeOsf': kick ? 0.9 : 0.05,
+            'nativeIsBeat': kick && t % 500 < 20,
+            'pllBpm': 120.0,
+          }),
+        );
+        conductor.showState = heldShow;
+        final f = conductor.update(
+          a,
+          t,
+          tickClock: true,
+          hostBeats: false,
+          hostHold: true,
+          hostBeatIdx: t ~/ 500,
+        )!;
+        expect(f.clockBeat, isFalse);
+        expect(f.beatEdge, isFalse);
+        expect(f.dropEdge, isFalse);
+        expect(f.beatIdx, -1);
+        expect(f.isConfidentPulse, isFalse);
+        pulse.onMusicalFrame(f, _pulse);
+      }
+      expect(rings, 0, reason: 'no beat-driven or ambient rings while host holds');
+    });
   });
 }

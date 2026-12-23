@@ -4904,6 +4904,7 @@ class PulseEffectV2 extends VisualizerEffect {
     if (!_masterClock ||
         (frame.show?.holds ?? false) ||
         (frame.show?.over ?? false) ||
+        (frame.show?.locked ?? false) ||
         frame.nowMs - _lastCleanRingMs < _ambientRingIntervalMs ||
         _cleanRings.length >= cleanMaxRings) {
       return;

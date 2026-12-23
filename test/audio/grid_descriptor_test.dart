@@ -143,5 +143,89 @@ void main() {
       const flagsKilled = 0x01; // isDownbeat only, as a pre-2026-09-21 host
       expect(decodeClockStateBits(flagsKilled), BeatConfidence.searching);
     });
+
+    test('kShowHoldFlag (issue-177) collides with no existing flag bit', () {
+      const used = 0x01 | 0x02 | kClockStateFlagMask | kShowClockBeatFlag | 0x20;
+      expect(kShowHoldFlag & used, 0);
+      expect(decodeShowHoldFlag(used), isFalse);
+      expect(decodeShowHoldFlag(used | kShowHoldFlag), isTrue);
+    });
+
+    test('writeShowClockBeat with hold=true suppresses beat, downbeat and sets hold bit',
+        () {
+      final buf = Uint8List(100);
+      final base = 0x02 | 0x01 | encodeClockStateBits(BeatConfidence.locked);
+      final heldFlags = writeShowClockBeat(
+        buf,
+        phase: 0.25,
+        msToNext: 300,
+        isBeat: true,
+        downbeat: true,
+        flags: base,
+        hold: true,
+      );
+      expect(buf[60], 0, reason: 'Pulse/Flow guests must not fire beats while host holds');
+      expect(heldFlags & 0x01, 0, reason: 'downbeat suppressed during hold');
+      expect(heldFlags & kShowClockBeatFlag, kShowClockBeatFlag);
+      expect(decodeShowHoldFlag(heldFlags), isTrue);
+      expect(decodeClockStateBits(heldFlags), BeatConfidence.locked);
+
+      // Releasing hold clears bit 6 and resumes beat emission.
+      final liveFlags = writeShowClockBeat(
+        buf,
+        phase: 0.0,
+        msToNext: 500,
+        isBeat: true,
+        downbeat: true,
+        flags: heldFlags,
+        hold: false,
+      );
+      expect(buf[60], 1);
+      expect(liveFlags & 0x01, 0x01);
+      expect(decodeShowHoldFlag(liveFlags), isFalse);
+    });
+
+    test('shouldInvertedGuestTorchRun turns OFF immediately on hostHold', () {
+      // Host cycling, host torch OFF -> inverted guest lights up.
+      expect(
+        shouldInvertedGuestTorchRun(
+          hostTorchOn: false,
+          hostHold: false,
+          nowMs: 10000,
+          lastHostTorchChangedMs: 9800,
+        ),
+        isTrue,
+      );
+      // Host enters hold -> inverted guest turns OFF at 0 ms (no 2.5 s wait).
+      expect(
+        shouldInvertedGuestTorchRun(
+          hostTorchOn: false,
+          hostHold: true,
+          nowMs: 10000,
+          lastHostTorchChangedMs: 9999,
+        ),
+        isFalse,
+      );
+      // Host torch ON -> inverted guest stays OFF.
+      expect(
+        shouldInvertedGuestTorchRun(
+          hostTorchOn: true,
+          hostHold: false,
+          nowMs: 10000,
+          lastHostTorchChangedMs: 9999,
+        ),
+        isFalse,
+      );
+      // Legacy host (hostHold=false) stale for >= 2500 ms -> falls back to OFF.
+      expect(
+        shouldInvertedGuestTorchRun(
+          hostTorchOn: false,
+          hostHold: false,
+          nowMs: 12500,
+          lastHostTorchChangedMs: 10000,
+        ),
+        isFalse,
+      );
+    });
   });
 }

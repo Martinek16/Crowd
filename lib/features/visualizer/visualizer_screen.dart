@@ -45,6 +45,7 @@ import '../../audio/grid_descriptor.dart';
 import '../../audio/tempo_sureness.dart';
 import '../../audio/musical_conductor.dart';
 import '../../audio/show_state.dart';
+import '../../audio/speech_calm_gate.dart';
 import '../../audio/section_level.dart';
 import '../../audio/show_clock.dart';
 import '../../core/binary_protocol.dart';
@@ -643,7 +644,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   //   [72]     beatInBar (u8, 0..beatsPerBar-1)
   //   [73]     musicalSection (u8 — MusicalSection.index)
   //   [74]     flags (u8 — bit0 isDownbeat, bit1 isDropEdge, bits 2..3 beat-clock
-  //            state, bit4 kShowClockBeatFlag: beat fields from the ShowClock)
+  //            state, bit4 kShowClockBeatFlag: beat fields from the ShowClock,
+  //            bit5 _kShowClockAccentFlag, bit6 kShowHoldFlag: host ShowState hold)
   //   [75]     swapState (u8 — bit0 host SwapEffect.isShowingA) — v0x03+
   //   [76]     brightness (u8 — host _smoothBrightness × 255) — v0x04+
   //   [77..99) grid descriptor + fire lead (see below)
@@ -693,6 +695,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // issue-123 step 4 (shc_enabled): the last syncTick's beat came from the
   // host's ShowClock (flags bit kShowClockBeatFlag). Client only.
   bool _syncHostShcBeat = false;
+  // issue-177: host ShowState hold bit (flags bit 6, kShowHoldFlag).
+  bool _syncHostHold = false;
+  bool _lastHostHold = false;
   // issue-129: host's ShowClock beat index, AccentProfile beat flag, and
   // SectionLevel rawDynRate decoded from syncTick (client only).
   int? _syncHostBeatIdx;
@@ -1243,6 +1248,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // decay; respects user's "Brightness follows the music" toggle and
       // ThermalGuard L0-L3.
       final ums = _lastAnalyzed?.unifiedState;
+      if (wide == null && _wideLed) {
+        // Leaving wide painted brightness: restore neutral paint gain and clear
+        // panel-write caches so the next OS brightness write is never dropped
+        // and the screen is never stranded at 1.0 or dimmed.
+        _contentGain = 1.0;
+        _lastUnifiedOsCap = -1.0;
+        _lastWrittenPanel = double.nan;
+        _brightnessSteps.reset();
+      }
       if (wide != null && !_wideLed) {
         // Takes over with the light the panel gave until now; the panel goes
         // up only after this frame (_updateAutoBrightness).
@@ -2215,11 +2229,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       _brightnessBreathing.reset();
       _lastBreathingSwapMs = -1;
       _smoothBrightness = (seedFloor + seedCeiling) / 2.0;
-      // Apply immediately — don't wait for first audio frame
-      final initialBrightness = _autoBrightness
-          ? _smoothBrightness
-          : 0.60 * _maxBrightness;
-      _writeBrightness(initialBrightness);
+      // Apply immediately — don't wait for first audio frame, UNLESS wide
+      // painted brightness already took over while awaiting the cap (otherwise
+      // this async write would drop OS brightness behind _lastUnifiedOsCap's
+      // back and double-dim the screen).
+      if (!_wideLed) {
+        final initialBrightness = _autoBrightness
+            ? _smoothBrightness
+            : 0.60 * _maxBrightness;
+        _writeBrightness(initialBrightness);
+      }
       _startBrightnessRecheck();
     } catch (_) {
       // Non-critical — brightness control not available on all devices
@@ -2515,6 +2534,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       return;
     }
     _lastWrittenPanel = panel;
+    _lastUnifiedOsCap = -1.0;
     try {
       ScreenBrightness.instance.setApplicationScreenBrightness(panel);
     } catch (_) {
@@ -2532,7 +2552,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// (`ube_enabled`, issue-177). Not in a group: guests get one number for
   /// their panel, and it would not be the same shade.
   ShowState? get _wideLightShow =>
-      _unifiedBrightness.enabled && widget.role == VisualizerRole.solo
+      _unifiedBrightness.enabled &&
+          widget.role == VisualizerRole.solo &&
+          _currentStyle != EffectStyle.flash
       ? _show
       : null;
 
@@ -2797,6 +2819,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _lastGridUpdateMs = 0;
     _lastReceivedSequence = 0;
     _syncHostShcBeat = false;
+    _syncHostHold = false;
     _syncHostBeatIdx = null;
     _syncHostAccent = null;
     _syncHostSection = null;
@@ -4306,7 +4329,19 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             chromaEntropy: analyzed.raw.chromaEntropy,
           )
         : null;
-    _conductor.showState = _show;
+    // A group client whose host signalled hold receives a synthetic held
+    // ShowState so Pulse/Flow suppress both beat-driven and ambient rings.
+    final clientHostHold = widget.role == VisualizerRole.client && _syncHostHold;
+    _conductor.showState = clientHostHold
+        ? const ShowState(
+            mode: ShowMode.calm,
+            sure: 1,
+            level: 0.5,
+            sinceMs: 0,
+            pace: CalmStep.hold,
+            guarded: true,
+          )
+        : _show;
     final flashAsBasic = _show != null && _currentEffect is FlashEffect;
     final swapEffect = _currentEffect;
     if (swapEffect is SwapEffect) swapEffect.showState = _show;
@@ -4316,15 +4351,24 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // issue-150: with the shared state, Flash runs Basic, which ticks it.
       tickClock: _currentEffect is! SwapEffect && !flashAsBasic,
       hostBeats: hostBeats,
+      hostHold: clientHostHold,
       hostSection: _syncHostSection,
       hostBeatIdx: _syncHostBeatIdx,
       hostAccent: _syncHostAccent,
     );
     _shcTickAudioMs = audioNowMs;
     _shcTickWallMs = nowMs;
+    final hostHold =
+        _show != null && (_show!.locked || _show!.holds || _show!.over);
+    if (widget.role == VisualizerRole.host && hostHold != _lastHostHold) {
+      _lastHostHold = hostHold;
+      _swapPendingSend = true;
+    }
     // Host: a ShowClock beat goes out on the frame it happens (one extra
-    // packet per beat at most), not at the next 33-50 ms send slot.
+    // packet per beat at most), not at the next 33-50 ms send slot. Suppressed
+    // while holding so Pulse/Flow guests do not receive beats during calm.
     if (widget.role == VisualizerRole.host &&
+        !hostHold &&
         _showClock.enabled &&
         _currentEffect is! SwapEffect &&
         _showClock.lastTickMs == audioNowMs &&
@@ -4399,14 +4443,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       } else {
         // Half opposite: the other half holds the opposite state, so half the
         // crowd is lit while the other half is dark — but only while the host
-        // is cycling. A host bit that has not changed for longer than the
-        // longest hold (silence) turns the other half OFF too.
-        final hostCycling = DateTime.now().millisecondsSinceEpoch -
-                _syncHostTorchChangedMs <
-            _invertHoldStaleMs;
+        // is cycling and not holding (issue-177: kShowHoldFlag turns the
+        // inverted half OFF immediately instead of waiting 2.5 s).
+        final wallNowMs = DateTime.now().millisecondsSinceEpoch;
         effNow.applyExternalTorchState(
           _showInverted
-              ? (!_syncHostTorchOn && hostCycling)
+              ? shouldInvertedGuestTorchRun(
+                  hostTorchOn: _syncHostTorchOn,
+                  hostHold: _syncHostHold,
+                  nowMs: wallNowMs,
+                  lastHostTorchChangedMs: _syncHostTorchChangedMs,
+                  staleMs: _invertHoldStaleMs,
+                )
               : _syncHostTorchOn,
           nowMs,
         );
@@ -5226,6 +5274,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             wallNowMs: nowMs,
           )
         : null;
+    final hostHold =
+        _show != null && (_show!.locked || _show!.holds || _show!.over);
+    if (hostHold) {
+      flags &= ~0x02; // suppress drop edge while host holds
+    }
     if (shcFields != null) {
       flags = writeShowClockBeat(
         _syncPayloadBuf,
@@ -5234,10 +5287,16 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         isBeat: _showClock.beatThisFrame,
         downbeat: _showClock.onDownbeat,
         flags: flags,
+        hold: hostHold,
       );
-      if (_conductor.lastFrame?.isAccentBeat == true) {
+      if (!hostHold && _conductor.lastFrame?.isAccentBeat == true) {
         flags |= _kShowClockAccentFlag;
       }
+    } else if (hostHold) {
+      // Suppress raw beats while holding (e.g. Flash or non-shc host) and
+      // advertise the hold bit so inverted guests turn OFF immediately.
+      _syncPayloadBuf[60] = 0;
+      flags = (flags & ~0x01) | kShowHoldFlag;
     }
     _syncPayloadBuf[74] = flags;
 
@@ -5301,7 +5360,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _syncPayloadBuf[secIdx] =
         (swapWire & 0x0F) | SectionLevel.encodeDynRateBits(_sectionLevel.rawDynRate);
     // [100..102) (issue-129): u16 LE ShowClock.pos (0xFFFF = unavailable).
-    final shcPos = (shcFields != null && _showClock.pos >= 0)
+    // Write unavailable while host holds so PulseV2Engine never spawns rings
+    // from an advancing beatIdx when isBeat is suppressed.
+    final shcPos = (!hostHold && shcFields != null && _showClock.pos >= 0)
         ? (_showClock.pos & 0xFFFF)
         : 0xFFFF;
     _syncPayloadBuf[secIdx + 1] = shcPos & 0xFF;
@@ -5314,6 +5375,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Falls back to local analysis if payload is old format (no beat data).
   AnalyzedAudio? _parseSyncPayload(Uint8List payload, {int? receivedAtMs}) {
     _syncHostShcBeat = false;
+    _syncHostHold = false;
     _syncHostBeatIdx = null;
     _syncHostAccent = null;
     _syncHostSection = null;
@@ -5374,14 +5436,15 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         isDropEdge = (flags & 0x02) != 0;
         beatClockState = decodeClockStateBits(flags);
         shcBeat = (flags & kShowClockBeatFlag) != 0;
+        _syncHostHold = decodeShowHoldFlag(flags);
         const secIdx = GridDescriptor.syncTickOffset + GridDescriptor.byteLengthV2;
-        _syncHostAccent = (shcBeat && payload.length >= secIdx + 3)
+        _syncHostAccent = (shcBeat && !_syncHostHold && payload.length >= secIdx + 3)
             ? ((flags & _kShowClockAccentFlag) != 0)
             : null;
         if (payload.length > secIdx) {
           _syncHostSection = SectionLevel.decodeDynRateBits(payload[secIdx]);
         }
-        if (shcBeat && payload.length >= secIdx + 3) {
+        if (shcBeat && !_syncHostHold && payload.length >= secIdx + 3) {
           final rawPos = payload[secIdx + 1] | (payload[secIdx + 2] << 8);
           _syncHostBeatIdx = rawPos != 0xFFFF ? rawPos : null;
         }
@@ -5523,6 +5586,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           : MusicalSection.steady;
 
       _syncHostShcBeat = shcBeat;
+      final effectiveIsBeat = isBeat && !_syncHostHold;
       return AnalyzedAudio(
         raw: smoothed,
         normalizedEnv: localAnalyzed.normalizedEnv,
@@ -5531,7 +5595,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         bpm: bpm.toDouble(),
         bpmConfidence: bpmConfidence.toDouble(),
         beatPhase: compBeatPhase,
-        isBeat: isBeat,
+        isBeat: effectiveIsBeat,
         spectralCentroid: localAnalyzed.spectralCentroid,
         energyLevel: energyLevel.toDouble(),
         energyProfile: localAnalyzed.energyProfile,
@@ -5541,9 +5605,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         flywheelPhase: compFlywheel,
         barIndex: barIndex,
         beatInBar: beatInBar,
-        isDownbeat: isDownbeat,
+        isDownbeat: isDownbeat && !_syncHostHold,
         musicalSection: safeSection,
-        isDropEdge: isDropEdge,
+        isDropEdge: isDropEdge && !_syncHostHold,
         beatClockState: beatClockState,
       );
     } else {

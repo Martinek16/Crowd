@@ -659,9 +659,10 @@ class ShowStateEngine {
     }
     if (_moving) {
       final step = (target - _level) * _alpha(dt, 0.10);
-      // A rise that reads as a jump is none (SPEC R3: 0.08 in 100 ms).
-      // Nor after a late frame.
-      _level += guarded ? math.min(step, _fastPerS * math.min(dt, 0.1)) : step;
+      // Neither a rise nor a drop inside the fast window may read as a jump
+      // (SPEC R3: 0.08 in 100 ms), even after a late frame.
+      final cap = _fastPerS * math.min(dt, 0.1);
+      _level += guarded ? step.clamp(-cap, cap) : step;
       if (nowMs - _fastMoveMs >= (guarded ? 1000 : 400)) _moving = false;
     } else {
       // A straight glide that ends exactly on the level and stays there.

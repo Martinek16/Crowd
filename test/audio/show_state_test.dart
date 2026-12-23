@@ -563,5 +563,19 @@ void main() {
       expect(r.s.level, greaterThan(0.9));
       expect(r.maxStep, lessThanOrEqualTo(0.08 / 5 + 1e-9));
     });
+
+    test('a late frame during fast window never plunges brightness > 0.08', () {
+      final r = run()
+        ..play(30)
+        ..play(5, rms: 0.05, low: 5)
+        ..play(0.66, rms: 0.3);
+      // Reach high brightness inside the 1000 ms _moving window, then drop
+      // target via sudden quiet/low loss + 250 ms late frame.
+      r.play(0.40, rms: 0.3);
+      final before = r.s.level;
+      r.now += 250;
+      r.play(0.02, rms: 0.01, low: 0, sureness: 0);
+      expect((r.s.level - before).abs(), lessThanOrEqualTo(0.08));
+    });
   });
 }

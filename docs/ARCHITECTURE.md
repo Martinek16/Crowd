@@ -219,6 +219,8 @@ tracker wait 4 s before it leaves a held tempo and keep it over doubt (3:2, 4:3,
   Flash's tempo stride uses under `fe_kick_anchor` to start each ON on the kick, plus
   a single shared `SectionLevel` (owned by `VisualizerScreen`, exposed via `rawDynRate`). Group
   `syncTick` extends backward-compatibly to 102 bytes: byte `[74]` bit 5 (`kShowClockAccentFlag`),
+  bit 6 (`kShowHoldFlag`, issue-177 — suppresses beats on Pulse/Flow guests and turns inverted Flash
+  guests OFF at 0 ms while the host's `ShowState` holds),
   byte `[99]` bits 4..5 (`SectionLevel.encodeDynRateBits`), and bytes `[100..102)` u16 LE
   `ShowClock.pos` (aligning both Pulse v2 and Flash mask/bar-split across dropped packets).
   issue-134 (dark): `ShowClock.strideEdgeThisFrame` exposes Basic's swap edge; `MusicalFrame`
