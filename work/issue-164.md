@@ -48,7 +48,11 @@ reading, so no inference ran before that: not a low-confidence start.
 - `native_btl_preload` (off, iOS): load the model once Home is up and the
   config has arrived. Covers only the time spent on Home.
 - `fe_start_wait_s` (off, 45 proposed): until the model has answered once, and
-  at most this long, change every 4 beats instead of 2. It does not fix the
+  at most this long, change every 4 beats instead of 2, starting 6 s into the
+  show so that a normal start is untouched. Basic and Flash only: Pulse keeps
+  one ring per beat, and the first seconds before the grid takes over (fast
+  start) are not changed. A failed load logs no `model_load`, so it looks like
+  a load that never finished. It does not fix the
   wrong tempo. Needs `fe_steady_pace`, `btl_tempo_src`.
 - Log (always): `model_load` once per show screen: `loadMs`, `readyAgoMs`,
   `units` (2 = all).
