@@ -44,7 +44,22 @@ same event for event (the rest: the analyzer's own drop / breath flags). Candida
 - `make eval`'s scoring with the model 74.55 -> 77.06 (calm 6 -> 17, brightness 98 -> 95, time to
   the beat after a break 67 -> 62); without the model 66.37 -> 67.69.
 
-PHONE_TABLE
+### Miha's hard shows on 188 (`tools/bench/phone_show.dart`)
+The show logs through the real engine, effect and brightness; beats and onsets are rebuilt from the
+log, so this says how often and why something changes, not whether it was on the beat. Phone ->
+replay with 188's settings -> replay with the new code:
+
+| | forced changes (wd, wk, tx) | brightness steps | changes a minute without a beat |
+|---|---|---|---|
+| 15fa1819 Basic | 8 -> 9 -> 1 | 0 -> 3 -> 0 | 46 -> 40 -> 5 |
+| 88033e02 Basic | 9 -> 16 -> 0 | 6 -> 12 -> 0 | 44 -> 30 -> 12 |
+| afea40ae Pulse | 0 -> 0 -> 0 | 6 -> 10 -> 0 | 49 -> 34 -> 9 |
+| 662ceed1 Flash | 0 -> 0 -> 0 | 0 -> 21 -> 0 | 57 -> 50 -> 19 |
+
+The one left (15fa1819 at 96.7 s) is the safety net in music: the evidence is 0.74-0.90, the model
+jumps between 94 and 187 BPM and the clock gave no beat for 5 s. Kept on purpose.
+"Without a beat" here is judged from the log (both measures under 0.6 for 2 s); most of what is left
+are the seconds in which one of them is already sure again, and the 4 s after a loud hit.
 
 ## Open before the flags go on
 - The eval gate (no track more than 2 points down) is NOT met: 13 tracks with the model, 12 without.
@@ -59,7 +74,22 @@ PHONE_TABLE
 - The noisy-harmony rule (`chromaEntropy > 0.88`) is covered by unit tests only: the recordings have
   no chroma.
 - `ube_enabled` acts in a solo show only; the host sends guests one panel number.
-- Not on a phone: the look of the breathing and of the wide range on an OLED, and heat.
+- Flash is dark while held (torch off, black screen), as decided; where the hold is wrong (the
+  waltz) that is 11.6 s of dark.
+- Groups: guests on Pulse and Flow still get the host's beats while the host holds, and an inverted
+  guest may stay lit up to 2.5 s after it. To settle before the flags go on for groups.
+- Flow makes no new glow while held, but its colour tide keeps flowing at the tempo.
+- Not on a phone: the take-over from panel to painted brightness (iOS' panel scale is not linear),
+  the look of the breathing and of the wide range on an OLED, and heat.
+
+## Review (qa-specialist, a750b698)
+Merge switched off: go. Phone try with the flags on: no-go, four major points. Fixed after it, each
+with a test: a doubtful beat with no grid stood still with nothing moving (the brightness now always
+breathes there, and a calm part with a beat keeps the safety nets); a late frame could move a drop's
+light by 0.18 (now at most 0.072); the panel went up before the paint came down at take-over. Not
+changed: Flash dark while held. The phones send confidence 0 without a tempo where the recordings
+have none: the screen now hands on "none", so the measurements hold for the phone. The fixes have not
+been reviewed again: do that before the flags go on.
 
 ## Tools
 `tools/bench/phone_show.dart` (show logs through engine, effect and light, before and after),
