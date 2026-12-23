@@ -1,15 +1,15 @@
-import 'package:crowd/audio/beat_this_live_tracker.dart';
+import 'package:crowd/audio/beat_ml_tracker.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 120 BPM, kick every 500 ms; the model hears eighths (240 BPM) and its last
 /// beat is whichever eighth came last.
 void main() {
-  BeatThisLiveTracker make(bool fix) => BeatThisLiveTracker()
-    ..applyRemoteConfig({'btl_tempo_src': 1, 'btl_half_fix': fix ? 1 : 0});
+  BeatMlTracker make(bool fix) => BeatMlTracker()
+    ..applyRemoteConfig({'bml_tempo_src': 1, 'bml_half_fix': fix ? 1 : 0});
 
   /// Returns the share of frames whose phase is within 0.15 beat of the truth,
   /// after [skipMs].
-  double run(BeatThisLiveTracker t,
+  double run(BeatMlTracker t,
       {double kickAt = 0, double secs = 12, double skipMs = 3000, double kick = 0.7}) {
     var good = 0, all = 0;
     var seen = 0.0;
@@ -20,9 +20,9 @@ void main() {
       final since = (now - kickAt) % 500;
       t.onFrame(
         nowMs: now,
-        btlBpm: 240,
-        btlConf: 0.9,
-        btlBeatAgeMs: age,
+        bmlBpm: 240,
+        bmlConf: 0.9,
+        bmlBeatAgeMs: age,
         bass: since < 100 ? kick : 0.1,
       );
       if (now < skipMs) continue;
@@ -52,9 +52,9 @@ void main() {
     final before = t.phase;
     t.onFrame(
         nowMs: 12020,
-        btlBpm: 240,
-        btlConf: 0.9,
-        btlBeatAgeMs: 12020 - 12000,
+        bmlBpm: 240,
+        bmlConf: 0.9,
+        bmlBeatAgeMs: 12020 - 12000,
         bass: 0.9);
     expect((t.phase - before - 0.04).abs(), lessThan(0.1));
   });
@@ -69,9 +69,9 @@ void main() {
       if (i % 12 == 0) seen = now;
       t.onFrame(
           nowMs: now,
-          btlBpm: 240,
-          btlConf: 0.9,
-          btlBeatAgeMs: seen == 0 ? 0 : now - (seen - seen % 250));
+          bmlBpm: 240,
+          bmlConf: 0.9,
+          bmlBeatAgeMs: seen == 0 ? 0 : now - (seen - seen % 250));
       var d = last < 0 ? 0.0 : (t.phase - last) % 1.0;
       if (d > 0.5) d -= 1.0;
       if (i > 50 && d.abs() > 0.2) jumps++;

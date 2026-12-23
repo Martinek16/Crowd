@@ -6,7 +6,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crowd/audio/beat_this_live_tracker.dart';
+import 'package:crowd/audio/beat_ml_tracker.dart';
 import 'package:crowd/audio/master_clock_feed.dart';
 import 'package:crowd/audio/single_master_clock.dart';
 
@@ -21,13 +21,13 @@ void main(List<String> args) {
   final out = Directory(job['out'] as String)..createSync(recursive: true);
   for (final t in (job['tracks'] as List).cast<Map<String, dynamic>>()) {
     final clock = SingleMasterClock()..applyRemoteConfig(cfg);
-    final tracker = BeatThisLiveTracker()..applyRemoteConfig(cfg)
+    final tracker = BeatMlTracker()..applyRemoteConfig(cfg)
       ..masterLeads = true;
     final feed = MasterClockFeed(clock);
     final beats = <List<double>>[];
     double? lock;
     var last = 0;
-    for (final l in File(t['btl'] as String).readAsLinesSync()) {
+    for (final l in File(t['bml'] as String).readAsLinesSync()) {
       if (l.isEmpty) continue;
       final r = (jsonDecode(l) as List).cast<num>();
       final now = r[0].toDouble();
@@ -36,7 +36,7 @@ void main(List<String> args) {
       final conf = has ? r[2].toDouble() : null;
       final age = has ? r[3].toDouble() : null;
       tracker.onFrame(
-          nowMs: now, btlBpm: bpm, btlConf: conf, btlBeatAgeMs: age);
+          nowMs: now, bmlBpm: bpm, bmlConf: conf, bmlBeatAgeMs: age);
       feed.onFrame(
         nowMs: now,
         rms: 0.1,

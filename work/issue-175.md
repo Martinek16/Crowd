@@ -30,7 +30,7 @@ event lists; eval 66.37 = 66.37).
 
 ## Tempo flaps 3:2, 4:3, 2:1 (Miha 2026-12-23, shows 15fa1819, 662ceed1, afea40ae, 88033e02)
 Causes: after 3 s of doubt the tracker forgot the tempo and took the next single reading with no
-wait; `btl_hold_dwell_ms` needed 30 s of steady tempo, which a flapping song never has; and the show
+wait; `bml_hold_dwell_ms` (then `btl_`) needed 30 s of steady tempo, which a flapping song never has; and the show
 went from the clock to the old trackers and back. With the flag on: the 4 s wait is always on once a
 tempo was heard for 8 s, the tempo is kept over 20 s of doubt, coming back to the longer tempo its
 time counts on, a tempo named in two octaves in turn is one tempo, beats of a tempo still waited out

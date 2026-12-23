@@ -1,20 +1,20 @@
 import 'dart:math' as math;
 
-/// Pure-Dart consumer for on-device Beat This! Live (INT8 ONNX / iOS CoreML)
+/// Pure-Dart consumer for on-device BeatML (INT8 ONNX / iOS CoreML)
 /// estimates (issue-140).
 ///
 /// Motivation: offline eval on 13 real corpus tracks + 60 min of live iPhone 12
-/// CoreML sessions (`223b4fda`, `a13c789f`, `24c1398f`) proved Beat This! Live
+/// CoreML sessions (`223b4fda`, `a13c789f`, `24c1398f`) proved BeatML
 /// cuts `|goff|` from 28 ms -> 11 ms and lifts On-the-beat from 67% -> 89%.
 /// Those same 60 min also showed why raw per-window median IBI is not enough:
 /// missed beats in loud/reverberant rooms produced single-window 136 -> 68 BPM
 /// halves and ±20 ms frame-quantization wobble.
 ///
 /// This module therefore:
-/// 1. Folds raw BTL BPM by octaves into `[minBpm, maxBpm]` (`bpm_range_min..max`,
+/// 1. Folds raw BeatML BPM by octaves into `[minBpm, maxBpm]` (`bpm_range_min..max`,
 ///    default `80..192`), preventing `< 80 BPM` half-tempo drops.
 /// 2. Smooths minor (±6%) frame-quantization wobble with time-based EMA.
-/// 3. Requires sustained agreement (`btl_jump_dwell_ms`, default 700 ms ≈ 3
+/// 3. Requires sustained agreement (`bml_jump_dwell_ms`, default 700 ms ≈ 3
 ///    consecutive 240 ms windows) before committing a >6% tempo jump, rejecting
 ///    single-window glitches while still locking song changes in <1 s.
 /// 4. Extrapolates continuous phase `[0, 1)` smoothly across brief dropouts so
@@ -22,10 +22,10 @@ import 'dart:math' as math;
 ///
 /// Dark launch: `_tempoSrc = false` by default. When off, [active] is always
 /// false and [AudioAnalyzer] stays byte-identical to the legacy pipeline.
-class BeatThisLiveTracker {
+class BeatMlTracker {
   bool _tempoSrc = false;
 
-  // Config (btl_* + bpm_range_*), clamped in [applyRemoteConfig].
+  // Config (bml_* + bpm_range_*), clamped in [applyRemoteConfig].
   double _minConf = 0.35;
   double _staleMs = 3000.0;
   double _phaseLeadMs = 15.0; // compensates measured +13..20 ms SCLM lag
@@ -46,7 +46,7 @@ class BeatThisLiveTracker {
   double _lastRunMs = 0.0;
   bool _active = false;
 
-  // `btl_half_fix` (issue-147, dark): when the model reports a beat every half
+  // `bml_half_fix` (issue-147, dark): when the model reports a beat every half
   // beat (eighths, typically right after a gap), readings above 220 BPM were
   // thrown away, so it was deaf for seconds, and its last beat is an on-beat or
   // an off-beat by chance. With the flag the reading is used, but only the position within the half beat is taken from the
@@ -62,7 +62,7 @@ class BeatThisLiveTracker {
   double _lastBass = 0.0;
   double _bassRe = 0.0, _bassIm = 0.0;
 
-  // `btl_hold_dwell_ms` (issue-173, dark): the model's 4:3 and similar
+  // `bml_hold_dwell_ms` (issue-173, dark): the model's 4:3 and similar
   // misreadings come with high confidence and last a few seconds. Leaving a
   // tempo held for [_steadyMs] by more than [_farRatio] takes this long, not
   // [_jumpDwellMs]. 0 = off.
@@ -72,7 +72,7 @@ class BeatThisLiveTracker {
   double _anchorBpm = 0.0, _anchorSinceMs = 0.0, _pendingSeenMs = 0.0;
 
   /// The master clock follows this tracker (issue-175, `smc_enabled`). Then the
-  /// long wait is always on ([_masterDwellMs] unless `btl_hold_dwell_ms` says
+  /// long wait is always on ([_masterDwellMs] unless `bml_hold_dwell_ms` says
   /// more), a tempo counts as held after [_masterSteadyMs], and a tempo is kept
   /// over a gap in the readings: without that, the first single reading after
   /// [_staleMs] of doubt named the tempo with no wait at all, which is where
@@ -108,13 +108,13 @@ class BeatThisLiveTracker {
   double _pendingBpm = 0.0;
   double _pendingSinceMs = 0.0;
 
-  /// True when `btl_tempo_src >= 0.5`.
+  /// True when `bml_tempo_src >= 0.5`.
   bool get tempoSrc => _tempoSrc;
 
-  /// True when BTL has a fresh, confident estimate AND `btl_tempo_src` is ON.
+  /// True when BeatML has a fresh, confident estimate AND `bml_tempo_src` is ON.
   bool get active => _active;
 
-  /// True when BTL has a fresh, confident estimate (even in shadow mode).
+  /// True when BeatML has a fresh, confident estimate (even in shadow mode).
   bool get hasFreshData => _hasValid;
 
   double get bpm => _bpm;
@@ -140,31 +140,31 @@ class BeatThisLiveTracker {
       return x.isFinite ? x : null;
     }
 
-    final src = d('btl_tempo_src');
+    final src = d('bml_tempo_src');
     if (src != null) {
       _tempoSrc = src >= 0.5;
       if (!_tempoSrc) _active = false;
     }
-    final mc = d('btl_min_conf');
+    final mc = d('bml_min_conf');
     if (mc != null) _minConf = mc.clamp(0.10, 0.95);
-    final st = d('btl_stale_ms');
+    final st = d('bml_stale_ms');
     if (st != null) _staleMs = st.clamp(500.0, 10000.0);
-    final pl = d('btl_phase_lead_ms');
+    final pl = d('bml_phase_lead_ms');
     if (pl != null) _phaseLeadMs = pl.clamp(-80.0, 80.0);
     final rMin = d('bpm_range_min');
     if (rMin != null) _minBpm = rMin.clamp(50.0, 120.0);
     final rMax = d('bpm_range_max');
     if (rMax != null) _maxBpm = rMax.clamp(140.0, 220.0);
     if (_maxBpm < _minBpm * 1.5) _maxBpm = _minBpm * 2.0;
-    final jd = d('btl_jump_dwell_ms');
+    final jd = d('bml_jump_dwell_ms');
     if (jd != null) _jumpDwellMs = jd.clamp(0.0, 5000.0);
-    final rd = d('btl_hold_dwell_ms');
+    final rd = d('bml_hold_dwell_ms');
     if (rd != null) _holdDwellMs = rd.clamp(0.0, 30000.0);
-    final tau = d('btl_smooth_tau_ms');
+    final tau = d('bml_smooth_tau_ms');
     if (tau != null) _smoothTauMs = tau.clamp(0.0, 5000.0);
-    final hf = d('btl_half_fix');
+    final hf = d('bml_half_fix');
     if (hf != null) _halfFix = hf >= 0.5;
-    final os = d('btl_octave_stick');
+    final os = d('bml_octave_stick');
     if (os != null) _octaveStick = os >= 0.5;
   }
 
@@ -206,14 +206,14 @@ class BeatThisLiveTracker {
           : nowMs - _anchorSinceMs >= _steadyMs) &&
       (candidate / _bpm - 1).abs() > _farRatio;
 
-  /// Feed one audio frame's native BTL fields. Pure & deterministic.
+  /// Feed one audio frame's native BeatML fields. Pure & deterministic.
   void onFrame({
     required double nowMs,
-    double? btlBpm,
-    double? btlConf,
-    double? btlBeatAgeMs,
-    double? btlDownAgeMs,
-    double? btlRunMs,
+    double? bmlBpm,
+    double? bmlConf,
+    double? bmlBeatAgeMs,
+    double? bmlDownAgeMs,
+    double? bmlRunMs,
     double bass = 0.0,
   }) {
     if (!nowMs.isFinite) return;
@@ -221,28 +221,28 @@ class BeatThisLiveTracker {
     final attack = math.max(0.0, level - _lastBass);
     _lastBass = level;
 
-    if (btlRunMs != null && btlRunMs.isFinite && btlRunMs >= 0.0) {
-      _lastRunMs = btlRunMs;
+    if (bmlRunMs != null && bmlRunMs.isFinite && bmlRunMs >= 0.0) {
+      _lastRunMs = bmlRunMs;
     }
 
     final validBpm =
-        btlBpm != null &&
-        btlBpm.isFinite &&
-        btlBpm >= 45.0 &&
+        bmlBpm != null &&
+        bmlBpm.isFinite &&
+        bmlBpm >= 45.0 &&
         // The model's shortest beat gap is 250 ms: eighths read up to 240.
-        btlBpm <= (_halfFix ? 250.0 : _eighthsBpm);
-    final validConf = btlConf != null &&
-        btlConf.isFinite &&
-        btlConf >= _minConf &&
-        btlConf <= 1.0;
-    final validAge = btlBeatAgeMs != null &&
-        btlBeatAgeMs.isFinite &&
-        btlBeatAgeMs >= 0.0 &&
-        btlBeatAgeMs <= _staleMs;
+        bmlBpm <= (_halfFix ? 250.0 : _eighthsBpm);
+    final validConf = bmlConf != null &&
+        bmlConf.isFinite &&
+        bmlConf >= _minConf &&
+        bmlConf <= 1.0;
+    final validAge = bmlBeatAgeMs != null &&
+        bmlBeatAgeMs.isFinite &&
+        bmlBeatAgeMs >= 0.0 &&
+        bmlBeatAgeMs <= _staleMs;
 
     if (validBpm && validConf && validAge) {
-      _rawBpm = btlBpm;
-      final folded = _foldToRange(btlBpm);
+      _rawBpm = bmlBpm;
+      final folded = _foldToRange(bmlBpm);
       final dtMs = _hasValid ? (nowMs - _lastFrameMs).clamp(0.0, 200.0) : 0.0;
       final hadPhase = _hasValid && _bpm > 0.0;
 
@@ -319,16 +319,16 @@ class BeatThisLiveTracker {
         _anchorBpm = _bpm;
         _anchorSinceMs = nowMs;
       }
-      _conf = btlConf;
+      _conf = bmlConf;
       _lastValidMs = nowMs;
       _lastFrameMs = nowMs;
       _hasValid = true;
 
       final periodMs = 60000.0 / _bpm;
-      final rawPhase = (btlBeatAgeMs + _phaseLeadMs) / periodMs;
-      if (_halfFix && btlBpm > _eighthsBpm) {
+      final rawPhase = (bmlBeatAgeMs + _phaseLeadMs) / periodMs;
+      if (_halfFix && bmlBpm > _eighthsBpm) {
         _doubleUntilMs = nowMs + _doubleHoldMs;
-      } else if (btlConf >= 0.7 && (folded - _bpm).abs() <= 0.06 * _bpm) {
+      } else if (bmlConf >= 0.7 && (folded - _bpm).abs() <= 0.06 * _bpm) {
         _steadyBpm = folded;
       }
       if (_halfFix && hadPhase && nowMs < _doubleUntilMs) {
@@ -336,19 +336,19 @@ class BeatThisLiveTracker {
         var error = (rawPhase - predicted) % 0.5;
         if (error > 0.25) error -= 0.5;
         // An old last beat carries the tempo's error many times over.
-        if (btlBeatAgeMs > periodMs) error = 0.0;
+        if (bmlBeatAgeMs > periodMs) error = 0.0;
         _phase = (predicted + error) % 1.0;
       } else {
         _phase = ((rawPhase % 1.0) + 1.0) % 1.0;
       }
       if (_halfFix) _weighBass(attack, dtMs);
 
-      if (btlDownAgeMs != null &&
-          btlDownAgeMs.isFinite &&
-          btlDownAgeMs >= 0.0 &&
-          btlDownAgeMs <= periodMs * 8.0) {
+      if (bmlDownAgeMs != null &&
+          bmlDownAgeMs.isFinite &&
+          bmlDownAgeMs >= 0.0 &&
+          bmlDownAgeMs <= periodMs * 8.0) {
         final beatsSinceDown =
-            ((btlDownAgeMs + _phaseLeadMs) / periodMs).floor();
+            ((bmlDownAgeMs + _phaseLeadMs) / periodMs).floor();
         _beatInBar = ((beatsSinceDown % 4) + 4) % 4;
       }
       _active = _tempoSrc;

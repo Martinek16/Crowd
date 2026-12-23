@@ -86,12 +86,12 @@ class AudioFeatures {
   /// heuristic.
   final bool? nativeTempoStale;
 
-  // ── Beat This! Live (INT8 ONNX, issue-140, dark native_btl_enabled) ──────
-  final double? btlBpm;
-  final double? btlConf;
-  final double? btlBeatAgeMs;
-  final double? btlDownAgeMs;
-  final double? btlRunMs;
+  // ── BeatML (INT8 ONNX, issue-140, dark native_bml_enabled) ──────
+  final double? bmlBpm;
+  final double? bmlConf;
+  final double? bmlBeatAgeMs;
+  final double? bmlDownAgeMs;
+  final double? bmlRunMs;
 
   // ── 8x Decimation Harmonic Branch (issue-145 Phase 2, 10 Hz) ─────────────
   final double harmonicFlux;
@@ -117,11 +117,11 @@ class AudioFeatures {
     this.nativeBankBpm,
     this.nativeBankConf,
     this.nativeTempoStale,
-    this.btlBpm,
-    this.btlConf,
-    this.btlBeatAgeMs,
-    this.btlDownAgeMs,
-    this.btlRunMs,
+    this.bmlBpm,
+    this.bmlConf,
+    this.bmlBeatAgeMs,
+    this.bmlDownAgeMs,
+    this.bmlRunMs,
     this.harmonicFlux = 0.0,
     this.chromaEntropy = 0.0,
   });
@@ -147,11 +147,11 @@ class AudioFeatures {
       nativeBankBpm: (map['bankBpm'] as num?)?.toDouble(),
       nativeBankConf: (map['bankConf'] as num?)?.toDouble(),
       nativeTempoStale: map['nativeTempoStale'] as bool?,
-      btlBpm: (map['btlBpm'] as num?)?.toDouble(),
-      btlConf: (map['btlConf'] as num?)?.toDouble(),
-      btlBeatAgeMs: (map['btlBeatAgeMs'] as num?)?.toDouble(),
-      btlDownAgeMs: (map['btlDownAgeMs'] as num?)?.toDouble(),
-      btlRunMs: (map['btlRunMs'] as num?)?.toDouble(),
+      bmlBpm: (map['bmlBpm'] as num?)?.toDouble(),
+      bmlConf: (map['bmlConf'] as num?)?.toDouble(),
+      bmlBeatAgeMs: (map['bmlBeatAgeMs'] as num?)?.toDouble(),
+      bmlDownAgeMs: (map['bmlDownAgeMs'] as num?)?.toDouble(),
+      bmlRunMs: (map['bmlRunMs'] as num?)?.toDouble(),
       harmonicFlux: (map['harmonicFlux'] as num?)?.toDouble() ?? 0.0,
       chromaEntropy: (map['chromaEntropy'] as num?)?.toDouble() ?? 0.0,
     );

@@ -21,6 +21,7 @@ import 'package:crowd/audio/analyzed_noise_gate.dart';
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/common/models.dart';
+import 'package:crowd/core/dsp_config_v2.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/core/show_log.dart';
 import 'package:crowd/features/visualizer/brightness_env.dart';
@@ -28,7 +29,7 @@ import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../bench/btl_replay.dart';
+import '../bench/beat_ml_replay.dart';
 
 /// Native feature rate the phone asks for (QualityProfile.balanced/high).
 const int _featureHz = 60;
@@ -56,7 +57,8 @@ void main() {
       final out = Directory(t['out'] as String)..createSync(recursive: true);
       // Optional per-track overrides (tools/eval/sweep.py): many arms in one process.
       final over = t['set'] as Map?;
-      final cfg = over == null ? baseCfg : {...baseCfg, ...over.cast<String, dynamic>()};
+      final cfg = DspConfigV2.canonicalKeys(
+          over == null ? baseCfg : {...baseCfg, ...over.cast<String, dynamic>()});
       for (var run = 1; run <= runs; run++) {
         final native = _nativeConfig(cfg);
         final nativePath = '${out.path}/native_cfg.json';
@@ -80,7 +82,7 @@ void main() {
         // the point — it shows what the phone's DateTime.now() does to R7.
         final events = _replay(File(tracePath), cfg, cfgDelayMs,
             clock: clock, rng: Random(seed * 1000 + run), tempoLog: tempoLog,
-            btl: t['btl'] as String?);
+            bml: t['bml'] as String?);
         File('${out.path}/events.run$run.jsonl').writeAsStringSync(events);
         stdout.writeln('${t['name']} run $run: ${out.path}');
       }
@@ -107,10 +109,10 @@ Map<String, dynamic> _nativeConfig(Map<String, dynamic> cfg) {
 /// device log replaces it), never earlier than the previous frame.
 String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
     {required String clock, required Random rng, bool tempoLog = false,
-    String? btl}) {
+    String? bml}) {
   // The beat model's recorded output (tools/bench); without it the eval runs
   // on the old trackers, as `make eval` does.
-  final model = btl == null ? null : BtlReplay(btl);
+  final model = bml == null ? null : BmlReplay(bml);
   DspParams.resetAll();
   final analyzer = AudioAnalyzer();
   // Since issue-3 the bpm_range_* bounds are per detector, so a new analyzer

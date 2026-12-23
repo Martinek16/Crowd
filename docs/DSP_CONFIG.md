@@ -509,7 +509,7 @@ tempo, the held start, 360 ms between flashes of any kind, Pulse's slow ring wit
 | `smc_screen_lead_ms` | in code | 15–110 | Screen lead |
 | `smc_torch_hal_ms` | in code | 20–180 | Torch switch-on time until it is measured |
 
-`btl_hold_dwell_ms` (0) is at least 4000 while `smc_enabled` is on.
+`bml_hold_dwell_ms` (0) is at least 4000 while `smc_enabled` is on.
 
 ### Microphone meter calibration
 

@@ -11,7 +11,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:crowd/audio/beat_this_live_tracker.dart';
+import 'package:crowd/audio/beat_ml_tracker.dart';
 import 'package:crowd/audio/master_clock_feed.dart';
 import 'package:crowd/audio/single_master_clock.dart';
 
@@ -64,13 +64,13 @@ class _Arm {
             SingleMasterClock()..applyRemoteConfig({...cfg, 'smc_enabled': 1}),
             coastMs: coastMs) {
     tracker
-      ..applyRemoteConfig({...cfg, 'btl_hold_dwell_ms': dwellMs})
+      ..applyRemoteConfig({...cfg, 'bml_hold_dwell_ms': dwellMs})
       ..masterLeads = true;
   }
 
   final String name;
   final MasterClockFeed feed;
-  final tracker = BeatThisLiveTracker();
+  final tracker = BeatMlTracker();
   final rows = <(double, double)>[];
   double ledMs = 0;
 
@@ -80,7 +80,7 @@ class _Arm {
   bool _led = false;
 
   void frame(double t, double rms, double? br, double? bc, double? age) {
-    tracker.onFrame(nowMs: t, btlBpm: br, btlConf: bc, btlBeatAgeMs: age);
+    tracker.onFrame(nowMs: t, bmlBpm: br, bmlConf: bc, bmlBeatAgeMs: age);
     feed.onFrame(
       nowMs: t,
       rms: rms,
@@ -120,7 +120,7 @@ void main(List<String> args) {
       for (final l in File(path).readAsLinesSync())
         if (l.contains('"tick"')) jsonDecode(l) as Map<String, dynamic>,
     ];
-    final before = BeatThisLiveTracker()..applyRemoteConfig(cfg);
+    final before = BeatMlTracker()..applyRemoteConfig(cfg);
     final arms = [
       _Arm('coast8', cfg),
       _Arm('coast20', cfg, coastMs: 20000),
@@ -165,7 +165,7 @@ void main(List<String> args) {
         silentFrom = t;
       }
       final age = br == null ? null : t - beat;
-      before.onFrame(nowMs: t, btlBpm: br, btlConf: bc, btlBeatAgeMs: age);
+      before.onFrame(nowMs: t, bmlBpm: br, bmlConf: bc, bmlBeatAgeMs: age);
       for (final a in arms) {
         a.frame(t, rms, br, bc, age);
       }

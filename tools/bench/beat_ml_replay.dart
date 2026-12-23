@@ -3,8 +3,8 @@ import 'dart:io';
 
 /// The beat model's recorded output for one track, laid over the feature maps
 /// of its trace (rows: time, bpm, confidence, beat age, downbeat age).
-class BtlReplay {
-  BtlReplay(String path) {
+class BmlReplay {
+  BmlReplay(String path) {
     for (final l in File(path).readAsLinesSync()) {
       if (l.isEmpty) continue;
       final r = jsonDecode(l) as List;
@@ -19,17 +19,17 @@ class BtlReplay {
   final beatAge = <double>[], downAge = <double>[];
   int _i = 0;
 
-  /// Adds the BTL fields of the snapshot valid at [ms] to a feature map.
+  /// Adds the BeatML fields of the snapshot valid at [ms] to a feature map.
   void inject(Map<String, dynamic> m, int ms) {
     while (_i + 1 < t.length && t[_i + 1] <= ms) {
       _i++;
     }
     if (t.isEmpty || t[_i] > ms || bpm[_i] <= 0) return;
     final dt = ms - t[_i];
-    m['btlBpm'] = bpm[_i];
-    m['btlConf'] = conf[_i];
-    m['btlBeatAgeMs'] = beatAge[_i] + dt;
-    if (downAge[_i] >= 0) m['btlDownAgeMs'] = downAge[_i] + dt;
-    m['btlRunMs'] = 24.0;
+    m['bmlBpm'] = bpm[_i];
+    m['bmlConf'] = conf[_i];
+    m['bmlBeatAgeMs'] = beatAge[_i] + dt;
+    if (downAge[_i] >= 0) m['bmlDownAgeMs'] = downAge[_i] + dt;
+    m['bmlRunMs'] = 24.0;
   }
 }

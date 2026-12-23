@@ -11,6 +11,7 @@ import 'dart:math';
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/show_state.dart';
+import 'package:crowd/core/dsp_config_v2.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -20,8 +21,8 @@ void main() {
     if (jobPath == null) return;
     final job =
         jsonDecode(File(jobPath).readAsStringSync()) as Map<String, dynamic>;
-    final cfg = Map<String, dynamic>.from(
-        jsonDecode(File(job['config'] as String).readAsStringSync()) as Map);
+    final cfg = DspConfigV2.canonicalKeys(Map<String, dynamic>.from(
+        jsonDecode(File(job['config'] as String).readAsStringSync()) as Map));
     final files = Directory(job['traces'] as String)
         .listSync()
         .whereType<File>()

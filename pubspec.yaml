@@ -130,9 +130,9 @@ flutter:
   assets:
     - assets/icons/crowd_mark_1024.png
     - assets/licenses/OFL.txt
-    - assets/licenses/beat_this_live.txt
+    - assets/licenses/BeatML.txt
     - assets/dsp_config_default.json
-    - assets/models/beat_this_live_int8.onnx
+    - assets/models/beat_ml_int8.onnx
     # Home's backdrop and events block; stand-ins until the looping video.
     - assets/images/carousel/
 

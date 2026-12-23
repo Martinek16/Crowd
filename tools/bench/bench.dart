@@ -1,12 +1,12 @@
 // Automatic test bench (issue-147): recorded native feature traces + replayed
-// Beat This! Live output (tools/bench/gen_btl.py) -> the REAL AudioAnalyzer
-// with BTL active -> the screen's noise gate -> Basic (SwapEffect), Flash and
+// BeatML output (tools/bench/gen_beat_ml.py) -> the REAL AudioAnalyzer
+// with BeatML active -> the screen's noise gate -> Basic (SwapEffect), Flash and
 // Pulse exactly as tools/eval/run_eval.dart / effects_eval.dart drive them.
 // Writes raw events per track and effect; tools/bench/score.py scores them.
 //
 //   BENCH_JOB=job.json flutter test tools/bench/bench.dart
 // job: {"config": "<json path>", "set": {key: value,…} (overlay, optional),
-//       "tracks": [{"name":…, "trace":…, "btl":…}], "out": "<dir>",
+//       "tracks": [{"name":…, "trace":…, "bml":…}], "out": "<dir>",
 //       "effects": ["basic", …] (optional, default all four)}
 import 'dart:convert';
 import 'dart:io';
@@ -20,12 +20,13 @@ import 'package:crowd/audio/show_clock.dart';
 import 'package:crowd/audio/show_state.dart'; //SHOW
 import 'package:crowd/audio/tempo_sureness.dart'; //SHOW
 import 'package:crowd/common/models.dart';
+import 'package:crowd/core/dsp_config_v2.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'btl_replay.dart';
+import 'beat_ml_replay.dart';
 
 const int _cfgDelayMs = 700;
 
@@ -41,7 +42,7 @@ void main() {
         jsonDecode(File(jobPath).readAsStringSync()) as Map<String, dynamic>;
     final base = Map<String, dynamic>.from(
         jsonDecode(File(job['config'] as String).readAsStringSync()) as Map);
-    final cfg = {...base, ...((job['set'] as Map?)?.cast<String, dynamic>() ?? {})};
+    final cfg = DspConfigV2.canonicalKeys({...base, ...((job['set'] as Map?)?.cast<String, dynamic>() ?? {})});
     final outDir = Directory(job['out'] as String)..createSync(recursive: true);
     final effects = (job['effects'] as List?)?.cast<String>() ??
         const ['basic', 'flash', 'pulse', 'flow'];
@@ -50,7 +51,7 @@ void main() {
       final res = <String, dynamic>{};
       for (final fx in effects) {
         res[fx] = _run(File(t['trace'] as String),
-            t['btl'] == null ? null : BtlReplay(t['btl'] as String), cfg, fx);
+            t['bml'] == null ? null : BmlReplay(t['bml'] as String), cfg, fx);
       }
       File('${outDir.path}/$name.json').writeAsStringSync(jsonEncode(res));
       stdout.writeln('bench $name');
@@ -59,7 +60,7 @@ void main() {
 }
 
 Map<String, dynamic> _run(
-    File trace, BtlReplay? btl, Map<String, dynamic> cfg, String fx) {
+    File trace, BmlReplay? bml, Map<String, dynamic> cfg, String fx) {
   DspParams.resetAll();
   final analyzer = AudioAnalyzer();
   analyzer.applyRemoteConfig(const {'bpm_range_min': 40.0, 'bpm_range_max': 192.0});
@@ -86,7 +87,7 @@ Map<String, dynamic> _run(
   double bpmNow = 0;
   var wasOn = flash.torchOn;
   var lastPaintT = 0;
-  var btlFrames = 0, frames = 0;
+  var bmlFrames = 0, frames = 0;
   void ev(int t) => events.add([t, double.parse(bpmNow.toStringAsFixed(2))]);
   swap.onSwapPath = (_) => ev(tNow);
   pulse.onVisualEvent = (p, _) {
@@ -99,7 +100,7 @@ Map<String, dynamic> _run(
     if (map['type'] != 'features') continue;
     final t = (map['t'] as num).toInt();
     tNow = t;
-    btl?.inject(map, t);
+    bml?.inject(map, t);
     if (!applied && t >= _cfgDelayMs) {
       DspParams.resetAll();
       DspParams.applyMap(cfg);
@@ -117,7 +118,7 @@ Map<String, dynamic> _run(
     }
     final raw = analyzer.analyze(AudioFeatures.fromMap(map));
     frames++;
-    if (raw.btlActive) btlFrames++;
+    if (raw.bmlActive) bmlFrames++;
     if (raw.isDropEdge) drops.add(t);
     final a = applyAnalyzedNoiseGate(raw, noiseFloor);
     if (a.bpm > 0) bpmNow = a.bpm;
@@ -190,7 +191,7 @@ Map<String, dynamic> _run(
     'events': events,
     'drops': drops,
     'silent': silent,
-    'btl_share': frames == 0 ? 0 : btlFrames / frames,
+    'bml_share': frames == 0 ? 0 : bmlFrames / frames,
     'end': tNow,
   };
 }

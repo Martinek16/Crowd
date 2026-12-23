@@ -19,7 +19,7 @@ import 'device_threshold_normalizer.dart';
 import 'half_tempo_guard.dart';
 import 'attack_detector.dart';
 import 'beat_explanation.dart';
-import 'beat_this_live_tracker.dart';
+import 'beat_ml_tracker.dart';
 import 'buildup_drop_detector.dart';
 import 'harmonic_change_gate.dart';
 import 'hypermeter_tracker.dart';
@@ -345,8 +345,8 @@ class AnalyzedAudio {
   /// the material came to one.
   final double accentContrast;
 
-  /// True when on-device Beat This! Live is active and driving tempo/phase.
-  final bool btlActive;
+  /// True when on-device BeatML is active and driving tempo/phase.
+  final bool bmlActive;
 
   /// issue-147: grows when the gap bridge puts the beat grid down anew.
   final int gridAnchor;
@@ -447,7 +447,7 @@ class AnalyzedAudio {
     this.accentCycle = 0,
     this.accentPhase = -1,
     this.accentContrast = 0.0,
-    this.btlActive = false,
+    this.bmlActive = false,
     this.gridAnchor = 0,
     this.isPreDropBreath = false,
     this.unifiedState,
@@ -523,7 +523,7 @@ class AnalyzedAudio {
     int? accentPhase,
     double? accentContrast,
     double? gatedOsf,
-    bool? btlActive,
+    bool? bmlActive,
     bool? isPreDropBreath,
     UnifiedMusicalState? unifiedState,
     bool? smcScreenBeatEdge,
@@ -591,7 +591,7 @@ class AnalyzedAudio {
     accentPhase: accentPhase ?? this.accentPhase,
     accentContrast: accentContrast ?? this.accentContrast,
     gatedOsf: gatedOsf ?? this.gatedOsf,
-    btlActive: btlActive ?? this.btlActive,
+    bmlActive: bmlActive ?? this.bmlActive,
       gridAnchor: gridAnchor,
     isPreDropBreath: isPreDropBreath ?? this.isPreDropBreath,
     unifiedState: unifiedState ?? this.unifiedState,
@@ -997,8 +997,8 @@ class AudioAnalyzer {
   /// Exposed for telemetry/diagnostics.
   final HalfTempoGuard halfTempoGuard = HalfTempoGuard();
 
-  /// On-device Beat This! Live (INT8 ONNX, issue-140, dark `btl_tempo_src`).
-  final BeatThisLiveTracker btlTracker = BeatThisLiveTracker();
+  /// On-device BeatML (INT8 ONNX, issue-140, dark `bml_tempo_src`).
+  final BeatMlTracker bmlTracker = BeatMlTracker();
   final GapBridge gapBridge = GapBridge();
   final GapTempoHold gapTempoHold = GapTempoHold();
 
@@ -1532,7 +1532,7 @@ class AudioAnalyzer {
       rangeFold.reset();
       // issue-115: nor may the last song's tempo hold back the next one's.
       supportGate.reset();
-      btlTracker.reset();
+      bmlTracker.reset();
       clockFeed.reset(newShow: false);
       gapBridge.reset();
       gapTempoHold.reset();
@@ -1794,37 +1794,37 @@ class AudioAnalyzer {
       rangeFold.reset(); // the octave memory must not outlive an htg episode
     }
 
-    // issue-140 (dark btl_tempo_src): Beat This! Live (INT8 ONNX) overrides
+    // issue-140 (dark bml_tempo_src): BeatML (INT8 ONNX) overrides
     // tempo and phase when fresh and confident. Bit-exact when off or absent.
-    btlTracker.masterLeads = masterClock.enabled;
-    btlTracker.onFrame(
+    bmlTracker.masterLeads = masterClock.enabled;
+    bmlTracker.onFrame(
       nowMs: features.timestamp.toDouble(),
-      btlBpm: features.btlBpm,
-      btlConf: features.btlConf,
-      btlBeatAgeMs: features.btlBeatAgeMs,
-      btlDownAgeMs: features.btlDownAgeMs,
-      btlRunMs: features.btlRunMs,
+      bmlBpm: features.bmlBpm,
+      bmlConf: features.bmlConf,
+      bmlBeatAgeMs: features.bmlBeatAgeMs,
+      bmlDownAgeMs: features.bmlDownAgeMs,
+      bmlRunMs: features.bmlRunMs,
       bass: features.bands.isNotEmpty ? features.bands[0] : 0.0,
     );
-    if (btlTracker.active) {
-      effectiveBpm = btlTracker.bpm;
-      if (btlTracker.conf > effectiveConf) {
-        effectiveConf = btlTracker.conf;
+    if (bmlTracker.active) {
+      effectiveBpm = bmlTracker.bpm;
+      if (bmlTracker.conf > effectiveConf) {
+        effectiveConf = bmlTracker.conf;
       }
     }
 
-    // issue-147 (dark btl_bridge): the seconds after a gap.
+    // issue-147 (dark bml_bridge): the seconds after a gap.
     gapBridge.onFrame(
       nowMs: features.timestamp.toDouble(),
       bass: features.bands.isNotEmpty ? features.bands[0] : 0.0,
       bpm: effectiveBpm,
-      modelBpm: btlTracker.active ? btlTracker.bpm : null,
+      modelBpm: bmlTracker.active ? bmlTracker.bpm : null,
       // Sure = confident and read plainly, not folded from eighths.
-      modelSure: btlTracker.active &&
-          btlTracker.conf >= 0.7 &&
-          (btlTracker.rawBpm - btlTracker.bpm).abs() <= 0.08 * btlTracker.bpm,
+      modelSure: bmlTracker.active &&
+          bmlTracker.conf >= 0.7 &&
+          (bmlTracker.rawBpm - bmlTracker.bpm).abs() <= 0.08 * bmlTracker.bpm,
     );
-    final bridged = gapBridge.active && btlTracker.tempoSrc;
+    final bridged = gapBridge.active && bmlTracker.tempoSrc;
     if (bridged) effectiveBpm = gapBridge.bpm;
 
     // issue-172 (dark fe_gap_keep_tempo): the tempo from before a hole.
@@ -1832,16 +1832,16 @@ class AudioAnalyzer {
       nowMs: features.timestamp.toDouble(),
       bpm: effectiveBpm,
       sure: _beatClock.confidence == BeatConfidence.locked,
-      modelBpm: features.btlBpm,
-      modelConf: features.btlConf,
+      modelBpm: features.bmlBpm,
+      modelConf: features.bmlConf,
     );
     if (kept != null) effectiveBpm = kept;
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
     var effectivePhase = bridged
         ? gapBridge.phase
-        : btlTracker.active
-            ? btlTracker.phase
+        : bmlTracker.active
+            ? bmlTracker.phase
             : (features.nativeBeatPhase ?? _beatDetector.beatPhase);
 
     // ── Phase-crossing beat detection ──────────────────────────────────────────
@@ -2402,17 +2402,17 @@ class AudioAnalyzer {
       clockFeed.onFrame(
         nowMs: nowD,
         rms: features.rms,
-        modelBpm: features.btlBpm,
-        modelConf: features.btlConf,
-        modelBeatAgeMs: features.btlBeatAgeMs,
-        modelDownAgeMs: features.btlDownAgeMs,
-        trackerBpm: btlTracker.active ? btlTracker.bpm : null,
-        trackerBeatAgeMs: btlTracker.bpm > 0
-            ? btlTracker.phase * 60000.0 / btlTracker.bpm
+        modelBpm: features.bmlBpm,
+        modelConf: features.bmlConf,
+        modelBeatAgeMs: features.bmlBeatAgeMs,
+        modelDownAgeMs: features.bmlDownAgeMs,
+        trackerBpm: bmlTracker.active ? bmlTracker.bpm : null,
+        trackerBeatAgeMs: bmlTracker.bpm > 0
+            ? bmlTracker.phase * 60000.0 / bmlTracker.bpm
             : 0.0,
-        trackerHalfBeats: btlTracker.halfBeats(nowD),
-        fold: btlTracker.foldToRange,
-        minConf: btlTracker.minConf,
+        trackerHalfBeats: bmlTracker.halfBeats(nowD),
+        fold: bmlTracker.foldToRange,
+        minConf: bmlTracker.minConf,
         beatsPerBar: _beatClock.beatsPerBar,
         sub: bands.isNotEmpty ? bands[0] : 0.0,
         bass: bands.length > 1 ? bands[1] : 0.0,
@@ -2436,13 +2436,13 @@ class AudioAnalyzer {
         smcLocked ? masterClock.msToNextBeat : msToNextBeatCalc;
 
     // ── Phase 2: HypermeterTracker, StructureClassifier, HarmonicChangeGate ─
-    final btlDownEdge =
-        features.btlDownAgeMs != null &&
-        features.btlDownAgeMs! >= 0.0 &&
-        features.btlDownAgeMs! <= 45.0;
+    final bmlDownEdge =
+        features.bmlDownAgeMs != null &&
+        features.bmlDownAgeMs! >= 0.0 &&
+        features.bmlDownAgeMs! <= 45.0;
     final phraseRes = hypermeter.process(
       nowMs: nowD,
-      isDownbeatEdge: btlDownEdge || isDownbeatEdge,
+      isDownbeatEdge: bmlDownEdge || isDownbeatEdge,
       beatInBar: currentBeatInBar,
       beatPhase: publishedPhase,
       subBass: dropSubBass,
@@ -2477,9 +2477,9 @@ class AudioAnalyzer {
             highEnergy: highEnergy,
             spectralCentroid: centroid.clamp(0.0, 1.0),
             bpm: publishedBpm > 0 ? publishedBpm : 120.0,
-            btlConfidence:
-                (features.btlConf != null && features.btlConf! > 0)
-                    ? features.btlConf!
+            bmlConfidence:
+                (features.bmlConf != null && features.bmlConf! > 0)
+                    ? features.bmlConf!
                     : effectiveConf,
             bankSalience: features.nativeSalience ?? 0.0,
             clockPhaseVariance: masterClock.phaseVariance,
@@ -2625,7 +2625,7 @@ class AudioAnalyzer {
       accentCycle: _beatClock.accentProfile.cycle,
       accentPhase: _beatClock.accentProfile.phase,
       accentContrast: _beatClock.accentProfile.contrast,
-      btlActive: btlTracker.active || (gapBridge.active && btlTracker.tempoSrc),
+      bmlActive: bmlTracker.active || (gapBridge.active && bmlTracker.tempoSrc),
       gridAnchor: gapBridge.anchors,
       isPreDropBreath: preDropBreathNow,
       unifiedState: unifiedState,
@@ -2853,7 +2853,7 @@ class AudioAnalyzer {
     jumpHold.applyRemoteConfig(cfg);
     rangeFold.applyRemoteConfig(cfg);
     supportGate.applyRemoteConfig(cfg);
-    btlTracker.applyRemoteConfig(cfg);
+    bmlTracker.applyRemoteConfig(cfg);
     gapBridge.applyRemoteConfig(cfg);
     gapTempoHold.applyRemoteConfig(cfg);
     _bpHold.applyRemoteConfig(cfg);
@@ -2919,7 +2919,7 @@ class AudioAnalyzer {
     jumpHold.reset();
     rangeFold.reset();
     supportGate.reset();
-    btlTracker.reset();
+    bmlTracker.reset();
     _period.reset();
     _periodNextMs = -1;
     _periodBpm = 0;

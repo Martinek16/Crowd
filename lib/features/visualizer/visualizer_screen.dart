@@ -1650,7 +1650,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // without touching live config. No marker on a user device ⇒ no keys.
     cfg.addAll(await BeatProbe.readOverrides());
     // The legacy row and probe overrides did not pass through selectParams.
-    cfg = DspConfigV2.sanitizeParams(cfg);
+    cfg = DspConfigV2.canonicalKeys(DspConfigV2.sanitizeParams(cfg));
     if (cfg.isEmpty || !mounted || _isDisposed) return;
 
     // ── A/B split ───────────────────────────────────────────────────────────
@@ -3859,8 +3859,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       bexPrec: analyzer.bexPrecision,
       bexStable: analyzer.bexStable,
       bexIsSource: analyzer.bexIsTempoSource,
-      btlBpm: analyzer.btlTracker.hasFreshData ? analyzer.btlTracker.bpm : 0.0,
-      btlRunMs: analyzer.btlTracker.lastRunMs,
+      bmlBpm: analyzer.bmlTracker.hasFreshData ? analyzer.bmlTracker.bpm : 0.0,
+      bmlRunMs: analyzer.bmlTracker.lastRunMs,
       bexIsHeld: analyzer.bexIsHeld,
       nativeConfEma: analyzer.nativeConfEma,
       clockConfirms: analyzer.clockConfirms,
@@ -4233,9 +4233,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             ? analyzed.raw.bands[0] + analyzed.raw.bands[1]
             : 0.0);
     showLog?.engineInput(showLow, sureness);
-    showLog?.modelInput(analyzed.raw.btlBpm, analyzed.raw.btlConf);
+    showLog?.modelInput(analyzed.raw.bmlBpm, analyzed.raw.bmlConf);
     // The first inference means the model is loaded.
-    if (!_modelLoadLogged && analyzed.raw.btlRunMs != null) {
+    if (!_modelLoadLogged && analyzed.raw.bmlRunMs != null) {
       _modelLoadLogged = true;
       unawaited(
         _audioController.modelLoad().then((load) {

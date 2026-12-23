@@ -91,12 +91,12 @@ void _registerFontLicences() {
   });
 }
 
-/// The beat model is Beat This! Live (CPJKU, MIT); its licence asks for the text
-/// to travel with the model.
+/// BeatML is our build of Beat This! Live (CPJKU, MIT); the MIT licence asks for
+/// its text to travel with the model.
 void _registerModelLicence() {
   LicenseRegistry.addLicense(() async* {
-    final mit = await rootBundle.loadString('assets/licenses/beat_this_live.txt');
-    yield LicenseEntryWithLineBreaks(['Beat This! Live'], mit);
+    final mit = await rootBundle.loadString('assets/licenses/BeatML.txt');
+    yield LicenseEntryWithLineBreaks(['BeatML (Beat This! Live)'], mit);
   });
 }
 

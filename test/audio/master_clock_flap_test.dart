@@ -1,4 +1,4 @@
-import 'package:crowd/audio/beat_this_live_tracker.dart';
+import 'package:crowd/audio/beat_ml_tracker.dart';
 import 'package:crowd/audio/master_clock_feed.dart';
 import 'package:crowd/audio/single_master_clock.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,15 +11,15 @@ class _Phone {
     tracker
       ..masterLeads = master
       ..applyRemoteConfig({
-        'btl_tempo_src': 1,
-        'btl_jump_dwell_ms': 1800,
-        'btl_phase_lead_ms': 0,
-        'btl_half_fix': 1,
+        'bml_tempo_src': 1,
+        'bml_jump_dwell_ms': 1800,
+        'bml_phase_lead_ms': 0,
+        'bml_half_fix': 1,
       });
   }
 
   final clock = SingleMasterClock();
-  final tracker = BeatThisLiveTracker();
+  final tracker = BeatMlTracker();
   late final feed = MasterClockFeed(clock);
   double t = 0;
   double _readAt = -1e9;
@@ -51,9 +51,9 @@ class _Phone {
       final age = on ? t - _beatMs! - MasterClockFeed.modelLateMs : null;
       tracker.onFrame(
           nowMs: t,
-          btlBpm: on ? _bpm : null,
-          btlConf: on ? _conf : null,
-          btlBeatAgeMs: age);
+          bmlBpm: on ? _bpm : null,
+          bmlConf: on ? _conf : null,
+          bmlBeatAgeMs: age);
       feed.onFrame(
         nowMs: t,
         rms: 0.05,
