@@ -25,38 +25,9 @@ import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'btl_replay.dart';
+
 const int _cfgDelayMs = 700;
-
-class _Btl {
-  _Btl(String path) {
-    for (final l in File(path).readAsLinesSync()) {
-      if (l.isEmpty) continue;
-      final r = jsonDecode(l) as List;
-      t.add((r[0] as num).toDouble());
-      bpm.add((r[1] as num).toDouble());
-      conf.add((r[2] as num).toDouble());
-      beatAge.add((r[3] as num).toDouble());
-      downAge.add((r[4] as num).toDouble());
-    }
-  }
-  final t = <double>[], bpm = <double>[], conf = <double>[];
-  final beatAge = <double>[], downAge = <double>[];
-  int _i = 0;
-
-  /// Adds the BTL fields of the snapshot valid at [ms] to a feature map.
-  void inject(Map<String, dynamic> m, int ms) {
-    while (_i + 1 < t.length && t[_i + 1] <= ms) {
-      _i++;
-    }
-    if (t.isEmpty || t[_i] > ms || bpm[_i] <= 0) return;
-    final dt = ms - t[_i];
-    m['btlBpm'] = bpm[_i];
-    m['btlConf'] = conf[_i];
-    m['btlBeatAgeMs'] = beatAge[_i] + dt;
-    if (downAge[_i] >= 0) m['btlDownAgeMs'] = downAge[_i] + dt;
-    m['btlRunMs'] = 24.0;
-  }
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -79,7 +50,7 @@ void main() {
       final res = <String, dynamic>{};
       for (final fx in effects) {
         res[fx] = _run(File(t['trace'] as String),
-            t['btl'] == null ? null : _Btl(t['btl'] as String), cfg, fx);
+            t['btl'] == null ? null : BtlReplay(t['btl'] as String), cfg, fx);
       }
       File('${outDir.path}/$name.json').writeAsStringSync(jsonEncode(res));
       stdout.writeln('bench $name');
@@ -88,7 +59,7 @@ void main() {
 }
 
 Map<String, dynamic> _run(
-    File trace, _Btl? btl, Map<String, dynamic> cfg, String fx) {
+    File trace, BtlReplay? btl, Map<String, dynamic> cfg, String fx) {
   DspParams.resetAll();
   final analyzer = AudioAnalyzer();
   analyzer.applyRemoteConfig(const {'bpm_range_min': 40.0, 'bpm_range_max': 192.0});
@@ -203,7 +174,7 @@ Map<String, dynamic> _run(
     } else if (fx == 'flow') {
       // What Flow shows of a beat: its glow (the tide itself never jumps).
       flow.onMusicalFrame(frame, settings);
-      if (frame.beatEdge && !frame.isSilent) ev(t);
+      if (flow.safetySeam.lastGlowMs == t) ev(t);
     } else {
       pulse.onMusicalFrame(frame, settings);
       final rec = ui.PictureRecorder();

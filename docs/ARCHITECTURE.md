@@ -126,6 +126,19 @@ the frame. Live (1.6.7 + v2):
 Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-beat refractory
 (skipped for BarCadence), a 334 ms absolute floor (WCAG) → toggles A↔B, logs the path tag.
 
+### With the master clock (`smc_enabled`, dark, issue-175)
+
+[`MasterClockFeed`](../lib/audio/master_clock_feed.dart) passes on-device model readings (each once,
+guarded against jumps) to [`SingleMasterClock`](../lib/audio/single_master_clock.dart).
+`AudioAnalyzer` publishes its beat without any lead plus two beat numbers, `smcScreenBeat` and
+`smcTorchBeat` (each with its own lead). `ShowClock` then runs `_runMaster` instead of steps 4-10:
+`BarCadence.onMaster` counts those beats and gives the stride, for all four effects. The phase
+trackers, the anti-phase test, fast start and the metronome do not run; the watchdog stays as the
+net. `smcHold` (start, no beat yet) holds every colour change; `StartBreath` dims and lifts the
+held colour. `MasterClockFeed.leads` is false while the model has no beat to offer (2.5 s of
+silence from the model at the start, 5 s without agreement, 8 s without a reading): then the old
+chain above leads, never both.
+
 ## 5. What changes the brightness
 
 * **Panel brightness** (`VisualizerScreen._updateAutoBrightness`, 10 Hz). Silence → 8 % of the With rt_decay_enabled = 1 (BrightnessBreathing, Issue 59), screen brightness smoothly breathes downward during color holds (tau ~ 2.5s) towards a dimmer floor; on each color swap edge, brightness jumps cleanly back up to the base target calculated from tempo & energy, masked by the palette swap.

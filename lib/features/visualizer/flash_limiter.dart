@@ -80,6 +80,15 @@ class FlashLimiter {
 
   bool carefulMode = false;
 
+  /// With the master clock (`smc_enabled`, issue-175) at least
+  /// [strictOppositeCycleGapMs] lie between two flashes, whatever
+  /// `fl_min_cycle_gap_ms` says; the config can only ask for more.
+  bool _strictGap = false;
+  int get _baseGapMs =>
+      _strictGap && _minOppositeCycleGapMs < strictOppositeCycleGapMs
+      ? strictOppositeCycleGapMs
+      : _minOppositeCycleGapMs;
+
   int get maxFlashesPerSecond => carefulMode
       ? (_maxFlashesPerSecond < carefulMaxFlashesPerSecond
             ? _maxFlashesPerSecond
@@ -92,10 +101,12 @@ class FlashLimiter {
       ? (_deltaLThreshold < carefulDeltaL ? _deltaLThreshold : carefulDeltaL)
       : _deltaLThreshold;
   int get minOppositeCycleGapMs => carefulMode
-      ? (_minOppositeCycleGapMs > carefulMinCycleGapMs
-            ? _minOppositeCycleGapMs
-            : carefulMinCycleGapMs)
-      : _minOppositeCycleGapMs;
+      ? (_baseGapMs > carefulMinCycleGapMs ? _baseGapMs : carefulMinCycleGapMs)
+      : _baseGapMs;
+
+  /// The same gap for lights outside this limiter (torch, Flow's glow); 0
+  /// while the master clock is off.
+  int get strictGapMs => _strictGap ? minOppositeCycleGapMs : 0;
 
   /// Always armed locally; remote config cannot disable photosensitivity
   /// protection.
@@ -311,6 +322,8 @@ class FlashLimiter {
       }
       _deltaLThreshold = dl.clamp(0.02, 0.10);
     }
+    final master = (cfg['smc_enabled'] as num?)?.toDouble();
+    if (master != null) _strictGap = master >= 0.5;
     final minCycleGap = (cfg['fl_min_cycle_gap_ms'] as num?)?.toInt();
     if (minCycleGap != null) {
       _minOppositeCycleGapMs = minCycleGap.clamp(0, 1000);

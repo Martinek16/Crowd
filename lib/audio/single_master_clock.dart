@@ -34,7 +34,7 @@ class SingleMasterClock {
   // What the lights follow: [_phi] with every correction spread out, so a
   // change never comes more than [_slew] of a beat early or late (issue-175).
   double _out = 0.0;
-  double _slew = 0.15;
+  double _slew = 0.25;
 
   bool _kicks = true;
   double _rKick = 0.0035;
@@ -63,6 +63,7 @@ class SingleMasterClock {
   double _torchHalLatencySec = 0.055;
   int _screenWarmupBeats = 0;
   int _torchWarmupSamples = 0;
+  final List<double> _torchSamples = <double>[];
   static const int _warmupLimit = 15;
   static const double _warmupAlpha = 0.20;
   static const double _steadyAlpha = 0.05;
@@ -197,6 +198,7 @@ class SingleMasterClock {
     _fusionCount = 0;
     _screenWarmupBeats = 0;
     _torchWarmupSamples = 0;
+    _torchSamples.clear();
     _lastScreenBeatFloor = -1;
     _lastTorchBeatFloor = -1;
     _lastScreenEdgeMs = -10000.0;
@@ -565,7 +567,13 @@ class SingleMasterClock {
     if (!measuredHalMs.isFinite || measuredHalMs < 0.0 || measuredHalMs > 500.0) {
       return;
     }
-    final targetSec = (measuredHalMs / 1000.0).clamp(0.020, 0.180);
+    // A busy phone reports a switch-on late, never early: the lower quarter of
+    // the last eight is the torch itself.
+    _torchSamples.add(measuredHalMs);
+    if (_torchSamples.length > 8) _torchSamples.removeAt(0);
+    final sorted = [..._torchSamples]..sort();
+    final targetSec =
+        (sorted[(sorted.length - 1) ~/ 4] / 1000.0).clamp(0.020, 0.180);
     final innov = (targetSec - _torchHalLatencySec)
         .clamp(-_huberClipSec, _huberClipSec);
     final alpha =

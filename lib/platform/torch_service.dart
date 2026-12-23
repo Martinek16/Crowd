@@ -215,6 +215,7 @@ class TorchService {
       if (enabled) _noteOnResult(s);
       if (s == 'ok') {
         _lastFailure = null;
+        if (enabled) _pollHalLatency();
         return;
       }
       _sessionErrors++;

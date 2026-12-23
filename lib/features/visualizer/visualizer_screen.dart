@@ -9,7 +9,7 @@ import 'dart:math';
 import 'dart:ui' show FramePhase;
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart'
-    show debugPrint, defaultTargetPlatform, TargetPlatform;
+    show debugPrint, defaultTargetPlatform, TargetPlatform, mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -60,6 +60,7 @@ import '../../platform/beat_click_service.dart';
 import '../../platform/channels/device_state_channel.dart';
 import 'acoustic_evidence.dart';
 import 'sound_quality.dart';
+import 'start_breath.dart';
 import 'content_dim.dart';
 import 'call_watch.dart';
 import 'visualizer_effects.dart';
@@ -721,6 +722,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// ([_contentGain]) so cameras do not catch PWM bands.
   double _brtOsFloor = 0.0;
   double _contentGain = 1.0;
+
+  /// The held start colour breathes until the first beat (issue-175).
+  final StartBreath _startBreath = StartBreath();
   List<Color>? _swapSource;
   List<Color> _swapped = const [];
 
@@ -1217,7 +1221,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           (!_isSilent ||
               (umsForIdle != null &&
                   _unifiedBrightness.isSettlingFor(umsForIdle)));
-      if (_brandActive || ubeAnimating) {
+      final breathing = _showClock.masterHolding && !_isSilent;
+      if (_brandActive || ubeAnimating || breathing || _startBreath.active) {
         idle = false;
       }
       if (idle && nowUs - _lastRepaintUs < _idleRepaintIntervalUs) return;
@@ -1226,6 +1231,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           ? ((nowUs - _lastRepaintUs) / 1000.0).clamp(0.0, _maxPaintDeltaMs)
           : _frameTimeMs;
       _lastRepaintUs = nowUs;
+      _startBreath.step(holding: breathing, dtMs: _paintDeltaMs);
 
       // issue-145: 60/120 FPS OLED PWM-safe Stevens brightness modulation.
       // Completely bypasses legacy MusicalConductor.brightnessEnv & 4000 ms
@@ -1327,9 +1333,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       unawaited(StageShortcuts.launch(enter: true));
     }
     // Held until the intro is confirmed for host/solo (see _dismissIntro).
-    TorchService.onHalLatencyMeasured = (latencyMs) {
-      _audioController.analyzer.masterClock.updateTorchLatency(latencyMs);
-    };
     if (!_sessionStartHeldForIntro) _startAudio();
     _startHeartbeat();
     _deviceStateChannel.muteForVisualizer(
@@ -1366,7 +1369,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // the owner starts by re-entering without restarting the app still gets its
     // own index. Unconditional: never gated on how the session ends.
     unawaited(AbSplit.beginSession());
-    unawaited(_fetchAndApplyRemoteConfig());
+    unawaited(_fetchAndApplyRemoteConfig(savedFirst: true));
 
     // Analytics + Supabase session init
     _supabaseSessionId = Analytics.startSession();
@@ -1594,11 +1597,42 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Dart enum names.
   static String _egLetter(EgState s) => const ['A', 'B', 'C', 'D'][s.index];
 
-  Future<void> _fetchAndApplyRemoteConfig() async {
-    final results = await Future.wait([
+  Future<void> _fetchAndApplyRemoteConfig({bool savedFirst = false}) async {
+    final asked = Future.wait([
       SupabaseService.fetchDspVersionConfig(AppInfo.version),
       SupabaseService.fetchDspConfigV2(AppInfo.version),
     ]);
+    // issue-175 (only with `smc_enabled`): the show starts on the settings the
+    // phone already has. The answer took 0.2-0.9 s, up to 3 s on a bad line,
+    // and until then the start ran on the old clock. The same settings are not
+    // applied twice.
+    Map<String, dynamic>? saved;
+    if (savedFirst) {
+      saved = await SupabaseService.savedDspConfig();
+      if (saved != null &&
+          (cfgBool(saved, 'smc_enabled') ?? false) &&
+          (cfgBool(saved, 'cfg_source_v2_only') ?? false)) {
+        await _applyRemoteConfig([null, saved]);
+      } else {
+        saved = null;
+      }
+    }
+    final results = await asked;
+    if (saved != null) {
+      if (mapEquals(saved, results[1])) return;
+      // No answer (not the same as "nothing applies"): the saved ones stay.
+      if (results[1] == null &&
+          await SupabaseService.savedDspConfig() != null) {
+        return;
+      }
+      // Every row was taken back on the server: the clock goes off now, not
+      // only at the next show.
+      results[1] ??= {...saved, 'smc_enabled': 0};
+    }
+    await _applyRemoteConfig(results);
+  }
+
+  Future<void> _applyRemoteConfig(List<Map<String, dynamic>?> results) async {
     // One config table (2026-09-30): the v2 row carries the COMPLETE config and
     // `cfg_source_v2_only` says so — then dsp_version_config is not read at all,
     // so a stray edit there can no longer change what runs. Builds without this
@@ -1740,6 +1774,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _tempoSureness.applyRemoteConfig(cfg);
     _callWatch.applyRemoteConfig(cfg);
     _showClock.applyRemoteConfig(cfg);
+    // The torch's own switch-on time, only asked for when the clock uses it.
+    TorchService.onHalLatencyMeasured = (cfgBool(cfg, 'smc_enabled') ?? false)
+        ? (ms) => _audioController.analyzer.masterClock.updateTorchLatency(ms)
+        : null;
     _sectionLevel.applyRemoteConfig(cfg);
     _showLogEnabled = cfgBool(cfg, 'showlog_enabled') ?? _showLogEnabled;
     // issue-135: delta telemetry checkpoints + off-frame checkpoint work.
@@ -6231,7 +6269,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                           colors: _paintColors,
                           dimGain: _currentEffect is FlashEffect
                               ? 1.0
-                              : _contentGain,
+                              : _contentGain * _startBreath.gain,
                           lastFeatures: _lastFeatures,
                           currentEffect: _currentEffect,
                           deltaTimeMs: _paintDeltaMs > 0

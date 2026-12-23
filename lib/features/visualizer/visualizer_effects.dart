@@ -1781,6 +1781,7 @@ class SwapEffect extends VisualizerEffect {
 
   bool get _fsActive => _fastStart && !_fsHanded;
   int _firstFrameMs = -1;
+  int _masterHeldMs = -1;
   bool _cfgApplied = false;
   /// Owner rule (2026-09-26, after +82 db56b7f2): while BarCadence leads —
   /// in scope, coasting, or the fast start running — the colour changes ONLY
@@ -1789,6 +1790,7 @@ class SwapEffect extends VisualizerEffect {
   /// after a 4.5 s hold, which a running BarCadence never leaves).
   bool barCadenceLeads(int nowMs) {
     if (!(_barLock && _metronome.enabled)) return false;
+    if (_clock.masterHasBeat) return true;
     if (_fsActive && _fsStarted) return true;
     final activeMs = _clock.activeMs;
     if (activeMs < 0) return false;
@@ -3234,6 +3236,12 @@ class SwapEffect extends VisualizerEffect {
     final startHold = _lastColorSwapMs <= 0 &&
         barCadenceLeads(nowMs) &&
         nowMs - _firstFrameMs < _watchdogMaxHoldMs;
+    // Under the master clock the first change after the held start is a beat;
+    // the watchdog would fire on the frame the beat is found, beside it.
+    if (_clock.masterHolding) _masterHeldMs = nowMs;
+    final masterStart = _clock.masterHasBeat &&
+        _masterHeldMs >= 0 &&
+        nowMs - _masterHeldMs < 3000;
     if (_clock.startStepNow && !followerMode) {
       _commitTexturalSwap(nowMs, a, startStep: true);
       _unifiedChain.notePriorFire(nowMs.toDouble());
@@ -3245,6 +3253,7 @@ class SwapEffect extends VisualizerEffect {
         !_startHeld &&
         !fsHold &&
         !startHold &&
+        !masterStart &&
         // evidence_gate D: a rescue swap in a silent room IS the artefact.
         !_evidenceGate.colourFrozen &&
         // bl_heard: the rescue lands on a heard onset or not at all in silence —
@@ -4126,6 +4135,7 @@ class SwapEffect extends VisualizerEffect {
     _fsStarted = false;
     _fsHanded = false;
     _firstFrameMs = -1;
+    _masterHeldMs = -1;
     _beatHeld = false;
     _lastColorSwapMs = 0;
     _lastVisualEventMs = 0;
@@ -5778,7 +5788,7 @@ class BarsEffect extends VisualizerEffect {
       } else {
         _gridLocked = false;
       }
-      if (frame.beatEdge) {
+      if (frame.beatEdge && safetySeam.admitBeatGlow(frame.nowMs)) {
         final intensity = (ums.energy * 0.85).clamp(0.25, 1.0);
         if (intensity > _beatPulse) _beatPulse = intensity;
       }
@@ -5814,7 +5824,7 @@ class BarsEffect extends VisualizerEffect {
       _gridLocked = false;
     }
 
-    if (frame.beatEdge) {
+    if (frame.beatEdge && safetySeam.admitBeatGlow(frame.nowMs)) {
       final intensity = (frame.energy * 0.85).clamp(0.25, 1.0);
       if (intensity > _beatPulse) _beatPulse = intensity;
     }
@@ -5908,7 +5918,7 @@ class BarsEffect extends VisualizerEffect {
       _bass += (a.raw.bands[0] - _bass) * 0.12;
     }
 
-    if (a.isBeat) {
+    if (a.isBeat && safetySeam.admitBeatGlow(nowMs)) {
       final intensity = a.beatIntensity > 0 ? a.beatIntensity : (a.normalizedOnset * 0.85);
       if (intensity > _beatPulse) {
         _beatPulse = intensity.clamp(0.0, 1.0);

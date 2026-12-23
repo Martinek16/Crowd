@@ -1,0 +1,197 @@
+import 'package:crowd/audio/audio_analyzer.dart';
+import 'package:crowd/audio/audio_features.dart';
+import 'package:crowd/audio/show_clock.dart';
+import 'package:crowd/features/visualizer/flash_limiter.dart';
+import 'package:crowd/features/visualizer/visual_safety_seam.dart';
+import 'package:flutter/painting.dart' show Color;
+import 'package:flutter_test/flutter_test.dart';
+
+/// issue-175: Basic, Pulse, Flow and Flash count the beats of ONE clock.
+AnalyzedAudio master(int t, double bpm,
+    {bool locked = true, bool hold = false, int barOff = 0, bool sure = true}) {
+  final beatMs = 60000.0 / bpm;
+  final at = t / beatMs;
+  int shown(double lead) => (at + lead / beatMs).floor();
+  return AnalyzedAudio(
+    raw: AudioFeatures(
+        env: 0.5,
+        onset: 0.1,
+        bands: const [0.1, 0.1, 0.1, 0.1, 0.1, 0.1],
+        rms: 0.05,
+        peak: 0.1,
+        timestamp: t),
+    normalizedEnv: 0.5,
+    normalizedOnset: 0,
+    normalizedRms: 0.5,
+    bpm: bpm,
+    bpmConfidence: locked ? 0.85 : 0.2,
+    beatPhase: at % 1.0,
+    flywheelPhase: at % 1.0,
+    isBeat: false,
+    msToNextBeat: (1 - at % 1.0) * beatMs,
+    spectralCentroid: 0.5,
+    energyLevel: 0.6,
+    energyProfile: EnergyProfile.intense,
+    gainFactor: 1.0,
+    beatClockState: locked ? BeatConfidence.locked : BeatConfidence.searching,
+    beatInBar: (at.floor() + barOff) % 4,
+    beatsPerBar: 4,
+    smcActive: true,
+    smcLocked: locked,
+    smcHold: hold,
+    smcBarSure: sure,
+    smcScreenBeat: shown(62),
+    smcTorchBeat: shown(117),
+    smcScreenLeadMs: 62,
+    smcTorchLeadMs: 117,
+  );
+}
+
+List<int> run(double bpm,
+    {bool basic = true,
+    bool torch = false,
+    bool changes = true,
+    int until = 20000,
+    AnalyzedAudio Function(int t)? at}) {
+  final c = ShowClock()..applyRemoteConfig({'shc_enabled': 1});
+  c.barCadence.preferStride2 = true;
+  c.forTorch = torch;
+  final out = <int>[];
+  for (var t = 1000; t < until; t += 10) {
+    final a = at?.call(t) ?? master(t, bpm);
+    c.startFrame(a, t);
+    if (basic) {
+      final e = c.tickBasic(
+          a: a, nowMs: t, inScope: a.smcLocked, pllOk: true, leadMs: 90, calm: false);
+      if (changes ? e : c.beatThisFrame) out.add(t);
+    } else {
+      c.tickStandalone(nowMs: t, a: a, silent: false, leadMs: 90);
+      if (changes ? c.strideEdgeThisFrame : c.beatThisFrame) out.add(t);
+    }
+  }
+  return out;
+}
+
+void main() {
+  test('every effect changes on the same beats, with the one lead', () {
+    final basic = run(120);
+    expect(run(120, basic: false), basic);
+    expect(basic.length, greaterThan(15));
+    for (final t in basic) {
+      // 62 ms before the heard beat, not 62 + 90.
+      expect((t + 62) % 500, lessThan(12));
+    }
+    // Every second beat; at most one step moves it onto the bar.
+    final gaps = [
+      for (var i = 1; i < basic.length; i++) basic[i] - basic[i - 1],
+    ];
+    expect(gaps.where((g) => (g - 1000).abs() > 12).length,
+        lessThanOrEqualTo(1));
+  });
+
+  test('the torch goes on its own switch-on time earlier, same beats', () {
+    final screen = run(120), torch = run(120, torch: true);
+    expect((torch.length - screen.length).abs(), lessThanOrEqualTo(1));
+    for (final t in torch.skip(1)) {
+      expect(screen.any((s) => (s - t - 55).abs() <= 12), isTrue);
+    }
+  });
+
+  test('changes sit on the first beat of the bar once it is certain', () {
+    final e = run(120,
+        at: (t) => master(t, 120, barOff: 1, sure: t > 6000), until: 24000);
+    final odd = [
+      for (var i = 1; i < e.length; i++)
+        if ((e[i] - e[i - 1] - 1000).abs() > 15) e[i],
+    ];
+    expect(odd.length, lessThanOrEqualTo(1));
+    // Upcoming beat (1 past the last heard one) + offset is even in the bar.
+    expect((((e.last + 62) / 500).round() + 1) % 2, 0);
+  });
+
+  test('fast music never changes on every beat', () {
+    final e = run(176, until: 15000);
+    for (var i = 1; i < e.length; i++) {
+      expect(e[i] - e[i - 1], greaterThan(600));
+    }
+  });
+
+  test('the host tells its guests the heard beat, not the led one', () {
+    for (final torch in [false, true]) {
+      final c = ShowClock()..applyRemoteConfig({'shc_enabled': 1});
+      c.forTorch = torch;
+      for (var t = 1000; t < 9000; t += 10) {
+        final a = master(t, 120);
+        c.startFrame(a, t);
+        c.tickStandalone(nowMs: t, a: a, silent: false, leadMs: 90);
+        if (t < 3000) continue;
+        final f = c.syncFields(tickAudioMs: t, tickWallMs: 70000 + t, wallNowMs: 70005 + t)!;
+        final off = (t + 5 + f.msToNext) % 500;
+        expect(off < 12 || off > 488, isTrue, reason: 'torch $torch at $t: $off');
+      }
+    }
+  });
+
+  test('no beat, no change: the hold is the clock\'s', () {
+    final c = ShowClock();
+    final a = master(1000, 120, locked: false, hold: true);
+    c.startFrame(a, 1000);
+    expect(c.masterHolding, isTrue);
+    expect(c.startHolding, isTrue);
+    expect(c.masterHasBeat, isFalse);
+    final e = run(120, at: (t) => master(t, 120, locked: false, hold: true));
+    expect(e, isEmpty);
+  });
+
+  group('at least 360 ms between flashes under the master clock', () {
+    test('the config cannot take it away', () {
+      final l = FlashLimiter()
+        ..applyRemoteConfig({
+          'smc_enabled': 1,
+          'fl_min_cycle_gap_ms': 0,
+          'fl_enabled': 0,
+          'fl_max_per_s': 99,
+        });
+      expect(l.minOppositeCycleGapMs, 360);
+      l.applyRemoteConfig({'fl_min_cycle_gap_ms': 500});
+      expect(l.minOppositeCycleGapMs, 500);
+    });
+
+    test('off: as before', () {
+      final l = FlashLimiter()
+        ..applyRemoteConfig({'smc_enabled': 0, 'fl_min_cycle_gap_ms': 0});
+      expect(l.minOppositeCycleGapMs, 0);
+      expect(l.strictGapMs, 0);
+    });
+
+    test('a colour asked for every 100 ms', () {
+      final s = VisualSafetySeam()..applyRemoteConfig({'smc_enabled': 1});
+      const dark = Color(0xFF101010), light = Color(0xFFF0F0F0);
+      var last = dark;
+      final at = <int>[];
+      for (var t = 0; t < 10000; t += 10) {
+        final c = s.admitScreenColor((t ~/ 100).isEven ? dark : light, t);
+        if (c != last) at.add(t);
+        last = c;
+      }
+      for (var i = 1; i < at.length; i++) {
+        expect(at[i] - at[i - 1], greaterThanOrEqualTo(360));
+      }
+      expect(at.length, greaterThan(10));
+    });
+
+    test('torch and Flow glow', () {
+      final s = VisualSafetySeam()
+        ..applyRemoteConfig({'smc_enabled': 1, 'fe_min_toggle_gap_ms': 0});
+      expect(s.admitTorchToggle(0, minGapMs: 0), isTrue);
+      expect(s.admitTorchToggle(350, minGapMs: 0), isFalse);
+      expect(s.admitTorchToggle(360, minGapMs: 0), isTrue);
+      // 200 BPM: every second beat glows.
+      final glow = [
+        for (var t = 0; t < 6000; t += 300)
+          if (s.admitBeatGlow(t)) t,
+      ];
+      expect(glow, [for (var t = 0; t < 6000; t += 600) t]);
+    });
+  });
+}

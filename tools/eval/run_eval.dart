@@ -28,6 +28,8 @@ import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../bench/btl_replay.dart';
+
 /// Native feature rate the phone asks for (QualityProfile.balanced/high).
 const int _featureHz = 60;
 
@@ -77,7 +79,8 @@ void main() {
         // Seed per run: in `wall` mode two runs see different jitter, which is
         // the point — it shows what the phone's DateTime.now() does to R7.
         final events = _replay(File(tracePath), cfg, cfgDelayMs,
-            clock: clock, rng: Random(seed * 1000 + run), tempoLog: tempoLog);
+            clock: clock, rng: Random(seed * 1000 + run), tempoLog: tempoLog,
+            btl: t['btl'] as String?);
         File('${out.path}/events.run$run.jsonl').writeAsStringSync(events);
         stdout.writeln('${t['name']} run $run: ${out.path}');
       }
@@ -103,7 +106,11 @@ Map<String, dynamic> _nativeConfig(Map<String, dynamic> cfg) {
 /// frame (platform channel + UI thread; a model, not a measurement — Phase 3's
 /// device log replaces it), never earlier than the previous frame.
 String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
-    {required String clock, required Random rng, bool tempoLog = false}) {
+    {required String clock, required Random rng, bool tempoLog = false,
+    String? btl}) {
+  // The beat model's recorded output (tools/bench); without it the eval runs
+  // on the old trackers, as `make eval` does.
+  final model = btl == null ? null : BtlReplay(btl);
   DspParams.resetAll();
   final analyzer = AudioAnalyzer();
   // Since issue-3 the bpm_range_* bounds are per detector, so a new analyzer
@@ -180,6 +187,7 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
       cfgApplied = true;
       log.marker('cfg');
     }
+    model?.inject(map, (map['t'] as num).toInt());
     final raw = analyzer.analyze(AudioFeatures.fromMap(map));
     // Row fields (rms especially) from the UN-gated frame, as on the phone.
     log.frame(t, raw);

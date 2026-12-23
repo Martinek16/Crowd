@@ -2414,9 +2414,6 @@ class AudioAnalyzer {
         beatsPerBar: _beatClock.beatsPerBar,
         sub: bands.isNotEmpty ? bands[0] : 0.0,
         bass: bands.length > 1 ? bands[1] : 0.0,
-        oldBpm: effectiveBpm,
-        oldPhase: effectivePhase,
-        oldConf: effectiveConf,
       );
       if (masterClock.kicks && smcKickRise >= 0.22 && smcKickEnergy >= 0.45) {
         masterClock.fuseDspKickOnset(
@@ -2427,7 +2424,7 @@ class AudioAnalyzer {
     }
     // The beat itself is published without any lead; the lead is in the two
     // beat numbers only, so nobody can take it twice.
-    final smcActive = masterClock.enabled;
+    final smcActive = clockFeed.leads(nowD);
     final smcLocked = smcActive && clockFeed.locked(nowD);
     final smcBar = smcLocked ? masterClock.beatInBar : -1;
     final publishedBpm = smcLocked ? masterClock.bpm : effectiveBpm;

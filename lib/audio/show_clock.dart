@@ -106,8 +106,10 @@ class ShowClock {
   /// needs its own switch-on time on top of the lead.
   bool _master = false;
   bool _masterHold = false;
+  bool _masterHasBeat = false;
   bool forTorch = false;
   bool get masterLeads => _master;
+  bool get masterHasBeat => _masterHasBeat;
 
   /// The start is held by the master clock: no beat yet, the colour breathes.
   bool get masterHolding => _masterHold;
@@ -758,8 +760,12 @@ class ShowClock {
   /// The start hold, once per frame. The owner calls it before anything may
   /// change: the fast start returns before the grid ever runs.
   void startFrame(AnalyzedAudio a, int nowMs) {
+    // The old trackers take over (no model, no beat in the music): they find
+    // their own place, not the master's.
+    if (_master && !a.smcActive) _bar.stopMaster();
     _master = a.smcActive;
     _masterHold = a.smcActive && a.smcHold;
+    _masterHasBeat = a.smcActive && a.smcLocked;
     if (_master) return;
     _startRelease(a, nowMs);
     _startStep(a, nowMs);
@@ -1131,6 +1137,7 @@ class ShowClock {
     _bar.reset();
     _master = false;
     _masterHold = false;
+    _masterHasBeat = false;
     _antiphase.reset();
     _onsetPhase.reset();
     _opOsf.reset();

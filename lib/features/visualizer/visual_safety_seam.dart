@@ -280,7 +280,7 @@ class VisualSafetySeam {
   /// `syncTick` consumption). Guarantees a minimum local gap >= 334 ms.
   bool admitTorchToggle(int nowMs, {int? minGapMs}) {
     final effectiveGap = math.max(
-      hardMinTorchGapMs,
+      math.max(hardMinTorchGapMs, _screenLimiter.strictGapMs),
       minGapMs ?? _minTorchGapMs,
     );
     final last = _lastTorchToggleMs;
@@ -289,6 +289,21 @@ class VisualSafetySeam {
       return false;
     }
     _lastTorchToggleMs = nowMs;
+    return true;
+  }
+
+  int _lastGlowMs = -100000;
+  int get lastGlowMs => _lastGlowMs;
+
+  /// Flow's glow on a beat: one lighter-and-back is a whole flash. Above
+  /// ~166 BPM this leaves every second beat. No limit of its own without the
+  /// master clock (then the gap is 0, as before).
+  bool admitBeatGlow(int nowMs) {
+    final since = nowMs - _lastGlowMs;
+    if (since >= 0 && since < _screenLimiter.strictGapMs) {
+      return false;
+    }
+    _lastGlowMs = nowMs;
     return true;
   }
 
@@ -323,6 +338,7 @@ class VisualSafetySeam {
     _washRefSatRed = false;
     _washDir = 0;
     _lastTorchToggleMs = null;
+    _lastGlowMs = -100000;
   }
 
   void _prune(int nowMs) {

@@ -7,6 +7,14 @@ a value change in `dsp_version_config`.** The current configuration state is in
 Entry format:
 
 ```
+### 2026-12-23 — one clock for all four effects, held start (issue-175)
+**What:** with the flag on, Basic, Pulse, Flow and Flash count the beats of `SingleMasterClock`; what it may believe is decided in `MasterClockFeed`. The first colour breathes until two beats agree; the settings saved on the phone apply before the network answers. At least 360 ms between flashes.
+**Why:** two clocks ran side by side and the start was uneven for 3.5 s.
+**Flag / key:** `smc_enabled` (0); tuning `smc_slew`, `smc_r_phase`, `smc_r_tempo`, `smc_kicks`, `smc_r_kick`.
+**A/B expectation:** changes within 50 ms of the beat 70-74 → 91-92 % on 78 recordings; no worse on phones without the model.
+**Revert:** `smc_enabled=0`.
+**Outcome:** computer only; waits for the owner's review.
+
 ### 2026-12-23 — bundled config back to the live row (issue-174)
 **What:** `assets/dsp_config_default.json` is `dsp_config` row 53; the beat model's MIT licence is shown in the app.
 **Why:** 189 was stopped, so its three switches are not live; the licence was missing.

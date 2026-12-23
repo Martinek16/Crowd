@@ -559,7 +559,6 @@ class BarCadence {
   // The master clock's beat number seen last (-1 = none yet).
   int _masterBeat = -1;
   bool _masterCounting = false;
-  bool _barAligned = false;
   int _besideBar = 0;
 
   /// One frame led by the master clock (issue-175): it says when a beat is,
@@ -585,7 +584,6 @@ class BarCadence {
     if (_masterBeat < 0 || !_masterCounting) {
       if (!_masterCounting) _seeds++;
       _masterCounting = true;
-      _barAligned = false;
       _besideBar = 0;
       _stride = 0;
       _externalAnchor = false;
@@ -599,26 +597,25 @@ class BarCadence {
     final target = _masterStride(bpm);
     if (_stride == 0) {
       _stride = target;
-      // Straight away on the first beat, unless the bar says which it is.
-      _count = _externalAnchor ? 1 : (barPos >= 0 ? barPos : 0);
+      // Straight away on the first beat: a start that waits for the right half
+      // of the bar is half a second later.
+      _count = _externalAnchor ? 1 : 0;
       _externalAnchor = false;
     } else {
       _count += passed;
       final bar = max(beatsPerBar > 0 ? beatsPerBar : 4, max(target, _stride));
       if (target != _stride && _count % bar == 0) _stride = target;
-      // Changes belong on the first beat of the bar: moved there once as soon
-      // as the bar is certain, later only after four bars beside it, because
-      // the move itself is one uneven step.
+      // Changes belong on the first beat of the bar: moved there after four
+      // bars beside it, because the move itself is one uneven step.
       if (barSure && _count % _stride != barPos % _stride) {
         _besideBar += passed;
-        if (!_barAligned || _besideBar >= 16) {
+        if (_besideBar >= 16) {
           _count = barPos;
           _besideBar = 0;
         }
       } else {
         _besideBar = 0;
       }
-      if (barSure) _barAligned = true;
     }
     final swap = _count % _stride == 0;
     if (swap) _lastSwapMs = nowMs;
@@ -627,7 +624,7 @@ class BarCadence {
 
   /// Beats per change: the shared pace, slower in calm music, never every beat
   /// above [masterHalfBpm] (light flashes would come near the safety limit).
-  static const double masterHalfBpm = 168;
+  static const double masterHalfBpm = 166;
   int _masterStride(double bpm) {
     if (calm) {
       _strideWhy = 'calm';

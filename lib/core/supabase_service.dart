@@ -444,6 +444,11 @@ abstract final class SupabaseService {
     }
   }
 
+  /// The settings this phone last had (or the bundled ones), without the
+  /// network: what a show starts on while [fetchDspConfigV2] is still asking.
+  static Future<Map<String, dynamic>?> savedDspConfig() =>
+      _readOfflineDspConfigFallback();
+
   /// Fetch the v2 JSONB config overrides (`dsp_config` table).
   ///
   /// Row selection (schema/semver/rollout gates) is pure logic in
