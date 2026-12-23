@@ -1,4 +1,5 @@
 import '../core/dsp_params.dart';
+import 'master_clock_feed.dart';
 
 /// Frame-rate 2D Kalman master clock (`[phi, omega]`) with Out-Of-Sequence
 /// Measurement (OOSM) fusion for `BeatMlEngine`, gated DSP kick
@@ -165,6 +166,18 @@ class SingleMasterClock {
     return (nowMs - _lastMeasurementMs) <= staleLimitMs && _p00 < 0.12;
   }
 
+  /// `smc_no_model_hold_ms`: how long the start waits for the model's first
+  /// word before the old trackers take over ([MasterClockFeed.holding]). The
+  /// iPhone's came after 3.2 s and the show started on a wrong tempo (audit
+  /// 190).
+  double startNoModelHoldMs = MasterClockFeed.noModelHoldMs;
+
+  /// `smc_start_fold_bpm` (0 = off): the show does not start above this; the
+  /// half is taken instead. The model named double time for the first six
+  /// seconds of a show and it ran like that for fourteen (audit 190). A start
+  /// too slow climbs back by the octave rule, a start too fast stays.
+  double startFoldBpm = 0;
+
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     _enabled = cfgBool(cfg, 'smc_enabled') ?? _enabled;
     _kicks = cfgBool(cfg, 'smc_kicks') ?? _kicks;
@@ -174,6 +187,11 @@ class SingleMasterClock {
     _r00 = cfgDouble(cfg, 'smc_r_phase')?.clamp(1e-5, 0.1) ?? _r00;
     _r11 = cfgDouble(cfg, 'smc_r_tempo')?.clamp(1e-5, 1.0) ?? _r11;
     _slew = cfgDouble(cfg, 'smc_slew')?.clamp(0.02, 0.5) ?? _slew;
+    startNoModelHoldMs = cfgDouble(cfg, 'smc_no_model_hold_ms')
+            ?.clamp(MasterClockFeed.noModelHoldMs, MasterClockFeed.startHoldMaxMs) ??
+        startNoModelHoldMs;
+    final fold = cfgDouble(cfg, 'smc_start_fold_bpm');
+    if (fold != null) startFoldBpm = fold <= 0 ? 0 : fold.clamp(140.0, 200.0);
     final scrLeadMs = cfgDouble(cfg, 'smc_screen_lead_ms');
     if (scrLeadMs != null) {
       _screenLeadSec = (scrLeadMs / 1000.0).clamp(0.015, 0.110);

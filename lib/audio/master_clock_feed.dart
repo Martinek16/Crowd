@@ -89,7 +89,7 @@ class MasterClockFeed {
       !_startOver &&
       (_soundFromMs < 0 ||
           nowMs - _soundFromMs <
-              (_modelSpoke ? startHoldMaxMs : noModelHoldMs));
+              (_modelSpoke ? startHoldMaxMs : clock.startNoModelHoldMs));
 
   /// The show follows this clock; false = the old trackers.
   bool leads(double nowMs) =>
@@ -160,7 +160,7 @@ class MasterClockFeed {
           !_sameTempo(modelBpm!, trackerBpm)) {
         return;
       }
-      _start(nowMs, modelBpm!, fold(modelBpm), _seenBeatMs);
+      _start(nowMs, modelBpm!, fold(modelBpm), _seenBeatMs, fold);
       return;
     }
     _weighBass(nowMs, sub, bass);
@@ -294,7 +294,8 @@ class MasterClockFeed {
   /// Two beats agree: the same tempo, and a whole number of beats (at most two)
   /// between them. While the model names every half beat ([raw] is double) half
   /// a beat will do.
-  void _start(double nowMs, double raw, double bpm, double beatMs) {
+  void _start(double nowMs, double raw, double bpm, double beatMs,
+      double Function(double) fold) {
     final period = 60000.0 / bpm;
     final halves = raw > 1.7 * bpm;
     final gap = beatMs - _startBeatMs;
@@ -311,13 +312,31 @@ class MasterClockFeed {
           n * unit <= 2 &&
           (steps - n).abs() <= startTol &&
           (period / _startPeriodMs - 1).abs() <= startTol) {
-        _begin(nowMs, bpm, beatMs);
+        _beginStart(nowMs, bpm, beatMs, fold);
         return;
       }
     }
     _startBeatMs = beatMs;
     _startPeriodMs = period;
     _startHalves = halves;
+  }
+
+  /// The first beat of the show, in the lower octave when the tempo is high
+  /// (see [SingleMasterClock.startFoldBpm]). Only if that half is still a
+  /// tempo the range allows.
+  void _beginStart(double nowMs, double bpm, double beatMs,
+      double Function(double) fold) {
+    final top = clock.startFoldBpm;
+    if (_startOver || top <= 0 || bpm <= top || fold(bpm / 2) != bpm / 2) {
+      _begin(nowMs, bpm, beatMs);
+      return;
+    }
+    _begin(nowMs, bpm / 2, beatMs);
+    // The tracker goes on naming the high one: keep halving it until the model
+    // has plainly said the high one for [_octaveUpMs].
+    _octaveFor = bpm;
+    _octaveBy = 0.5;
+    _octaveSinceMs = -1;
   }
 
   /// No reading for [coastMs]: the next start again needs two beats.

@@ -41,8 +41,15 @@ class SpeechCalmGate {
   static const double _holdInMs = 2000;
 
   /// Before any beat was sure there is nothing to be patient for: a show that
-  /// starts in talking changed twice before the 2 s were over.
+  /// starts in talking changed twice before the 2 s were over. On the phone
+  /// the model is late or unsure for some seconds over clear music, and this
+  /// stood there (audit 190): `scg_first_hold_ms` waits longer.
   static const double _holdFirstMs = 300;
+
+  /// The model alone, this long at `scg_open_conf` or surer, ends a hold: the
+  /// tempo measure can stay middling for a minute while the model hears the
+  /// beat (audit 190, November Rain).
+  static const double _openConfMs = 1000;
   static const double _holdOutMs = 1000;
 
   static const double _slowUnder = 0.60;
@@ -73,6 +80,9 @@ class SpeechCalmGate {
   bool _enabled = false;
   bool get enabled => _enabled;
 
+  double _firstHoldMs = _holdFirstMs;
+  double _openConf = 0; // 0 = only the mean of both measures opens
+  double _confMs = 0;
   double _score = -1;
   double _lastMs = -1;
   double _holdMs = 0;
@@ -94,6 +104,11 @@ class SpeechCalmGate {
     final on = cfgBool(cfg, 'scg_enabled') ?? _enabled;
     if (on != _enabled) reset();
     _enabled = on;
+    _firstHoldMs =
+        cfgDouble(cfg, 'scg_first_hold_ms')?.clamp(300.0, 20000.0) ??
+            _firstHoldMs;
+    final open = cfgDouble(cfg, 'scg_open_conf');
+    if (open != null) _openConf = open <= 0 ? 0 : open.clamp(0.5, 0.99);
   }
 
   void reset() {
@@ -103,6 +118,7 @@ class SpeechCalmGate {
     _slowMs = 0;
     _okMs = 0;
     _sureMs = 0;
+    _confMs = 0;
     _openUntilMs = -1;
     _proofUntilMs = -1;
     _modelMs = -1;
@@ -149,19 +165,32 @@ class SpeechCalmGate {
     _score = _score < 0
         ? raw
         : _score + (raw - _score) * (1 - math.exp(-dt / (raw > _score ? _riseMs : _fallMs)));
+    _confMs = _openConf > 0 && beatConf != null && beatConf >= _openConf
+        ? math.min(_confMs + dt, _openConfMs)
+        : 0;
     if (nowMs < _openUntilMs) return _step;
+    if (_confMs >= _openConfMs) {
+      _proven = true;
+      _go(CalmStep.none);
+      return _step;
+    }
 
     final speech = speechScore?.call(nowMs);
     final noisy =
         (chromaEntropy != null && chromaEntropy > noisyChroma) ||
         (speech != null && speech >= speechLikely);
-    _holdMs = _count(_holdMs, _score < (noisy ? _holdUnderNoisy : _holdUnder), dt);
-    _slowMs = _count(_slowMs, _score < _slowUnder, dt);
+    _holdMs = _count(
+      _holdMs,
+      _score < (noisy ? _holdUnderNoisy : _holdUnder),
+      dt,
+      _proven ? _holdInMs : math.max(_holdInMs, _firstHoldMs),
+    );
+    _slowMs = _count(_slowMs, _score < _slowUnder, dt, _holdInMs);
     // The tempo measure starts at 1 before it has heard anything.
     if (beatConf != null && beatConf >= 0.5 && _score >= _holdUntil) {
       _proven = true;
     }
-    final inMs = _proven ? _holdInMs : _holdFirstMs;
+    final inMs = _proven ? _holdInMs : _firstHoldMs;
     if (_holdMs >= inMs && _step != CalmStep.hold) {
       _go(CalmStep.hold);
     } else if (_step == CalmStep.none && _slowMs >= _slowInMs) {
@@ -189,8 +218,8 @@ class SpeechCalmGate {
 
   /// Counts up while [low], down twice as fast: one clear word or note does
   /// not start the wait again.
-  static double _count(double ms, bool low, double dt) =>
-      low ? math.min(ms + dt, _holdInMs) : math.max(0, ms - 2 * dt);
+  static double _count(double ms, bool low, double dt, double cap) =>
+      low ? math.min(ms + dt, cap) : math.max(0, ms - 2 * dt);
 
   static double _unit(double v, double bad) =>
       v.isFinite ? v.clamp(0.0, 1.0) : bad;

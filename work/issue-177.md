@@ -99,3 +99,15 @@ been reviewed again: do that before the flags go on.
 ## Tools
 `tools/bench/phone_show.dart` (show logs through engine, effect and light, before and after),
 `tools/bench/director.dart` (engine rows per 100 ms), `tools/bench/phone_calm.py` (counts in a log).
+
+## Audit 190: start and the no-beat gate (all off by default)
+
+- `smc_no_model_hold_ms` (2500..5000): the iPhone's model first spoke after 3.2 s.
+- `smc_start_fold_bpm` (0 = off, 140..200): a show does not start above it.
+- `scg_first_hold_ms` (300..20000): how long before the first sure beat the gate waits.
+- `scg_open_conf` (0 = off): the model alone this sure for 1 s ends a hold.
+
+Bench (78 recordings, model on), gate off -> gate as in 190 -> gate with 8000 / 0.7:
+speech changes a minute Basic 58 -> 7 -> 10, Pulse 120 -> 11 -> 17; tracks with no change
+for over 5 s at the start Basic 1 -> 6 -> 2, Pulse 0 -> 5 -> 2; gaps of 6 s and more in
+music Basic 0 -> 2 -> 2, Flash 0 -> 2 -> 1.

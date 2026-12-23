@@ -74,6 +74,37 @@ class Rig {
 }
 
 void main() {
+  test('smc_start_fold_bpm: a show that hears double time first starts at half',
+      () {
+    final r = Rig()..clock.applyRemoteConfig({'smc_start_fold_bpm': 160});
+    r.run(3000, bpm: 188);
+    expect(r.clock.bpm, closeTo(94, 1));
+    // The model comes down by itself: nothing changes.
+    r.run(9000, bpm: 94);
+    expect(r.clock.bpm, closeTo(94, 1));
+  });
+
+  test('smc_start_fold_bpm: a song that is that fast gets there', () {
+    final r = Rig()..clock.applyRemoteConfig({'smc_start_fold_bpm': 160});
+    r.run(10000, bpm: 176);
+    expect(r.clock.bpm, closeTo(88, 1));
+    r.run(20000, bpm: 176);
+    expect(r.clock.bpm, closeTo(176, 2));
+  });
+
+  test('smc_start_fold_bpm off (default): starts where the model says', () {
+    final r = Rig()..run(3000, bpm: 188);
+    expect(r.clock.bpm, closeTo(188, 2));
+  });
+
+  test('smc_no_model_hold_ms: waits longer for the model\'s first word', () {
+    final r = Rig()..clock.applyRemoteConfig({'smc_no_model_hold_ms': 5000});
+    r.run(4000, bpm: 120, model: false);
+    expect(r.feed.holding(r.t), isTrue);
+    r.run(5500, bpm: 120, model: false);
+    expect(r.feed.holding(r.t), isFalse);
+  });
+
   test('starts on two beats that agree, under 2 s, and not on one', () {
     final r = Rig();
     double? at;

@@ -24,6 +24,27 @@ class _Run {
 }
 
 void main() {
+  test('scg_first_hold_ms: a model unsure for its first seconds holds nothing',
+      () {
+    final r = _Run(const {'scg_enabled': 1, 'scg_first_hold_ms': 8000});
+    expect(r.play(6, sureness: 0.3, conf: 0.3, until: CalmStep.hold), -1);
+    // Talking that goes on still closes it.
+    expect(r.play(6, sureness: 0.1, conf: 0.1, until: CalmStep.hold),
+        lessThan(3000));
+  });
+
+  test('scg_open_conf: a model alone, sure for a second, ends a hold', () {
+    final r = _Run(const {'scg_enabled': 1, 'scg_open_conf': 0.7})..play(20);
+    r.play(10, sureness: 0.1, conf: 0.1);
+    expect(r.gate.step, CalmStep.hold);
+    expect(r.play(5, sureness: 0.3, conf: 0.8, until: CalmStep.none),
+        inInclusiveRange(900, 1100));
+    // Without the key the same stays shut.
+    final s = _Run()..play(20);
+    s.play(10, sureness: 0.1, conf: 0.1);
+    expect(s.play(5, sureness: 0.3, conf: 0.8, until: CalmStep.none), -1);
+  });
+
   test('off by default: never steps down', () {
     final r = _Run(const {});
     r.play(20, sureness: 0, conf: null);
