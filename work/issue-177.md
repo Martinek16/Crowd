@@ -1,0 +1,66 @@
+# issue-177: one director, calm without a beat, wide brightness (milestone 2)
+
+Behind `scg_enabled` and `ube_enabled` (default and live 0), meant to run with `smc_enabled`
+(issue-175). All off = byte-identical to the code before (bench 78 of 78 tracks, eval 78 of 78).
+
+## What was tried first and dropped
+`ums_enabled` as the director, as the plan had it: its sections change 16.6 times a minute on the
+recordings, its Basic path went around the master clock (Pulse 207 s over 3 changes a second), and
+`make eval`'s score fell 74.55 -> 73.31. `stc`, `hmt` and `hcg` on their own change nothing
+measurable. So `ShowState`, which is live, stays the one director and the others no longer reach the
+effects or the light while it is on. With all four switched on beside it 76 of 78 tracks are the
+same event for event (the rest: the analyzer's own drop / breath flags). Candidates for milestone 3.
+
+## What it does
+- `SpeechCalmGate`: evidence for a beat = mean of the beat model's confidence and `TempoSureness`,
+  falling with 1 s, rising with 0.3 s. Under 0.50 for 2 s = hold, under 0.60 for 1.5 s = slow
+  (a change every four beats). Open again at 0.90 for 0.6 s; from 0.70 for 1 s to the slow pace.
+  Before any beat was heard it holds after 0.3 s.
+- No speech model (owner 2026-12-23). `SpeechCalmGate.speechScore` is the place for one: it can only
+  make the hold quicker, never stop music with a clear beat.
+- Held: Basic stands, the torch is off, Pulse and Flow make nothing new, the brightness breathes
+  (6.4 s). No watchdog, wake or texture change without a beat.
+- The music's first hit opens it on the same frame; if the low end does not stay (0.6 s) it was a
+  word and it closes.
+- Brightness: six steps (over 0.24, wait 0.34, calm 0.50, usual 0.74, drop 1.00), one glide between
+  two and then still. At most 0.072 in 100 ms. The old wiring encoded the gain twice (0.5 looked
+  like 0.8); fixed under the flag.
+
+## Measured (computer only, not on a phone)
+78 recordings, master clock on in both columns, gate off -> on:
+
+| | Basic | Pulse | Flash | Flow |
+|---|---|---|---|---|
+| within 50 ms of the beat | 92 -> 92 % | 91 -> 91 % | 92 -> 92 % | 91 -> 91 % |
+| even 10 s windows | 96 -> 95 % | 99 -> 98 % | 96 -> 96 % | 98 -> 97 % |
+| changes a minute in speech | 58 -> 6 | 120 -> 10 | 59 -> 7 | |
+| changes a minute, no beat labelled | 52 -> 31 | | 52 -> 32 | |
+| seconds with more than 3 changes | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+
+- The synthetic speech recording has 1 change at its start and then none. The 23 in the real one lie
+  mostly at 34-41 s and 50-57 s, where the model is 99 % sure of 125-130 BPM (music under the voice).
+- After a part without a beat the first change comes after 0.7 s (median of 51), over 3 s in 9.
+- Brightness: 0 steps over 0.08 in 100 ms on all recordings; mean 0.79 with a beat, 0.61 without.
+- `make eval`'s scoring with the model 74.55 -> 77.06 (calm 6 -> 17, brightness 98 -> 95, time to
+  the beat after a break 67 -> 62); without the model 66.37 -> 67.69.
+
+PHONE_TABLE
+
+## Open before the flags go on
+- The eval gate (no track more than 2 points down) is NOT met: 13 tracks with the model, 12 without.
+  mountain_king -10.0, song_20 -9.4, song_1 / fotf_edm / songwriter / waltz / song_16 / song_5 about
+  -5, song_15 -4.1, song_22 -4.0, song_7 -3.4, ballad_72 -2.2. Two reasons: a labelled "no beat"
+  part in which both measures still hear one, so the light is not dimmer there (50 points of that
+  part), and a slower first beat after a break (song_1 0.5 -> 5.6 s).
+- Solo piano and guitar still change with the beat the model follows. Asking also for drums (how
+  much the lowest band moves) brought 31 -> 25 a minute, but Basic's even windows fell under 95 %
+  and no iPhone recording exists to check that measure on. Taken out again.
+- waltz_blue_danube stands 11.6 s, running_breakdown 8.8 s: both measures lose the beat there.
+- The noisy-harmony rule (`chromaEntropy > 0.88`) is covered by unit tests only: the recordings have
+  no chroma.
+- `ube_enabled` acts in a solo show only; the host sends guests one panel number.
+- Not on a phone: the look of the breathing and of the wide range on an OLED, and heat.
+
+## Tools
+`tools/bench/phone_show.dart` (show logs through engine, effect and light, before and after),
+`tools/bench/director.dart` (engine rows per 100 ms), `tools/bench/phone_calm.py` (counts in a log).

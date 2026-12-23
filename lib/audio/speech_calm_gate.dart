@@ -80,6 +80,7 @@ class SpeechCalmGate {
   double _okMs = 0;
   double _sureMs = 0;
   double _openUntilMs = -1;
+  double _proofUntilMs = -1;
   double _modelMs = -1;
   bool _proven = false; // a beat has been sure once
   CalmStep _step = CalmStep.none;
@@ -103,6 +104,7 @@ class SpeechCalmGate {
     _okMs = 0;
     _sureMs = 0;
     _openUntilMs = -1;
+    _proofUntilMs = -1;
     _modelMs = -1;
     _proven = false;
     _step = CalmStep.none;
@@ -113,7 +115,13 @@ class SpeechCalmGate {
   void openForHit(double nowMs) {
     _go(CalmStep.none);
     _openUntilMs = nowMs + _afterHitMs;
+    _proofUntilMs = _openUntilMs + _holdInMs;
   }
+
+  /// Open on a hit's word alone: no beat is heard yet. Ends when one is, or
+  /// when the measures have had their time.
+  bool awaitsProof(double nowMs) =>
+      nowMs < _proofUntilMs && score < _slowUntil;
 
   /// The low end did not stay after the hit: it was a loud word, close again.
   void hitWasNone() {

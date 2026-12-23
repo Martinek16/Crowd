@@ -308,8 +308,10 @@ void main() {
   });
 
   group('no beat (scg_enabled): nothing changes without one', () {
-    ShowState state(CalmStep pace, {bool hit = false, bool guarded = true}) =>
+    ShowState state(CalmStep pace,
+            {bool hit = false, bool guarded = true, bool unproven = false}) =>
         ShowState(
+          unproven: unproven,
           mode: ShowMode.normal,
           sure: 1,
           level: 0.5,
@@ -338,6 +340,16 @@ void main() {
       expect(fx.debugCalmBlocks(12000, 'bl'), isFalse);
       for (final p in paths.skip(1)) {
         expect(fx.debugCalmBlocks(90000, p), isTrue, reason: p);
+      }
+    });
+
+    test('open on a hit alone: beats pass, forced changes wait', () {
+      final fx = SwapEffect()
+        ..debugLastColorSwapMs = 10000
+        ..showState = state(CalmStep.none, unproven: true);
+      expect(fx.debugCalmBlocks(15000, 'bl'), isFalse);
+      for (final p in paths.skip(1)) {
+        expect(fx.debugCalmBlocks(15000, p), isTrue, reason: p);
       }
     });
 

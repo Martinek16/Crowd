@@ -20,6 +20,7 @@ class ShowState {
     this.maxGapMs = ShowStateEngine.calmGapMs,
     this.pace = CalmStep.none,
     this.guarded = false,
+    this.unproven = false,
     this.slowGapMs = 0,
     this.light = ShowLight.usual,
   });
@@ -33,6 +34,10 @@ class ShowState {
   /// The calm gate is on: it, not a safety net, answers for a missing beat.
   final bool guarded;
 
+  /// A first hit opened the gate and no beat is heard yet: beats count, a
+  /// forced change waits (it came 4.5 s after a loud word on a 188 show).
+  final bool unproven;
+
   /// The brightness step the music is on, for `ube_enabled`.
   final ShowLight light;
 
@@ -44,7 +49,8 @@ class ShowState {
 
   /// No beat is heard, so a forced change would be a change without a reason
   /// (SPEC R1/R6). With the gate off always false: the nets work as before.
-  bool get noForced => guarded && (slow || calm || holds || over);
+  bool get noForced =>
+      guarded && (slow || calm || holds || over || unproven);
 
   /// The longest a calm or barred state may space two changes. 4 s while there
   /// is any sound (`sst_flow_enabled`): on the owner's phone 24 of the 32
@@ -671,6 +677,7 @@ class ShowStateEngine {
     return ShowState(
       pace: pace,
       guarded: guarded,
+      unproven: guarded && calmGate.awaitsProof(nowMs),
       slowGapMs: pace == CalmStep.none
           ? 0
           : (4 * beatMs <= 4500 ? 3.75 : 1.75) * beatMs,

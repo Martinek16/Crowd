@@ -3161,7 +3161,9 @@ class SwapEffect extends VisualizerEffect {
     final shared = groupBasicShow == null && !followerMode ? showState : null;
     _clock.slowPace = shared?.slow ?? false;
     if (shared != null) {
-      if (shared.noForced) _beatlessMs = nowMs;
+      // A hit still without a beat does not start the count again: if it was
+      // the music, it may not stand longer than usual.
+      if (shared.noForced && !shared.unproven) _beatlessMs = nowMs;
       if (!shared.holds && !shared.over) {
         _restingLow = false;
       } else if (!_restingLow && (!_showingA || shared.locked)) {

@@ -511,6 +511,17 @@ tempo, the held start, 360 ms between flashes of any kind, Pulse's slow ring wit
 
 `bml_hold_dwell_ms` (0) is at least 4000 while `smc_enabled` is on.
 
+### `scg_enabled`, `ube_enabled` — calm without a beat, wide brightness (issue-177, dark)
+
+Both need the shared state (`sst_enabled`). Levels and times are in code, on purpose.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `scg_enabled` | 0 | `SpeechCalmGate`: no beat = no colour or torch change, brightness breathes; doubtful beat = a change every four beats; no forced change (watchdog and the like) without a beat |
+| `ube_enabled` | 0 | Painted brightness on six fixed steps, 0.24 to 1.00, led by the shared state (solo only) |
+
+`ums_enabled`, `stc_enabled`, `hmt_enabled`, `hcg_enabled` no longer lead anything while the shared state is on.
+
 ### Microphone meter calibration
 
 The thresholds in `_SignalMeter` and the defaults in `soundQuality()` are calibrated on the **measured**

@@ -7,6 +7,14 @@ a value change in `dsp_version_config`.** The current configuration state is in
 Entry format:
 
 ```
+### 2026-12-23 — one director: calm without a beat, wide brightness (issue-177)
+**What:** with the flags on, colours and torch stand while no beat is heard and only the brightness breathes; a doubtful beat changes every four beats; no forced change without a beat; painted brightness on six fixed steps from 0.24 to 1.00, no step over 0.08 in 100 ms. `UnifiedMusicalState` leads nothing while the shared state is on.
+**Why:** in speech the show changed about 58 times a minute; on 188 the watchdog fired in quiet parts and the drop light jumped.
+**Flag / key:** `scg_enabled` (0), `ube_enabled` (0).
+**A/B expectation:** changes in recorded speech 58 → 6 a minute; brightness jumps on four phone shows → 0; hits on the beat unchanged.
+**Revert:** `scg_enabled=0`, `ube_enabled=0`.
+**Outcome:** computer only; waits for the owner's review.
+
 ### 2026-12-23 — beat model renamed to BeatML (issue-174)
 **What:** `BeatThisLive` / `btl_*` are `BeatML` / `bml_*` in code, config and telemetry; old config names still work.
 **Why:** one name of our own for the model.

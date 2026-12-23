@@ -146,9 +146,27 @@ void main() {
     expect(r.gate.step, CalmStep.none);
     r.play(3, sureness: 0.1, conf: 0.1);
     expect(r.gate.step, CalmStep.none, reason: 'the measures look back');
+    expect(r.gate.awaitsProof(r.now), isTrue);
     r.gate.hitWasNone();
     r.play(0.1, sureness: 0.1, conf: 0.1);
     expect(r.gate.step, CalmStep.hold);
+  });
+
+  test('a hit is proven by a beat, and doubted for 6 s at most', () {
+    final r = _Run()
+      ..play(20)
+      ..play(10, sureness: 0.1, conf: 0.1);
+    expect(r.gate.awaitsProof(r.now), isFalse);
+    r.gate.openForHit(r.now);
+    expect(r.gate.awaitsProof(r.now), isTrue);
+    r.play(1.5);
+    expect(r.gate.awaitsProof(r.now), isFalse);
+    // Neither sure nor lost: the safety net is back after 6 s.
+    r.play(10, sureness: 0.1, conf: 0.1);
+    r.gate.openForHit(r.now);
+    r.play(6.1, sureness: 0.68, conf: 0.68);
+    expect(r.gate.awaitsProof(r.now), isFalse);
+    expect(r.gate.step, CalmStep.none);
   });
 
   test('broken numbers read as no evidence, and never throw', () {

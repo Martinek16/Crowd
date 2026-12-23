@@ -244,6 +244,12 @@ tracker wait 4 s before it leaves a held tempo and keep it over doubt (3:2, 4:3,
 
 `lib/audio/show_state.dart`. Once per audio frame the screen builds one `ShowState` (mode, sureness, brightness level) from the loudness, the raw bass, the pre-drop breath, silence and `TempoSureness` (`tempo_sure_enabled`; an unsure tempo raises the bar for a change, up to one per 8 s, and lowers the light). When the beat goes it says wait (effects rest on their low side); the first hit is flagged (`ShowState.hit`) and a drop counts only after 0.6 s of low end. The analyzer's drop edge shows nothing while this is on. It goes to `SwapEffect.showState` (Basic) and `MusicalFrame.show` (Pulse, later effects). Flash has no rules of its own then: `FlashEffect.followBasic` runs a second `SwapEffect` and the torch is on for its primary colour, off for the second (not group guests). Brightness has three levels (50/70/95 %). Beat and cadence stay with `ShowClock` / `BarCadence`. While on, it replaces the brightness paths above on every screen effect (not Flash's torch, not group clients, not with "brightness follows the music" off). Fast brightness steps are charged to the `FlashLimiter` budget (`chargeBrightnessStep`). Off = `null` everywhere, behaviour unchanged.
 
+### Without a beat (`scg_enabled`, dark, issue-177)
+
+`ShowStateEngine` owns a [`SpeechCalmGate`](../lib/audio/speech_calm_gate.dart). It smooths the mean of the beat model's confidence and `TempoSureness` and steps the show down: `slow` (a change every four beats, `BarCadence.slow`) or `hold` (nothing changes, `ShowState.locked`). `ShowState.noForced` tells the effects that only a grid beat may change something: Basic's watchdog, wake and texture paths, Pulse's slow ring and Flow's glow stay quiet, and the watchdog counts its time only from where the beat is back. The first returning hit opens the gate on the same frame, if the low end then stays. While it holds, the loudness references of the music are kept. `SpeechCalmGate.speechScore` is the place for a speech classifier; none is wired.
+
+With the shared state on it is the only director: `UnifiedMusicalState` no longer reaches the effects or the brightness (its Basic path bypassed the master clock). `ube_enabled` then paints `ShowState.light` through `UnifiedBrightnessEnvelope.stepShow` (solo only; groups keep one number for every panel).
+
 ## 6. Config flow
 
 `_fetchAndApplyRemoteConfig` (visualizer_screen) fetches the newest active `dsp_config` v2
