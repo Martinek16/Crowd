@@ -223,7 +223,9 @@ print(f"OK: dsp_config row {d['dsp_config_v2']['id']} carries the complete confi
 # A fresh install without internet runs the bundled copy: it must not drift.
 bundled = json.load(open("assets/dsp_config_default.json"))
 skip = ("alt_", "tel_", "efx_tel_", "showlog_")  # A/B and logging only
-live = {k: v for k, v in d["merged"].items() if not k.startswith(skip)}
+# The row keeps the model's old key names for builds up to 189 (issue-174).
+new = lambda k: k.replace("native_btl_", "native_bml_").replace("btl_", "bml_")
+live = {new(k): v for k, v in d["merged"].items() if not k.startswith(skip)}
 drift = sorted(k for k in live if bundled.get(k) != live[k])
 if drift:
     print(f"WARNING: assets/dsp_config_default.json differs from the row in {len(drift)} keys:")

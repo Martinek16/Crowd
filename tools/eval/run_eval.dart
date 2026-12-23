@@ -21,6 +21,7 @@ import 'package:crowd/audio/analyzed_noise_gate.dart';
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/common/models.dart';
+import 'package:crowd/core/dsp_config_v2.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/core/show_log.dart';
 import 'package:crowd/features/visualizer/brightness_env.dart';
@@ -54,7 +55,8 @@ void main() {
       final out = Directory(t['out'] as String)..createSync(recursive: true);
       // Optional per-track overrides (tools/eval/sweep.py): many arms in one process.
       final over = t['set'] as Map?;
-      final cfg = over == null ? baseCfg : {...baseCfg, ...over.cast<String, dynamic>()};
+      final cfg = DspConfigV2.canonicalKeys(
+          over == null ? baseCfg : {...baseCfg, ...over.cast<String, dynamic>()});
       for (var run = 1; run <= runs; run++) {
         final native = _nativeConfig(cfg);
         final nativePath = '${out.path}/native_cfg.json';

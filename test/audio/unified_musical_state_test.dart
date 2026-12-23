@@ -20,7 +20,7 @@ void main() {
           highEnergy: 0.001,
           spectralCentroid: 0.2,
           bpm: 128.0,
-          btlConfidence: 0.0,
+          bmlConfidence: 0.0,
           bankSalience: 0.0,
           clockPhaseVariance: 0.25,
         );
@@ -36,7 +36,7 @@ void main() {
           highEnergy: 0.20,
           spectralCentroid: 0.35,
           bpm: 128.0,
-          btlConfidence: 0.90,
+          bmlConfidence: 0.90,
           bankSalience: 3.5,
           clockPhaseVariance: 0.005,
         );
@@ -53,7 +53,7 @@ void main() {
           highEnergy: 0.65,
           spectralCentroid: 0.78,
           bpm: 128.0,
-          btlConfidence: 0.85,
+          bmlConfidence: 0.85,
           bankSalience: 3.0,
           clockPhaseVariance: 0.008,
         );
@@ -70,7 +70,7 @@ void main() {
           highEnergy: 0.05,
           spectralCentroid: 0.40,
           bpm: 128.0,
-          btlConfidence: 0.40,
+          bmlConfidence: 0.40,
           bankSalience: 1.5,
           clockPhaseVariance: 0.02,
         );
@@ -86,7 +86,7 @@ void main() {
         highEnergy: 0.55,
         spectralCentroid: 0.50,
         bpm: 128.0,
-        btlConfidence: 0.95,
+        bmlConfidence: 0.95,
         bankSalience: 4.0,
         clockPhaseVariance: 0.004,
       );
@@ -109,7 +109,7 @@ void main() {
           highEnergy: 0.20,
           spectralCentroid: 0.35,
           bpm: 120.0,
-          btlConfidence: 0.9,
+          bmlConfidence: 0.9,
           bankSalience: 3.5,
           clockPhaseVariance: 0.005,
         );
@@ -122,7 +122,7 @@ void main() {
           highEnergy: 0.70,
           spectralCentroid: 0.80,
           bpm: 120.0,
-          btlConfidence: 0.85,
+          bmlConfidence: 0.85,
           bankSalience: 3.0,
           clockPhaseVariance: 0.008,
         );
@@ -138,7 +138,7 @@ void main() {
           highEnergy: 0.02,
           spectralCentroid: 0.30,
           bpm: 120.0,
-          btlConfidence: 0.1,
+          bmlConfidence: 0.1,
           bankSalience: 1.0,
           clockPhaseVariance: 0.2,
         );

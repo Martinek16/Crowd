@@ -1,7 +1,7 @@
 import '../core/dsp_params.dart';
 
 /// Frame-rate 2D Kalman master clock (`[phi, omega]`) with Out-Of-Sequence
-/// Measurement (OOSM) fusion for `BeatThisLiveEngine`, gated DSP kick
+/// Measurement (OOSM) fusion for `BeatMlEngine`, gated DSP kick
 /// micro-locking, and modality-specific predictive fire leads (issue-145).
 ///
 /// Replaces the fragmented v179 timing stack (`BeatClock` + `ShowClock` +
@@ -233,13 +233,13 @@ class SingleMasterClock {
     predict(dtSec, nowMs: nowMs);
   }
 
-  /// Out-Of-Sequence Measurement (OOSM) Kalman update from `BeatThisLiveEngine`
-  /// (or fallback tempo/phase tracker when BTL is warming up).
+  /// Out-Of-Sequence Measurement (OOSM) Kalman update from `BeatMlEngine`
+  /// (or fallback tempo/phase tracker when BeatML is warming up).
   ///
   /// Projects current state back by `tauD = beatAgeMs / 1000 + frameDelaySec`
   /// using `H_OOSM = [[1, -tauD], [0, 1]]`, computes circular phase innovation,
   /// and applies adaptive covariance inflation when Mahalanobis `d^2 > 9.0`.
-  void fuseBtlMeasurement({
+  void fuseBmlMeasurement({
     required double bpm,
     required double beatAgeMs,
     required double confidence,
@@ -282,7 +282,7 @@ class SingleMasterClock {
 
     // Innovation:
     //   y_phi = wrap[-0.5, 0.5)(0 - frac(phi - omega * tauD))
-    //   y_w   = omega_BTL - omega
+    //   y_w   = omega_BeatML - omega
     final predictedAtBeat = _phi - _omega * tauD;
     final yPhi = _wrapHalf(-_frac(predictedAtBeat));
     final yW = omegaMeas - _omega;

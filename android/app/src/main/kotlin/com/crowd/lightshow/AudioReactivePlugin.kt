@@ -371,10 +371,10 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
     private var captureLatHead = 0
     private var captureLatCount = 0
 
-    // Dark launch (issue-140, native_btl_enabled): on-device Beat This! Live
-    // (INT8 ONNX). Decoupled behind BtlEngine so tools/jvm-harness compiles
+    // Dark launch (issue-140, native_bml_enabled): on-device BeatML
+    // (INT8 ONNX). Decoupled behind BmlEngine so tools/jvm-harness compiles
     // without onnxruntime-android.
-    data class BtlSnapshot(
+    data class BmlSnapshot(
         val bpm: Double,
         val conf: Double,
         val lastBeatMs: Double,
@@ -382,17 +382,17 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         val runMs: Double
     )
 
-    interface BtlEngine {
+    interface BmlEngine {
         fun setEnabled(on: Boolean)
         fun setThreshold(thresh: Float)
         fun pushPcm(samples: FloatArray, count: Int, sampleRate: Int, nowMs: Long)
-        fun snapshot(nowMs: Long): BtlSnapshot?
+        fun snapshot(nowMs: Long): BmlSnapshot?
         fun reset()
         fun release()
     }
 
-    @Volatile private var btlEnabled = false
-    private var btlEngine: BtlEngine? = null
+    @Volatile private var bmlEnabled = false
+    private var bmlEngine: BmlEngine? = null
 
     // ─── Per-bin adaptive whitening (PPK-style peak tracking) ────────────────
     // Each bin is normalized by its own slowly-decaying peak so a loud
@@ -458,9 +458,9 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
-        btlEngine = try {
-            val cls = Class.forName("com.crowd.lightshow.BeatThisLiveEngine")
-            cls.getConstructor(Context::class.java).newInstance(binding.applicationContext) as? BtlEngine
+        bmlEngine = try {
+            val cls = Class.forName("com.crowd.lightshow.BeatMlEngine")
+            cls.getConstructor(Context::class.java).newInstance(binding.applicationContext) as? BmlEngine
         } catch (_: Throwable) {
             null
         }
@@ -473,8 +473,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         stopEncoding()
-        btlEngine?.release()
-        btlEngine = null
+        bmlEngine?.release()
+        bmlEngine = null
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
     }
@@ -619,12 +619,12 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         (args["native_mic_src"]              as? Number)?.let { micSrcPref = it.toInt().coerceIn(0, 3) }
         (args["native_pcm_float"]            as? Number)?.let { pcmFloatPref = it.toFloat() >= 0.5f }
         (args["native_ts_lpf_enabled"]       as? Number)?.let { tsLpfEnabled = it.toFloat() >= 0.5f }
-        (args["native_btl_enabled"]          as? Number)?.let {
-            btlEnabled = it.toFloat() >= 0.5f
-            btlEngine?.setEnabled(btlEnabled)
+        (args["native_bml_enabled"]          as? Number)?.let {
+            bmlEnabled = it.toFloat() >= 0.5f
+            bmlEngine?.setEnabled(bmlEnabled)
         }
-        (args["native_btl_thresh"]           as? Number)?.let {
-            btlEngine?.setThreshold(it.toFloat().coerceIn(-1.0f, 2.0f))
+        (args["native_bml_thresh"]           as? Number)?.let {
+            bmlEngine?.setThreshold(it.toFloat().coerceIn(-1.0f, 2.0f))
         }
         (args["native_mic_field_dim"]        as? Number)?.let {
             micFieldDim = it.toFloat().coerceIn(-1f, 1f)
@@ -1061,7 +1061,7 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         captureLatHead = 0
         captureLatCount = 0
         prevTsLpfEnabled = false
-        btlEngine?.reset()
+        bmlEngine?.reset()
         whiteningPeaks.fill(0f)
         adaptiveOsfRing.fill(0f)
         adaptiveOsfHead = 0
@@ -1368,8 +1368,8 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
             }
 
             audioTrace?.write(dspSamples, readSize, nowMs, captureLatencyMs)
-            if (file == null && btlEnabled) {
-                btlEngine?.pushPcm(dspSamples, readSize, sampleRate, nowMs)
+            if (file == null && bmlEnabled) {
+                bmlEngine?.pushPcm(dspSamples, readSize, sampleRate, nowMs)
             }
             processFrame(dspSamples, readSize, nowMs, startDsp)
         }
@@ -1563,14 +1563,14 @@ class AudioReactivePlugin : FlutterPlugin, MethodCallHandler, StreamHandler {
         // v1 or v2 whichever runs); nativeTempoBpm is the smoothed output.
         event["bankBpm"] = bankBpm
         event["bankConf"] = bankConf
-        if (fileSink == null && btlEnabled) {
-            val snap = btlEngine?.snapshot(t)
+        if (fileSink == null && bmlEnabled) {
+            val snap = bmlEngine?.snapshot(t)
             if (snap != null) {
-                event["btlBpm"] = snap.bpm
-                event["btlConf"] = snap.conf
-                event["btlBeatAgeMs"] = if (snap.lastBeatMs > 0.0) (t.toDouble() - snap.lastBeatMs) else -1.0
-                event["btlDownAgeMs"] = if (snap.lastDownbeatMs > 0.0) (t.toDouble() - snap.lastDownbeatMs) else -1.0
-                event["btlRunMs"] = snap.runMs
+                event["bmlBpm"] = snap.bpm
+                event["bmlConf"] = snap.conf
+                event["bmlBeatAgeMs"] = if (snap.lastBeatMs > 0.0) (t.toDouble() - snap.lastBeatMs) else -1.0
+                event["bmlDownAgeMs"] = if (snap.lastDownbeatMs > 0.0) (t.toDouble() - snap.lastDownbeatMs) else -1.0
+                event["bmlRunMs"] = snap.runMs
             }
         }
         event["harmonicFlux"] = harmonicBranch.harmonicFlux

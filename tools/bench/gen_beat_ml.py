@@ -1,4 +1,4 @@
-"""Replay Beat This! Live (Android BeatThisLiveEngine.kt port) on corpus audio.
+"""Replay BeatML (Android BeatMlEngine.kt port) on corpus audio.
 Writes <out>/<track>.jsonl : one line per 512-sample (48k) audio frame: [t_ms,bpm,conf,beatAgeMs,downAgeMs]."""
 import sys, os, json, math, wave
 import numpy as np
@@ -22,7 +22,7 @@ def fb():
         W[m]=np.maximum(0.0,np.minimum((f-l)/dl,(r-f)/dr))
     return W
 W=fb(); HANN=(0.5*(1-np.cos(2*np.pi*np.arange(NFFT)/NFFT))).astype(np.float32)
-sess=ort.InferenceSession(ROOT+'/assets/models/beat_this_live_int8.onnx',providers=['CPUExecutionProvider'])
+sess=ort.InferenceSession(ROOT+'/assets/models/beat_ml_int8.onnx',providers=['CPUExecutionProvider'])
 def parse(beat,down,wend):
     th=0.0; bt=[]; lb=-1000; ld=-1000; lastdown=-1.0; peak=-10.0
     for t in range(2,WIN):

@@ -100,6 +100,35 @@ class DspConfigV2 {
     return out;
   }
 
+  /// Prefixes renamed with the beat model (BeatThisLive -> BeatML, issue-174).
+  /// Live rows, cached rows and `alt_b` still carry the old names, because
+  /// builds up to 189 read them.
+  static const Map<String, String> _renamedPrefixes = {
+    'native_btl_': 'native_bml_',
+    'btl_': 'bml_',
+  };
+
+  /// [cfg] with every old key under its new name, also inside `alt_b`. A key
+  /// that is present under both names keeps the new one's value.
+  static Map<String, dynamic> canonicalKeys(Map<String, dynamic> cfg) {
+    final out = <String, dynamic>{};
+    cfg.forEach((key, value) {
+      final name = _canonicalKey(key);
+      if (name != key && cfg.containsKey(name)) return;
+      out[name] = key == 'alt_b' && value is Map
+          ? canonicalKeys(Map<String, dynamic>.from(value))
+          : value;
+    });
+    return out;
+  }
+
+  static String _canonicalKey(String key) {
+    for (final MapEntry(key: old, value: now) in _renamedPrefixes.entries) {
+      if (key.startsWith(old)) return now + key.substring(old.length);
+    }
+    return key;
+  }
+
   static int _idOf(Map<String, dynamic> row) {
     final id = row['id'];
     return id is num ? id.toInt() : 0;

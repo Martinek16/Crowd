@@ -1,34 +1,34 @@
-// Tempo range / octave behaviour of BeatThisLiveTracker, pinned against the
+// Tempo range / octave behaviour of BeatMlTracker, pinned against the
 // offline replay of the corpus (2026-12-22, 23 synthetic tracks with an
 // independent beat grid + 3 real): with `bpm_range_min` 80 a 72 BPM ballad
 // is published at 144 BPM (89 % of frames), `piano_rubato_72` 59 %; with 60
 // both are published at their real tempo, and normal/fast music is unchanged
 // (no half-tempo errors, same ±70 ms hit rate).
 import 'package:flutter_test/flutter_test.dart';
-import 'package:crowd/audio/beat_this_live_tracker.dart';
+import 'package:crowd/audio/beat_ml_tracker.dart';
 
-BeatThisLiveTracker _tracker({double minBpm = 80}) => BeatThisLiveTracker()
+BeatMlTracker _tracker({double minBpm = 80}) => BeatMlTracker()
   ..applyRemoteConfig({
-    'btl_tempo_src': 1,
-    'btl_jump_dwell_ms': 1800,
-    'btl_phase_lead_ms': 0,
+    'bml_tempo_src': 1,
+    'bml_jump_dwell_ms': 1800,
+    'bml_phase_lead_ms': 0,
     'bpm_range_min': minBpm,
     'bpm_range_max': 192.0,
   });
 
-/// Feeds a steady BTL reading (one frame per 10.67 ms) for [seconds].
-void _feed(BeatThisLiveTracker t, double bpm, double seconds,
+/// Feeds a steady BeatML reading (one frame per 10.67 ms) for [seconds].
+void _feed(BeatMlTracker t, double bpm, double seconds,
     {double fromMs = 0, double conf = 0.8}) {
   final periodMs = 60000 / bpm;
   for (var ms = fromMs; ms < fromMs + seconds * 1000; ms += 10.67) {
     final age = (ms % periodMs);
     t.onFrame(
         nowMs: ms,
-        btlBpm: bpm,
-        btlConf: conf,
-        btlBeatAgeMs: age,
-        btlDownAgeMs: age,
-        btlRunMs: 20);
+        bmlBpm: bpm,
+        bmlConf: conf,
+        bmlBeatAgeMs: age,
+        bmlDownAgeMs: age,
+        bmlRunMs: 20);
   }
 }
 

@@ -33,7 +33,7 @@ flutter_ios_podfile_setup
 target 'Runner' do
   use_frameworks!
 
-  # iOS Beat This! Live (issue-140) uses built-in Apple CoreML (zero third-party pods).
+  # iOS BeatML (issue-140) uses built-in Apple CoreML (zero third-party pods).
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
   target 'RunnerTests' do
     inherit! :search_paths

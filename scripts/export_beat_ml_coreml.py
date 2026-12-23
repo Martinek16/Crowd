@@ -99,7 +99,7 @@ def main() -> None:
     out_path = Path(args.out).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    work = Path(args.work_dir).resolve() if args.work_dir else Path(tempfile.mkdtemp(prefix="btl_coreml_"))
+    work = Path(args.work_dir).resolve() if args.work_dir else Path(tempfile.mkdtemp(prefix="bml_coreml_"))
     work.mkdir(parents=True, exist_ok=True)
 
     repo_dir = work / "beat_this_live"

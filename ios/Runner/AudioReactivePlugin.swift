@@ -191,8 +191,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     // on the setConfig-triggered restart.
     private var inputGainCfg: Float = -1
 
-    // Dark launch (issue-140, native_btl_enabled): on-device Beat This! Live (INT8 ONNX).
-    private let btlEngine = BeatThisLiveEngine()
+    // Dark launch (issue-140, native_bml_enabled): on-device BeatML (INT8 ONNX).
+    private let bmlEngine = BeatMlEngine()
 
     // Adaptive direct-onset threshold (Android parity, recomputeAdaptiveOsfThresh).
     // Hardware AGC at max speaker volume squashes OSF dynamics: normalized peaks
@@ -312,10 +312,10 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             }
             result(nil)
         case "preloadModel":
-            btlEngine.preload()
+            bmlEngine.preload()
             result(nil)
         case "getModelLoad":
-            var load = btlEngine.loadTimes()
+            var load = bmlEngine.loadTimes()
             // The input delay, for reading the show log's `kick` rows.
             let session = AVAudioSession.sharedInstance()
             load?["inLatMs"] = session.inputLatency * 1000.0
@@ -389,11 +389,11 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if let v = num("native_octave_sticky_frames") { octaveStickyFrames = min(max(Int(v.rounded()), 1), 1000) }
         if let v = num("native_reblend_conf")         { reblendConfThresh = Float(min(max(v, 0.05), 0.60)) }
         if let v = num("native_input_gain")           { inputGainCfg = Float(min(max(v, -1.0), 1.0)) }
-        if let v = num("native_btl_enabled") {
-            btlEngine.setEnabled(v >= 0.5)
+        if let v = num("native_bml_enabled") {
+            bmlEngine.setEnabled(v >= 0.5)
         }
-        if let v = num("native_btl_thresh") {
-            btlEngine.setThreshold(Float(min(max(v, -1.0), 2.0)))
+        if let v = num("native_bml_thresh") {
+            bmlEngine.setThreshold(Float(min(max(v, -1.0), 2.0)))
         }
     }
 
@@ -518,7 +518,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         audioEngine.inputNode.removeTap(onBus: 0)
         audioEngine.stop()
         isRunning = false
-        btlEngine.reset()
+        bmlEngine.reset()
     }
 
     private func restartAudio() {
@@ -689,8 +689,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         guard frames > 0 else { return }
         let ptr = channelData[0]
 
-        if btlEngine.isEnabled {
-            btlEngine.pushPcm(samples: ptr, count: frames, sampleRate: currentSampleRate, nowMs: callbackStart * 1000.0)
+        if bmlEngine.isEnabled {
+            bmlEngine.pushPcm(samples: ptr, count: frames, sampleRate: currentSampleRate, nowMs: callbackStart * 1000.0)
         }
 
         let hopSec = Double(fftSize) / max(currentSampleRate, 8000.0)
@@ -1366,13 +1366,13 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         if let tempoStale = tempoStale {
             event["nativeTempoStale"] = tempoStale
         }
-        if btlEngine.isEnabled, let snap = btlEngine.snapshot() {
+        if bmlEngine.isEnabled, let snap = bmlEngine.snapshot() {
             let nowMs = now * 1000.0
-            event["btlBpm"] = snap.bpm
-            event["btlConf"] = snap.conf
-            event["btlBeatAgeMs"] = snap.lastBeatMs > 0 ? (nowMs - snap.lastBeatMs) : -1.0
-            event["btlDownAgeMs"] = snap.lastDownbeatMs > 0 ? (nowMs - snap.lastDownbeatMs) : -1.0
-            event["btlRunMs"] = snap.runMs
+            event["bmlBpm"] = snap.bpm
+            event["bmlConf"] = snap.conf
+            event["bmlBeatAgeMs"] = snap.lastBeatMs > 0 ? (nowMs - snap.lastBeatMs) : -1.0
+            event["bmlDownAgeMs"] = snap.lastDownbeatMs > 0 ? (nowMs - snap.lastDownbeatMs) : -1.0
+            event["bmlRunMs"] = snap.runMs
         }
         event["harmonicFlux"] = harmonicBranch.harmonicFlux
         event["chromaEntropy"] = harmonicBranch.chromaEntropy
@@ -1605,9 +1605,9 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     }
 }
 
-// MARK: - Beat This! Live (INT8 ONNX, issue-140)
+// MARK: - BeatML (INT8 ONNX, issue-140)
 
-private struct BtlSnapshot {
+private struct BmlSnapshot {
     let bpm: Double
     let conf: Double
     let lastBeatMs: Double
@@ -1615,13 +1615,13 @@ private struct BtlSnapshot {
     let runMs: Double
 }
 
-/// On-device Beat This! Live (Apple CoreML FP16, issue-140) engine for iOS.
-/// Loaded lazily ONLY when `native_btl_enabled >= 0.5`. Uses Accelerate vDSP
+/// On-device BeatML (Apple CoreML FP16, issue-140) engine for iOS.
+/// Loaded lazily ONLY when `native_bml_enabled >= 0.5`. Uses Accelerate vDSP
 /// for 1024-pt STFT + 128-bin Slaney log-mel (`22.05 kHz`, `hop=441`,
 /// `log1p(1000 * x)`) and runs CoreML inference every 240 ms on a serial queue
 /// (Apple Neural Engine / GPU / CPU via `.all` computeUnits, zero third-party pods).
-private final class BeatThisLiveEngine {
-    private static let modelResourceName = "BeatThisLive"
+private final class BeatMlEngine {
+    private static let modelResourceName = "BeatML"
     private static let targetSr: Double = 22050.0
     private static let nFft = 1024
     private static let log2n: vDSP_Length = 10
@@ -1635,7 +1635,7 @@ private final class BeatThisLiveEngine {
     private static let defaultSclmThresh: Float = 0.0 // 50% prob for live phone mic
     private static let sclmCooldown = 5
 
-    private let queue = DispatchQueue(label: "com.crowd.btl", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.crowd.beatml", qos: .userInitiated)
     private let stateLock = NSLock()
     private var enabled = false
     private var sclmThresh: Float = defaultSclmThresh
@@ -1645,7 +1645,7 @@ private final class BeatThisLiveEngine {
     private var loadFailed = false
     private var resetGen: UInt64 = 0
     private var mlModel: MLModel?
-    private var lastSnap: BtlSnapshot?
+    private var lastSnap: BmlSnapshot?
 
     var isEnabled: Bool {
         stateLock.lock()
@@ -2014,9 +2014,9 @@ private final class BeatThisLiveEngine {
             }
         }
 
-        let snap: BtlSnapshot
+        let snap: BmlSnapshot
         if beatTimes.count < 2 {
-            snap = BtlSnapshot(bpm: 0, conf: 0, lastBeatMs: -1, lastDownbeatMs: -1, runMs: runMs)
+            snap = BmlSnapshot(bpm: 0, conf: 0, lastBeatMs: -1, lastDownbeatMs: -1, runMs: runMs)
         } else {
             var rawIbis: [Double] = []
             rawIbis.reserveCapacity(beatTimes.count)
@@ -2025,7 +2025,7 @@ private final class BeatThisLiveEngine {
                 if dt >= 250.0 && dt <= 1400.0 { rawIbis.append(dt) }
             }
             if rawIbis.isEmpty {
-                snap = BtlSnapshot(bpm: 0, conf: 0, lastBeatMs: -1, lastDownbeatMs: -1, runMs: runMs)
+                snap = BmlSnapshot(bpm: 0, conf: 0, lastBeatMs: -1, lastDownbeatMs: -1, runMs: runMs)
             } else {
                 rawIbis.sort()
                 // Missed-beat-aware IBI folding: lower quartile estimates true beat
@@ -2056,7 +2056,7 @@ private final class BeatThisLiveEngine {
                 if folded.count < 3 { regularity *= 0.5 }
                 let peakConf = min(1.0, max(0.0, 1.0 / (1.0 + exp(-Double(peakLogit)))))
                 let conf = min(1.0, max(0.0, peakConf * regularity * regularity))
-                snap = BtlSnapshot(
+                snap = BmlSnapshot(
                     bpm: bpm,
                     conf: conf,
                     lastBeatMs: beatTimes.last ?? -1,
@@ -2072,7 +2072,7 @@ private final class BeatThisLiveEngine {
         stateLock.unlock()
     }
 
-    func snapshot() -> BtlSnapshot? {
+    func snapshot() -> BmlSnapshot? {
         stateLock.lock()
         let s = lastSnap
         stateLock.unlock()

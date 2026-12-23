@@ -80,13 +80,13 @@ void main() {
         ..applyRemoteConfig({...live, 'fe_steady_pace': 1, ...cfg});
       var n = 0;
       for (var t = 0; t < to; t += 21) {
-        final a = frame(t).copyWith(btlActive: t >= modelAt);
+        final a = frame(t).copyWith(bmlActive: t >= modelAt);
         if (basic(c, t, a) && t >= from) n++;
       }
       return n;
     }
 
-    const on = {'fe_start_wait_s': 45, 'btl_tempo_src': 1};
+    const on = {'fe_start_wait_s': 45, 'bml_tempo_src': 1};
 
     test('changes every 4 beats until the model answers, then every 2', () {
       expect(changes(on, 1 << 30, 10000, 30000), closeTo(10, 1));
