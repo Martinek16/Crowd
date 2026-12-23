@@ -10,6 +10,7 @@
 // the tempo the model named, and onsets come from that grid and from rising
 // loudness. So this judges how often and why something changes, never whether
 // it was on the beat. The `phone` line is what the phone itself did.
+// WHY=1 also prints the 10 s before every forced change, second by second.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -75,6 +76,12 @@ List<_Span> _noBeat(List<Map<String, dynamic>> ticks) {
 class _Result {
   final changes = <(double, String)>[];
   final light = <(double, double)>[];
+
+  /// Per second: loudness, sureness, model (tempo, confidence), pace, mode.
+  final seconds = <String>[];
+
+  /// Pace of the shared state at each change.
+  final paces = <String>[];
 }
 
 void _report(String name, _Result r, List<_Span> calm, double soundMin) {
@@ -113,6 +120,26 @@ void _report(String name, _Result r, List<_Span> calm, double soundMin) {
     '(${(there / math.max(calmMin, 0.01)).toStringAsFixed(1)}/min)'
     '${at.isEmpty ? '' : ' at ${at.take(20).join(',')} s'}',
   );
+  if (r.paces.isNotEmpty) {
+    final by = <String, int>{};
+    for (var i = 0; i < r.changes.length; i++) {
+      final t = r.changes[i].$1;
+      if (calm.any((x) => t >= x.$1 && t < x.$2)) {
+        by.update(r.paces[i], (n) => n + 1, ifAbsent: () => 1);
+      }
+    }
+    stdout.writeln('          no-beat changes by pace: $by');
+  }
+  if (Platform.environment['WHY'] != '1' || r.seconds.isEmpty) return;
+  for (final (t, p) in r.changes) {
+    if (!_forced.contains(p)) continue;
+    final to = t ~/ 1000;
+    stdout.writeln('    $p at ${(t / 1000).toStringAsFixed(1)} s; changes before: '
+        '${[for (final (u, q) in r.changes) if (u <= t && u > t - 12000) '${(u / 1000).toStringAsFixed(1)}$q'].join(' ')}');
+    for (var s = math.max(0, to - 10); s <= math.min(to + 1, r.seconds.length - 1); s++) {
+      stdout.writeln('      $s ${r.seconds[s]}');
+    }
+  }
 }
 
 _Result _replay(
@@ -137,7 +164,12 @@ _Result _replay(
       });
   var now = 0, painted = 0, i = 0, applied = false;
   var noiseFloor = kScreenNoiseFloorRms;
-  void change(String path) => res.changes.add((now.toDouble(), path));
+  ShowState? show;
+  void change(String path) {
+    res.changes.add((now.toDouble(), path));
+    res.paces.add('${show?.pace.name}');
+  }
+
   swap.onSwapPath = change;
   pulse.onVisualEvent = (p, _) {
     if (p == 'pu') change(p);
@@ -211,7 +243,7 @@ _Result _replay(
       },
     }));
     final a = applyAnalyzedNoiseGate(raw, noiseFloor);
-    final show = engine.enabled
+    show = engine.enabled
         ? engine.update(
             nowMs: t,
             rms: level,
@@ -222,6 +254,12 @@ _Result _replay(
             sureness: _num(r, 'sr', 1),
             beatConf: raw.raw.bmlConf)
         : null;
+    if (now % 1000 == 0) {
+      res.seconds.add('rms=${level.toStringAsFixed(3)} lo=${r['lo']} sr=${r['sr']} '
+          'br=${r['br']} bc=${r['bc']} bpm=${raw.bpm.toStringAsFixed(0)} '
+          'pace=${show?.pace.name} mode=${show?.mode.name} over=${show?.over} '
+          'score=${engine.calmGate.score.toStringAsFixed(2)} clock=${raw.smcLocked ? 1 : 0}');
+    }
     if (applied && show != null) {
       final wideLeads = wide.enabled;
       if (wideLeads) {
