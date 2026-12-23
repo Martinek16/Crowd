@@ -1007,7 +1007,9 @@ class SessionEventLogger {
     if (!isStarted) return;
     _log({
       'e': 'model_load',
-      for (final k in const ['loadMs', 'readyAgoMs', 'units'])
+      for (final k in const [
+        'loadMs', 'readyAgoMs', 'units', 'inLatMs', 'bufMs', //
+      ])
         if (load[k] != null && load[k]!.isFinite) k: load[k]!.round(),
     });
   }

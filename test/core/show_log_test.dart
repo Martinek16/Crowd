@@ -27,6 +27,50 @@ void main() {
       log = ShowLog((l) => rows.add(jsonDecode(l) as Map<String, dynamic>));
     });
 
+    test('a kick row says how far the change is from the attack', () {
+      var wall = 0;
+      final log = ShowLog(
+        (l) => rows.add(jsonDecode(l) as Map<String, dynamic>),
+        now: () => wall,
+      )..header(1000000, const {});
+      AnalyzedAudio bass(double v) => frame().copyWith(
+        raw: AudioFeatures(
+          env: 0, onset: 0, bands: [v, 0, 0, 0, 0, 0],
+          rms: 0.2, peak: 0.2, timestamp: 0),
+      );
+      for (var t = 1000000; t <= 1002000; t += 20) {
+        // Kicks at 1000500 and 1001500; the lights change 60 ms early once.
+        log.frame(t, bass(t % 1000 == 500 ? 1 : 0.1));
+        wall = t;
+        if (t == 1001440) log.swap('bl');
+      }
+      final kick = rows.singleWhere((r) => r['why'] == 'kick');
+      expect(kick['ko'], -60);
+      expect(kick['at'], 1440);
+      expect(kick['of'], 'bl');
+      expect(kick['res'], 20);
+      expect(kick['k'], 1);
+    });
+
+    test('no kick row without an attack, or with audio on another clock', () {
+      var wall = 0;
+      final log = ShowLog(
+        (l) => rows.add(jsonDecode(l) as Map<String, dynamic>),
+        now: () => wall,
+      )..header(0, const {});
+      for (var t = 0; t < 1000; t += 20) {
+        log.frame(t, frame());
+        wall = t;
+        if (t == 400) log.swap('bl');
+      }
+      wall = 9000000;
+      log.swap('bl');
+      for (var t = 1000; t < 2000; t += 20) {
+        log.frame(t, frame());
+      }
+      expect(rows.where((r) => r['why'] == 'kick'), isEmpty);
+    });
+
     test('every row carries every schema field, times relative to the header', () {
       log.header(1000000, {'source': 'test'});
       log.frame(1000250, frame());
