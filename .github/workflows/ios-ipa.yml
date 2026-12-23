@@ -95,6 +95,23 @@ jobs:
           cp -R /tmp/btl-compiled/BeatThisLive.mlmodelc out/Payload/Runner.app/
           (cd out && zip -qry "Crowd-${VER}-${SHA}.ipa" Payload)
           ls -l out/*.ipa
+      # Opens the .ipa itself: a wrong version, commit or launch screen stops the build here.
+      - name: Check what is inside the .ipa
+        run: |
+          rm -rf /tmp/ipa && unzip -q out/*.ipa -d /tmp/ipa
+          SHA=$(git rev-parse --short HEAD) python3 - <<'PY'
+          import os, plistlib, re
+          app = '/tmp/ipa/Payload/Runner.app'
+          info = plistlib.load(open(app + '/Info.plist', 'rb'))
+          name, build = re.search(r'^version:\s*([\d.]+)\+(\d+)', open('pubspec.yaml').read(), re.M).groups()
+          sha, launch = os.environ['SHA'], info['UILaunchStoryboardName']
+          got = (info['CFBundleShortVersionString'], info['CFBundleVersion'])
+          print('version %s+%s' % got, '| commit', sha, '| launch screen', launch)
+          assert got == (name, build), 'wrong version, pubspec says %s+%s' % (name, build)
+          assert sha.encode() in open(app + '/Frameworks/App.framework/App', 'rb').read(), 'commit not baked in'
+          assert os.path.isdir('%s/Base.lproj/%s.storyboardc' % (app, launch)), 'launch storyboard not compiled'
+          print('IPA OK')
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: crowd-ios-unsigned

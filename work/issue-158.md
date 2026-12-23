@@ -18,3 +18,19 @@
   longer takes the palette at all: dark ground and the icon's terracotta dot
   from the first moment, then a fade into Home.
 - Not chosen: a palette fixed ahead of time (iOS still could not show it).
+
+## Follow-up 2 (build 187): old mark at start, start in the theme
+- Miha still saw the old three-figure mark when opening. Nothing in 187 holds
+  it; it was the launch image up to 183, so most likely iOS showed its saved
+  copy (not provable without the phone). The launch storyboard and image have
+  new names (`CrowdLaunch`, `LaunchWord`). Apple documents no way to refresh
+  that copy, so this needs proof on the phone.
+- The OS launch screen cannot take a runtime palette on iOS. It now shows
+  "Crowd." with an ink dot; `LaunchOverlay` moves the word into Home's header in
+  350 ms, the ground fades and the dot takes the palette colour.
+- Picking the palette ahead of time does not help iOS; it is already picked
+  before Flutter's first frame. Android 13+ could theme its splash
+  (`setSplashScreenTheme`); not done, the launch screen carries no colour.
+- Supersedes the fixed terracotta dot above.
+- Miha wants the dot from the first screen: it is in ink there and takes the
+  palette colour during the movement.

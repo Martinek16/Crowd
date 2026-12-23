@@ -90,3 +90,7 @@ On the one real recording of talk after music (real_speech_new_may_day) Pulse
 rings are the same with 186's flags and the new ones (36-43 per 20 s both). The
 synthetic case of the review does not show there, and the tempo sureness does
 not mark that talk as unsure with either, so nothing was changed.
+- 2026-12-23: the bundled config lacked the engine switches, so a fresh offline install ran the
+  old behaviour (fetch fails -> no cached row -> bundled file; code defaults off). Added from row
+  50; test `bundled_engine_switches_test.dart`, drift list in `tools/cfg_write.sh check`.
+  Then the rest of row 50 too (all but logging and A/B keys), checked against the live row.

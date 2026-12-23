@@ -79,7 +79,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   late final int _heroLaunch;
 
   /// Decided once: the launch screen shows on the first Home of the process.
-  final bool _showLaunch = !LaunchOverlay.shown;
+  bool _showLaunch = !LaunchOverlay.shown;
   bool _discovering = false;
   bool _lastHasNetwork = true;
 
@@ -602,6 +602,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return media.disableAnimations ? (p >= 0.5 ? 1.0 : 0.0) : p;
     }
 
+    final columnWidth = media.size.width - media.padding.horizontal;
+
     /// Home's one column: centred, capped, inset from the display cutouts.
     Widget column(Widget child) => Padding(
       padding: EdgeInsets.only(
@@ -735,26 +737,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     alignment: Alignment.topLeft,
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: Text.rich(
-                        TextSpan(
-                          style: CrowdTokens.wordmark.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -2.5,
-                            color: HomePalette.ink,
-                          ),
-                          children: [
-                            const TextSpan(text: 'Crowd'),
-                            TextSpan(
-                              text: '.',
-                              style: CrowdTokens.wordmark.copyWith(
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -2.5,
-                                color: palette.start,
-                              ),
-                            ),
-                          ],
-                        ),
-                        maxLines: 1,
+                      // The launch overlay draws it until it has landed.
+                      child: Opacity(
+                        opacity: _showLaunch ? 0 : 1,
+                        child: LaunchOverlay.wordmark(dot: palette.start),
                       ),
                     ),
                   ),
@@ -762,7 +748,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ),
             ),
             if (_showLaunch)
-              const Positioned.fill(child: LaunchOverlay()),
+              Positioned.fill(
+                child: LaunchOverlay(
+                  dot: palette.start,
+                  restTopLeft: Offset(
+                    media.padding.left +
+                        math.max(0.0, columnWidth - m.contentWidth) / 2 +
+                        homeSidePad,
+                    media.padding.top + CrowdTokens.s4,
+                  ),
+                  restMaxWidth:
+                      math.min(columnWidth, m.contentWidth) - 2 * homeSidePad,
+                  onDone: () => setState(() => _showLaunch = false),
+                ),
+              ),
           ],
         ),
       ),

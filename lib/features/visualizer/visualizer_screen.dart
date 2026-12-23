@@ -6325,6 +6325,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                       child: IgnorePointer(
                         ignoring: _guestPhase == 1,
                         child: _GuestPhaseOverlay(
+                          // Flash keeps the screen black (owner), also while
+                          // a guest waits and after the show has ended.
+                          ground: _currentStyle == EffectStyle.flash
+                              ? Colors.black
+                              : VisualizerOverlayTheme.canvas,
                           phase: _guestPhase,
                           eventName: widget.session?.eventName ?? '',
                           holdingEffect:
@@ -6757,6 +6762,7 @@ Widget buildGuestPhaseOverlayForTest({
   String eventName = 'Main Stage',
   int? scheduledStartMs,
 }) => _GuestPhaseOverlay(
+  ground: VisualizerOverlayTheme.canvas,
   phase: phase,
   eventName: eventName,
   holdingEffect: holdingEffect,
@@ -6765,6 +6771,7 @@ Widget buildGuestPhaseOverlayForTest({
 );
 
 class _GuestPhaseOverlay extends StatefulWidget {
+  final Color ground;
   final int phase; // 0=waiting, 2=ended, 3=paused (host adjusting)
   final String eventName;
   final int holdingEffect; // 0=Dark, 1=Branding
@@ -6772,6 +6779,7 @@ class _GuestPhaseOverlay extends StatefulWidget {
   final VoidCallback onExit;
 
   const _GuestPhaseOverlay({
+    required this.ground,
     required this.phase,
     required this.eventName,
     required this.holdingEffect,
@@ -6874,7 +6882,7 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
     // Dark holding mode (waiting/paused): Warm Charcoal canvas + optional Paused hint + Exit.
     if (!isEnded && widget.holdingEffect == 0) {
       return ColoredBox(
-        color: VisualizerOverlayTheme.canvas,
+        color: widget.ground,
         child: SafeArea(
           child: Stack(
             children: [
@@ -6898,7 +6906,7 @@ class _GuestPhaseOverlayState extends State<_GuestPhaseOverlay> {
     }
 
     return ColoredBox(
-      color: VisualizerOverlayTheme.canvas,
+      color: widget.ground,
       child: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) => SingleChildScrollView(

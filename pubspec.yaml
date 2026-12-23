@@ -14,7 +14,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In iOS, build-name is used as CFBundleShortVersionString while build-number is used as CFBundleVersion.
 # Read more about iOS versioning at
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
-version: 1.0.0+186
+version: 1.0.0+188
 
 environment:
   sdk: ^3.10.7
@@ -78,12 +78,14 @@ flutter_native_splash:
   # separates them with transparency instead. Neither file is bundled — both are
   # read from the path at build time.
   #
-  # 2026-12-23: both platforms show the "Crowd." wordmark as the launch image
-  # (rendered by test/ui_shots/launch_splash_gen_test.dart from the same widget
-  # Flutter's first frame uses). The OS splash is static and cannot take the
-  # palette picked at runtime, so the launch screen never does: fixed colours,
-  # then a fade into Home. Android 12+ shows only a 192 dp circle of its icon,
-  # so the word is smaller there.
+  # 2026-12-23: both platforms show "Crowd." all in ink as the launch
+  # picture (rendered by test/ui_shots/launch_splash_gen_test.dart from the same
+  # widget Flutter's first frame uses). The OS splash is static and cannot take
+  # the palette picked at runtime, so it carries no colour; LaunchOverlay then
+  # moves the word into Home's header. Android 12+ shows only a 192 dp circle
+  # of its icon, so the word is smaller there.
+  # iOS keeps a saved copy of the launch screen across updates: when its
+  # picture changes, give CrowdLaunch.storyboard and LaunchWord a new name.
   # `splash_blank.png` is only what the generator reads; do not run
   # `flutter_native_splash:create` over these launch images.
   color: "#161513"
@@ -101,7 +103,7 @@ flutter_native_splash:
   #
   # `dart run flutter_native_splash:create` overwrites hand edits: restore
   # both launch_background.xml, every values*/styles.xml and
-  # LaunchScreen.storyboard from git afterwards and keep only the images.
+  # CrowdLaunch.storyboard from git afterwards and keep only the images.
   android_12:
     color: "#EFE9D3"
     color_dark: "#161513"
