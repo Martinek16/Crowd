@@ -1,7 +1,5 @@
 // A fresh install without internet runs assets/dsp_config_default.json, so it
 // must be the combination that was checked: the whole of dsp_config row 53
-// plus fe_start_calm_s, fe_gap_keep_tempo and btl_hold_dwell_ms, which the live
-// row gets when 189 is handed out
 // (test/fixtures/dsp_config_row53.json), minus the exceptions below. When the
 // live row changes, update the fixture and the asset together.
 // `tools/cfg_write.sh check` compares the asset with the live row itself.

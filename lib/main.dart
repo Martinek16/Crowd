@@ -91,6 +91,15 @@ void _registerFontLicences() {
   });
 }
 
+/// The beat model is Beat This! Live (CPJKU, MIT); its licence asks for the text
+/// to travel with the model.
+void _registerModelLicence() {
+  LicenseRegistry.addLicense(() async* {
+    final mit = await rootBundle.loadString('assets/licenses/beat_this_live.txt');
+    yield LicenseEntryWithLineBreaks(['Beat This! Live'], mit);
+  });
+}
+
 void main() {
   // runZonedGuarded catches async errors that escape Flutter's own zone
   // (e.g. an uncaught Future.error inside a callback). FlutterError.onError
@@ -113,6 +122,7 @@ Future<void> _bootstrap() async {
     }
   });
   _registerFontLicences();
+  _registerModelLicence();
   // Keep native splash visible until startup work completes
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
 

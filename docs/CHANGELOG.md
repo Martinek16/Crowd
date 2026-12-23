@@ -7,6 +7,14 @@ a value change in `dsp_version_config`.** The current configuration state is in
 Entry format:
 
 ```
+### 2026-12-23 — bundled config back to the live row (issue-174)
+**What:** `assets/dsp_config_default.json` is `dsp_config` row 53; the beat model's MIT licence is shown in the app.
+**Why:** 189 was stopped, so its three switches are not live; the licence was missing.
+**Flag / key:** `fe_start_calm_s`, `fe_gap_keep_tempo`, `btl_hold_dwell_ms` no longer bundled (default off).
+**A/B expectation:** n/a.
+**Revert:** revert the commit.
+**Outcome:** n/a.
+
 ### 2026-12-23 — 189: calm start, tempo kept over a dropout, long-held tempo held
 **What:** merged issue-170..173; the bundled config is `dsp_config` row 53 plus `fe_start_calm_s=8`, `fe_gap_keep_tempo=1`, `btl_hold_dwell_ms=4000`; build number 189.
 **Why:** the first seconds of a show were chaotic on 188; each switch has the critic's approval for a phone try.
