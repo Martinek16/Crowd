@@ -252,5 +252,15 @@
   "vcal_recal_max_step": 0.005,
   "vcal_recal_min_silence_ms": 2000,
   "vocal_filter_enabled": 1.0,
-  "vsg_enabled": 0.0
+  "vsg_enabled": 0.0,
+  "sst_enabled": 1,
+  "sst_flow_enabled": 1,
+  "sst_quiet_enabled": 1,
+  "sst_steady_level_enabled": 1,
+  "tempo_sure_enabled": 1,
+  "fe_steady_pace": 1,
+  "btl_half_fix": 1,
+  "btl_bridge": 0,
+  "pe_cr_stride_2": 0,
+  "bdd_enabled": 1
 }

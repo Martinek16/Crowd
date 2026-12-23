@@ -7,6 +7,14 @@ a value change in `dsp_version_config`.** The current configuration state is in
 Entry format:
 
 ```
+### 2026-12-23 — bundled config carries the live engine switches
+**What:** `assets/dsp_config_default.json` gained the engine switches of `dsp_config` row 50; `tools/cfg_write.sh check` now lists where the file and the live row differ.
+**Why:** 187 audit: a fresh install without internet ran the old behaviour.
+**Flag / key:** `sst_*`, `tempo_sure_enabled`, `fe_steady_pace`, `btl_half_fix`, `btl_bridge`, `pe_cr_stride_2`, `bdd_enabled`.
+**A/B expectation:** n/a (offline first install only).
+**Revert:** revert the commit.
+**Outcome:** not yet seen on a phone.
+
 ### 2026-12-22 — the shared engine stops waiting while music plays (issue-157)
 **What:** no 8 s bar on an unsure tempo while music clearly plays (loud, low end, sure within 30 s); the wait for the beat ends after `sst_wait_ms` (8 s), or after 4 s on a loud clear beat. Show log `tick` rows gain `sm` and `su`.
 **Why:** on the owner's build-185 shows the engine's own holds were 80–97 % of Basic's extra waiting.
