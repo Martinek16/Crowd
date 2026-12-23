@@ -355,6 +355,14 @@ class VisualSafetySeam {
   }
 
   void _prune(int nowMs) {
+    // The flag arrived mid-show: flashes booked on the wall clock until then
+    // lie ahead of this one and would never leave the list. They count as just
+    // now, so the switch-over is never over budget.
+    if (_screenLimiter.strictGapMs > 0) {
+      for (var i = 0; i < _sharedFlashesMs.length; i++) {
+        if (_sharedFlashesMs[i] > nowMs) _sharedFlashesMs[i] = nowMs;
+      }
+    }
     _sharedFlashesMs.removeWhere((t) => nowMs - t >= _windowMs);
   }
 }

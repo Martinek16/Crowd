@@ -270,6 +270,29 @@ void main() {
           everyElement(isTrue));
     });
 
+    test('flashes booked on the wall clock before the flag came do not block', () {
+      final s = VisualSafetySeam();
+      const black = Color(0xFF000000), white = Color(0xFFFFFFFF);
+      const wall = 1790000000000;
+      s.admitScreenColor(black, 0);
+      for (var i = 0; i < 3; i++) {
+        s.admitOverlaySurge(
+            baseColor: black,
+            peakColor: white,
+            coverageAlpha: 1,
+            nowMs: wall + i * 400);
+      }
+      s.applyRemoteConfig({'smc_enabled': 1});
+      final at = <int>[];
+      for (var t = 5000; t < 9000; t += 20) {
+        final want = s.currentScreenColor == black ? white : black;
+        if (s.admitScreenColor(want, t) == want) at.add(t);
+      }
+      // Nothing at once (the old ones count as just now), then as usual.
+      expect(at.first, inInclusiveRange(5360, 6000));
+      expect(at.length, greaterThanOrEqualTo(8));
+    });
+
     test('torch and Flow glow', () {
       final s = VisualSafetySeam()
         ..applyRemoteConfig({'smc_enabled': 1, 'fe_min_toggle_gap_ms': 0});

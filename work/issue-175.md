@@ -41,13 +41,13 @@ phone in 97-99 % of the ticks). Jumps over 8 % / of those back within 20 s:
 
 | | phone (188) | with the clock |
 |---|---|---|
-| 15fa1819 | 22 / 5 | 10 / 1 |
+| 15fa1819 | 22 / 5 | 12 / 3 |
 | 662ceed1 | 65 / 19 | 31 / 3 |
-| 88033e02 | 30 / 12 | 15 / 3 |
-| afea40ae | 123 / 44 | 88 / 25 |
+| 88033e02 | 30 / 12 | 18 / 4 |
+| afea40ae | 123 / 44 | 101 / 28 |
 
 Song changes are in these numbers. In afea40ae most of the rest is after 25:30, where the input is
-near silence (-55 to -60 dBFS); before it 51 -> 27.
+near silence (-55 to -60 dBFS). All four: 240 / 80 -> 162 / 38 (code of 8e59774).
 
 ## Pulse stood still (afea40ae)
 25:07-25:15: a song fades out, the show log says NO PULSE (`np` 1) for 6.4 s and Pulse makes rings
@@ -71,12 +71,20 @@ offset taken off. "Start": 44 tracks that begin with a beat.
 First change on a beat: median 1.95-1.99 s; under 2 s in 50-55 % of the songs.
 
 `make eval`'s scoring on the recorded traces (`tools/eval/run_eval.dart`, reproduces the PC's
-66.37): flag on without the model 66.37; with the model 67.06 (off) → 74.59 (on).
+66.37): flag on without the model 66.37; with the model 67.06 (off) → 74.55 (on).
 
 ## Open before the flag goes on
-- With the flag on two tracks lose more than 2 points: halftime_140 -7.3 (changes 14 ms before the
+- `make eval` gate (no track more than 2 points down) is NOT met with the flag on. Three tracks lose more than 2 points: halftime_140 -7.3 (changes 14 ms before the
   beat instead of 34 ms, on-beat itself better) and ballad_never_easy -7.0 (brightness without a beat
-  0.526 against 0.524 with one). Without the model: total 66.37, some tracks lose more.
+  0.526 against 0.524 with one), jump_100_140 -2.8. Without the model the total is the same (66.37)
+  but five lose more: x3_96_rolls -25.6, accel_90_120 -10.9, speech_new_may_day -4.8,
+  guitar_strum -4.6, rit_128_100 -3.7 (11 gain more than 2).
+- Half of the songs still need more than 2 s for the first change on a beat (median 1.95-1.99 s).
+- Existing fault with the flag OFF (also on main): Flow and Pulse book their drop surges on the wall
+  clock, the colour changes on the session clock, in one shared list. After such surges colour
+  changes can be blocked. Fixed only under the flag; needs its own change.
+- Lone wrong readings every 3 s in long doubt can still move the tracker (105 -> 143 after 51 s in a
+  made-up test); the clock itself stayed at 105.
 - Not on a phone: the 62 ms screen lead, the torch switch-on time (on iOS only the duration of the
   call is known, not when the light is there), the 46 ms model delay (recordings only).
 - `updateScreenLatency` stays unused: onsets already sit within 8 ms of the clock's beat and do not
