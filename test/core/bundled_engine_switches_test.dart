@@ -1,31 +1,36 @@
-// A fresh install without internet runs assets/dsp_config_default.json. It once
-// lacked the live engine switches, so such a phone ran the old behaviour
-// (2026-12-23). The values are those of dsp_config row 50; change both together.
-// `tools/cfg_write.sh check` compares the file with the live row itself.
+// A fresh install without internet runs assets/dsp_config_default.json, so it
+// must be the combination that was checked: the whole of dsp_config row 50
+// (test/fixtures/dsp_config_row50.json), minus the exceptions below. When the
+// live row changes, update the fixture and the asset together.
+// `tools/cfg_write.sh check` compares the asset with the live row itself.
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-const _row50 = {
-  'sst_enabled': 1,
-  'sst_flow_enabled': 1,
-  'sst_quiet_enabled': 1,
-  'sst_steady_level_enabled': 1,
-  'tempo_sure_enabled': 1,
-  'fe_steady_pace': 1,
-  'btl_half_fix': 1,
-  'btl_bridge': 0,
-  'pe_cr_stride_2': 0,
-  'bdd_enabled': 1,
+/// Deliberately not bundled.
+const _exceptions = {
+  // Logging and diagnostics only.
+  'showlog_enabled',
+  'efx_tel_enabled',
+  'tel_delta_enabled',
+  'tel_offload_enabled',
+  // A/B test.
+  'alt_b',
+  'alt_per_session',
+  'alt_period_min',
 };
 
+Map<String, dynamic> _read(String path) =>
+    jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
+
 void main() {
-  test('the bundled config carries the live engine switches', () {
-    final bundled = jsonDecode(
-      File('assets/dsp_config_default.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
-    for (final MapEntry(:key, :value) in _row50.entries) {
+  test('the bundled config is row 50 minus the listed exceptions', () {
+    final bundled = _read('assets/dsp_config_default.json');
+    final row = _read('test/fixtures/dsp_config_row50.json')
+      ..removeWhere((key, _) => _exceptions.contains(key));
+    expect(bundled.keys.toSet(), row.keys.toSet());
+    for (final MapEntry(:key, :value) in row.entries) {
       expect(bundled[key], value, reason: key);
     }
   });

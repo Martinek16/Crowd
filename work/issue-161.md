@@ -93,3 +93,4 @@ not mark that talk as unsure with either, so nothing was changed.
 - 2026-12-23: the bundled config lacked the engine switches, so a fresh offline install ran the
   old behaviour (fetch fails -> no cached row -> bundled file; code defaults off). Added from row
   50; test `bundled_engine_switches_test.dart`, drift list in `tools/cfg_write.sh check`.
+  Then the rest of row 50 too (all but logging and A/B keys), checked against the live row.
