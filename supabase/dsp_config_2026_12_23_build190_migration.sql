@@ -18,7 +18,8 @@ select '1.0.0.190', schema_version, 100, true,
        'build 190 and later (issue-178): row 53 + smc_enabled scg_enabled ube_enabled = 1, bml_* names. Way back: active=false here, row 53 takes over'
 from dsp_config
 where id = 53 and active
-  and not exists (select 1 from dsp_config where min_app_version = '1.0.0.190');
+  and not exists (select 1 from dsp_config where min_app_version = '1.0.0.190')
+returning id;  -- must give one row; none means row 53 is not active any more
 
 -- WAY BACK (190 falls to row 53, the engine of 188, within one show start):
 -- update dsp_config set active = false where min_app_version = '1.0.0.190';

@@ -22,6 +22,11 @@ taken back, so the new values must not reach it.
   otherwise have run on row 53.
 - `supabase/dsp_config_2026_12_23_build190_migration.sql`. Way back: the row off, 190 reads row 53.
 
+- The review found one hole: a config write from an older checkout copies row 53 and appends it with a
+  higher id, and 190 would have taken that. The app now prefers the row with the highest
+  `min_app_version`, then the newest.
+- Live since 2026-12-23: row 54, equal to the bundled config apart from the logging and A/B keys.
+
 ## Native names (issue-174) checked
 Model file, class name, config keys, event keys and method names agree between Dart, Swift, Kotlin,
 the workflow and `pubspec.yaml`. The workflow only listed the compiled model before; it now also opens
@@ -31,3 +36,8 @@ the finished `.ipa` and fails if the model Swift asks for, or this commit's conf
 - The eval rule "no track more than 2 points down" is not met (see issue-175 and issue-177). The owner
   decided on the phone try.
 - `workflow_dispatch` adds 4 pretend shows unless `demo_shows=false` is given.
+
+## Checked (computer only)
+Review by qa-specialist: PASS, its major point fixed as above (that fix has a test, no second review).
+`tools/bench/phone_show.dart` on the four hard 188 shows with the shipped settings: forced changes
+1 / 0 / 0 / 0 (15fa1819, 88033e02, afea40ae, 662ceed1), no brightness step in any.

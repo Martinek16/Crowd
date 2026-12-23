@@ -95,6 +95,7 @@ import json, sys
 ver, pairs = sys.argv[1], sys.argv[2:]
 sv = lambda v: [int(x) if x.isdigit() else 0 for x in v.replace('+', '.').split('.')]
 rows = json.load(open('scratch/cfg_rows.json', encoding='utf-8'))
+rows.sort(key=lambda r: (sv(r['min_app_version'] or '0'), r['id']), reverse=True)  # as the app picks
 row = next(r for r in rows if r['active'] and (r['schema_version'] or 0) <= 1
            and sv(ver) >= sv(r['min_app_version'] or '0') and (r['rollout_pct'] or 100) >= 100)
 if not float(row['params'].get('cfg_source_v2_only') or 0) >= 0.5:
@@ -154,6 +155,7 @@ import json, sys
 ver = sys.argv[1]
 sv = lambda v: [int(x) if x.isdigit() else 0 for x in v.replace('+', '.').split('.')]
 rows = json.load(open('scratch/cfg_rows.json', encoding='utf-8'))
+rows.sort(key=lambda r: (sv(r['min_app_version'] or '0'), r['id']), reverse=True)  # as the app picks
 curr = next(r for r in rows if r['active'] and (r['schema_version'] or 0) <= 1
             and sv(ver) >= sv(r['min_app_version'] or '0') and (r['rollout_pct'] or 100) >= 100)
 prev = next((r for r in rows if not r['active'] and r['id'] < curr['id']

@@ -46,7 +46,8 @@ def main():
     rows = get(f"dsp_version_config?app_version=eq.{version}&select=*", key)
     row = {k: v for k, v in rows[0].items() if v is not None and k not in ("notes", "first_seen_at")} if rows else {}
 
-    v2_rows = sorted(get("dsp_config?select=*", key), key=lambda r: -r["id"])
+    v2_rows = sorted(get("dsp_config?select=*", key),
+                     key=lambda r: (semver(r.get("min_app_version") or "0"), r["id"]), reverse=True)
     chosen, skipped = None, []
     for r in v2_rows:
         if not r.get("active") or (r.get("schema_version") or 0) > 1:

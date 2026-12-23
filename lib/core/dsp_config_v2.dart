@@ -37,7 +37,8 @@ class DspConfigV2 {
 
   /// Picks the effective params map out of the fetched `dsp_config` rows.
   ///
-  /// Returns the `params` of the newest row (highest id) that passes ALL
+  /// Returns the `params` of the row with the highest `min_app_version`, and
+  /// among those the newest (highest id), that passes ALL
   /// gates, or null when no row applies. Never throws on malformed rows —
   /// they are simply skipped.
   static Map<String, dynamic>? selectParams({
@@ -47,7 +48,12 @@ class DspConfigV2 {
     int supportedSchema = supportedSchemaVersion,
   }) {
     final sorted = List<Map<String, dynamic>>.from(rows)
-      ..sort((a, b) => _idOf(b).compareTo(_idOf(a)));
+      // The row meant for this build wins over a newer general one: a write from
+      // an older checkout appends to the old builds' row (issue-178).
+      ..sort((a, b) {
+        final byVersion = compareSemver(_minVersionOf(b), _minVersionOf(a));
+        return byVersion != 0 ? byVersion : _idOf(b).compareTo(_idOf(a));
+      });
     for (final row in sorted) {
       if (row['active'] != true) continue;
 
@@ -130,6 +136,11 @@ class DspConfigV2 {
       if (key.startsWith(old)) return now + key.substring(old.length);
     }
     return key;
+  }
+
+  static String _minVersionOf(Map<String, dynamic> row) {
+    final v = row['min_app_version'];
+    return v is String ? v : '';
   }
 
   static int _idOf(Map<String, dynamic> row) {

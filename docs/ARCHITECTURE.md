@@ -254,9 +254,10 @@ With the shared state on it is the only director: `UnifiedMusicalState` no longe
 
 ## 6. Config flow
 
-`_fetchAndApplyRemoteConfig` (visualizer_screen) fetches the newest active `dsp_config` v2
-row with `min_app_version` ≤ the app, build number included (`1.0.0.190` = build 190 and later;
-older builds drop their build number and skip such a row, issue-178) — the complete config with
+`_fetchAndApplyRemoteConfig` (visualizer_screen) fetches the active `dsp_config` v2 rows and takes, of
+those with `min_app_version` ≤ the app, the one with the highest `min_app_version`, then the newest. The
+build number counts (`1.0.0.190` = build 190 and later; older builds drop their build number, skip such a
+row and take the newest of the rest, issue-178). The row is the complete config with
 `cfg_source_v2_only` = 1, so the frozen `dsp_version_config` row is not used (builds before
 the switch merge it underneath and get the same map); when offline on a first install with no
 `dsp_config_lkg_v1` cache (and no explicit server-empty rollback), `SupabaseService.fetchDspConfigV2`

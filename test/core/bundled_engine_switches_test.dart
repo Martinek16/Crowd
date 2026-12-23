@@ -75,6 +75,11 @@ void main() {
       expect(pick(old)['ube_enabled'], 0, reason: old);
       expect(pick(old)['scg_enabled'], isNull, reason: old);
     }
+    // A later write from an older checkout appends a general row: 190 stays.
+    final general = {...rows.last, 'id': 55};
+    rows.add(general);
+    expect(pick('1.0.0+190')['smc_enabled'], 1);
+    rows.remove(general);
     // The way back: row 54 off, and 190 runs on row 53, the old engine.
     rows.first['active'] = false;
     expect(pick('1.0.0+190')['smc_enabled'], 0);
