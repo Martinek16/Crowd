@@ -1,4 +1,5 @@
 import 'gap_bridge.dart';
+import 'gap_tempo_hold.dart';
 import 'dart:math';
 import 'dart:typed_data';
 import '../core/dsp_params.dart' show cfgDouble;
@@ -968,6 +969,7 @@ class AudioAnalyzer {
   /// On-device Beat This! Live (INT8 ONNX, issue-140, dark `btl_tempo_src`).
   final BeatThisLiveTracker btlTracker = BeatThisLiveTracker();
   final GapBridge gapBridge = GapBridge();
+  final GapTempoHold gapTempoHold = GapTempoHold();
 
   // ── §6.5: the explanatory measure as a tempo source ──────────────────────
   //
@@ -1501,6 +1503,7 @@ class AudioAnalyzer {
       supportGate.reset();
       btlTracker.reset();
       gapBridge.reset();
+      gapTempoHold.reset();
     }
 
     _bexFrames++;
@@ -1790,6 +1793,16 @@ class AudioAnalyzer {
     );
     final bridged = gapBridge.active && btlTracker.tempoSrc;
     if (bridged) effectiveBpm = gapBridge.bpm;
+
+    // issue-172 (dark fe_gap_keep_tempo): the tempo from before a hole.
+    final kept = gapTempoHold.onFrame(
+      nowMs: features.timestamp.toDouble(),
+      bpm: effectiveBpm,
+      sure: _beatClock.confidence == BeatConfidence.locked,
+      modelBpm: features.btlBpm,
+      modelConf: features.btlConf,
+    );
+    if (kept != null) effectiveBpm = kept;
 
     // PLL beat phase is continuous and never freezes — always prefer over IOI phase.
     var effectivePhase = bridged
@@ -2822,6 +2835,7 @@ class AudioAnalyzer {
     supportGate.applyRemoteConfig(cfg);
     btlTracker.applyRemoteConfig(cfg);
     gapBridge.applyRemoteConfig(cfg);
+    gapTempoHold.applyRemoteConfig(cfg);
     _bpHold.applyRemoteConfig(cfg);
     final bexSrc = (cfg['bex_tempo_src'] as num?)?.toDouble();
     if (bexSrc != null) _bexTempoSrc = bexSrc >= 0.5;

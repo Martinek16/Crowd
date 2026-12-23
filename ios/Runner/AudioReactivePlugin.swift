@@ -12,6 +12,10 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     // Audio Engine
     private let audioEngine = AVAudioEngine()
     private var isRunning = false
+    /// issue-172: what iOS last did to the audio session, for the log when the
+    /// frames stop. Numbers and reasons only.
+    private var audioNotes: [String] = []
+    private var configObserver: NSObjectProtocol?
 
     // Configuration
     private var featureHz: Double = 45.0
@@ -317,6 +321,13 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             load?["inLatMs"] = session.inputLatency * 1000.0
             load?["bufMs"] = session.ioBufferDuration * 1000.0
             result(load)
+        case "getAudioDiag":
+            result([
+                "running": isRunning,
+                "engine": audioEngine.isRunning,
+                "other": AVAudioSession.sharedInstance().isOtherAudioPlaying,
+                "notes": audioNotes,
+            ])
         case "setPublishedTempo":
             // No restart (unlike setConfig): just the latest published tempo.
             if let args = call.arguments as? [String: Any],
@@ -422,7 +433,21 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         return nil
     }
 
+    private func note(_ what: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.audioNotes.append("\(Int(Date().timeIntervalSince1970)) \(what)")
+            if self.audioNotes.count > 8 { self.audioNotes.removeFirst() }
+        }
+    }
+
     private func start(result: FlutterResult?) {
+        if configObserver == nil {
+            // Only noted: a configuration change stops the engine silently.
+            configObserver = NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: nil
+            ) { [weak self] _ in self?.note("config_change") }
+        }
         if isRunning {
             if audioEngine.isRunning {
                 result?(nil)
@@ -506,6 +531,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
               let typeValue = userInfo[AVAudioSessionInterruptionTypeKey] as? UInt,
               let type = AVAudioSession.InterruptionType(rawValue: typeValue) else { return }
 
+        note(type == .began ? "interrupt_began" : "interrupt_ended")
+
         switch type {
         case .began:
             // Audio interrupted (phone call, Siri, etc.) — engine stops automatically
@@ -539,6 +566,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     @objc private func handleRouteChange(_ notification: Notification) {
         guard let reasonValue = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
               let reason = AVAudioSession.RouteChangeReason(rawValue: reasonValue) else { return }
+        note("route \(reasonValue)")
 
         switch reason {
         case .categoryChange:

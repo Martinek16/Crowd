@@ -92,6 +92,16 @@ class AudioReactiveBridge {
     }
   }
 
+  /// What the platform knows about the stopped stream (issue-172, iOS only).
+  Future<String?> getAudioDiag() async {
+    try {
+      final r = await _methodChannel.invokeMethod('getAudioDiag');
+      return r?.toString();
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> setConfig(Map<String, dynamic> config) async {
     try {
       await _methodChannel.invokeMethod('setConfig', config);

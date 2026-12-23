@@ -22,6 +22,7 @@ import '../../common/crowd_tokens.dart';
 import '../../common/platform_system_ui.dart';
 import '../../common/models.dart';
 import '../../audio/audio_features.dart';
+import '../../audio/audio_reactive_bridge.dart';
 import '../../audio/audio_analyzer.dart';
 import '../../core/beat_probe.dart';
 import '../../audio/beat_explanation.dart';
@@ -3692,6 +3693,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _watchdogLastState = 'restarting';
       }
     }
+    // issue-172: why the frames stopped, read before the restart wipes it.
+    AudioReactiveBridge().getAudioDiag().then((d) {
+      if (d != null && mounted && !_isDisposed) {
+        _sessionEventLogger.logError('audio_diag', d);
+      }
+    });
     _analyzedSubscription?.cancel();
     _analyzedSubscription = null;
     _audioWatchdog?.cancel();
