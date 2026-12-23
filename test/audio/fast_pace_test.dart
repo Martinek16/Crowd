@@ -24,6 +24,51 @@ void main() {
     return t;
   }
 
+  test('fe_fast_double: a model that keeps naming double time speeds it up', () {
+    for (final key in [0, 1]) {
+      final f = on()..applyRemoteConfig({'fe_fast_double': key});
+      var t = 0.0;
+      for (var i = 0; i < 30 * 50; i++) {
+        t += 20;
+        // One reading in eight is something else.
+        f.update(
+            nowMs: t,
+            rms: 0.3,
+            bpm: 107,
+            confidence: 0.85,
+            modelBpm: i % 8 == 0 ? 120 : 214,
+            modelConf: 0.6);
+      }
+      expect(f.active, key == 1);
+    }
+  });
+
+  test('fe_fast_double: the double needs 8 s only; a short one does nothing',
+      () {
+    FastPace f() => on()
+      ..applyRemoteConfig({'fe_fast_double': 1, 'fe_fast_in_s': 30});
+    void play(FastPace p, double secs) {
+      var t = 0.0;
+      for (var i = 0; i < secs * 50; i++) {
+        t += 20;
+        p.update(
+            nowMs: t,
+            rms: 0.3,
+            bpm: 90,
+            confidence: 0.85,
+            modelBpm: 180,
+            modelConf: 0.6);
+      }
+    }
+
+    final short = f();
+    play(short, 9); // a calm intro that reads double
+    expect(short.active, isFalse);
+    final long = f();
+    play(long, 16);
+    expect(long.active, isTrue);
+  });
+
   test('off by default', () {
     final f = FastPace();
     feed(f, 0, 30);

@@ -585,3 +585,4 @@ order by e.key;
 | `scg_first_hold_ms` | 300 | 300..20000 | how long before the first sure beat the gate waits to hold |
 | `scg_open_conf` | 0 (off) | 0.5..0.99 | the model alone this sure for 1 s ends a hold |
 | `fe_torch_follow` | 0 (off) | 0/1 | Flash: torch strength follows the music's brightness step |
+| `fe_fast_double` | 0 (off) | 0/1 | every beat also when the model names twice the shown tempo, loud and long (needs `fe_fast_pace`) |

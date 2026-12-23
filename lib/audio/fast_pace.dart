@@ -22,6 +22,14 @@ class FastPace {
   double _inMs = 8000;
   double _outMs = 8000;
   double _level = 0.80;
+  bool _double = false;
+  // How much of the last seconds the model has named twice the shown tempo.
+  static const double _doubleTauMs = 4000;
+  static const double _doubleShare = 0.6;
+  // Its own wait, shorter than `fe_fast_in_s`: the model names the double only
+  // half to two thirds of the time.
+  static const double _doubleInMs = 8000;
+  double _twice = 0;
 
   static const double maxBpm = 170;
   static const double _inConf = 0.80;
@@ -56,6 +64,8 @@ class FastPace {
     _inMs = (d('fe_fast_in_s', 2, 30) ?? _inMs / 1000) * 1000;
     _outMs = (d('fe_fast_out_s', 2, 30) ?? _outMs / 1000) * 1000;
     _level = d('fe_fast_level', 0.5, 1.0) ?? _level;
+    final twice = d('fe_fast_double', 0, 1);
+    if (twice != null) _double = twice >= 0.5;
     if (!_enabled) reset();
   }
 
@@ -67,6 +77,7 @@ class FastPace {
     _lastMs = -1;
     _slowBpm = 0;
     _slowMs = 0;
+    _twice = 0;
     _active = false;
   }
 
@@ -76,6 +87,8 @@ class FastPace {
     required double rms,
     required double bpm,
     required double confidence,
+    double modelBpm = 0,
+    double modelConf = 0,
   }) {
     if (!_enabled || !nowMs.isFinite || !rms.isFinite) return;
     final dt = _lastMs < 0 ? 16.0 : (nowMs - _lastMs).clamp(0.0, 200.0);
@@ -98,9 +111,19 @@ class FastPace {
     final doubled = _slowBpm > 0 &&
         nowMs - _slowMs < _doubleMemoryMs &&
         (bpm - 2 * _slowBpm).abs() <= 0.08 * bpm;
-    final quick = !doubled &&
-        bpm >= (_active ? _minBpm - 6 : _minBpm) &&
-        bpm <= maxBpm;
+    // `fe_fast_double`: the music went double time and the shown tempo, held
+    // under the range's top, stayed (audit 190, Paradise City: 214 shown as
+    // 107). The same reading comes in a calm intro, which is not loud and
+    // does not last `fe_fast_in_s`.
+    final isTwice = modelConf >= 0.5 &&
+        bpm >= 90 &&
+        (modelBpm - 2 * bpm).abs() <= 0.08 * modelBpm;
+    _twice += (1 - exp(-dt / _doubleTauMs)) * ((isTwice ? 1 : 0) - _twice);
+    final twiceQuick = _double && _twice >= _doubleShare && bpm <= maxBpm;
+    final quick = twiceQuick ||
+        (!doubled &&
+            bpm >= (_active ? _minBpm - 6 : _minBpm) &&
+            bpm <= maxBpm);
     final wants = loud && sure && quick;
     // [_sinceMs]: since when the other state has been asked for without a break.
     if (wants == _active) {
@@ -108,7 +131,8 @@ class FastPace {
       return;
     }
     if (_sinceMs < 0) _sinceMs = nowMs;
-    if (nowMs - _sinceMs >= (_active ? _outMs : _inMs)) {
+    final inMs = twiceQuick ? min(_inMs, _doubleInMs) : _inMs;
+    if (nowMs - _sinceMs >= (_active ? _outMs : inMs)) {
       _active = !_active;
       _sinceMs = -1;
     }
