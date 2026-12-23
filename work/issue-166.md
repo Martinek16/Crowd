@@ -45,5 +45,6 @@ the pick on 76 other phone shows (57 h, older builds):
 `fe_steady_hold_bars=32` is what guarantees the gap (128 beats: 59 s at 130
 BPM, 45 s at 170). About 5.5 changes an hour, fewer than one a song. In
 ac5ded71 it never speeds up, so nothing would change there. Picked on five
-shows; a replay, not a phone test. All keys are in 187: no build, one row back.
+shows; a replay, not a phone test. All keys are in 187: no build, one row back. LIVE since 2026-12-23 as
+dsp_config row 51 (way back: active=false on 51).
 No phase rule for the strong hit.

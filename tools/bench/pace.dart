@@ -16,7 +16,8 @@ void main(List<String> args) {
     final extra = jsonDecode(Platform.environment['PACE_CFG'] ?? '{}')
         as Map<String, dynamic>;
     final fast = FastPace()..applyRemoteConfig({'fe_fast_pace': 1, ...extra});
-    final steady = SteadyPace()..applyRemoteConfig({'fe_steady_pace': 1});
+    final steady = SteadyPace()
+      ..applyRemoteConfig({'fe_steady_pace': 1, ...extra});
     var stride = 2, total = 0.0, inFast = 0.0, last = -1.0, from = 0.0;
     var bpms = <double>[];
     final spans = <String>[];
