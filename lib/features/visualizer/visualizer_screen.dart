@@ -1608,7 +1608,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // applied twice.
     Map<String, dynamic>? saved;
     if (savedFirst) {
-      saved = await SupabaseService.savedDspConfig();
+      // Whichever is there first: an answer never waits for the saved copy.
+      saved = await Future.any<Map<String, dynamic>?>([
+        SupabaseService.savedDspConfig(),
+        asked.then((_) => null),
+      ]);
       if (saved != null &&
           (cfgBool(saved, 'smc_enabled') ?? false) &&
           (cfgBool(saved, 'cfg_source_v2_only') ?? false)) {

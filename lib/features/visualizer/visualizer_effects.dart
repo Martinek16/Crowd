@@ -4243,6 +4243,14 @@ class PulseEffectV2 extends VisualizerEffect {
 
   final VisualSafetySeam safetySeam;
   int Function()? safetyClockMs;
+
+  /// Time for the flash budget. Audio frames carry the wall clock, painting
+  /// uses the session clock; with the master clock (`smc_enabled`) every kind
+  /// of flash is booked on the painting clock, or the gap between them would
+  /// mean nothing. Without it as before.
+  int _seamMs(int nowMs) => safetySeam.limiter.strictGapMs > 0
+      ? safetyClockMs?.call() ?? nowMs
+      : nowMs;
   int _paintClockMs = 0;
   Color _lastColorA = const Color(0xFF101014);
   Color _lastColorB = const Color(0xFFFFFFFF);
@@ -5156,7 +5164,7 @@ class PulseEffectV2 extends VisualizerEffect {
       baseColor: _lastColorA,
       peakColor: bloomPeak,
       coverageAlpha: (clamped * 0.95).clamp(0.0, 1.0),
-      nowMs: nowMs,
+      nowMs: _seamMs(nowMs),
     )) {
       _impactFlash = clamped;
     }
@@ -5731,6 +5739,14 @@ class BarsEffect extends VisualizerEffect {
 
   final VisualSafetySeam safetySeam;
   int Function()? safetyClockMs;
+
+  /// Time for the flash budget. Audio frames carry the wall clock, painting
+  /// uses the session clock; with the master clock (`smc_enabled`) every kind
+  /// of flash is booked on the painting clock, or the gap between them would
+  /// mean nothing. Without it as before.
+  int _seamMs(int nowMs) => safetySeam.limiter.strictGapMs > 0
+      ? safetyClockMs?.call() ?? nowMs
+      : nowMs;
   int _paintClockMs = 0;
   Color _lastColorA = const Color(0xFF101014);
   Color? _lastBandHighlight;
@@ -5785,7 +5801,7 @@ class BarsEffect extends VisualizerEffect {
           baseColor: safeBase,
           peakColor: _paletteGlow(safeBase, 0.45),
           coverageAlpha: 0.55,
-          nowMs: frame.nowMs,
+          nowMs: _seamMs(frame.nowMs),
         )) {
           _dropPunch = 1.0;
         }
@@ -5818,7 +5834,7 @@ class BarsEffect extends VisualizerEffect {
       } else {
         _gridLocked = false;
       }
-      if (frame.beatEdge && safetySeam.admitBeatGlow(frame.nowMs)) {
+      if (frame.beatEdge && safetySeam.admitBeatGlow(_seamMs(frame.nowMs))) {
         final intensity = (ums.energy * 0.85).clamp(0.25, 1.0);
         if (intensity > _beatPulse) _beatPulse = intensity;
       }
@@ -5854,7 +5870,7 @@ class BarsEffect extends VisualizerEffect {
       _gridLocked = false;
     }
 
-    if (frame.beatEdge && safetySeam.admitBeatGlow(frame.nowMs)) {
+    if (frame.beatEdge && safetySeam.admitBeatGlow(_seamMs(frame.nowMs))) {
       final intensity = (frame.energy * 0.85).clamp(0.25, 1.0);
       if (intensity > _beatPulse) _beatPulse = intensity;
     }
@@ -5865,7 +5881,7 @@ class BarsEffect extends VisualizerEffect {
         baseColor: safeBase,
         peakColor: _paletteGlow(safeBase, 0.45),
         coverageAlpha: 0.55,
-        nowMs: frame.nowMs,
+        nowMs: _seamMs(frame.nowMs),
       )) {
         _dropPunch = 1.0;
       }
@@ -5948,7 +5964,7 @@ class BarsEffect extends VisualizerEffect {
       _bass += (a.raw.bands[0] - _bass) * 0.12;
     }
 
-    if (a.isBeat && safetySeam.admitBeatGlow(nowMs)) {
+    if (a.isBeat && safetySeam.admitBeatGlow(_seamMs(nowMs))) {
       final intensity = a.beatIntensity > 0 ? a.beatIntensity : (a.normalizedOnset * 0.85);
       if (intensity > _beatPulse) {
         _beatPulse = intensity.clamp(0.0, 1.0);
@@ -5975,7 +5991,7 @@ class BarsEffect extends VisualizerEffect {
         baseColor: _lastColorA,
         peakColor: const Color(0xFFFFFFFF),
         coverageAlpha: 0.55,
-        nowMs: nowMs,
+        nowMs: _seamMs(nowMs),
       )) {
         _dropPunch = 1.0;
       }

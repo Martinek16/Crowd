@@ -257,7 +257,7 @@ class MasterClockFeed {
 
   /// True once per reading: the frame maps repeat it until the next one.
   /// A reading under [minConf] is none: the tracker does not take it either.
-  /// Only in the first seconds of sound less will do ([startMinConf]): the
+  /// Only in the first seconds of the show less will do ([startMinConf]): the
   /// model warms up through 0.2 while its beats are already right, and two of
   /// them must agree anyway. Waiting for 0.35 cost 1 s on 44 recordings.
   bool _fresh(double nowMs, double? bpm, double? conf, double? age,
@@ -269,6 +269,7 @@ class MasterClockFeed {
     }
     _modelSpoke = true;
     final early = !_running &&
+        !_startOver &&
         _soundFromMs >= 0 &&
         nowMs - _soundFromMs < startHoldMaxMs;
     final enough = !early

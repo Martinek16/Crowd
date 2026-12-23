@@ -81,6 +81,7 @@ class BeatThisLiveTracker {
   static const double _masterDwellMs = 4000.0;
   static const double _masterSteadyMs = 8000.0;
   static const double _masterKeepMs = 20000.0;
+  double _pendingHeardMs = 0.0; // ... and the tempo waited for
   double _heardMs = 0.0; // how long readings have named the held tempo
   // The tempo before this one: coming back to it, its time counts on, so that
   // a song flapping every few seconds still settles on the longer one.
@@ -284,7 +285,10 @@ class BeatThisLiveTracker {
           // Larger jump (>6%): require sustained agreement for _jumpDwellMs.
           final guarded = _guarded(candidate, nowMs);
           // The long wait must be one run of readings, not two lone ones.
-          final broken = guarded && nowMs - _pendingSeenMs > 1000.0;
+          // With the master clock only the time it is heard counts, so moments
+          // of doubt between the readings lengthen the wait but never restart it.
+          final broken = guarded &&
+              nowMs - _pendingSeenMs > (masterLeads ? 10000.0 : 1000.0);
           _pendingSeenMs = nowMs;
           if (!broken &&
               _pendingBpm > 0.0 &&
@@ -293,14 +297,18 @@ class BeatThisLiveTracker {
             final dwell = guarded
                 ? math.max(_jumpDwellMs, _longDwellMs)
                 : _jumpDwellMs;
-            if (nowMs >= _pendingSinceMs &&
-                (nowMs - _pendingSinceMs) >= dwell) {
+            _pendingHeardMs += dtMs;
+            final waited = guarded && masterLeads
+                ? _pendingHeardMs
+                : nowMs - _pendingSinceMs;
+            if (nowMs >= _pendingSinceMs && waited >= dwell) {
               _bpm = candidate;
               _pendingBpm = 0.0;
             }
           } else {
             _pendingBpm = candidate;
             _pendingSinceMs = nowMs;
+            _pendingHeardMs = 0.0;
           }
         }
       }
@@ -349,7 +357,7 @@ class BeatThisLiveTracker {
       if (!_hasValid || (nowMs - _lastValidMs) > _staleMs || nowMs < _lastValidMs) {
         _hasValid = false;
         _active = false;
-        _pendingBpm = 0.0;
+        if (!masterLeads) _pendingBpm = 0.0;
       } else {
         // Coast phase smoothly across brief dropouts so effectivePhase never
         // freezes (never-freeze mandate).
@@ -394,6 +402,7 @@ class BeatThisLiveTracker {
     _anchorBpm = 0.0;
     _anchorSinceMs = 0.0;
     _heardMs = 0.0;
+    _pendingHeardMs = 0.0;
     _homeBpm = 0.0;
     _homeHeardMs = 0.0;
     _homeLeftMs = 0.0;

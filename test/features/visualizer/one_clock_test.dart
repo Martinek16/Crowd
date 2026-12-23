@@ -1,3 +1,6 @@
+import 'package:crowd/audio/musical_conductor.dart';
+import 'package:crowd/common/models.dart';
+import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/show_clock.dart';
@@ -178,6 +181,53 @@ void main() {
         expect(at[i] - at[i - 1], greaterThanOrEqualTo(360));
       }
       expect(at.length, greaterThan(10));
+    });
+
+    test('audio frames on the wall clock, painting on the session clock: one '
+        'gap, and nothing freezes', () {
+      const wall = 1766500000000;
+      var paint = 0;
+      final seam = VisualSafetySeam()..applyRemoteConfig({'smc_enabled': 1});
+      final flow = BarsEffect(safetySeam: seam, safetyClockMs: () => paint);
+      final settings = VisualizerSettings(
+          palette: ColorPalette.nature, style: EffectStyle.flow);
+      final at = <int>[];
+      for (paint = 0; paint < 10000; paint += 20) {
+        final before = seam.lastGlowMs;
+        flow.onMusicalFrame(
+            MusicalFrame(
+              nowMs: wall + paint,
+              isSilent: false,
+              isConfidentPulse: true,
+              beatEdge: paint % 400 == 0,
+              downbeatEdge: false,
+              dropEdge: paint % 1000 == 500,
+              bpm: 150,
+              barPhase: 0,
+              energy: 0.7,
+              subBass: 0.3,
+              spectralCentroid: 0.5,
+              brightnessEnv: 0.8,
+              clockLeading: true,
+            ),
+            settings);
+        if (seam.lastGlowMs != before) at.add(paint);
+      }
+      expect(at.length, greaterThan(8));
+      expect(seam.lastGlowMs, lessThan(10000), reason: 'on the paint clock');
+      // The next effect on the same seam still changes.
+      const black = Color(0xFF000000), white = Color(0xFFFFFFFF);
+      seam.admitScreenColor(black, paint);
+      var changes = 0, now = black;
+      for (var i = 0; i < 20; i++) {
+        paint += 500;
+        final want = now == black ? white : black;
+        if (seam.admitScreenColor(want, paint) == want) {
+          changes++;
+          now = want;
+        }
+      }
+      expect(changes, greaterThanOrEqualTo(19));
     });
 
     test('360 ms between ALL kinds of flash, and off as before', () {

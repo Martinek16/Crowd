@@ -131,6 +131,24 @@ void main() {
     }
   });
 
+  test('a new tempo with moments of doubt is followed too', () {
+    final p = _Phone()..run(30000, song: 120);
+    for (var t = 30000.0; t < 45000; t += 5000) {
+      p.run(t + 3800, song: 150, beat0: 30000);
+      p.run(t + 5000, song: 150, beat0: 30000, conf: 0.2);
+    }
+    expect(p.tracker.bpm, closeTo(150, 2));
+    expect(p.clock.bpm, closeTo(150, 2));
+  });
+
+  test('after a silence unsure readings do not start the clock', () {
+    final p = _Phone()..run(15000, song: 120);
+    p.feed.reset(newShow: false);
+    p.tracker.reset();
+    p.run(18000, song: 174, beat0: 15000, conf: 0.11);
+    expect(p.feed.leads(p.t), isFalse);
+  });
+
   test('a wrong first tempo is left even when the model doubles every other '
       'reading', () {
     final p = _Phone()..run(1500, song: 92, says: (_) => 150);
