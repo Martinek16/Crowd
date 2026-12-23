@@ -50,7 +50,7 @@ String _fnv(String s) {
 }
 
 Map<String, dynamic> _liveCfg() {
-  final doc = jsonDecode(File('tools/eval/config/1.0.0.json').readAsStringSync())
+  final doc = jsonDecode(File('test/fixtures/swap_golden_config.json').readAsStringSync())
       as Map<String, dynamic>;
   final m = Map<String, dynamic>.from(doc['merged'] as Map);
   m.removeWhere((_, v) => v is! num);

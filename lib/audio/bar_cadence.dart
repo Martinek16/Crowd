@@ -245,6 +245,10 @@ class BarCadence {
   /// 1x <-> 2x step while [sectionStride] is only on because of
   /// `fe_steady_pace`. Set by ShowClock.
   bool guardInSection = false;
+
+  /// Octave step the guard is holding against the section override: −1 the
+  /// tempo halved (override / 2), +1 it doubled (override x 2), 0 none.
+  int _sectionOct = 0;
   int? strideOverride;
 
   /// `bl_dh_rate_cap_ms` (0 = off): an override stride is halved while its
@@ -404,6 +408,7 @@ class BarCadence {
   void _reseed(double bpm) {
     _seeds++;
     _octave = 0;
+    _sectionOct = 0;
     _anchorBpm = bpm;
     _periodAdjMs = 0;
     _stride = 0;
@@ -468,6 +473,7 @@ class BarCadence {
   void reset() {
     _anchorBpm = 0;
     _octave = 0;
+    _sectionOct = 0;
     _lastSwapMs = -1;
     _stride = 0;
     _wasCalm = false;
@@ -834,6 +840,7 @@ class BarCadence {
           bpm < capBpm - capBand &&
           (bpm / (_anchorBpm * 0.5) - 1.0).abs() <= 0.06;
       if (isOctaveDouble) {
+        if (sectionStride) _sectionOct = _sectionOct < 0 ? 0 : 1;
         _anchorBpm = bpm;
         _periodAdjMs *= 0.5;
         _stride = 2;
@@ -858,6 +865,7 @@ class BarCadence {
           _count++;
           return false;
         }
+        if (sectionStride) _sectionOct = _sectionOct > 0 ? 0 : -1;
         _anchorBpm = bpm;
         _periodAdjMs *= 2.0;
         _stride = 1;
@@ -908,6 +916,7 @@ class BarCadence {
       _offBeats = 0;
       _seeds++;
       _octave = 0;
+      _sectionOct = 0;
       _anchorBpm = bpm;
       _periodAdjMs = 0;
       _stride = 0;
@@ -978,6 +987,9 @@ class BarCadence {
         _candidateSinceMs = -1;
       }
       var target = strideOverride ?? _tempoStride;
+      if (guardInSection && strideOverride != null && _sectionOct != 0) {
+        target = _sectionOct < 0 ? max(1, target ~/ 2) : min(8, target * 2);
+      }
       if (strideOverride != null && overrideCapMs > 0 && _anchorBpm > 0) {
         // Hysteresis: a stride longer than the one in force must fit in 90 %
         // of the cap, so an anchor wobbling at the edge does not flip 4 <-> 2.
