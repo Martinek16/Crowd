@@ -70,6 +70,7 @@ import 'calm_torch.dart';
 import 'flash_fade.dart';
 import 'brightness_env.dart';
 import 'brightness_breathing.dart';
+import 'torch_follow.dart';
 import 'unified_brightness_envelope.dart';
 import '../../core/logger.dart';
 import 'brightness_steps.dart';
@@ -350,7 +351,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// `fe_torch_follow` (off): in Flash the torch is as strong as Basic's screen
   /// would be bright, taken when it turns on. Not on an on/off torch.
   bool _torchFollow = false;
-  double _torchFollowLevel = 0; // 0 = the light is off
+  final TorchFollow _follow = TorchFollow();
   String? _showLogModel;
   // Colour decision → rendered frame (FrameTiming), for the show log / eval.
   DisplayLatencyMeter? _dispMeter;
@@ -4634,18 +4635,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           quantiseTorchLevel(flash.torchLevel, _torchLevelSteps),
         );
       } else if (_torchFollow && _torchLevelSteps > 1 && _show != null) {
-        if (!flash.active) {
-          _torchFollowLevel = 0;
-          TorchService.setTorch(false);
-        } else {
-          // Latched: the strength never moves while the light is on.
-          if (_torchFollowLevel <= 0) {
-            _torchFollowLevel = quantiseTorchLevel(
-                UnifiedBrightnessEnvelope.levels[_show!.light]!,
-                _torchLevelSteps);
-          }
-          TorchService.setLevel(_torchFollowLevel);
-        }
+        final level = _follow.step(
+          on: flash.active,
+          light: _show!.light,
+          steps: _torchLevelSteps,
+          heatOk: thermal.allowRearTorch, // the first branch cuts too
+        );
+        TorchService.setLevel(level); // 0 = off
       } else {
         TorchService.setTorch(flash.active);
       }

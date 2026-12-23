@@ -1,0 +1,49 @@
+import 'package:crowd/audio/show_state.dart';
+import 'package:crowd/features/visualizer/torch_follow.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  const steps = 100;
+
+  test('brighter music, stronger torch', () {
+    double at(ShowLight l) =>
+        TorchFollow().step(on: true, light: l, steps: steps);
+    expect(at(ShowLight.rest), lessThan(at(ShowLight.usual)));
+    expect(at(ShowLight.full), 1.0);
+  });
+
+  test('the light is on exactly when asked, whatever the brightness does', () {
+    final follow = TorchFollow();
+    var flips = 0, wasOn = false;
+    for (var i = 0; i < 400; i++) {
+      final want = (i ~/ 25).isOdd;
+      // The brightness step changes on every frame: no toggle may come of it.
+      final level = follow.step(
+        on: want,
+        light: ShowLight.values[i % ShowLight.values.length],
+        steps: steps,
+      );
+      expect(level > 0, want, reason: '$i');
+      if ((level > 0) != wasOn) flips++;
+      wasOn = level > 0;
+    }
+    expect(flips, 15);
+  });
+
+  test('the strength is held while lit and taken again at the next on', () {
+    final follow = TorchFollow();
+    final first = follow.step(on: true, light: ShowLight.usual, steps: steps);
+    expect(follow.step(on: true, light: ShowLight.full, steps: steps), first);
+    follow.step(on: false, light: ShowLight.full, steps: steps);
+    expect(follow.step(on: true, light: ShowLight.full, steps: steps), 1.0);
+  });
+
+  test('the heat cut wins', () {
+    final follow = TorchFollow();
+    follow.step(on: true, light: ShowLight.full, steps: steps);
+    expect(
+      follow.step(on: true, light: ShowLight.full, steps: steps, heatOk: false),
+      0,
+    );
+  });
+}
