@@ -29,6 +29,7 @@ import '../audio/show_state.dart';
 /// | `np` | `tick` rows: 1 = NO PULSE, 0 = CONFIDENT PULSE (SPEC R1) as the running effect decides it; absent when not known |
 /// | `sm`, `su` | `tick` rows: the shared engine's mode (0 normal, 1 waiting for the beat, 2 drop, 3 calm) and 0 while it holds changes back for an unsure tempo, else 1 (issue-156); absent without the engine |
 /// | `lo`, `sr` | `tick` rows: low end (largest since the last tick) and raw tempo sureness 0–1 as the shared engine gets them (issue-161) |
+/// | `br`, `bc` | `tick` rows: the tempo model's raw BPM and confidence, before the tracker (issue-163); absent while it has no reading |
 /// | `why: held:<r>` | a swap the effect withheld, `r` = its block reason (`gap`, `pg`, `fl`, …). Max one row per 250 ms, or per 100 ms when the reason changes |
 /// | `why: onset` | a REGULAR onset (`BeatPresence.regularEdge`) — at most the tempo rate |
 /// | `why: swap:pu` / `swap:fx` / `swap:fxk` | Pulse ring / Flash beat change / Flash keep-alive (issue-118). Pulse rows add `life` (ring ms) and `s` (strength 0–1); on Flash `c` is the torch, 1 = on |
@@ -160,6 +161,17 @@ class ShowLog {
     _sureness = sureness.isFinite ? sureness : null;
   }
 
+  double? _modelBpm;
+  double? _modelConf;
+
+  /// The tempo model's reading as it arrived (issue-163), before the tracker
+  /// folds, smooths or accepts it. On `tick` rows as `br` / `bc`: with them a
+  /// wrong tempo can be told from a wrong reaction to it.
+  void modelInput(double? bpm, double? conf) {
+    _modelBpm = bpm != null && bpm.isFinite && bpm > 0 ? bpm : null;
+    _modelConf = conf != null && conf.isFinite ? conf : null;
+  }
+
   /// A swap the effect withheld, with its block reason. Throttled on audio
   /// time like `SessionEventLogger.logSwapBlocked`: blocks can fire every frame.
   void held(String reason) {
@@ -190,6 +202,8 @@ class ShowLog {
       'su': ?(showState == null ? null : (showState!.sureness < 0.35 ? 0 : 1)),
       'lo': ?_round(_low),
       'sr': ?_round(_sureness),
+      'br': ?_round(_modelBpm),
+      'bc': ?_round(_modelConf),
     });
     _rms = frameRms;
     _rmsPeak = 0;

@@ -4173,6 +4173,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             ? analyzed.raw.bands[0] + analyzed.raw.bands[1]
             : 0.0);
     showLog?.engineInput(showLow, sureness);
+    showLog?.modelInput(analyzed.raw.btlBpm, analyzed.raw.btlConf);
     // A group client keeps following its host; it decides nothing itself.
     _show = _showEngine.enabled && widget.role != VisualizerRole.client
         ? _showEngine.update(
