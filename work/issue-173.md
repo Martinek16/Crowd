@@ -20,3 +20,9 @@ Not measured: the three shows hold one tempo nearly throughout, so no real tempo
 shows what the flag costs; by construction it is up to 2.2 s more, or longer while the model
 wavers. Older logs have no `br`. It does not touch `fe_steady_tempo_guard` (issue-170).
 Not proven on a phone.
+
+Critic's replay over 78 corpus tracks with model output (reference beats): share right 93.21 ->
+93.25 % (song_7 76 -> 99). Costs: a real far jump (100 -> 140) is taken about 2.2 s later; a
+wrong held tempo is protected too (synth_song_20 ~5 s on 167 against 140, vocal_bridge_124_98
+90 -> 87 %). That 130 was right on the phone rests on the show holding one tempo; loudness backs
+it at 707 and 1614 s and is unclear elsewhere.
