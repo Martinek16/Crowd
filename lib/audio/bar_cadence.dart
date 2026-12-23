@@ -240,6 +240,11 @@ class BarCadence {
   /// section level: 1 loud, 4 quiet, null = the tempo rule) and changes only
   /// where a bar opens. Off = the tempo rule restarts the pattern as before.
   bool sectionStride = false;
+
+  /// `fe_steady_tempo_guard` (issue-170, dark): keep the [symmetryGuard]
+  /// 1x <-> 2x step while [sectionStride] is only on because of
+  /// `fe_steady_pace`. Set by ShowClock.
+  bool guardInSection = false;
   int? strideOverride;
 
   /// `bl_dh_rate_cap_ms` (0 = off): an override stride is halved while its
@@ -819,7 +824,7 @@ class BarCadence {
     if (symmetryGuard &&
         strideCap &&
         !calm &&
-        !sectionStride &&
+        (!sectionStride || guardInSection) &&
         _anchorBpm > 0 &&
         _stride > 0) {
       final isOctaveDouble = _stride == 1 &&

@@ -76,7 +76,7 @@ def main():
                     help="audio = se_audio_clock on (default); wall = simulated DateTime.now() jitter")
     a = ap.parse_args()
 
-    cfg_path = a.config or default_config()
+    cfg_path = (a.config or default_config()).resolve()
     if not cfg_path.exists():
         raise SystemExit(f"{cfg_path} missing — run: make eval-config")
     cfg_doc = json.loads(cfg_path.read_text())
@@ -177,7 +177,7 @@ def main():
         "clock": a.clock,
         "model": a.model or None,
         "overlay": overlay,
-        "config": {"file": str(cfg_path.relative_to(ROOT)), "app_version": cfg_doc["app_version"],
+        "config": {"file": str(cfg_path.relative_to(ROOT) if cfg_path.is_relative_to(ROOT) else cfg_path), "app_version": cfg_doc["app_version"],
                    "v2_id": (cfg_doc.get("dsp_config_v2") or {}).get("id")},
         "scoring": {k: v for k, v in scoring.items() if not k.startswith("_")},
         "tracks": results,

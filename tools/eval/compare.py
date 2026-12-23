@@ -60,8 +60,12 @@ def main():
     ap.add_argument("--branch", required=True)
     ap.add_argument("--base", default="main")
     ap.add_argument("--tracks", default="")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                    help="overlay a config key on BOTH arms (a ref that does not read it ignores it)")
     a = ap.parse_args()
     extra = ["--tracks", a.tracks] if a.tracks else []
+    for kv in a.set:
+        extra += ["--set", kv]
     work = ROOT / "eval/.worktrees"
     work.mkdir(parents=True, exist_ok=True)
     base = arm(a.base, work, extra)

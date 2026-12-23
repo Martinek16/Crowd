@@ -55,6 +55,7 @@ class ShowClock {
   bool _fastSet = false;
   int _anchorSeen = 0;
   final SteadyPace _steady = SteadyPace();
+  bool _steadyGuard = false;
   bool get steadyPace => _steady.enabled;
 
   /// `fe_start_wait_s` (issue-164, dark): at the start of a show, while the
@@ -397,6 +398,8 @@ class ShowClock {
     _enabled = cfgBool(cfg, 'shc_enabled') ?? _enabled;
     _fastPace.applyRemoteConfig(cfg);
     _steady.applyRemoteConfig(cfg);
+    _steadyGuard = cfgBool(cfg, 'fe_steady_tempo_guard') ?? _steadyGuard;
+    _bar.guardInSection = _steadyGuard && _steady.enabled;
     _startWaitMs =
         1000 * (_num(cfg, 'fe_start_wait_s', 0.0, 60.0) ?? _startWaitMs / 1000);
     _modelTempo = cfgBool(cfg, 'btl_tempo_src') ?? _modelTempo;
