@@ -169,6 +169,72 @@ void main() {
     }
   });
 
+  test('the grid takes over from the steps without a jump', () {
+    final doc =
+        jsonDecode(
+              File('test/fixtures/swap_golden_config.json').readAsStringSync(),
+            )
+            as Map;
+    final cfg = Map<String, dynamic>.from(doc['merged'] as Map)
+      ..removeWhere((_, v) => v is! num)
+      ..['btl_tempo_src'] = 1
+      ..['btl_phase_src'] = 1
+      ..['fe_start_calm_s'] = 8;
+    DspParams.resetAll();
+    DspParams.applyMap(cfg);
+    addTearDown(DspParams.resetAll);
+    // Where the beat sits against the steps must not matter.
+    for (final off in [0.0, 0.25, 0.5, 0.75]) {
+      final effect = SwapEffect()..applyRemoteConfig(cfg);
+      final settings = VisualizerSettings(
+        palette: ColorPalette.values.first,
+        style: EffectStyle.basic,
+      );
+      final changes = <int>[];
+      var was = effect.isShowingA;
+      for (var t = 0; t < 12000; t += 21) {
+        final has = t >= 2000;
+        // Loudness moves as in music; a flat line reads as no evidence.
+        final f = frame(
+          t,
+          bpm: 130,
+          phaseOff: off,
+          kickOff: -off,
+          rms: 0.08 + 0.04 * ((t ~/ 700) % 3),
+        );
+        final a = f.copyWith(
+          btlActive: has,
+          raw: AudioFeatures(
+            env: 0.5,
+            onset: f.raw.onset,
+            bands: f.raw.bands,
+            rms: f.raw.rms,
+            peak: f.raw.peak,
+            timestamp: t,
+            nativeIsBeat: f.raw.nativeIsBeat,
+            nativeBassRaw: f.raw.nativeBassRaw,
+            nativePllBpm: 130,
+            nativeTempoConf: 0.9,
+            nativeBeatPhase: f.raw.nativeBeatPhase,
+            btlBpm: has ? 130 : null,
+            btlConf: has ? 0.9 : null,
+          ),
+        );
+        effect.onAnalyzedAudio(a, 100000 + t, settings);
+        if (effect.isShowingA != was) changes.add(t);
+        was = effect.isShowingA;
+      }
+      expect(effect.showClock.startHolding, isFalse);
+      for (var i = 1; i < changes.length; i++) {
+        expect(
+          changes[i] - changes[i - 1],
+          inInclusiveRange(720, 1380),
+          reason: 'off $off: $changes',
+        );
+      }
+    }
+  });
+
   test('an unsure or different reading waits for the cap', () {
     expect(releasedAt(on, conf: 0.3), closeTo(8000, 100));
     expect(releasedAt(on, bpm: 175), closeTo(8000, 100));

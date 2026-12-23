@@ -7,6 +7,9 @@
 /// changed, so the tempo from before the hole holds until the model has
 /// answered again.
 ///
+/// Not cleared by AudioAnalyzer.reset(), which the watchdog restart calls; so a new show
+/// within 30 s of the last one can carry the old tempo for up to 5 s.
+///
 /// Pure Dart, injected time.
 class GapTempoHold {
   bool _enabled = false;

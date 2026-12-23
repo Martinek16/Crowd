@@ -81,7 +81,6 @@ class ShowClock {
   int _stepLastMs = -1;
   int _stepSoundFromMs = -1;
   int _stepFrameMs = -1;
-  int _stepReleasedMs = -1;
   bool _stepNow = false;
   bool _stepOver = false;
   double _stepPrevOnset = 0;
@@ -89,6 +88,10 @@ class ShowClock {
   static const double _stepSoundRms = 0.005;
   static const int _stepHitEarlyMs = 150;
   static const int _stepFirstMs = 600;
+
+  /// Shortest gap, in steps, at the handover to the grid.
+  static const double _stepMinGap = 0.75;
+  static const double _stepLate = 1.35;
   int _startCalmFromMs = -1;
   bool _startCalmDone = false;
   static const double _startSureConf = 0.5;
@@ -110,9 +113,8 @@ class ShowClock {
 
   /// A grid change now would double up with the start step just made.
   bool startStepRecent(int nowMs) =>
-      !_stepOver &&
       _stepLastMs >= 0 &&
-      nowMs - _stepLastMs < 0.6 * _startStepMs;
+      nowMs - _stepLastMs < _stepMinGap * _startStepMs;
 
   /// The grid made its first change after the release: the steps are over.
   void endStartSteps() {
@@ -129,24 +131,26 @@ class ShowClock {
     if (_startStepMs <= 0 || _startCalmMs <= 0 || !_modelTempo || _stepOver) {
       return;
     }
-    // No beat to move onto (speech, noise): stop 4 s after the release.
-    if (_startCalmDone) {
-      if (_stepReleasedMs < 0) _stepReleasedMs = nowMs;
-      if (nowMs - _stepReleasedMs > 4000 || _stepLastMs < 0) {
-        _stepOver = true;
-        return;
-      }
+    if (_startCalmDone && _stepLastMs < 0) {
+      _stepOver = true;
+      return;
     }
     if (a.raw.rms < _stepSoundRms) return;
     if (_stepSoundFromMs < 0) _stepSoundFromMs = nowMs;
     final bool fire;
     if (_stepLastMs < 0) {
       fire = hit || nowMs - _stepSoundFromMs >= _stepFirstMs;
-    } else {
-      // Once released, a step only fills a grid change that is late.
-      final due = (_startCalmDone ? 1.5 : 1.0) * _startStepMs;
+    } else if (_startCalmDone) {
+      // Released: one more step, on a beat of the fresh grid, which counts on
+      // from it. Without a beat in time it goes by itself.
       final since = nowMs - _stepLastMs;
-      fire = since >= due || (hit && since >= due - _stepHitEarlyMs);
+      fire = since >= _stepLate * _startStepMs ||
+          (_beatThisFrame && since >= _stepMinGap * _startStepMs);
+      if (fire) _stepOver = true;
+    } else {
+      final since = nowMs - _stepLastMs;
+      fire = since >= _startStepMs ||
+          (hit && since >= _startStepMs - _stepHitEarlyMs);
     }
     if (fire) {
       _stepNow = true;
@@ -490,8 +494,9 @@ class ShowClock {
     _modelTempo = cfgBool(cfg, 'btl_tempo_src') ?? _modelTempo;
     _startCalmMs = 1000 *
         (_num(cfg, 'fe_start_calm_s', 0.0, 15.0) ?? _startCalmMs / 1000);
-    _startStepMs =
-        _num(cfg, 'fe_start_step_ms', 0.0, 3000.0) ?? _startStepMs;
+    // 0 holds; under 500 ms Pulse could ring more than 3 times a second.
+    final step = _num(cfg, 'fe_start_step_ms', 0.0, 3000.0) ?? _startStepMs;
+    _startStepMs = step <= 0 ? 0 : max(step, 500);
     _scopeDrifting = cfgBool(cfg, 'cm_drifting') ?? _scopeDrifting;
     _scopeMinConf = _num(cfg, 'cm_min_conf', 0.0, 1.0) ?? _scopeMinConf;
     _fireLeadMs = _num(cfg, 'se_fire_lead_ms', 0.0, 120.0) ?? _fireLeadMs;
@@ -1036,6 +1041,12 @@ class ShowClock {
     _startCalmFromMs = -1;
     _startCalmDone = false;
     _startSureFromMs = -1;
+    _stepLastMs = -1;
+    _stepSoundFromMs = -1;
+    _stepFrameMs = -1;
+    _stepNow = false;
+    _stepOver = false;
+    _stepPrevOnset = 0;
     _bar.reset();
     _antiphase.reset();
     _onsetPhase.reset();

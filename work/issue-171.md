@@ -19,8 +19,9 @@ The owner does not want the light to wait, so inside the start phase the show st
 one change every `fe_start_step_ms` (default 1000; 0 = the earlier hold of the first colour),
 on a clear hit if one comes up to 150 ms before it is due. The first step is on the first hit,
 or 0.6 s after sound starts. Pulse draws a ring per step. After the phase the grid starts
-afresh, never within 0.6 step of the last step; a step fills in if the grid is later than 1.5
-steps, for at most 4 s.
+afresh and one last step goes on its first beat that is at least 0.75 step after the step
+before (at the latest 1.35 steps); the grid counts on from that change, so the handover keeps
+the rhythm.
 
 Older builds, start of each show in the logs (median): builds 168-173 first change 0.75-1.5 s,
 evenly spaced from 1.1-2.7 s. 188 Basic and Flash: even only from 3.4-3.7 s.
@@ -34,7 +35,12 @@ The four 188 starts, change times in seconds (from the 10 Hz logs):
 | Pulse 6e466678 | 0.8 then every ~0.6 | 7.6 then every ~0.45 | 0.6, every 1.0 to 6.6, 7.6, then every ~0.45 |
 | Basic 97b865f4 | 1.1 1.7 2.3 2.9 4.2 5.1 | 4.2 5.1 | 0.6 1.6 2.6 4.1 5.1 |
 
-The logs have no onsets or audio features: the alignment of steps to hits and the fresh grid
-after the phase are not replayed (today's later changes stand in for it). Not proven on a
-phone. Offline there is no model, so every track would step until the cap: do not judge the
-flag with `make eval`.
+Pace jumps (a gap differing from the one before by more than a quarter) in the first 8 s of
+the four starts: phone today 2, 2, 2, 4.
+
+Simulation with the real `SwapEffect` on an ideal beat at each show's tempo, published tempo,
+loudness and model readings from the log, four beat offsets per show: today 0-4 jumps, with
+the steps 0 (one case 1, a 1.4 s gap on 6e466678). Kicks there are ideal, so this says nothing
+about real hits, and Pulse's own rings are not simulated (below 145 BPM they go from one a
+second to one every beat once). A step under 500 ms is raised to 500 (Pulse has no flash floor). Not proven on a phone. Offline there is no model, so every
+track would step until the cap: do not judge the flag with `make eval`.
