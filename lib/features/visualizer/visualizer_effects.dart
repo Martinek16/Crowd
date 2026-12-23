@@ -2840,7 +2840,12 @@ class SwapEffect extends VisualizerEffect {
     _lastColorSwapMs = nowMs;
     _beatsSinceColorSwap = 0;
     _showing = !_showingA;
-    _barCadence.noteExternalSwap(nowMs.toDouble(), bpm: a.bpm);
+    // A held start step leaves the bar alone: noted every second it never
+    // reaches its own edge, and the fast start gives up for the whole show.
+    // The last step, after the release, is the one the grid counts on from.
+    if (!(startStep && _clock.startHolding)) {
+      _barCadence.noteExternalSwap(nowMs.toDouble(), bpm: a.bpm);
+    }
     onRotation?.call(nowMs);
     _vsm.trigger(1.0);
     _cadence.record(nowMs, bpm: _bpm, confidence: _bpmConfidence);
