@@ -60,3 +60,6 @@ model on the CPU at a cost nobody has measured.
 
 First show right after installing: `model_load.loadMs` and `readyAgoMs`, and
 `br` within 5 s. Memory and heat with the model loaded on Home.
+
+Also: Flash now logs why its Basic held a change (`held:` rows, `bl_heard`
+included), which a Flash show could not say before (bdc22e3b 10:20-10:25).
