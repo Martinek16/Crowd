@@ -61,6 +61,9 @@ class ShowClock {
   /// on-device model has not named a tempo yet, change every 4 beats. The
   /// value is how long to wait for it at most; 0 = off.
   double _startWaitMs = 0;
+  // A model that is loaded answers within this; the pace is left alone until
+  // then, so a normal start does not go slow and back.
+  static const int _startGraceMs = 6000;
   bool _modelTempo = false;
   bool _modelSeen = false;
   int _firstRunMs = -1;
@@ -798,8 +801,11 @@ class ShowClock {
           bpm: a.bpm,
           confidence: a.bpmConfidence,
         );
-        final waiting =
-            _modelTempo && !_modelSeen && nowMs - _firstRunMs < _startWaitMs;
+        final age = nowMs - _firstRunMs;
+        final waiting = _modelTempo &&
+            !_modelSeen &&
+            age >= _startGraceMs &&
+            age < _startWaitMs;
         _bar.strideOverride = waiting ? 4 : stride;
       } else if (_fastPace.active && !calm) {
         // Basic rewrites both every frame; the standalone path keeps what was

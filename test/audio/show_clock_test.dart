@@ -91,6 +91,9 @@ void main() {
     test('changes every 4 beats until the model answers, then every 2', () {
       expect(changes(on, 1 << 30, 10000, 30000), closeTo(10, 1));
       expect(changes(on, 8000, 14000, 34000), closeTo(20, 1));
+      // A model that answers in time changes nothing.
+      expect(changes(on, 4000, 2000, 20000),
+          changes(const {}, 4000, 2000, 20000));
     });
 
     test('off by default, without the model, and after the cap', () {
