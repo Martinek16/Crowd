@@ -1,4 +1,4 @@
-// Renders the launch images (the "Crowd." wordmark) from the
+// Renders the launch images (the "Crowd" wordmark without its dot) from the
 // same widget the launch overlay uses, so the OS screen and Flutter's first
 // frame match. Opt-in, writes files only with SPLASH=true, run from the repo root:
 //
@@ -21,7 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 const _on = bool.fromEnvironment('SPLASH');
 
-const _ios = 'ios/Runner/Assets.xcassets/LaunchImage.imageset';
+const _ios = 'ios/Runner/Assets.xcassets/LaunchWord.imageset';
 const _res = 'android/app/src/main/res';
 const _densities = [
   ('mdpi', 1.0),
@@ -34,7 +34,7 @@ const _densities = [
 /// (files, side in points, pixels per point, wordmark scale)
 final _images = <(List<String>, double, double, double)>[
   for (final (suffix, px) in [('', 1.0), ('@2x', 2.0), ('@3x', 3.0)])
-    (['$_ios/LaunchImage$suffix.png'], 256, px, LaunchOverlay.iosScale),
+    (['$_ios/LaunchWord$suffix.png'], 256, px, LaunchOverlay.iosScale),
   for (final (dpi, px) in _densities) ...[
     (['$_res/drawable-$dpi/splash.png'], 256, px, LaunchOverlay.androidScale),
     (
@@ -79,7 +79,14 @@ void main() {
             backgroundColor: Colors.transparent,
             body: RepaintBoundary(
               key: key,
-              child: Center(child: LaunchOverlay.wordmark(scale: word)),
+              child: Center(
+                child: LaunchOverlay.wordmark(
+                  dot: Colors.transparent,
+                  scale: word,
+                  // The OS picture cannot follow the text-size setting.
+                  textScaler: TextScaler.noScaling,
+                ),
+              ),
             ),
           ),
         ),
