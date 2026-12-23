@@ -356,4 +356,98 @@ void main() {
       expect(r.s.holds, isTrue);
     });
   });
+
+  group('sst_quiet_enabled: softer music keeps going', () {
+    _Run quiet() => _Run()
+      ..engine.applyRemoteConfig({
+        'sst_flow_enabled': 1,
+        'sst_quiet_enabled': 1,
+      });
+
+    test('a quieter passage is no wait and not calm, at every moment', () {
+      final r = quiet()..play(20);
+      for (var i = 0; i < 300; i++) {
+        r.play(0.1, rms: 0.05, sureness: 0);
+        // The first seconds are still the loud part's loudness.
+        if (i > 35) {
+          expect(r.s.mode, ShowMode.normal, reason: 'at ${i / 10} s');
+          expect(r.s.allowsChange(r.now, r.now - 2000), isTrue);
+        }
+      }
+    });
+
+    test('off, the same passage is calm', () {
+      final r = _Run()..engine.applyRemoteConfig({'sst_flow_enabled': 1});
+      r.play(20);
+      r.play(20, rms: 0.05, sureness: 0);
+      expect(r.s.mode, ShowMode.calm);
+    });
+
+    test('the loud part after it lands as a hit', () {
+      final r = quiet()..play(20);
+      r.play(10, rms: 0.05);
+      r.play(0.5);
+      expect(r.hits, 1);
+    });
+
+    test('a loud riser with no low end is still waited for', () {
+      final r = quiet()..play(20);
+      r.play(5, low: 5, sureness: 0.3);
+      expect(r.s.holds, isTrue);
+    });
+
+    test('silence is still calm and over', () {
+      final r = quiet()..play(20);
+      r.play(5, rms: 0.001, silent: true);
+      expect(r.s.mode, ShowMode.calm);
+      expect(r.s.over, isTrue);
+    });
+
+    test('a level near the limit does not flap', () {
+      final r = quiet()..play(30);
+      r.play(10, rms: 0.08);
+      var modes = 0;
+      var last = r.s.mode;
+      for (var i = 0; i < 100; i++) {
+        r.play(0.1, rms: i.isEven ? 0.11 : 0.13);
+        if (r.s.mode != last) modes++;
+        last = r.s.mode;
+      }
+      expect(modes, lessThanOrEqualTo(1));
+    });
+  });
+
+  group('sst_steady_level_enabled: few brightness changes', () {
+    _Run steady() => _Run()
+      ..engine.applyRemoteConfig({'sst_steady_level_enabled': 1});
+
+    test('a dip of a few seconds does not dim', () {
+      final r = steady()..play(20);
+      r.play(7, rms: 0.12);
+      expect(r.s.level, closeTo(ShowStateEngine.normalLevel, 0.01));
+      final off = _Run()..play(20);
+      off.play(7, rms: 0.08);
+      expect(off.s.level, lessThan(ShowStateEngine.normalLevel - 0.05));
+    });
+
+    test('a long, clearly quieter part dims', () {
+      final r = steady()..play(20);
+      r.play(20, rms: 0.08);
+      expect(r.s.level, closeTo(ShowStateEngine.calmLevel, 0.01));
+    });
+
+    test('the return after a long break is still a drop', () {
+      final r = steady()..play(20);
+      r.play(6, rms: 0.05);
+      r.play(1.2);
+      expect(r.s.mode, ShowMode.drop);
+    });
+
+    test('the return after a short dip is no drop', () {
+      final r = steady()..play(20);
+      r.play(1.5, low: 5);
+      r.play(1.2);
+      expect(r.s.mode, isNot(ShowMode.drop));
+    });
+  });
 }

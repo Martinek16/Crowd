@@ -165,15 +165,40 @@ class ShowStateEngine {
   static const double _playRel = 0.7;
   static const double _playLow = 0.6;
 
+  /// `sst_quiet_enabled` (issue-159, dark): music that is only softer keeps
+  /// going. The wait and the calm after it were judged against the loud part
+  /// before: on the owner's first 186 show nearly every gap over 4 s was a
+  /// quiet passage read as "the beat is gone". With this on, a part whose
+  /// loudness (3 s) is under [_hitRel] of the music's is no wait, calm is for
+  /// silence and a room far below the music only, and changes with sound are
+  /// never spaced further than [_quietGapMs] plus one beat. A riser stays loud
+  /// and is waited for as before; the returning first hit still counts.
+  static const double _quietGapMs = 2000;
+
+  /// `sst_steady_level_enabled` (issue-159, dark): the loudness alone moves
+  /// the brightness only after a long, clear change.
+  static const double _steadyHoldMs = 8000;
+  static const double _steadyLouderMs = 3000;
+  static const double _steadySofterMs = 8000;
+  static const double _steadySofterArc = 0.5;
+
+  /// With the steady flag the drop light comes only after a real break: a gap
+  /// (riser or quiet part) of [_breakMs] and more.
+  static const double _breakMs = 4000;
+
   bool _enabled = false;
   bool get enabled => _enabled;
   bool _flow = false;
+  bool _quiet = false;
+  bool _steady = false;
   double _waitMs = 8000;
   double _sureMemoryMs = 30000; // `sst_sure_memory_ms`
   double _minWaitMs = 2000; // `sst_wait_min_ms`
   double _lastSureMs = -1;
   double _clearSinceMs = -1;
   bool _waitOver = false; // this wait has ended, a hit is still awaited
+  double _lastBreakMs = -100000;
+  bool _softer = false; // a quieter part (`sst_quiet_enabled`)
 
   /// Charges one fast brightness step to the flash budget.
   bool Function(int nowMs)? chargeFast;
@@ -216,6 +241,8 @@ class ShowStateEngine {
     if (on != _enabled) reset();
     _enabled = on;
     _flow = cfgBool(cfg, 'sst_flow_enabled') ?? _flow;
+    _quiet = cfgBool(cfg, 'sst_quiet_enabled') ?? _quiet;
+    _steady = cfgBool(cfg, 'sst_steady_level_enabled') ?? _steady;
     _waitMs =
         cfgDouble(cfg, 'sst_wait_ms')?.clamp(4000.0, maxQuietMs) ?? _waitMs;
     _minWaitMs =
@@ -250,6 +277,8 @@ class ShowStateEngine {
     _lastSureMs = -1;
     _clearSinceMs = -1;
     _waitOver = false;
+    _softer = false;
+    _lastBreakMs = -100000;
     _step = _Level.usual;
     _stepSinceMs = 0;
     _stepRef = 0;
@@ -358,6 +387,7 @@ class ShowStateEngine {
         _confirming = false;
         if (_confirmSum / _confirmN >= _confirmLow * _lowRef &&
             nowMs - _calmMs > _afterCalmMs &&
+            (!_steady || nowMs - _lastBreakMs < 3000) &&
             nowMs - _dropMs >= dropGapMs) {
           _dropMs = nowMs;
           newDrop = true;
@@ -407,12 +437,20 @@ class ShowStateEngine {
                 nowMs - _clearSinceMs >= _earlyHeldMs))) {
       _waitOver = true;
     }
+    // With `sst_quiet_enabled`: softer music is neither a wait nor calm.
+    final quiet = _flow && _quiet;
+    // In at [_hitRel], out only at [_playRel]: a level near the limit must not
+    // flap between waiting and playing.
+    _softer =
+        quiet && !silent && _slow < (_softer ? _playRel : _hitRel) * _ref;
+    final softer = _softer;
     // Music (not talk) goes on after the wait: normal changes, not calm ones.
     // Judged over seconds, so a level near the limit does not flap.
-    final plays =
-        !silent &&
-        _slow >= _hitRel * _ref &&
-        (lowRel >= 0.5 || sureRaw >= sureEnough);
+    final plays = quiet
+        ? !silent && _slow >= _overRel * _ref
+        : !silent &&
+              _slow >= _hitRel * _ref &&
+              (lowRel >= 0.5 || sureRaw >= sureEnough);
 
     final ShowMode mode;
     var sure = 1.0;
@@ -421,9 +459,10 @@ class ShowStateEngine {
     } else if (_gone &&
         waited >= minWait &&
         !_waitOver &&
+        !softer &&
         waited < maxQuietMs) {
       mode = ShowMode.quietBeforeDrop;
-    } else if (_gone && waited >= minWait && !(_waitOver && plays)) {
+    } else if (_gone && waited >= minWait && !((_waitOver || softer) && plays)) {
       // It did not come back: calm, so the show moves again, slowly.
       mode = ShowMode.calm;
     } else if (nowMs - _dropMs < 8 * beatMs) {
@@ -435,6 +474,9 @@ class ShowStateEngine {
     // Only real silence spoils the next drop, not a long wait.
     if (longSilent) _calmMs = nowMs;
     if (mode != _mode) _sinceMs = nowMs;
+    if (_gone && waited >= _breakMs) {
+      _lastBreakMs = nowMs;
+    }
     _mode = mode;
 
     // Which of the three levels the music is on.
@@ -457,14 +499,15 @@ class ShowStateEngine {
     } else if (hit) {
       go(_Level.usual);
     } else if (!warm) {
-      final settled = nowMs - _stepSinceMs >= levelHoldMs;
+      final settled =
+          nowMs - _stepSinceMs >= (_steady ? _steadyHoldMs : levelHoldMs);
       // What the step stands for is learnt in its first seconds.
       if (!settled) {
         if (_step == _Level.full) _stepRef = math.max(_stepRef, _slow);
         if (_step == _Level.calm) _stepRef = math.min(_stepRef, _slow);
       }
       final (louder, softer) = switch (_step) {
-        _Level.usual => (arc > 1.25, arc < 0.7 || _barred),
+        _Level.usual => (arc > 1.25, arc < (_steady ? _steadySofterArc : 0.7) || _barred),
         _Level.full => (false, _slow < 0.8 * _stepRef || _barred),
         _Level.calm => (
           !_barred && (_slow > 1.3 * _stepRef || arc > 0.95),
@@ -477,9 +520,11 @@ class ShowStateEngine {
       _softerSinceMs = softer
           ? (_softerSinceMs < 0 ? nowMs : _softerSinceMs)
           : -1;
-      if (settled && held(_louderSinceMs, 2000)) {
+      if (settled &&
+          held(_louderSinceMs, _steady ? _steadyLouderMs : 2000)) {
         go(_step == _Level.calm ? _Level.usual : _Level.full);
-      } else if (settled && held(_softerSinceMs, 4000)) {
+      } else if (settled &&
+          held(_softerSinceMs, _steady ? _steadySofterMs : 4000)) {
         go(_step == _Level.full ? _Level.usual : _Level.calm);
       }
     }
@@ -512,7 +557,9 @@ class ShowStateEngine {
       sinceMs: _sinceMs,
       hit: hit,
       sureness: _barred ? 0 : 1,
-      maxGapMs: _flow && !silent ? _flowGapMs : calmGapMs,
+      maxGapMs: _flow && !silent
+          ? (quiet ? _quietGapMs : _flowGapMs)
+          : calmGapMs,
       over:
           _flow &&
           (longSilent ||

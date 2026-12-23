@@ -26,6 +26,14 @@ Entry format:
 
 ---
 
+### 2026-12-23 — softer music keeps going; fewer brightness changes (issue-161)
+**What:** `sst_quiet_enabled`: a part whose 3 s loudness is under 60 % of the music's is neither a wait nor calm; calm is for silence and a room far below the music; with sound, changes are spaced 2 s plus one beat at most. A loud riser with no low end is waited for as before. `sst_steady_level_enabled`: loudness moves the brightness only after 8 s of a clearly softer part (under 50 %), and the drop light needs a break of 4 s or more before it.
+**Why:** on the owner's first build-186 show nearly every gap over 4 s was a quiet passage judged against the loud part before it, and the brightness moved about 100 times in 39 minutes.
+**Flag / key:** `sst_quiet_enabled`, `sst_steady_level_enabled` (both off; need `sst_flow_enabled`, except the steady one)
+**A/B expectation:** gaps over 4 s per 10 min down to about 173's; fewer level changes; no change in odd steps or on-beat.
+**Revert:** set either key to 0
+**Outcome:** (computer only, not on a phone)
+
 ### 2026-12-22 — ordinary phones can upload less (issue-148)
 **What:** `telemetry_upload_level` 1 drops beat events, DSP log and show log; 2 also drops the event log. Phones in `telemetry_full_devices` send everything.
 **Why:** full telemetry does not fit the free database with many users.
