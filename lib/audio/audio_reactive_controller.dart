@@ -121,6 +121,9 @@ class AudioReactiveController {
   /// Latest published tempo → native PLL (`pll_tempo_inject`).
   Future<void> pushPublishedTempo(double bpm) => _bridge.setPublishedTempo(bpm);
 
+  /// Load times of the beat model, numbers only (issue-164).
+  Future<Map<String, num>?> modelLoad() => _bridge.getModelLoad();
+
   Future<void> pushNativeConfig(Map<String, dynamic> config) async {
     try {
       await _bridge.setConfig(config);

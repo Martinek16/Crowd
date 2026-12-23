@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app/di.dart' show readMergedCachedRemoteConfig;
 import '../../common/crowd_button.dart';
 import '../../common/crowd_tokens.dart';
+import '../../audio/audio_reactive_bridge.dart';
 import '../../core/app_health_diagnostics.dart';
 import '../../core/app_info.dart';
 import '../../core/device/device_checker.dart';
@@ -86,10 +87,21 @@ abstract final class StartupCoordinator {
         final v2 = await SupabaseService.fetchDspConfigV2(AppInfo.version);
         if (v2 != null && v2.isNotEmpty) {
           AppHealthDiagnostics.instance.applyRemoteConfig(v2);
+          await _preloadModel(v2);
         }
       }
     } catch (_) {
       // Offline / server error — keep the existing cache untouched.
+    }
+  }
+
+  /// `native_btl_preload` (issue-164, dark): load the beat model while Home
+  /// is up. The first load after an install is compiled on the phone and can
+  /// take tens of seconds, which otherwise falls into the show.
+  static Future<void> _preloadModel(Map<String, dynamic> cfg) async {
+    bool on(String k) => cfg[k] is num && (cfg[k] as num) >= 0.5;
+    if (on('native_btl_enabled') && on('native_btl_preload')) {
+      await AudioReactiveBridge().preloadModel();
     }
   }
 

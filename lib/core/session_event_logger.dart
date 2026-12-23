@@ -1001,6 +1001,17 @@ class SessionEventLogger {
     _log({'e': 'learned_state', 'n': overrideCount});
   }
 
+  /// When the beat model was loaded (issue-164): how long it took, how long
+  /// before this row it was ready, and on which compute units (2 = all).
+  void logModelLoad(Map<String, num> load) {
+    if (!isStarted) return;
+    _log({
+      'e': 'model_load',
+      for (final k in const ['loadMs', 'readyAgoMs', 'units'])
+        if (load[k] != null && load[k]!.isFinite) k: load[k]!.round(),
+    });
+  }
+
   // ── Periodic beat sampling ────────────────────────────────────────────────
 
   /// Call at ~20–30 Hz from audio frames.  Flushes a [beat_sample] event every
