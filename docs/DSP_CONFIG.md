@@ -10,7 +10,12 @@ The change history is in [CHANGELOG.md](CHANGELOG.md). The list of all A/B flags
 
 ## One config table (2026-09-30)
 
-`dsp_config` (v2) is the single source of truth. Live row **id 10**, min_app_version
+Two rows are live since 2026-12-23 (issue-178): `min_app_version = '1.0.0.190'` for build 190 and later
+(new engine on, `bml_*` names), and row 53 (`1.0.0`) for builds up to 189 and as the way back. Write a
+build with a dot, never a plus: older builds would take a row marked `1.0.0+190`. `cfg_write.sh`
+and `pull_config.py` take version and build from `pubspec.yaml`, so run them from a checkout of the build you mean.
+
+`dsp_config` (v2) is the single source of truth. On 2026-09-30 that was row **id 10**, min_app_version
 1.6.7: the complete config (187 keys) + `cfg_source_v2_only` = 1. Builds that know the
 switch read only this row; older builds merge the frozen `dsp_version_config` row under it
 and get the same map. Read it: `python tools/eval/pull_config.py 1.6.7` (writes
@@ -494,7 +499,7 @@ Configured in `dsp_config.params` (parsed by `PhaseResolver` and `ShowClock`, lo
 | `bl_pr_pll` | 0.0 (OFF) | >= 0.5 | 1.0 | Extends `PhaseResolver` (`bl_pr`) to take sole ownership of 180° anti-phase when `liveSrc == 'pll'` in `ShowClock` (bypasses `bc_antiphase` on `'pll'`, `phaseOnly: true` snap). Targets the remaining 31.6 % anti-phase on `src_nat >= 0.5` windows. |
 | `shc_nat_phase_bias_ms` | 0.0 (OFF) | -60..60 | 25.0 | Additive grid-phase advance (ms) applied in `ShowClock._run()` only when `a.bpmSourceIsNative` is true. Positive bias moves `grid_beat` earlier and shifts `hoffr50` (`t_onset - grid_beat`) positive from `-24..-40 ms` toward `0 ms` across all 3 effects. |
 
-### `smc_*` — one clock for all effects (issue-175, `single_master_clock.dart`, dark)
+### `smc_*` — one clock for all effects (issue-175, `single_master_clock.dart`, 1 from build 190)
 
 `smc_enabled` (0) also turns on what belongs to it: the tracker's 4 s wait before it leaves a held
 tempo, the held start, 360 ms between flashes of any kind, Pulse's slow ring without a beat.
@@ -511,7 +516,7 @@ tempo, the held start, 360 ms between flashes of any kind, Pulse's slow ring wit
 
 `bml_hold_dwell_ms` (0) is at least 4000 while `smc_enabled` is on.
 
-### `scg_enabled`, `ube_enabled` — calm without a beat, wide brightness (issue-177, dark)
+### `scg_enabled`, `ube_enabled` — calm without a beat, wide brightness (issue-177, 1 from build 190)
 
 Both need the shared state (`sst_enabled`). Levels and times are in code, on purpose.
 

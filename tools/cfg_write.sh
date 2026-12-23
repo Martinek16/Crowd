@@ -14,6 +14,8 @@
 # `version` refuses to write it. A new app version needs nothing — the row
 # applies to every version >= its min_app_version; a version that must differ
 # gets a new row (copy the params, change them, higher min_app_version).
+# From build 190 on that can be a build: min_app_version `1.0.0.190`, with a DOT;
+# builds up to 189 skip such a row (with a plus they would take it).
 #
 # WHERE THE KEY COMES FROM, and nowhere else:
 #
@@ -81,7 +83,7 @@ case "${1:-show}" in
   set)
     shift
     [ $# -gt 0 ] || { echo "usage: cfg_write.sh set key=value [key=value ...]" >&2; exit 1; }
-    ver=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')
+    ver=$(sed -nE 's/^version: *([0-9.+]+).*/\1/p' pubspec.yaml)
     mkdir -p scratch
     api "$URL/rest/v1/dsp_config?select=id,min_app_version,active,rollout_pct,schema_version,params&order=id.desc" \
       > scratch/cfg_rows.json
@@ -91,7 +93,7 @@ case "${1:-show}" in
     python - "$ver" "$@" > scratch/cfg_insert.json <<'PY'
 import json, sys
 ver, pairs = sys.argv[1], sys.argv[2:]
-sv = lambda v: [int(x) if x.isdigit() else 0 for x in v.split('+')[0].split('.')]
+sv = lambda v: [int(x) if x.isdigit() else 0 for x in v.replace('+', '.').split('.')]
 rows = json.load(open('scratch/cfg_rows.json', encoding='utf-8'))
 row = next(r for r in rows if r['active'] and (r['schema_version'] or 0) <= 1
            and sv(ver) >= sv(r['min_app_version'] or '0') and (r['rollout_pct'] or 100) >= 100)
@@ -143,14 +145,14 @@ PY
       | python -c "import sys,json;r=json.load(sys.stdin);print('appended dsp_config row $new_id (deactivated row $old_id)') if isinstance(r,list) and r else sys.exit('FAILED DEACTIVATE: '+json.dumps(r))"
     ;;
   rollback)
-    ver=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')
+    ver=$(sed -nE 's/^version: *([0-9.+]+).*/\1/p' pubspec.yaml)
     mkdir -p scratch
     api "$URL/rest/v1/dsp_config?select=id,min_app_version,active,rollout_pct,schema_version,params&order=id.desc" \
       > scratch/cfg_rows.json
     python - "$ver" > scratch/cfg_rb.json <<'PY'
 import json, sys
 ver = sys.argv[1]
-sv = lambda v: [int(x) if x.isdigit() else 0 for x in v.split('+')[0].split('.')]
+sv = lambda v: [int(x) if x.isdigit() else 0 for x in v.replace('+', '.').split('.')]
 rows = json.load(open('scratch/cfg_rows.json', encoding='utf-8'))
 curr = next(r for r in rows if r['active'] and (r['schema_version'] or 0) <= 1
             and sv(ver) >= sv(r['min_app_version'] or '0') and (r['rollout_pct'] or 100) >= 100)
@@ -212,11 +214,11 @@ PY
     # config — the "wrong config row" failure, which looks like a DSP regression.
     # A new version needs no new row: the live one applies to every version >= its
     # min_app_version.
-    ver=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')
+    ver=$(sed -nE 's/^version: *([0-9.+]+).*/\1/p' pubspec.yaml)
     python tools/eval/pull_config.py "$ver" >/dev/null
     python - "$ver" <<'PY'
 import json, sys
-d = json.load(open(f"tools/eval/config/{sys.argv[1]}.json"))
+d = json.load(open(f"tools/eval/config/{sys.argv[1].split('+')[0]}.json"))
 if not d["v2_only"]:
     sys.exit(f"MISSING: no complete dsp_config row (cfg_source_v2_only) applies to {sys.argv[1]}")
 print(f"OK: dsp_config row {d['dsp_config_v2']['id']} carries the complete config for {sys.argv[1]} ({len(d['merged'])} keys)")

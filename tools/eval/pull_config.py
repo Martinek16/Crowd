@@ -1,6 +1,6 @@
 """Snapshot the live DSP config for one app version into tools/eval/config/.
 
-    python tools/eval/pull_config.py 1.6.7
+    python tools/eval/pull_config.py 1.0.0+190
 
 Read-only (anon REST, key from dart_defines/prod.json). Reproduces what the phone
 merges in visualizer_screen `_fetchAndApplyRemoteConfig`:
@@ -33,13 +33,15 @@ def get(path, key):
 
 
 def semver(v):
-    return [int(x) if x.isdigit() else 0 for x in v.split("+")[0].split(".")]
+    # As DspConfigV2.compareSemver: the build is one more segment (issue-178).
+    return [int(x) if x.isdigit() else 0 for x in v.replace("+", ".").split(".")]
 
 
 def main():
-    version = sys.argv[1] if len(sys.argv) > 1 else None
-    if not version:
-        sys.exit("usage: pull_config.py <app_version>")
+    full = sys.argv[1] if len(sys.argv) > 1 else None
+    if not full:
+        sys.exit("usage: pull_config.py <app_version>[+build]")
+    version = full.split("+")[0]
     key = json.loads((ROOT / "dart_defines/prod.json").read_text())["SUPABASE_KEY"]
     rows = get(f"dsp_version_config?app_version=eq.{version}&select=*", key)
     row = {k: v for k, v in rows[0].items() if v is not None and k not in ("notes", "first_seen_at")} if rows else {}
@@ -49,7 +51,7 @@ def main():
     for r in v2_rows:
         if not r.get("active") or (r.get("schema_version") or 0) > 1:
             continue
-        if r.get("min_app_version") and semver(version) < semver(r["min_app_version"]):
+        if r.get("min_app_version") and semver(full) < semver(r["min_app_version"]):
             continue
         if (r.get("rollout_pct") or 100) < 100:
             skipped.append(r["id"])

@@ -8,7 +8,8 @@
 #   tools/pull_live_cfg.sh [1.6.7]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ver=${1:-$(grep -m1 '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')}
+full=${1:-$(sed -nE 's/^version: *([0-9.+]+).*/\1/p' pubspec.yaml)}
+ver=${full%%+*}
 key=$(python -c "import json;print(json.load(open('dart_defines/prod.json'))['SUPABASE_KEY'])")
 url=$(python -c "import json;print(json.load(open('dart_defines/prod.json'))['SUPABASE_URL'])")
 mkdir -p tools/results
@@ -16,9 +17,9 @@ curl -s "$url/rest/v1/dsp_version_config?app_version=eq.$ver&select=*" \
   -H "apikey: $key" -H "Authorization: Bearer $key" > tools/results/.row.json
 curl -s "$url/rest/v1/dsp_config?active=eq.true&select=min_app_version,params" \
   -H "apikey: $key" -H "Authorization: Bearer $key" > tools/results/.v2.json
-python - "$ver" <<'PY'
+python - "$full" <<'PY'
 import json, sys
-ver = tuple(int(x) for x in sys.argv[1].split('.'))
+ver = tuple(int(x) for x in sys.argv[1].replace('+', '.').split('.'))
 row = json.load(open('tools/results/.row.json'))
 if not row:
     sys.exit('no dsp_version_config row for that version')

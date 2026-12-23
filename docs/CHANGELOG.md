@@ -7,6 +7,14 @@ a value change in `dsp_version_config`.** The current configuration state is in
 Entry format:
 
 ```
+### 2026-12-23 — 1.0.0+190: the new engine is on, for this build and later (issue-178)
+**What:** `smc_enabled`, `scg_enabled` and `ube_enabled` are 1 in the bundled config and in a new `dsp_config` row with `min_app_version = '1.0.0.190'`; the app now compares its build number too; settings saved by another build are not used at the start; the iOS workflow checks that the beat model and the bundled config are in the `.ipa`. The iPhone microphone fix (issue-176) is in the build, its flag stays 0.
+**Why:** the owner wants the new engine on a phone; builds up to 189 have other code behind two of the switches and must not get them.
+**Flag / key:** `smc_enabled` 0 → 1, `scg_enabled` 0 → 1, `ube_enabled` 0 → 1, build 190+ only.
+**A/B expectation:** as measured in issue-175 and issue-177; the eval rule "no track more than 2 points down" is not met, the owner decided to try it on the phone.
+**Revert:** `update dsp_config set active=false where min_app_version='1.0.0.190';` (190 then runs on row 53, the engine of 188).
+**Outcome:** waits for the first show on the phone.
+
 ### 2026-12-23 — one director: calm without a beat, wide brightness (issue-177)
 **What:** with the flags on, colours and torch stand while no beat is heard and only the brightness breathes; a doubtful beat changes every four beats; no forced change without a beat; painted brightness on six fixed steps from 0.24 to 1.00, no step over 0.08 in 100 ms. `UnifiedMusicalState` leads nothing while the shared state is on.
 **Why:** in speech the show changed about 58 times a minute; on 188 the watchdog fired in quiet parts and the drop light jumped.

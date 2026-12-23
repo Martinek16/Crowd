@@ -122,9 +122,12 @@ void main() {
       expect(DspConfigV2.compareSemver('1.10.0', '1.9.9'), greaterThan(0));
     });
 
-    test('build metadata after + is ignored', () {
-      expect(DspConfigV2.compareSemver('1.3.0+26', '1.3.0'), 0);
-      expect(DspConfigV2.compareSemver('1.3.0+26', '1.3.0+99'), 0);
+    test('the build after + is one more segment (issue-178)', () {
+      expect(DspConfigV2.compareSemver('1.3.0+26', '1.3.0'), greaterThan(0));
+      expect(DspConfigV2.compareSemver('1.3.0+190', '1.3.0.190'), 0);
+      expect(DspConfigV2.compareSemver('1.3.0+189', '1.3.0.190'), lessThan(0));
+      expect(DspConfigV2.compareSemver('1.3.0', '1.3.0.190'), lessThan(0));
+      expect(DspConfigV2.compareSemver('1.3.1+1', '1.3.0.190'), greaterThan(0));
     });
 
     test('missing segments count as 0', () {

@@ -1,7 +1,7 @@
 # Architecture — how sound becomes colour and brightness
 
 State of **`crowd_merge` @ `515c52d` (1.6.7+102)** with the live config of 2026-12-04 (`v1.0.0` row 11).
-**The live config is one table:** `dsp_config` v2 row 11 (`min_app_version = '1.0.0'`) carries all of it (§6). Every config column, and
+**The live config is one table:** the newest active `dsp_config` v2 row for the build carries all of it (§6). Every config column, and
 whether it does anything, is in [FLAGS_AUDIT.md](FLAGS_AUDIT.md).
 
 ## 1. The path
@@ -128,7 +128,7 @@ the frame. Live (1.6.7 + v2):
 Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-beat refractory
 (skipped for BarCadence), a 334 ms absolute floor (WCAG) → toggles A↔B, logs the path tag.
 
-### With the master clock (`smc_enabled`, dark, issue-175)
+### With the master clock (`smc_enabled`, on from build 190, issue-175)
 
 [`MasterClockFeed`](../lib/audio/master_clock_feed.dart) passes on-device model readings (each once,
 guarded against jumps) to [`SingleMasterClock`](../lib/audio/single_master_clock.dart).
@@ -246,7 +246,7 @@ tracker wait 4 s before it leaves a held tempo and keep it over doubt (3:2, 4:3,
 
 `lib/audio/show_state.dart`. Once per audio frame the screen builds one `ShowState` (mode, sureness, brightness level) from the loudness, the raw bass, the pre-drop breath, silence and `TempoSureness` (`tempo_sure_enabled`; an unsure tempo raises the bar for a change, up to one per 8 s, and lowers the light). When the beat goes it says wait (effects rest on their low side); the first hit is flagged (`ShowState.hit`) and a drop counts only after 0.6 s of low end. The analyzer's drop edge shows nothing while this is on. It goes to `SwapEffect.showState` (Basic) and `MusicalFrame.show` (Pulse, later effects). Flash has no rules of its own then: `FlashEffect.followBasic` runs a second `SwapEffect` and the torch is on for its primary colour, off for the second (not group guests). Brightness has three levels (50/70/95 %). Beat and cadence stay with `ShowClock` / `BarCadence`. While on, it replaces the brightness paths above on every screen effect (not Flash's torch, not group clients, not with "brightness follows the music" off). Fast brightness steps are charged to the `FlashLimiter` budget (`chargeBrightnessStep`). Off = `null` everywhere, behaviour unchanged.
 
-### Without a beat (`scg_enabled`, dark, issue-177)
+### Without a beat (`scg_enabled`, on from build 190, issue-177)
 
 `ShowStateEngine` owns a [`SpeechCalmGate`](../lib/audio/speech_calm_gate.dart). It smooths the mean of the beat model's confidence and `TempoSureness` and steps the show down: `slow` (a change every four beats, `BarCadence.slow`) or `hold` (nothing changes, `ShowState.locked`). The brightness breathes in both. `ShowState.noForced` tells the effects that only a grid beat may change something: Basic's watchdog, wake and texture paths, Pulse's slow ring and Flow's glow stay quiet, and the watchdog counts its time only from where the beat is back. The first returning hit opens the gate on the same frame, if the low end then stays. While it holds, the loudness references of the music are kept. `SpeechCalmGate.speechScore` is the place for a speech classifier; none is wired.
 
@@ -255,11 +255,13 @@ With the shared state on it is the only director: `UnifiedMusicalState` no longe
 ## 6. Config flow
 
 `_fetchAndApplyRemoteConfig` (visualizer_screen) fetches the newest active `dsp_config` v2
-row with `min_app_version` ≤ the app — row 11 (`min_app_version = '1.0.0'`), the complete config with
+row with `min_app_version` ≤ the app, build number included (`1.0.0.190` = build 190 and later;
+older builds drop their build number and skip such a row, issue-178) — the complete config with
 `cfg_source_v2_only` = 1, so the frozen `dsp_version_config` row is not used (builds before
 the switch merge it underneath and get the same map); when offline on a first install with no
 `dsp_config_lkg_v1` cache (and no explicit server-empty rollback), `SupabaseService.fetchDspConfigV2`
-falls back to the bundled `assets/dsp_config_default.json`. It then adds debug-only beat-probe overrides, applies the A/B split (`ab_split`, `se_phase_guard_enabled`),
+falls back to the bundled `assets/dsp_config_default.json`. A cache written by another build counts as
+no cache. It then adds debug-only beat-probe overrides, applies the A/B split (`ab_split`, `se_phase_guard_enabled`),
 then: `DspParams.applyMap` (central registry; also the `DspLearner` per-device overrides) →
 `analyzer.applyRemoteConfig` (fans out to every audio module) → effects' `applyRemoteConfig` →
 native keys go to the plugin via `setConfig`. `cfg_refresh_min` can re-fetch mid-show.

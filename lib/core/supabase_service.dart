@@ -421,13 +421,17 @@ abstract final class SupabaseService {
 
   static const String _dspConfigLkgKey = 'dsp_config_lkg_v1';
   static const String _dspConfigRollbackKey = 'dsp_config_rollback_empty_v1';
+  static const String _dspConfigBuildKey = 'dsp_config_lkg_build_v1';
   static const String _dspConfigBundledAsset = 'assets/dsp_config_default.json';
 
   static Future<Map<String, dynamic>?> _readOfflineDspConfigFallback() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final rolledBack = prefs.getBool(_dspConfigRollbackKey) ?? false;
-      final lkgRaw = prefs.getString(_dspConfigLkgKey);
+      // Rows can be meant for one build (issue-178): what another build saved
+      // says nothing about this one, so an update starts on its own settings.
+      final own = prefs.getString(_dspConfigBuildKey) == AppInfo.buildNumber;
+      final rolledBack = own && (prefs.getBool(_dspConfigRollbackKey) ?? false);
+      final lkgRaw = own ? prefs.getString(_dspConfigLkgKey) : null;
       String? bundledRaw;
       if (!rolledBack && (lkgRaw == null || lkgRaw.isEmpty)) {
         try {
@@ -472,10 +476,11 @@ abstract final class SupabaseService {
           .timeout(const Duration(seconds: 3));
       final params = DspConfigV2.selectParams(
         rows: List<Map<String, dynamic>>.from(rows),
-        appVersion: appVersion,
+        appVersion: '$appVersion+${AppInfo.buildNumber}',
         deviceId: deviceId,
       );
       final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_dspConfigBuildKey, AppInfo.buildNumber);
       if (params != null) {
         await prefs.setBool(_dspConfigRollbackKey, false);
         await prefs.setString(_dspConfigLkgKey, jsonEncode(params));

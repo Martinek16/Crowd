@@ -95,12 +95,13 @@ jobs:
           cp -R /tmp/bml-compiled/BeatML.mlmodelc out/Payload/Runner.app/
           (cd out && zip -qry "Crowd-${VER}-${SHA}.ipa" Payload)
           ls -l out/*.ipa
-      # Opens the .ipa itself: a wrong version, commit or launch screen stops the build here.
+      # Opens the .ipa itself: a wrong version, commit, launch screen, beat model or
+      # bundled config stops the build here.
       - name: Check what is inside the .ipa
         run: |
           rm -rf /tmp/ipa && unzip -q out/*.ipa -d /tmp/ipa
           SHA=$(git rev-parse --short HEAD) python3 - <<'PY'
-          import os, plistlib, re
+          import json, os, plistlib, re
           app = '/tmp/ipa/Payload/Runner.app'
           info = plistlib.load(open(app + '/Info.plist', 'rb'))
           name, build = re.search(r'^version:\s*([\d.]+)\+(\d+)', open('pubspec.yaml').read(), re.M).groups()
@@ -110,6 +111,12 @@ jobs:
           assert got == (name, build), 'wrong version, pubspec says %s+%s' % (name, build)
           assert sha.encode() in open(app + '/Frameworks/App.framework/App', 'rb').read(), 'commit not baked in'
           assert os.path.isdir('%s/Base.lproj/%s.storyboardc' % (app, launch)), 'launch storyboard not compiled'
+          # The plugin only logs a missing model: the show would run without it (issue-178).
+          model = re.search(r'modelResourceName = "(\w+)"', open('ios/Runner/AudioReactivePlugin.swift').read()).group(1)
+          assert os.path.isfile('%s/%s.mlmodelc/coremldata.bin' % (app, model)), 'beat model %s not in the app' % model
+          cfg = 'assets/dsp_config_default.json'
+          assert open(app + '/Frameworks/App.framework/flutter_assets/' + cfg, 'rb').read() == open(cfg, 'rb').read(), 'bundled config differs'
+          print('model', model, '| bundled config', len(json.load(open(cfg))), 'keys')
           print('IPA OK')
           PY
       - uses: actions/upload-artifact@v4

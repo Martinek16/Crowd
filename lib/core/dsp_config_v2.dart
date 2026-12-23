@@ -13,7 +13,10 @@
 ///   defense — a bad server value can never take a parameter out of range.
 /// * `schema_version` — rows newer than what this build understands are
 ///   ignored wholesale (forward compatibility).
-/// * `min_app_version` — semver gate so a row can target only new builds.
+/// * `min_app_version` — version gate so a row can target only new builds. From
+///   build 190 on it can name a build: write `1.0.0.190`, with a dot. Older
+///   builds read that as higher than their own `1.0.0` and skip the row; with a
+///   plus they would drop the build number and take it.
 /// * `rollout_pct` + deterministic device hash — staged rollout; a device
 ///   stays in the same cohort for a given row across fetches.
 /// * Rollback = set `active=false` on the row; nothing to build or ship.
@@ -134,14 +137,13 @@ class DspConfigV2 {
     return id is num ? id.toInt() : 0;
   }
 
-  /// Compares dotted numeric versions; build metadata after '+' is ignored.
+  /// Compares dotted numeric versions; the build after '+' is one more segment,
+  /// so `1.0.0+190` equals `1.0.0.190` and is higher than `1.0.0`.
   /// Returns <0 when [a] < [b], 0 when equal, >0 when [a] > [b].
   /// Non-numeric segments count as 0 (defensive — versions are ours).
   static int compareSemver(String a, String b) {
     List<int> parse(String v) => v
-        .split('+')
-        .first
-        .split('.')
+        .split(RegExp(r'[.+]'))
         .map((s) => int.tryParse(s.trim()) ?? 0)
         .toList();
     final pa = parse(a);

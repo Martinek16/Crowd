@@ -1,7 +1,7 @@
 // A fresh install without internet runs assets/dsp_config_default.json, so it
-// must be the combination that was checked: the whole of dsp_config row 53
-// (test/fixtures/dsp_config_row53.json), minus the exceptions below. When the
-// live row changes, update the fixture and the asset together.
+// must be the combination that was checked: the whole of the dsp_config row for
+// build 190 (test/fixtures/dsp_config_build190.json), minus the exceptions
+// below. When the live row changes, update the fixture and the asset together.
 // `tools/cfg_write.sh check` compares the asset with the live row itself.
 import 'dart:convert';
 import 'dart:io';
@@ -25,13 +25,66 @@ const _exceptions = {
 Map<String, dynamic> _read(String path) =>
     jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
 
+const _rowFixture = 'test/fixtures/dsp_config_build190.json';
+
 void main() {
-  test('the bundled config is row 53 minus the listed exceptions', () {
+  // issue-178: older builds have other code behind `smc_enabled`/`ube_enabled`.
+  test('the engine row reaches build 190 and no build before it', () {
+    final rows = [
+      {
+        'id': 54,
+        'active': true,
+        'schema_version': 1,
+        'rollout_pct': 100,
+        'min_app_version': '1.0.0.190',
+        'params': _read(_rowFixture),
+      },
+      {
+        'id': 53,
+        'active': true,
+        'schema_version': 1,
+        'rollout_pct': 100,
+        'min_app_version': '1.0.0',
+        'params': _read('test/fixtures/dsp_config_row53.json'),
+      },
+    ];
+    Map<String, dynamic> pick(String version) => DspConfigV2.canonicalKeys(
+          DspConfigV2.selectParams(
+            rows: rows,
+            appVersion: version,
+            deviceId: 'd',
+          )!,
+        );
+    for (final key in const [
+      'smc_enabled',
+      'scg_enabled',
+      'ube_enabled',
+      'sst_enabled',
+      'native_bml_enabled',
+      'native_bml_preload',
+      'bml_tempo_src',
+      'bml_phase_src',
+      'bml_half_fix',
+    ]) {
+      expect(pick('1.0.0+190')[key], 1, reason: key);
+    }
+    expect(pick('1.0.0+191')['smc_enabled'], 1);
+    // Builds up to 189 pass their version without the build.
+    for (final old in const ['1.0.0', '1.0.0+189']) {
+      expect(pick(old)['smc_enabled'], 0, reason: old);
+      expect(pick(old)['ube_enabled'], 0, reason: old);
+      expect(pick(old)['scg_enabled'], isNull, reason: old);
+    }
+    // The way back: row 54 off, and 190 runs on row 53, the old engine.
+    rows.first['active'] = false;
+    expect(pick('1.0.0+190')['smc_enabled'], 0);
+    expect(pick('1.0.0+190')['native_bml_enabled'], 1);
+  });
+
+  test('the bundled config is the live row minus the listed exceptions', () {
     final bundled = _read('assets/dsp_config_default.json');
-    // The row carries the beat model's keys under their old names.
-    final row = DspConfigV2.canonicalKeys(
-      _read('test/fixtures/dsp_config_row53.json'),
-    )..removeWhere((key, _) => _exceptions.contains(key));
+    final row = _read(_rowFixture)
+      ..removeWhere((key, _) => _exceptions.contains(key));
     expect(bundled.keys.toSet(), row.keys.toSet());
     for (final MapEntry(:key, :value) in row.entries) {
       expect(bundled[key], value, reason: key);

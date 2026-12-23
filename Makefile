@@ -7,7 +7,7 @@ else
 PY := tools/corpus/.venv/bin/python
 endif
 
-VERSION ?= $(shell sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
+VERSION ?= $(shell sed -n 's/^version: *\([0-9.+]*\).*/\1/p' pubspec.yaml)
 BASE ?= main
 TRACKS ?=
 
