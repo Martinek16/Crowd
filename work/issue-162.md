@@ -54,3 +54,13 @@ noise, on the true beat (the phone log has only the app's own grid).
 - On the three 186 shows that log it, the phone reads sure ~100 % of loud and
   quiet time. Without a talk recording from the phone it cannot be told whether
   that is right.
+
+## 90 or 180 in older sessions (measured 2026-12-23)
+`beat_sample` events (10 s), iPhone, builds 168-186. When the shown tempo is 160
+or more (898 samples), the native listener reads half of it in 31-69 % and the
+Dart one in 46-81 % (per build group); native agrees with the fast value in at
+most 3 %. Both can report 160+ (max 200 / 187) but do so in 1-2 % of all
+samples. Shown fast: 12 % (168-173), 21 % (174-184), 20 % (185), 5 % (186,
+3 shows). So the pattern is old and the fast value rests mainly on one detector
+(BTL). There is no truth for the music, so nothing changed; `lo` from 187 gives
+the beat strength to check it with.
