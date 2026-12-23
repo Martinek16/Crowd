@@ -50,7 +50,9 @@ def measure(f):
             if r['why']=='header': continue
             if c is None: c=r['c']
             if r['c']!=c: ev.append(r['t']); c=r['c']
-    mins=lambda s: sum(1 for x in st if x==s)/600.0
+    # Ticks come at about 9.3 Hz, not 10: time is taken from their timestamps.
+    dt=[min(b-a,500) for a,b in zip(tt,tt[1:])]+[0]
+    mins=lambda s: sum(d for x,d in zip(st,dt) if x==s)/60000.0
     M=dict(build=h.get('build'),fx=fx,sid=os.path.basename(f)[:8],loud=mins(2),quiet=mins(1),sil=mins(0))
     # stops
     pts=[0]+ev+[tt[-1]]

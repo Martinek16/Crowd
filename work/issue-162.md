@@ -64,3 +64,7 @@ samples. Shown fast: 12 % (168-173), 21 % (174-184), 20 % (185), 5 % (186,
 3 shows). So the pattern is old and the fast value rests mainly on one detector
 (BTL). There is no truth for the music, so nothing changed; `lo` from 187 gives
 the beat strength to check it with.
+
+2026-12-23: `phone_measures.py` took ticks as 10 a second; they come at about
+9.3, so minutes were too short and rates 8-27 % too high. It now uses the tick
+timestamps. Rates above this note are on the old basis.
