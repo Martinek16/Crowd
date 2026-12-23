@@ -65,3 +65,28 @@ a camera; no number the app could log gives it.
 ## Added to the show log
 `tick` rows gain `lo` and `sr`, the shared engine's two inputs the log lacked
 (numbers only, about 16 bytes a row before compression).
+
+## Riser hold by rising loudness: tried, left out
+Idea (from the review): a riser gets louder after the beat goes, a quiet
+passage does not. Looked for it in the bench's 14 real recordings. None has a
+build-up with that shape: the two EDM ones have a break at flat loudness
+(running_breakdown 82-108 s, rms and bass 0.93-1.12 of before) and short flat
+quiet dips (detection_mode 66-70 and 98-100 s, 0.43-0.49). A trigger "low end
+down and loudness up by N times in 6 s" fires on real recordings (songwriter,
+waltz, pianos, speech, orchestral crescendo), where it would be a stop in
+music:
+
+| loudness up, low share under | false starts, 14 real | synth builds caught |
+|---|---|---|
+| 1.3x, 0.8 | 23 | 2 of 3 |
+| 1.5x, 0.7 | 3 | 2 of 3 |
+| 1.8x, 0.6 | 0 | 1 of 3 (one the engine already holds) |
+
+Nothing real supports it, so no flag. The `lo` log field gives real build-ups
+from the next shows.
+
+## Pulse on talk right after a song
+On the one real recording of talk after music (real_speech_new_may_day) Pulse
+rings are the same with 186's flags and the new ones (36-43 per 20 s both). The
+synthetic case of the review does not show there, and the tempo sureness does
+not mark that talk as unsure with either, so nothing was changed.
