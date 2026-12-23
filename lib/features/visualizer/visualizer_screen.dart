@@ -3738,7 +3738,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       final now = SessionClock.nowMs;
       final gap = now - (_lastFrameMs ?? now);
       _lastFrameMs = now;
-      if (gap > 1000 && gap < 30000) _logAudioDiag();
+      if (gap > 500 && gap < 30000) _logAudioDiag();
     }
     // Covers every road onto demo frames, a mid-show stream error included.
     // A guest's frames come from the host: its own mic is not the show.

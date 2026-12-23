@@ -517,7 +517,10 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             object: nil
         )
 
-        setupAudioTap()
+        guard setupAudioTap() else {
+            result?(FlutterError(code: "ENGINE_ERROR", message: "no audio input", details: nil))
+            return
+        }
 
         do {
             audioEngine.prepare()
@@ -617,17 +620,17 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         // issue-103: .ended now always lands here. A route-change restart may already
         // have brought the engine back; a second installTap on bus 0 would crash.
         guard isRunning, !audioEngine.isRunning else { return }
+        // The frames are old by the length of the interruption: not a stall.
+        setLastFrame(0)
         audioEngine.inputNode.removeTap(onBus: 0)
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setActive(true)
             applyInputGain(session)  // an interruption resets the analog stage
-            // installTap raises, uncatchably, while there is no input.
-            guard audioEngine.inputNode.outputFormat(forBus: 0).sampleRate > 0 else {
+            guard setupAudioTap() else {
                 audioDrops += 1
                 return
             }
-            setupAudioTap()
             audioEngine.prepare()
             try audioEngine.start()
         } catch {
@@ -667,6 +670,10 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
               now - lastFastRestartAt > Self.fastRestartGapSec,
               UIApplication.shared.applicationState != .background,
               !callObserver.calls.contains(where: { !$0.hasEnded }) else { return }
+        // While the route is still changing the two formats can disagree and
+        // installTap would raise; leave that to the watchdog.
+        let input = audioEngine.inputNode
+        guard input.inputFormat(forBus: 0).sampleRate == input.outputFormat(forBus: 0).sampleRate else { return }
         lastFastRestartAt = now
         setLastFrame(0)
         note("fast_restart \(why)")
@@ -674,8 +681,11 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
         restartAfterInterruption()
     }
 
-    private func setupAudioTap() {
+    /// false = there is no input right now; installTap would raise, uncatchably.
+    private func setupAudioTap() -> Bool {
         let inputNode = audioEngine.inputNode
+        let hardware = inputNode.inputFormat(forBus: 0)
+        guard hardware.sampleRate > 0, hardware.channelCount > 0 else { return false }
         let format = inputNode.outputFormat(forBus: 0)
         currentSampleRate = format.sampleRate
 
@@ -745,6 +755,7 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
             guard let self = self else { return }
             self.processAudio(buffer: buffer, time: time)
         }
+        return true
     }
 
     private func processAudio(buffer: AVAudioPCMBuffer, time: AVAudioTime) {

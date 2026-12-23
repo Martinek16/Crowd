@@ -10,9 +10,12 @@ too. Today only Dart's watchdog notices, after 4 s, and its stop/start also empt
   stopped, restart capture natively (the path used after an interruption; the model is kept);
 - one try per stall and at most one per 3 s; the 4 s watchdog stays behind it;
 - never while CallKit lists a call that has not ended, ringing included, or in the background;
-- a gap over 1 s is logged as `audio_diag`, because the watchdog no longer sees it.
+- a gap over 0.5 s is logged as `audio_diag`, because the watchdog no longer sees it.
 
-Also, whatever the flag says: the restart after an interruption no longer installs a tap while
-the input has no sample rate (that raises and would crash).
+Also, whatever the flag says: no tap is installed while there is no input (that raises and would
+crash); start then answers ENGINE_ERROR.
+
+Check in the phone test: an alarm and Siri (not in CallKit, so the 1 s restart may act during
+them, as the 4 s watchdog already does), and plugging headphones (may restart twice).
 
 The Swift has not been compiled (builds are stopped). Not proven on a phone.
