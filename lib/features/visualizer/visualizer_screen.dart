@@ -791,6 +791,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   /// What [AbSplit.resolve] did to this session. Telemetry (`abx`).
   int _abSplitState = AbSplit.stateOff;
+  bool _modelLoadLogged = false;
 
   /// `se_phase_guard_enabled` as the SERVER sent it, captured before the split
   /// may overwrite it. Telemetry (`pg`), against the effective value (`arm`).
@@ -4174,6 +4175,17 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             : 0.0);
     showLog?.engineInput(showLow, sureness);
     showLog?.modelInput(analyzed.raw.btlBpm, analyzed.raw.btlConf);
+    // The first inference means the model is loaded.
+    if (!_modelLoadLogged && analyzed.raw.btlRunMs != null) {
+      _modelLoadLogged = true;
+      unawaited(
+        _audioController.modelLoad().then((load) {
+          if (mounted && load != null) {
+            _sessionEventLogger.logModelLoad(load);
+          }
+        }),
+      );
+    }
     // A group client keeps following its host; it decides nothing itself.
     _show = _showEngine.enabled && widget.role != VisualizerRole.client
         ? _showEngine.update(

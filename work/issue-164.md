@@ -35,17 +35,28 @@ on first load, which takes tens of seconds. Not measured: load time itself.
 The show log's `br` field (issue-163) shows when the first reading arrives.
 ac5ded71 was not the first show of 186 (reinstall or cache drop: unknown).
 
-## Change (both off)
+## Change
 
-- `native_btl_fast_start` (iOS): load for the CPU first (no compile wait),
-  then swap in the `.all` copy from a background queue. Not compiled here and
-  not run on a phone. CPU inference cost on the phone unknown (`btl_ms`).
-- `fe_start_wait_s` (seconds, 45 proposed): until the model has answered once,
-  and at most this long, change every 4 beats instead of 2. Needs
-  `fe_steady_pace`, `btl_tempo_src`. It does not fix the wrong tempo; it
-  halves the changes made on it. Basic's own fast start (before the grid
-  takes over) is unchanged.
+Apple (WWDC23 10049): the first load of a model specialises it for the device
+and caches the result. The cache is tied to the model's path and is dropped on
+low disk space, a system update or a changed model. An install or reinstall
+gives a new path. ac5ded71 was not the first show of 186: a reinstall (the free
+signature expires, or a second install) or a dropped cache would explain it,
+neither is recorded. `btl_ms` is absent in the late shows until the first
+reading, so no inference ran before that: not a low-confidence start.
+
+- `native_btl_preload` (off, iOS): load the model once Home is up and the
+  config has arrived. Covers only the time spent on Home.
+- `fe_start_wait_s` (off, 45 proposed): until the model has answered once, and
+  at most this long, change every 4 beats instead of 2. It does not fix the
+  wrong tempo. Needs `fe_steady_pace`, `btl_tempo_src`.
+- Log (always): `model_load` once per show screen: `loadMs`, `readyAgoMs`,
+  `units` (2 = all).
+
+Not chosen: a CPU-only first load. It would cover the whole gap but runs the
+model on the CPU at a cost nobody has measured.
 
 ## To check on the next build
 
-First show right after installing: `br` within 5 s; `btl_ms` normal after.
+First show right after installing: `model_load.loadMs` and `readyAgoMs`, and
+`br` within 5 s. Memory and heat with the model loaded on Home.

@@ -73,6 +73,25 @@ class AudioReactiveBridge {
     }
   }
 
+  /// Load the beat model before the first show (issue-164, iOS only).
+  Future<void> preloadModel() async {
+    try {
+      await _methodChannel.invokeMethod('preloadModel');
+    } catch (_) {
+      // Android and older native builds do not have it.
+    }
+  }
+
+  /// `loadMs`, `readyAgoMs`, `units`; null when unknown.
+  Future<Map<String, num>?> getModelLoad() async {
+    try {
+      final r = await _methodChannel.invokeMethod('getModelLoad');
+      return (r as Map?)?.cast<String, num>();
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> setConfig(Map<String, dynamic> config) async {
     try {
       await _methodChannel.invokeMethod('setConfig', config);
