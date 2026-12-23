@@ -372,7 +372,6 @@ class ShowStateEngine {
     double sureness = 1,
     double? beatConf,
     double? chromaEntropy,
-    double? lowBand,
   }) {
     final dt = _lastMs < 0 ? 0.0 : ((nowMs - _lastMs) / 1000).clamp(0.0, 0.25);
     _lastMs = nowMs;
@@ -384,7 +383,6 @@ class ShowStateEngine {
       sureness: sureness,
       beatConf: beatConf,
       chromaEntropy: chromaEntropy,
-      lowBand: lowBand,
     );
     if (pace == CalmStep.none && !silent) _musicMs += dt * 1000;
     if (_musicMs >= _afterMusicMs) _afterMusic = true;

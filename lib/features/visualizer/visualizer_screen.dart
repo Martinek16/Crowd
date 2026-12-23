@@ -4291,7 +4291,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             sureness: sureness,
             beatConf: analyzed.raw.bmlConf,
             chromaEntropy: analyzed.raw.chromaEntropy,
-            lowBand: analyzed.raw.bands.firstOrNull,
           )
         : null;
     _conductor.showState = _show;

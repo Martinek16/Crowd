@@ -53,8 +53,7 @@ void main() {
             breath: a.isPreDropBreath,
             bpm: a.bpm,
             sureness: s,
-            beatConf: f.bmlConf,
-            lowBand: f.bands.firstOrNull);
+            beatConf: f.bmlConf);
         hit |= show.hit;
         light.stepShow(
             show: show,

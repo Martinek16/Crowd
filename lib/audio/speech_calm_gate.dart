@@ -45,21 +45,13 @@ class SpeechCalmGate {
   static const double _holdFirstMs = 300;
   static const double _holdOutMs = 1000;
 
-  /// The slow pace also asks for drums: how much the lowest band moves (its
-  /// spread over 2 s, 0..0.3) counts [_drumWeight] times as much as the
-  /// evidence. A guitar alone has a clear tempo and is still a calm part
-  /// (SPEC R1: "breakdown without drums").
-  static const double _drumTauMs = 2000;
-  static const double _drumMost = 0.30;
-  static const double _drumWeight = 2.7;
-  static const double _drumUnknown = 0.26;
-  static const double _slowUnder = 1.30;
-  static const double _slowUntil = 1.40;
+  static const double _slowUnder = 0.60;
+  static const double _slowUntil = 0.75;
   static const double _slowInMs = 1500;
   static const double _slowOutMs = 1500;
 
-  /// From here up a hold ends at once; between [_holdUntil] and this it takes
-  /// [_holdOutMs] (a sung word, a jingle).
+  /// From here up a hold ends in the usual pace at once; between
+  /// [_holdUntil] and this it ends in the slow one (a sung word, a jingle).
   static const double _surely = 0.90;
   static const double _surelyMs = 600;
 
@@ -89,8 +81,6 @@ class SpeechCalmGate {
   double _sureMs = 0;
   double _openUntilMs = -1;
   double _modelMs = -1;
-  double _lowMean = -1;
-  double _lowSq = 0;
   bool _proven = false; // a beat has been sure once
   CalmStep _step = CalmStep.none;
 
@@ -114,8 +104,6 @@ class SpeechCalmGate {
     _sureMs = 0;
     _openUntilMs = -1;
     _modelMs = -1;
-    _lowMean = -1;
-    _lowSq = 0;
     _proven = false;
     _step = CalmStep.none;
   }
@@ -135,14 +123,12 @@ class SpeechCalmGate {
   }
 
   /// [beatConf] is null while the model names no tempo; [chromaEntropy] is
-  /// null or 0 where the platform sends none. [lowBand] is the lowest band as
-  /// the platform levels it, 0..1.
+  /// null or 0 where the platform sends none.
   CalmStep update({
     required double nowMs,
     required double sureness,
     double? beatConf,
     double? chromaEntropy,
-    double? lowBand,
   }) {
     if (!_enabled) return CalmStep.none;
     final dt = _lastMs < 0 ? 0.0 : (nowMs - _lastMs).clamp(0.0, 250.0);
@@ -154,7 +140,6 @@ class SpeechCalmGate {
     _score = _score < 0
         ? raw
         : _score + (raw - _score) * (1 - math.exp(-dt / (raw > _score ? _riseMs : _fallMs)));
-    final pace = _score + _drumWeight * _drums(lowBand, dt);
     if (nowMs < _openUntilMs) return _step;
 
     final speech = speechScore?.call(nowMs);
@@ -162,7 +147,7 @@ class SpeechCalmGate {
         (chromaEntropy != null && chromaEntropy > noisyChroma) ||
         (speech != null && speech >= speechLikely);
     _holdMs = _count(_holdMs, _score < (noisy ? _holdUnderNoisy : _holdUnder), dt);
-    _slowMs = _count(_slowMs, pace < _slowUnder, dt);
+    _slowMs = _count(_slowMs, _score < _slowUnder, dt);
     // The tempo measure starts at 1 before it has heard anything.
     if (beatConf != null && beatConf >= 0.5 && _score >= _holdUntil) {
       _proven = true;
@@ -175,32 +160,14 @@ class SpeechCalmGate {
     }
     if (_step == CalmStep.none) return _step;
     final hold = _step == CalmStep.hold;
+    _okMs = _score >= (hold ? _holdUntil : _slowUntil) ? _okMs + dt : 0;
     _sureMs = _score >= _surely ? _sureMs + dt : 0;
-    if (hold) {
-      _okMs = _score >= _holdUntil ? _okMs + dt : 0;
-      if (_sureMs >= _surelyMs || _okMs >= _holdOutMs) {
-        _go(pace >= _slowUntil ? CalmStep.none : CalmStep.slow);
-      }
-    } else {
-      _okMs = pace >= _slowUntil ? _okMs + dt : 0;
-      if (_okMs >= _slowOutMs) _go(CalmStep.none);
+    if (_sureMs >= _surelyMs || (!hold && _okMs >= _slowOutMs)) {
+      _go(CalmStep.none);
+    } else if (hold && _okMs >= _holdOutMs) {
+      _go(CalmStep.slow);
     }
     return _step;
-  }
-
-  double _drums(double? low, double dt) {
-    if (low == null || !low.isFinite) return _drumUnknown;
-    if (_lowMean < 0) {
-      _lowMean = low;
-      _lowSq = low * low;
-      // Nothing heard yet is no sign of a part without drums.
-      _lowSq += _drumMost * _drumMost;
-    }
-    final k = 1 - math.exp(-dt / _drumTauMs);
-    _lowMean += (low - _lowMean) * k;
-    _lowSq += (low * low - _lowSq) * k;
-    final spread = math.sqrt(math.max(0, _lowSq - _lowMean * _lowMean));
-    return math.min(spread, _drumMost);
   }
 
   void _go(CalmStep to) {

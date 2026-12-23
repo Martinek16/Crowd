@@ -251,8 +251,7 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
           bpm: raw.bpm,
           sureness: sure,
           beatConf: raw.raw.bmlConf,
-          chromaEntropy: raw.raw.chromaEntropy,
-          lowBand: raw.raw.bands.firstOrNull);
+          chromaEntropy: raw.raw.chromaEntropy);
       wide.stepShow(
           show: effect.showState!,
           dtSec: lastShowMs < 0 ? 0 : (t - lastShowMs) / 1000,
