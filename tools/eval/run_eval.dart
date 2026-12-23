@@ -197,7 +197,9 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
       brt.configure(cfg);
       if (show) engine.applyRemoteConfig(cfg);
       sureness.applyRemoteConfig(cfg);
-      wide.applyRemoteConfig(cfg);
+      wide
+        ..applyRemoteConfig(cfg)
+        ..reset(initialBrightness: brt.value);
       noiseFloor = noiseFloorFromConfig(cfg, noiseFloor);
       cfgApplied = true;
       log.marker('cfg');

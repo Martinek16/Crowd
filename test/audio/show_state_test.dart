@@ -450,4 +450,92 @@ void main() {
       expect(r.s.mode, isNot(ShowMode.drop));
     });
   });
+
+  group('scg_enabled: without a beat only the brightness moves', () {
+    _Run run() => _Run()
+      ..engine.applyRemoteConfig({
+        'sst_flow_enabled': 1,
+        'sst_quiet_enabled': 1,
+        'sst_steady_level_enabled': 1,
+        'scg_enabled': 1,
+      });
+
+    test('off, a missing beat locks and slows nothing', () {
+      final r = _Run()
+        ..play(20)
+        ..play(10, rms: 0.1, sureness: 0);
+      expect(r.s.locked, isFalse);
+      expect(r.s.slow, isFalse);
+      expect(r.s.noForced, isFalse);
+      expect(r.s.guarded, isFalse);
+    });
+
+    test('talking after music: no change is allowed, however long', () {
+      final r = run()
+        ..play(20)
+        ..play(5, rms: 0.1, low: 10, sureness: 0);
+      for (var i = 0; i < 60; i++) {
+        r.play(1, rms: i.isEven ? 0.12 : 0.05, low: 10, sureness: 0);
+        expect(r.s.locked, isTrue, reason: 'second $i');
+        expect(r.s.noForced, isTrue);
+        expect(r.s.allowsChange(r.now, r.now - 60000), isFalse);
+      }
+    });
+
+    test('the brightness breathes slowly while locked, with no jump', () {
+      final r = run()
+        ..play(20)
+        ..play(15, rms: 0.1, low: 10, sureness: 0);
+      r.maxStep = 0;
+      var lo = 1.0, hi = 0.0;
+      for (var i = 0; i < 80; i++) {
+        r.play(0.2, rms: 0.1, low: 10, sureness: 0);
+        if (r.s.level < lo) lo = r.s.level;
+        if (r.s.level > hi) hi = r.s.level;
+      }
+      expect(hi - lo, greaterThan(0.08), reason: 'it must be seen to move');
+      expect(r.maxStep * 5, lessThan(0.02), reason: 'per 100 ms');
+    });
+
+    test('the returning first hit opens it on the same frame', () {
+      final r = run()
+        ..play(30)
+        ..play(12, rms: 0.05, low: 5, sureness: 0);
+      expect(r.s.locked, isTrue);
+      r.play(0.04, sureness: 0);
+      expect(r.hits, 1);
+      expect(r.s.locked, isFalse);
+      expect(r.s.allowsChange(r.now, r.now - 1000), isTrue);
+    });
+
+    test('talking before any music opens for no loud word', () {
+      final r = run()..play(3, rms: 0.05, low: 5, sureness: 0);
+      for (var i = 0; i < 20; i++) {
+        r.play(1.2, rms: 0.01, low: 1, sureness: 0);
+        r.play(0.6, rms: 0.2, low: 60, sureness: 0);
+        expect(r.s.locked, isTrue, reason: 'word $i');
+      }
+    });
+
+    test('a doubtful beat: a change every four beats at most', () {
+      final r = run()
+        ..play(20)
+        ..play(6, sureness: 0.55);
+      expect(r.s.slow, isTrue);
+      expect(r.s.locked, isFalse);
+      const beat = 60000 / 128;
+      expect(r.s.allowsChange(r.now, r.now - 2 * beat), isFalse);
+      expect(r.s.allowsChange(r.now, r.now - 4 * beat), isTrue);
+    });
+
+    test('a drop lifts the light by no more than 0.08 in 100 ms', () {
+      final r = run()
+        ..play(30)
+        ..play(5, rms: 0.05, low: 5);
+      r.maxStep = 0;
+      r.play(4, rms: 0.3);
+      expect(r.s.level, greaterThan(0.9));
+      expect(r.maxStep, lessThanOrEqualTo(0.08 / 5 + 1e-9));
+    });
+  });
 }

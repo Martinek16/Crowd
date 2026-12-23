@@ -171,7 +171,7 @@ class SpeechCalmGate {
   }
 
   void _go(CalmStep to) {
-    if (to != CalmStep.hold) _holdMs = 0;
+    if (_step == CalmStep.hold || to == CalmStep.none) _holdMs = 0;
     if (to == CalmStep.none) _slowMs = 0;
     _okMs = 0;
     _sureMs = 0;

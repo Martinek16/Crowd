@@ -1,6 +1,7 @@
 import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:crowd/audio/show_state.dart';
 import 'package:crowd/audio/unified_musical_state.dart';
 import 'package:crowd/features/visualizer/flash_limiter.dart';
 import 'package:crowd/features/visualizer/unified_brightness_envelope.dart';
@@ -203,6 +204,94 @@ void main() {
       );
       expect(FlashLimiter.requiresHalfTimeStride(170.0), isTrue);
       expect(FlashLimiter.requiresHalfTimeStride(160.0), isFalse);
+    });
+  });
+
+  group('stepShow: the shared state leads the light (issue-177)', () {
+    ShowState show(ShowLight light, {bool drop = false}) => ShowState(
+          mode: drop ? ShowMode.drop : ShowMode.normal,
+          sure: 0.9,
+          level: 0.7,
+          sinceMs: 0,
+          light: light,
+        );
+    final env = UnifiedBrightnessEnvelope();
+
+    /// Largest change within 100 ms over [seconds] of [s].
+    double play(ShowState s, double seconds) {
+      final last = <double>[env.brightness];
+      var most = 0.0;
+      for (var t = 0.0; t < seconds; t += 1 / 60) {
+        env.stepShow(show: s, dtSec: 1 / 60, autoBrightnessEnabled: true);
+        last.add(env.brightness);
+        if (last.length > 7) last.removeAt(0);
+        for (final v in last) {
+          final d = (env.brightness - v).abs();
+          if (d > most) most = d;
+        }
+      }
+      return most;
+    }
+
+    test('drop stands out from the groove by 0.15 and from the breath by 0.55',
+        () {
+      env.reset();
+      play(show(ShowLight.usual), 10);
+      final groove = env.brightness;
+      play(show(ShowLight.breath), 4);
+      final breath = env.brightness;
+      play(show(ShowLight.full, drop: true), 2);
+      expect(env.brightness - groove, greaterThanOrEqualTo(0.15));
+      expect(env.brightness - breath, greaterThanOrEqualTo(0.55));
+    });
+
+    test('no way between two steps jumps, the drop included', () {
+      for (final from in ShowLight.values) {
+        for (final to in ShowLight.values) {
+          for (final drop in [false, true]) {
+            env.reset();
+            play(show(from), 12);
+            expect(play(show(to, drop: drop), 12), lessThanOrEqualTo(0.08),
+                reason: '$from > $to drop=$drop');
+            expect(env.brightness, inInclusiveRange(0.14, 1.0));
+          }
+        }
+      }
+    });
+
+    test('a step stands still once reached; without a beat it breathes', () {
+      env.reset();
+      play(show(ShowLight.usual), 10);
+      final at = env.brightness;
+      play(show(ShowLight.usual), 20);
+      expect(env.brightness, at);
+      expect(env.isMovingFor(show(ShowLight.usual)), isFalse);
+      play(show(ShowLight.open), 5);
+      expect(env.isMovingFor(show(ShowLight.open)), isTrue);
+      var lo = 1.0, hi = 0.0;
+      for (var i = 0; i < 100; i++) {
+        play(show(ShowLight.open), 0.1);
+        if (env.brightness < lo) lo = env.brightness;
+        if (env.brightness > hi) hi = env.brightness;
+      }
+      expect(hi - lo, inInclusiveRange(0.10, 0.20));
+    });
+
+    test('"Brightness follows the music" off: full, only heat dims', () {
+      env.reset();
+      expect(
+          env.stepShow(
+              show: show(ShowLight.rest),
+              dtSec: 0.1,
+              autoBrightnessEnabled: false),
+          1.0);
+      expect(
+          env.stepShow(
+              show: show(ShowLight.full),
+              dtSec: 0.1,
+              autoBrightnessEnabled: false,
+              thermal: ThermalGuardLevel.l3Critical),
+          lessThan(1.0));
     });
   });
 }

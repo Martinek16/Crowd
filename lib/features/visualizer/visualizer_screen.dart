@@ -407,6 +407,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
   /// Issue 59: Dynamic breathing hold-dimming & swap-lift brightness.
   final BrightnessBreathing _brightnessBreathing = BrightnessBreathing();
+  bool _wideLed = false;
   final UnifiedBrightnessEnvelope _unifiedBrightness =
       UnifiedBrightnessEnvelope();
   double _lastUnifiedOsCap = -1.0;
@@ -1242,6 +1243,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // decay; respects user's "Brightness follows the music" toggle and
       // ThermalGuard L0-L3.
       final ums = _lastAnalyzed?.unifiedState;
+      if (wide != null && !_wideLed) {
+        // Takes over where the light stands, or the change itself is a step.
+        _unifiedBrightness.reset(initialBrightness: _smoothBrightness);
+      }
+      _wideLed = wide != null;
       if (wide != null || (_unifiedBrightness.enabled && ums != null)) {
         final thermal = ThermalGuardLevel.fromThermalState(
           _brandRuntime?.thermalState ?? ThermalState.nominal,
