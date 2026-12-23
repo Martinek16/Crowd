@@ -1,6 +1,6 @@
 // A fresh install without internet runs assets/dsp_config_default.json, so it
 // must be the combination that was checked: the whole of the dsp_config row for
-// build 190 (test/fixtures/dsp_config_build190.json), minus the exceptions
+// build 191 (test/fixtures/dsp_config_build191.json), minus the exceptions
 // below. When the live row changes, update the fixture and the asset together.
 // `tools/cfg_write.sh check` compares the asset with the live row itself.
 import 'dart:convert';
@@ -26,6 +26,7 @@ Map<String, dynamic> _read(String path) =>
     jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
 
 const _rowFixture = 'test/fixtures/dsp_config_build190.json';
+const _bundledRow = 'test/fixtures/dsp_config_build191.json';
 
 void main() {
   // issue-178: older builds have other code behind `smc_enabled`/`ube_enabled`.
@@ -89,7 +90,7 @@ void main() {
 
   test('the bundled config is the live row minus the listed exceptions', () {
     final bundled = _read('assets/dsp_config_default.json');
-    final row = _read(_rowFixture)
+    final row = _read(_bundledRow)
       ..removeWhere((key, _) => _exceptions.contains(key));
     expect(bundled.keys.toSet(), row.keys.toSet());
     for (final MapEntry(:key, :value) in row.entries) {
