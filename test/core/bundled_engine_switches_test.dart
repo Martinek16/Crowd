@@ -57,7 +57,6 @@ void main() {
         );
     for (final key in const [
       'smc_enabled',
-      'scg_enabled',
       'ube_enabled',
       'sst_enabled',
       'native_bml_enabled',
@@ -69,6 +68,8 @@ void main() {
       expect(pick('1.0.0+190')[key], 1, reason: key);
     }
     expect(pick('1.0.0+191')['smc_enabled'], 1);
+    // Off until the gate stops holding over music (audit 190, row 57).
+    expect(pick('1.0.0+190')['scg_enabled'], 0);
     // Builds up to 189 pass their version without the build.
     for (final old in const ['1.0.0', '1.0.0+189']) {
       expect(pick(old)['smc_enabled'], 0, reason: old);

@@ -221,7 +221,7 @@
   "sat_enabled": 1,
   "sat_gain_mult": 0.5,
   "sat_max_hold_ms": 4000,
-  "scg_enabled": 1,
+  "scg_enabled": 0,
   "se_audio_clock": 1,
   "se_beat_refractory": 0,
   "se_color_anchor_downbeat": 1,
