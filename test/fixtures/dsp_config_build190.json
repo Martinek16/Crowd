@@ -178,6 +178,8 @@
   "ms_break_strict": 1,
   "native_adaptive_osf_floor": 0.28,
   "native_adaptive_osf_ios": 1,
+  "fe_gap_keep_tempo": 1,
+  "native_audio_fast_restart": 1,
   "native_bml_enabled": 1,
   "native_bml_preload": 1,
   "native_mic_field_dim": 0,

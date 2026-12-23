@@ -25,7 +25,10 @@ taken back, so the new values must not reach it.
 - The review found one hole: a config write from an older checkout copies row 53 and appends it with a
   higher id, and 190 would have taken that. The app now prefers the row with the highest
   `min_app_version`, then the newest.
-- Live since 2026-12-23: row 54, equal to the bundled config apart from the logging and A/B keys.
+- Live since 2026-12-23: row 54, equal to the bundled config apart from the logging and A/B keys. Then row 55 (`native_audio_fast_restart` 1,
+  issue-176) and row 56 (`fe_gap_keep_tempo` 1, issue-172; bench 78 of 78 tracks identical, so no
+  proof of gain without a real dropout). Bundled config and fixture equal row 56. Way back:
+  `active=false` on the newest row. Neither is proven on a phone.
 
 ## Native names (issue-174) checked
 Model file, class name, config keys, event keys and method names agree between Dart, Swift, Kotlin,
@@ -41,3 +44,9 @@ the finished `.ipa` and fails if the model Swift asks for, or this commit's conf
 Review by qa-specialist: PASS, its major point fixed as above (that fix has a test, no second review).
 `tools/bench/phone_show.dart` on the four hard 188 shows with the shipped settings: forced changes
 1 / 0 / 0 / 0 (15fa1819, 88033e02, afea40ae, 662ceed1), no brightness step in any.
+
+## Open: one test red with the new engine bundled
+`test/features/visualizer/basic_blend_rule_test.dart`, "a loud passage never blends (70.0 BPM)":
+1500 soft frames where 0 are expected. Fails on e36577f too. Passes with `smc_enabled` 0 in the
+bundled config, or with a model reading fed into the test. So: with no model reading, at a slow
+tempo, Basic blends instead of cutting. Not fixed; the test is unchanged.

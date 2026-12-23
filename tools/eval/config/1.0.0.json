@@ -2,7 +2,7 @@
  "app_version": "1.0.0",
  "dsp_version_config": {},
  "dsp_config_v2": {
-  "id": 54,
+  "id": 56,
   "params": {
    "alt_b": {},
    "bl_pr": 1,
@@ -238,6 +238,8 @@
    "grp_invert_enabled": 1,
    "htg_allow_drifting": 1,
    "learn_lead_enabled": 1,
+   "fe_gap_keep_tempo": 1,
+   "native_audio_fast_restart": 1,
    "native_bml_enabled": 1,
    "native_bml_preload": 1,
    "native_silence_rms": 0.002,
@@ -508,6 +510,8 @@
   "ms_break_strict": 1,
   "native_adaptive_osf_floor": 0.28,
   "native_adaptive_osf_ios": 1,
+  "fe_gap_keep_tempo": 1,
+  "native_audio_fast_restart": 1,
   "native_bml_enabled": 1,
   "native_bml_preload": 1,
   "native_mic_field_dim": 0,
