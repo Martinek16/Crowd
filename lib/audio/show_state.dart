@@ -15,7 +15,13 @@ class ShowState {
     required this.sinceMs,
     this.hit = false,
     this.sureness = 1,
+    this.over = false,
   });
+
+  /// The music has stopped (`sst_flow_enabled` only): long silence, or a wait
+  /// that ran out into a room far quieter than the music. Effects go to their
+  /// low side (second colour, torch off) and stay there.
+  final bool over;
 
   /// How sure we are that a steady tempo plays, 0..1 (`TempoSureness`). Lower
   /// = a higher bar for a change: fewer and softer, never stopped.
@@ -56,7 +62,7 @@ class ShowState {
   /// Whether a colour / torch change may happen now, given the previous one.
   /// Calm never freezes: after [ShowStateEngine.calmGapMs] a change passes.
   bool allowsChange(num nowMs, num lastChangeMs) {
-    if (holds) return false;
+    if (holds || over) return false;
     if (hit || lastChangeMs <= 0) return true;
     return nowMs - lastChangeMs >=
         (calm ? ShowStateEngine.calmGapMs : barGapMs);
@@ -143,10 +149,12 @@ class ShowStateEngine {
   ///    after [_earlyMs] when it is loud with a clear beat again. The first
   ///    returning hit still counts.
   ///  * A gap shorter than `sst_wait_min_ms` is no wait at all: nothing is
-  ///    held and no hit is forced. On the bench with a poor microphone, short
+  ///    held, and no hit is forced unless the low end all but vanished. On the bench with a poor microphone, short
   ///    dips tripled the odd steps (173: 1.6 %, 185: 5.0 %, with this 1.8 %).
   static const double _earlyMs = 4000;
   static const double _earlyHeldMs = 2000;
+  static const double _overRel = 0.15; // room noise against the music
+  static const double _clearCutLow = 0.08; // share of the music's low end
   static const double _playRel = 0.7;
   static const double _playLow = 0.6;
 
@@ -173,6 +181,7 @@ class ShowStateEngine {
   double _deepSinceMs = -1;
   bool _gone = false; // the beat is gone, a hit is awaited
   double _goneSinceMs = 0;
+  double _gapLow = 1; // the deepest the low end went in this gap
   double _hitMs = -100000;
   double _confirmSum = 0;
   int _confirmN = 0;
@@ -294,8 +303,7 @@ class ShowStateEngine {
     // Sureness falls only seconds after a song ends, so it needs the level too.
     final still =
         silent && !(_flow && rel >= _holdRel && sureness >= sureEnough);
-    _silentSinceMs =
-        still ? (_silentSinceMs < 0 ? nowMs : _silentSinceMs) : -1;
+    _silentSinceMs = still ? (_silentSinceMs < 0 ? nowMs : _silentSinceMs) : -1;
     final longSilent =
         _silentSinceMs >= 0 && nowMs - _silentSinceMs >= _silenceCalmMs;
 
@@ -308,7 +316,10 @@ class ShowStateEngine {
     final loud = !silent && r >= _hitRel * _ref && l >= _hitLow * _lowRef;
     var hit = false;
     final minWait = _flow ? _minWaitMs : 0.0;
-    final shown = _gone && nowMs - _goneSinceMs >= minWait;
+    // A short gap still gets its first hit when the low end really went.
+    if (_gone) _gapLow = math.min(_gapLow, lowRel);
+    final shown =
+        _gone && (nowMs - _goneSinceMs >= minWait || _gapLow < _clearCutLow);
     if (_gone) {
       if (loud) {
         _gone = false;
@@ -327,6 +338,7 @@ class ShowStateEngine {
     } else if (goes && nowMs - _hitMs >= confirmMs) {
       _gone = true;
       _goneSinceMs = nowMs;
+      _gapLow = lowRel;
     }
 
     // A drop: the low end stayed after the first hit. Speech and a new song
@@ -390,7 +402,8 @@ class ShowStateEngine {
     }
     // Music (not talk) goes on after the wait: normal changes, not calm ones.
     // Judged over seconds, so a level near the limit does not flap.
-    final plays = !silent &&
+    final plays =
+        !silent &&
         _slow >= _hitRel * _ref &&
         (lowRel >= 0.5 || sureRaw >= sureEnough);
 
@@ -492,6 +505,13 @@ class ShowStateEngine {
       sinceMs: _sinceMs,
       hit: hit,
       sureness: _barred ? 0 : 1,
+      over:
+          _flow &&
+          (longSilent ||
+              (_gone &&
+                  waited >= _waitMs &&
+                  _slow < _overRel * _ref &&
+                  sureRaw < sureEnough)),
     );
   }
 

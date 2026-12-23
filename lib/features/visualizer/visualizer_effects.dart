@@ -3130,7 +3130,7 @@ class SwapEffect extends VisualizerEffect {
     // Before the silent-frame returns: the gap before a drop can be silent.
     final shared = groupBasicShow == null && !followerMode ? showState : null;
     if (shared != null) {
-      if (!shared.holds) {
+      if (!shared.holds && !shared.over) {
         _restingLow = false;
       } else if (!_restingLow && !_showingA) {
         _restingLow = true;
@@ -6423,7 +6423,8 @@ class FlashEffect extends VisualizerEffect {
       ShowState show) {
     basic.showState = show;
     basic.onAnalyzedAudio(a, nowMs, settings);
-    final want = basic.isShowingA;
+    // Once the music is over the light ends off, whatever Basic shows.
+    final want = basic.isShowingA && !show.over;
     if (_screenOn != want &&
         safetySeam.admitTorchToggle(nowMs,
             minGapMs: VisualSafetySeam.hardMinTorchGapMs)) {

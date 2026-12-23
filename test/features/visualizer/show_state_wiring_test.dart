@@ -157,6 +157,66 @@ void main() {
     expect(fx.isShowingA, isTrue);
   });
 
+  // The wait used to start only after calm had already taken over, so nothing
+  // put the light out when a song ended.
+  // Which colour Basic stopped on depends on where in the bar the song ends.
+  for (final bpm in [100, 128, 170]) {
+    for (final noise in [0.001, 0.004, 0.012]) {
+      test('Basic and Flash end on the low side after the music stops '
+          '($bpm BPM, noise $noise)', () {
+        const cfg = {'fe_basic_cadence': 1};
+        // Eight song ends spread over one bar.
+        for (var phase = 0; phase < 8; phase++) {
+          final end = 41000 + (phase * 30000 / bpm).round();
+          final swap = SwapEffect()..applyRemoteConfig(cfg);
+          final flash = FlashEffect()..applyRemoteConfig(cfg);
+          final engine = ShowStateEngine()
+            ..applyRemoteConfig({'sst_enabled': 1, 'sst_flow_enabled': 1});
+          final a1 = AudioAnalyzer(), a2 = AudioAnalyzer();
+          final beat = 60000 / bpm;
+          final rng = Random(5);
+          var litLate = 0, firstLate = 0;
+          for (var t = 1000; t < 80000; t += 20) {
+            final music = t < end;
+            final kick = music && t % beat < 60;
+            final rms = music
+                ? (kick ? 0.4 : 0.15) + rng.nextDouble() * 0.05
+                : noise * (0.5 + rng.nextDouble() * 0.5);
+            AnalyzedAudio feed(AudioAnalyzer a) => a.analyze(
+              AudioFeatures.fromMap({
+                'type': 'features',
+                't': t,
+                'rms': rms,
+                'bands': [kick ? 1.0 : 0.05, kick ? 1.0 : 0.05, 0.2, 0.2, 0.2],
+                'onset': kick ? 0.9 : 0.05,
+                'nativeOsf': kick ? 0.9 : 0.05,
+                'nativeIsBeat': music && t % beat < 20,
+                'pllBpm': bpm.toDouble(),
+              }),
+            );
+            final x = feed(a1), y = feed(a2);
+            final show = engine.update(
+              nowMs: t.toDouble(),
+              rms: rms,
+              low: kick ? 100 : (music ? 20 : 0.5),
+              silent: rms < 0.004,
+              breath: false,
+              bpm: bpm.toDouble(),
+              sureness: music ? 1 : 0,
+            );
+            swap.showState = show;
+            swap.onAnalyzedAudio(x, t, _flash);
+            flash.followBasic(y, t, _flash, show);
+            if (t > 56000 && flash.torchOn) litLate++;
+            if (t > 56000 && swap.isShowingA) firstLate++;
+          }
+          expect(litLate, 0, reason: 'torch, ends at $end');
+          expect(firstLate, 0, reason: 'Basic colour, ends at $end');
+        }
+      });
+    }
+  }
+
   for (final steady in [0, 1]) {
     test('Flash changes with Basic and the first hit after a gap lands on the '
         'primary colour (fe_steady_pace $steady)', () {

@@ -307,9 +307,17 @@ void main() {
       expect(r.s.barGapMs, ShowStateEngine.calmGapMs);
     });
 
-    test('a short gap holds nothing and forces no hit', () {
+    test('a short clear cut holds nothing and its return hits at once', () {
       final r = flow()..play(20);
       r.play(2.2, low: 5, sureness: 0.3);
+      expect(r.s.holds, isFalse);
+      r.play(0.5);
+      expect(r.hits, 1);
+    });
+
+    test('a short shallow dip holds nothing and forces no hit', () {
+      final r = flow()..play(20);
+      r.play(2.2, low: 18, sureness: 0.3);
       expect(r.s.holds, isFalse);
       r.play(0.5);
       expect(r.hits, 0);
