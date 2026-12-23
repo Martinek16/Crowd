@@ -78,7 +78,7 @@ flutter_native_splash:
   # separates them with transparency instead. Neither file is bundled — both are
   # read from the path at build time.
   #
-  # 2026-12-23: both platforms show "Crowd" without its dot as the launch
+  # 2026-12-23: both platforms show "Crowd." all in ink as the launch
   # picture (rendered by test/ui_shots/launch_splash_gen_test.dart from the same
   # widget Flutter's first frame uses). The OS splash is static and cannot take
   # the palette picked at runtime, so it carries no colour; LaunchOverlay then

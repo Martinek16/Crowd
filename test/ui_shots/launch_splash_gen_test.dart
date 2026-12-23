@@ -1,4 +1,4 @@
-// Renders the launch images (the "Crowd" wordmark without its dot) from the
+// Renders the launch images (the "Crowd." wordmark, all in ink) from the
 // same widget the launch overlay uses, so the OS screen and Flutter's first
 // frame match. Opt-in, writes files only with SPLASH=true, run from the repo root:
 //
@@ -81,7 +81,7 @@ void main() {
               key: key,
               child: Center(
                 child: LaunchOverlay.wordmark(
-                  dot: Colors.transparent,
+                  dot: HomePalette.ink,
                   scale: word,
                   // The OS picture cannot follow the text-size setting.
                   textScaler: TextScaler.noScaling,

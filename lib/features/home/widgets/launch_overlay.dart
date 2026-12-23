@@ -11,10 +11,9 @@ import 'home_palette.dart';
 ///
 /// The OS launch screen is a fixed picture (iOS storyboard, Android splash
 /// drawables) and cannot know the palette picked for this launch, so it carries
-/// none: dark ground and "Crowd" in ink, no dot. This widget starts as that very
+/// none: dark ground and "Crowd." all in ink. This widget starts as that very
 /// picture, then the word travels to its place in Home's header while the ground
-/// fades away, and the dot arrives in the palette's colour. Nothing already on
-/// screen changes colour.
+/// fades away and the dot takes the palette's colour on the way.
 class LaunchOverlay extends StatefulWidget {
   const LaunchOverlay({
     super.key,
@@ -187,7 +186,7 @@ class _LaunchOverlayState extends State<LaunchOverlay>
                       left: at.dx,
                       top: at.dy,
                       child: LaunchOverlay._word(
-                        widget.dot.withValues(alpha: move),
+                        Color.lerp(HomePalette.ink, widget.dot, move)!,
                         lerpDouble(startSize, restSize, move)!,
                         lerpDouble(startSpacing, restSpacing, move)!,
                         TextScaler.noScaling,

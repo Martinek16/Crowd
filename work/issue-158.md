@@ -26,9 +26,11 @@
   new names (`CrowdLaunch`, `LaunchWord`). Apple documents no way to refresh
   that copy, so this needs proof on the phone.
 - The OS launch screen cannot take a runtime palette on iOS. It now shows
-  "Crowd" without a dot; `LaunchOverlay` moves the word into Home's header in
-  350 ms, the ground fades and the dot arrives in the palette colour.
+  "Crowd." with an ink dot; `LaunchOverlay` moves the word into Home's header in
+  350 ms, the ground fades and the dot takes the palette colour.
 - Picking the palette ahead of time does not help iOS; it is already picked
   before Flutter's first frame. Android 13+ could theme its splash
   (`setSplashScreenTheme`); not done, the launch screen carries no colour.
 - Supersedes the fixed terracotta dot above.
+- Miha wants the dot from the first screen: it is in ink there and takes the
+  palette colour during the movement.
