@@ -74,10 +74,23 @@ class VisualSafetySeam {
   int get minTorchGapMs => _minTorchGapMs;
   FlashLimiter get limiter => _screenLimiter;
 
+  /// With the master clock the strict gap holds between ALL kinds of flash
+  /// (screen, wash, overlay, glow, brightness step), not only within one kind.
+  bool _tooSoon(int nowMs) {
+    final gap = _screenLimiter.strictGapMs;
+    if (gap <= 0 || _sharedFlashesMs.isEmpty) return false;
+    final since = nowMs - _sharedFlashesMs.last;
+    return since >= 0 && since < gap;
+  }
+
+  bool _full(int nowMs) =>
+      _sharedFlashesMs.length >= maxFlashesPerSecond || _tooSoon(nowMs);
+
   /// One fast brightness step (issue-148) counts like a flash.
   bool chargeBrightnessStep(int nowMs) {
     _prune(nowMs);
-    if (_sharedFlashesMs.length >= maxFlashesPerSecond ||
+    if (_tooSoon(nowMs) ||
+        _sharedFlashesMs.length >= maxFlashesPerSecond ||
         !_screenLimiter.charge(nowMs)) {
       return false;
     }
@@ -104,8 +117,7 @@ class VisualSafetySeam {
     final isFlash = _screenLimiter.isQualifyingFlash(wanted);
     if (isFlash) {
       _prune(nowMs);
-      if (_sharedFlashesMs.length >= maxFlashesPerSecond &&
-          !_screenLimiter.wouldBlock(wanted, nowMs)) {
+      if (_full(nowMs) && !_screenLimiter.wouldBlock(wanted, nowMs)) {
         onBlocked?.call();
         return _screenLimiter.current!;
       }
@@ -159,7 +171,7 @@ class VisualSafetySeam {
 
     if (isRedSwing) {
       _prune(nowMs);
-      if (_sharedFlashesMs.length >= maxFlashesPerSecond) {
+      if (_full(nowMs)) {
         onBlocked?.call();
         return prev;
       }
@@ -177,7 +189,7 @@ class VisualSafetySeam {
       final darker = l < extreme ? l : extreme;
       if (d.abs() >= deltaLThreshold && darker < 0.80) {
         _prune(nowMs);
-        if (_sharedFlashesMs.length >= maxFlashesPerSecond) {
+        if (_full(nowMs)) {
           onBlocked?.call();
           return prev;
         }
@@ -212,7 +224,7 @@ class VisualSafetySeam {
     }
 
     _prune(nowMs);
-    if (_sharedFlashesMs.length >= maxFlashesPerSecond) {
+    if (_full(nowMs)) {
       onBlocked?.call();
       return prev;
     }
@@ -295,13 +307,14 @@ class VisualSafetySeam {
   int _lastGlowMs = -100000;
   int get lastGlowMs => _lastGlowMs;
 
-  /// Flow's glow on a beat: one lighter-and-back is a whole flash. Above
-  /// ~166 BPM this leaves every second beat. No limit of its own without the
-  /// master clock (then the gap is 0, as before).
+  /// Flow's glow on a beat: one lighter-and-back is a whole flash and counts
+  /// as one. Above ~166 BPM this leaves every second beat. No limit of its own
+  /// without the master clock, as before.
   bool admitBeatGlow(int nowMs) {
-    final since = nowMs - _lastGlowMs;
-    if (since >= 0 && since < _screenLimiter.strictGapMs) {
-      return false;
+    if (_screenLimiter.strictGapMs > 0) {
+      _prune(nowMs);
+      if (_full(nowMs)) return false;
+      _sharedFlashesMs.add(nowMs);
     }
     _lastGlowMs = nowMs;
     return true;

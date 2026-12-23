@@ -71,6 +71,18 @@ class BeatThisLiveTracker {
   static const double _farRatio = 0.12;
   double _anchorBpm = 0.0, _anchorSinceMs = 0.0, _pendingSeenMs = 0.0;
 
+  /// The master clock follows this tracker (issue-175, `smc_enabled`). Then the
+  /// long wait is always on ([_masterDwellMs] unless `btl_hold_dwell_ms` says
+  /// more), a tempo counts as held after [_masterSteadyMs], and a tempo is kept
+  /// over a gap in the readings: without that, the first single reading after
+  /// [_staleMs] of doubt named the tempo with no wait at all, which is where
+  /// the phone's 105/143, 115/158 and 96/188 flaps came from.
+  bool masterLeads = false;
+  static const double _masterDwellMs = 4000.0;
+  static const double _masterSteadyMs = 8000.0;
+  static const double _masterKeepMs = 20000.0;
+  double _heardMs = 0.0; // how long readings have named the held tempo
+
   // Jump-dwell state for >6% tempo changes.
   double _pendingBpm = 0.0;
   double _pendingSinceMs = 0.0;
@@ -87,6 +99,7 @@ class BeatThisLiveTracker {
   double get bpm => _bpm;
   double get rawBpm => _rawBpm;
   double get conf => _conf;
+  double get minConf => _minConf;
   double get phase => _phase;
   int get beatInBar => _beatInBar;
 
@@ -162,9 +175,14 @@ class BeatThisLiveTracker {
     return folded;
   }
 
+  double get _longDwellMs =>
+      masterLeads ? math.max(_holdDwellMs, _masterDwellMs) : _holdDwellMs;
+
   bool _guarded(double candidate, double nowMs) =>
-      _holdDwellMs > 0.0 &&
-      nowMs - _anchorSinceMs >= _steadyMs &&
+      _longDwellMs > 0.0 &&
+      (masterLeads
+          ? _heardMs >= _masterSteadyMs
+          : nowMs - _anchorSinceMs >= _steadyMs) &&
       (candidate / _bpm - 1).abs() > _farRatio;
 
   /// Feed one audio frame's native BTL fields. Pure & deterministic.
@@ -207,7 +225,11 @@ class BeatThisLiveTracker {
       final dtMs = _hasValid ? (nowMs - _lastFrameMs).clamp(0.0, 200.0) : 0.0;
       final hadPhase = _hasValid && _bpm > 0.0;
 
-      if (!_hasValid || _bpm <= 0.0) {
+      final kept = masterLeads &&
+          _bpm > 0.0 &&
+          nowMs >= _lastValidMs &&
+          nowMs - _lastValidMs <= _masterKeepMs;
+      if ((!_hasValid && !kept) || _bpm <= 0.0) {
         _bpm = folded;
         _pendingBpm = 0.0;
       } else {
@@ -220,8 +242,14 @@ class BeatThisLiveTracker {
             (candidate - _steadyBpm).abs() <= 0.06 * _steadyBpm) {
           candidate = _steadyBpm;
         }
+        // Waiting for another tempo, the model may name it and its double in
+        // turn (94, 188, 94): that is one tempo, not two that break the run.
+        if (masterLeads && (candidate / _bpm - 1).abs() > 0.06) {
+          candidate = _stickToOctave(candidate, _pendingBpm);
+        }
         final relDiff = (candidate - _bpm).abs() / _bpm;
         if (relDiff <= 0.06) {
+          _heardMs += dtMs;
           _pendingBpm = 0.0;
           if (_smoothTauMs > 0.0 && dtMs > 0.0) {
             final alpha = 1.0 - math.exp(-dtMs / _smoothTauMs);
@@ -240,9 +268,10 @@ class BeatThisLiveTracker {
           _pendingSeenMs = nowMs;
           if (!broken &&
               _pendingBpm > 0.0 &&
-              (candidate - _pendingBpm).abs() / _pendingBpm <= 0.06) {
+              (candidate - _pendingBpm).abs() / _pendingBpm <=
+                  (masterLeads ? 0.10 : 0.06)) {
             final dwell = guarded
-                ? math.max(_jumpDwellMs, _holdDwellMs)
+                ? math.max(_jumpDwellMs, _longDwellMs)
                 : _jumpDwellMs;
             if (nowMs >= _pendingSinceMs &&
                 (nowMs - _pendingSinceMs) >= dwell) {
@@ -260,6 +289,7 @@ class BeatThisLiveTracker {
           (_bpm - _anchorBpm).abs() > 0.06 * _anchorBpm) {
         _anchorBpm = _bpm;
         _anchorSinceMs = nowMs;
+        _heardMs = 0.0;
       }
       _conf = btlConf;
       _lastValidMs = nowMs;
@@ -343,6 +373,7 @@ class BeatThisLiveTracker {
     _rawBpm = 0.0;
     _anchorBpm = 0.0;
     _anchorSinceMs = 0.0;
+    _heardMs = 0.0;
     _pendingSeenMs = 0.0;
     _conf = 0.0;
     _phase = 0.0;

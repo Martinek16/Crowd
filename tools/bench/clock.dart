@@ -21,7 +21,8 @@ void main(List<String> args) {
   final out = Directory(job['out'] as String)..createSync(recursive: true);
   for (final t in (job['tracks'] as List).cast<Map<String, dynamic>>()) {
     final clock = SingleMasterClock()..applyRemoteConfig(cfg);
-    final tracker = BeatThisLiveTracker()..applyRemoteConfig(cfg);
+    final tracker = BeatThisLiveTracker()..applyRemoteConfig(cfg)
+      ..masterLeads = true;
     final feed = MasterClockFeed(clock);
     final beats = <List<double>>[];
     double? lock;
@@ -48,6 +49,7 @@ void main(List<String> args) {
             tracker.bpm > 0 ? tracker.phase * 60000 / tracker.bpm : 0,
         trackerHalfBeats: tracker.halfBeats(now),
         fold: tracker.foldToRange,
+        minConf: tracker.minConf,
         beatsPerBar: 4,
       );
       if (!feed.locked(now)) continue;

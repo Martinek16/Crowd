@@ -33,6 +33,11 @@ class MasterClockFeed {
   /// first word comes after about 1 s of sound).
   static const double noModelHoldMs = 2500;
 
+  static const double startMinConf = 0.10;
+
+  /// ... and for the beat that confirms the first one.
+  static const double startAgreeConf = 0.04;
+
   /// The model dates a beat this much after it is heard: it stamps the end of
   /// its analysis window, not the middle (23 ms), plus its own rounding.
   /// Measured on 44 recordings against the reference beats: median 46 ms.
@@ -42,9 +47,11 @@ class MasterClockFeed {
   static const double coastMs = 8000;
   static const double _soundRms = 0.005;
   static const double _jumpTempo = 0.08;
+  static const double _otherTempo = 0.12;
   static const double _jumpBeat = 0.20;
   static const int _jumpRepeats = 3;
   static const double _octaveMs = 6000;
+  static const double _octaveUpMs = 12000;
 
   static const double _bassTauMs = 4000;
   static const double _bassMin = 1.0;
@@ -52,7 +59,8 @@ class MasterClockFeed {
   static const double _halfwayHoldMs = 3000;
 
   double _soundFromMs = -1;
-  double _lastReadingMs = -1;
+  double _lastReadingMs = -1; // a reading the clock went by
+  double _lastHeardMs = -1; // any sure reading
   bool _modelSpoke = false;
   bool _running = false;
   bool _startOver = false;
@@ -71,7 +79,7 @@ class MasterClockFeed {
   bool locked(double nowMs) => _running && nowMs - _lastReadingMs <= coastMs;
 
   /// ... and heard it lately, not only runs on.
-  bool fresh(double nowMs) => _running && nowMs - _lastReadingMs <= 2500;
+  bool fresh(double nowMs) => _running && nowMs - _lastHeardMs <= 2500;
 
   /// Sound is there but no beat yet: colour A stands and breathes.
   bool holding(double nowMs) =>
@@ -85,18 +93,27 @@ class MasterClockFeed {
   bool leads(double nowMs) =>
       clock.enabled && (locked(nowMs) || holding(nowMs));
 
-  void reset() {
+  /// [newShow] false = only a new song: the start of the show is not held a
+  /// second time, the old trackers lead until two beats agree again.
+  void reset({bool newShow = true}) {
+    if (newShow) _startOver = false;
     _soundFromMs = -1;
     _lastReadingMs = -1;
+    _lastHeardMs = -1;
     _modelSpoke = false;
     _running = false;
-    _startOver = false;
     _seenBpm = 0;
     _seenConf = -1;
     _seenBeatMs = -1;
     _startBeatMs = -1;
     _startPeriodMs = 0;
+    _startHalves = false;
     _jumps = 0;
+    _jumpErr = 0;
+    _sub = 0;
+    _bass = 0;
+    _bassMs = 0;
+    _halfwayMs = 0;
     _octaveFor = 0;
     _octaveBy = 1;
     _octaveSinceMs = -1;
@@ -121,6 +138,7 @@ class MasterClockFeed {
     required bool trackerHalfBeats,
     required double Function(double) fold,
     required int beatsPerBar,
+    double minConf = 0.35,
     double sub = 0,
     double bass = 0,
   }) {
@@ -130,20 +148,33 @@ class MasterClockFeed {
     if (_running && !locked(nowMs)) _stop();
     if (!_startOver && !holding(nowMs)) _startOver = true;
 
-    final fresh = _fresh(nowMs, modelBpm, modelConf, modelBeatAgeMs);
+    final fresh = _fresh(nowMs, modelBpm, modelConf, modelBeatAgeMs, minConf);
     if (!_running) {
       if (!fresh) return;
+      // Back after a gap: the tempo from before it is left only the way the
+      // tracker leaves it, not on two beats.
+      if (_startOver &&
+          trackerBpm != null &&
+          !_sameTempo(modelBpm!, trackerBpm)) {
+        return;
+      }
       _start(nowMs, modelBpm!, fold(modelBpm), _seenBeatMs);
       return;
     }
     _weighBass(nowMs, sub, bass);
     if (!fresh) return;
+    if (trackerBpm != null) _lastHeardMs = nowMs;
     if (modelDownAgeMs != null && modelDownAgeMs >= 0) {
       clock.noteDownbeat(nowMs - modelDownAgeMs - modelLateMs, nowMs, beatsPerBar);
     }
     // The tracker throws unsure readings away; so does the clock.
     if (trackerBpm == null || trackerBpm <= 0) return;
     final bpm = _octave(nowMs, trackerBpm, modelBpm!, modelConf!, fold);
+    if (!_sameTempo(modelBpm, bpm)) {
+      // A tempo the tracker is still waiting out (3:2, 4:3, ...). Its beats lie
+      // elsewhere: the clock runs on by itself, for [coastMs] at most.
+      return;
+    }
     _take(
       nowMs: nowMs,
       bpm: bpm,
@@ -155,12 +186,21 @@ class MasterClockFeed {
     );
   }
 
+  /// [raw] names [bpm], or its double or half.
+  static bool _sameTempo(double raw, double bpm) {
+    for (final by in const [1.0, 2.0, 0.5]) {
+      if ((raw / (bpm * by) - 1).abs() <= _otherTempo) return true;
+    }
+    return false;
+  }
+
   /// Where the bass hits fall. In a half-time drop the model can take the gap
   /// between two kicks for the beat: then every bass hit is halfway and none is
   /// on the beat. Over 526 stretches of 8 s where the clock was right, the bass
   /// halfway was at most 1.7 times that on the beat; where the model was on
   /// the wrong side it was 7 times and more.
   void _weighBass(double nowMs, double sub, double bass) {
+    if (!sub.isFinite || !bass.isFinite) return;
     final rise = math.max(0.0, sub - _sub) + math.max(0.0, bass - _bass);
     _sub = sub;
     _bass = bass;
@@ -206,7 +246,7 @@ class MasterClockFeed {
       _octaveSinceMs = -1;
     } else if (_octaveSinceMs < 0) {
       _octaveSinceMs = nowMs;
-    } else if (nowMs - _octaveSinceMs >= _octaveMs) {
+    } else if (nowMs - _octaveSinceMs >= (by > _octaveBy ? _octaveUpMs : _octaveMs)) {
       _octaveBy = by;
       _octaveSinceMs = -1;
     }
@@ -214,13 +254,28 @@ class MasterClockFeed {
   }
 
   /// True once per reading: the frame maps repeat it until the next one.
-  bool _fresh(double nowMs, double? bpm, double? conf, double? age) {
+  /// A reading under [minConf] is none: the tracker does not take it either.
+  /// Only in the first seconds of sound less will do ([startMinConf]): the
+  /// model warms up through 0.2 while its beats are already right, and two of
+  /// them must agree anyway. Waiting for 0.35 cost 1 s on 44 recordings.
+  bool _fresh(double nowMs, double? bpm, double? conf, double? age,
+      double minConf) {
     if (bpm == null || conf == null || age == null) return false;
     if (!bpm.isFinite || !conf.isFinite || !age.isFinite) return false;
     if (bpm < 45 || bpm > 250 || conf <= 0 || age < 0 || age > 3000) {
       return false;
     }
     _modelSpoke = true;
+    final early = !_running &&
+        _soundFromMs >= 0 &&
+        nowMs - _soundFromMs < startHoldMaxMs;
+    final enough = !early
+        ? minConf
+        : math.min(minConf, _startBeatMs < 0 ? startMinConf : startAgreeConf);
+    if (conf < enough) {
+      _octaveSinceMs = -1; // doubt: the other octave has to start again
+      return false;
+    }
     final beatMs = nowMs - age - modelLateMs;
     if (bpm == _seenBpm &&
         conf == _seenConf &&
@@ -276,6 +331,7 @@ class MasterClockFeed {
     clock.seed(bpm: bpm, beatAtMs: beatMs, nowMs: nowMs);
     _running = true;
     _lastReadingMs = nowMs;
+    _lastHeardMs = nowMs;
     _halfwayMs = nowMs;
     _jumps = 0;
   }

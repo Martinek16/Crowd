@@ -1874,6 +1874,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'band_norm': cfgNum('native_band_norm_enabled'),
         'dwell': cfgNum('aa_tempo_dwell_enabled'),
         'opg': cfgNum('opg_enabled'),
+        'smc': cfgNum('smc_enabled'),
         'sfa': _freshAnalyzerThisShow ? 1.0 : 0.0,
         'sfa_cfg': cfgNum('show_fresh_analyzer'),
         // What the SERVER sent, captured before the split could overwrite it.

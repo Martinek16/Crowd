@@ -1533,7 +1533,7 @@ class AudioAnalyzer {
       // issue-115: nor may the last song's tempo hold back the next one's.
       supportGate.reset();
       btlTracker.reset();
-      clockFeed.reset();
+      clockFeed.reset(newShow: false);
       gapBridge.reset();
       gapTempoHold.reset();
     }
@@ -1796,6 +1796,7 @@ class AudioAnalyzer {
 
     // issue-140 (dark btl_tempo_src): Beat This! Live (INT8 ONNX) overrides
     // tempo and phase when fresh and confident. Bit-exact when off or absent.
+    btlTracker.masterLeads = masterClock.enabled;
     btlTracker.onFrame(
       nowMs: features.timestamp.toDouble(),
       btlBpm: features.btlBpm,
@@ -2411,6 +2412,7 @@ class AudioAnalyzer {
             : 0.0,
         trackerHalfBeats: btlTracker.halfBeats(nowD),
         fold: btlTracker.foldToRange,
+        minConf: btlTracker.minConf,
         beatsPerBar: _beatClock.beatsPerBar,
         sub: bands.isNotEmpty ? bands[0] : 0.0,
         bass: bands.length > 1 ? bands[1] : 0.0,

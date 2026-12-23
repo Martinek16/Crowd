@@ -180,6 +180,46 @@ void main() {
       expect(at.length, greaterThan(10));
     });
 
+    test('360 ms between ALL kinds of flash, and off as before', () {
+      List<int> flashes(bool master) {
+        final s = VisualSafetySeam();
+        if (master) s.applyRemoteConfig({'smc_enabled': 1});
+        s.admitScreenColor(const Color(0xFF000000), 0);
+        s.admitAmbientWash(const Color(0xFF000000), 0);
+        final at = <int>[];
+        var lit = false;
+        for (var t = 1000; t < 9000; t += 20) {
+          final before = at.length;
+          if (s.admitBeatGlow(t)) at.add(t);
+          if (at.length == before &&
+              s.admitOverlaySurge(
+                  baseColor: const Color(0xFF000000),
+                  peakColor: const Color(0xFFFFFFFF),
+                  coverageAlpha: 1,
+                  nowMs: t)) {
+            at.add(t);
+          }
+          final want =
+              lit ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+          if (at.length == before && s.admitAmbientWash(want, t) == want) {
+            lit = !lit;
+            at.add(t);
+          }
+          if (at.length == before && s.chargeBrightnessStep(t)) at.add(t);
+        }
+        return at;
+      }
+
+      final on = flashes(true);
+      expect(on.length, greaterThan(15));
+      for (var i = 1; i < on.length; i++) {
+        expect(on[i] - on[i - 1], greaterThanOrEqualTo(360));
+      }
+      final s = VisualSafetySeam();
+      expect([for (var t = 0; t < 200; t += 20) s.admitBeatGlow(t)],
+          everyElement(isTrue));
+    });
+
     test('torch and Flow glow', () {
       final s = VisualSafetySeam()
         ..applyRemoteConfig({'smc_enabled': 1, 'fe_min_toggle_gap_ms': 0});
