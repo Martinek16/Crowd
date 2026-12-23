@@ -76,34 +76,42 @@ class _ConfirmSheet extends StatelessWidget {
             const SizedBox(height: CrowdTokens.s12),
             Text(body, style: CrowdTokens.intro.copyWith(color: t.textMuted)),
             const SizedBox(height: CrowdTokens.s24),
-            // Equal-width buttons (1:1) with matching 52 dp height and r12
-            // corners via unified CrowdButton.
-            Row(
-              children: [
-                if (cancelLabel case final cancel?) ...[
-                  Expanded(
-                    child: CrowdButton(
-                      label: cancel,
-                      variant: CrowdButtonVariant.soft,
-                      onTap: () => Navigator.pop(context, false),
-                    ),
-                  ),
-                  const SizedBox(width: CrowdTokens.s12),
-                ],
-                Expanded(
-                  child: CrowdButton(
-                    label: confirmLabel,
-                    variant: CrowdButtonVariant.primary,
-                    fillColor: confirmFill,
-                    onFillColor: confirmInk,
-                    onTap: () => Navigator.pop(context, true),
-                  ),
-                ),
-              ],
-            ),
+            _actions(context, confirmFill, confirmInk),
           ],
         ),
       ),
+    );
+  }
+
+  /// Side by side; stacked at large text, where half a row cuts long words
+  /// ("Delete permanently").
+  Widget _actions(BuildContext context, Color fill, Color ink) {
+    final confirm = CrowdButton(
+      label: confirmLabel,
+      variant: CrowdButtonVariant.primary,
+      fillColor: fill,
+      onFillColor: ink,
+      onTap: () => Navigator.pop(context, true),
+    );
+    final label = cancelLabel;
+    if (label == null) return confirm;
+    final cancel = CrowdButton(
+      label: label,
+      variant: CrowdButtonVariant.soft,
+      onTap: () => Navigator.pop(context, false),
+    );
+    if (MediaQuery.textScalerOf(context).scale(10) > 11.5) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [confirm, const SizedBox(height: CrowdTokens.s12), cancel],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: cancel),
+        const SizedBox(width: CrowdTokens.s12),
+        Expanded(child: confirm),
+      ],
     );
   }
 }

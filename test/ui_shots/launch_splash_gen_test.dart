@@ -1,12 +1,12 @@
-// Renders the iOS launch image (the "Crowd." wordmark in neutral colours) from
-// the same widget the launch overlay uses, so the OS screen and Flutter's first
-// frame match to the pixel. Opt-in, writes files only with SPLASH_OUT:
+// Renders the launch images (the "Crowd." wordmark) from the
+// same widget the launch overlay uses, so the OS screen and Flutter's first
+// frame match. Opt-in, writes files only with SPLASH=true, run from the repo root:
 //
 //   flutter test test/ui_shots/launch_splash_gen_test.dart \
-//     --dart-define=SPLASH_OUT=ios/Runner/Assets.xcassets/LaunchImage.imageset
+//     --dart-define=SPLASH=true
 //
-// Each image is 256 x 256 points (the size the asset catalogue already has), the
-// wordmark centred, on a transparent ground.
+// The wordmark is centred on a transparent ground. iOS and Android before 12
+// get 256 x 256 points; the Android 12+ splash icon is a 288 dp box.
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -19,10 +19,38 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _out = String.fromEnvironment('SPLASH_OUT');
+const _on = bool.fromEnvironment('SPLASH');
+
+const _ios = 'ios/Runner/Assets.xcassets/LaunchImage.imageset';
+const _res = 'android/app/src/main/res';
+const _densities = [
+  ('mdpi', 1.0),
+  ('hdpi', 1.5),
+  ('xhdpi', 2.0),
+  ('xxhdpi', 3.0),
+  ('xxxhdpi', 4.0),
+];
+
+/// (files, side in points, pixels per point, wordmark scale)
+final _images = <(List<String>, double, double, double)>[
+  for (final (suffix, px) in [('', 1.0), ('@2x', 2.0), ('@3x', 3.0)])
+    (['$_ios/LaunchImage$suffix.png'], 256, px, LaunchOverlay.iosScale),
+  for (final (dpi, px) in _densities) ...[
+    (['$_res/drawable-$dpi/splash.png'], 256, px, LaunchOverlay.androidScale),
+    (
+      [
+        '$_res/drawable-$dpi/android12splash.png',
+        '$_res/drawable-night-$dpi/android12splash.png',
+      ],
+      288,
+      px,
+      LaunchOverlay.androidScale,
+    ),
+  ],
+];
 
 void main() {
-  testWidgets('launch image', (tester) async {
+  testWidgets('launch images', (tester) async {
     final font = FontLoader('Geist')
       ..addFont(
         Future.value(
@@ -37,7 +65,7 @@ void main() {
     // Flutter's first frame puts it: screen centre. Any height works: both are
     // centred.
     const screen = Size(390, 844);
-    for (final (suffix, scale) in [('', 1.0), ('@2x', 2.0), ('@3x', 3.0)]) {
+    for (final (files, points, scale, word) in _images) {
       final key = GlobalKey();
       tester.view.physicalSize = screen * scale;
       tester.view.devicePixelRatio = scale;
@@ -51,9 +79,7 @@ void main() {
             backgroundColor: Colors.transparent,
             body: RepaintBoundary(
               key: key,
-              child: Center(
-                child: LaunchOverlay.wordmark(dot: LaunchOverlay.neutralDot),
-              ),
+              child: Center(child: LaunchOverlay.wordmark(scale: word)),
             ),
           ),
         ),
@@ -62,8 +88,8 @@ void main() {
         final box =
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
         final full = await box.toImage(pixelRatio: scale);
-        // The central 256 x 256 points.
-        final side = (256 * scale).round();
+        // The central square.
+        final side = (points * scale).round();
         final rec = ui.PictureRecorder();
         Canvas(rec).drawImageRect(
           full,
@@ -78,11 +104,11 @@ void main() {
         );
         final image = await rec.endRecording().toImage(side, side);
         final data = await image.toByteData(format: ui.ImageByteFormat.png);
-        File(
-          '$_out/LaunchImage$suffix.png',
-        ).writeAsBytesSync(data!.buffer.asUint8List());
+        for (final file in files) {
+          File(file).writeAsBytesSync(data!.buffer.asUint8List());
+        }
       });
     }
     addTearDown(tester.view.reset);
-  }, skip: _out.isEmpty);
+  }, skip: !_on);
 }

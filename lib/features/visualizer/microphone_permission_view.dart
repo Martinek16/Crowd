@@ -18,9 +18,11 @@ class MicrophonePermissionView extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final pad = MediaQuery.paddingOf(context);
     final viewPad = MediaQuery.viewPaddingOf(context);
-    return Container(
-      color: VisualizerOverlayTheme.canvas,
-      child: Padding(
+    // A Scaffold, not a bare box: without one the text is drawn with yellow
+    // double underlines and the "blocked" snackbar has nowhere to show.
+    return Scaffold(
+      backgroundColor: VisualizerOverlayTheme.canvas,
+      body: Padding(
         padding: EdgeInsets.fromLTRB(
           math.max(pad.left, viewPad.left),
           math.max(pad.top, viewPad.top),

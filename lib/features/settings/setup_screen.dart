@@ -583,6 +583,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
     final torchUnavailable = !hasTorch;
     final isFlashBlocked = activeStyle == EffectStyle.flash && torchUnavailable;
 
+    // Comfort mode slows Flash's light right down: say so where it is picked.
+    final flashIsCalmed =
+        activeStyle == EffectStyle.flash && ref.watch(carefulModeProvider);
+
     final groupState = ref.watch(groupControllerProvider);
     final online =
         groupState.hostingStartedAt != null &&
@@ -632,7 +636,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                           activeStyle: activeStyle,
                           torchUnavailable: torchUnavailable,
                         ),
-                        if (isFlashBlocked) _flashGuardNotice(),
+                        if (isFlashBlocked)
+                          _flashGuardNotice()
+                        else if (flashIsCalmed)
+                          _flashGuardNotice(comfort: true),
                       ],
                     ),
                   ),
@@ -675,7 +682,10 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
                 activeStyle: activeStyle,
                 torchUnavailable: torchUnavailable,
               ),
-              if (isFlashBlocked) _flashGuardNotice(),
+              if (isFlashBlocked)
+                _flashGuardNotice()
+              else if (flashIsCalmed)
+                _flashGuardNotice(comfort: true),
               const SizedBox(height: CrowdTokens.s16),
               SubpageSection(l10n.settingsGroupMode, rule: false, dense: true),
               _sharingBlock(online: online, joined: joined),
@@ -700,7 +710,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   /// Shown under the effects when Flash is picked on a phone with no
   /// flashlight: Flash needs one, so Start waits until another effect is picked.
-  Widget _flashGuardNotice() {
+  Widget _flashGuardNotice({bool comfort = false}) {
     final t = CrowdTokens.of(context);
     final l10n = AppLocalizations.of(context);
     return Padding(
@@ -711,7 +721,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Icon(
-              Icons.flashlight_off_rounded,
+              comfort
+                  ? Icons.health_and_safety_rounded
+                  : Icons.flashlight_off_rounded,
               size: 18,
               color: t.statusWarn,
             ),
@@ -719,7 +731,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
           const SizedBox(width: CrowdTokens.s8),
           Expanded(
             child: Text(
-              l10n.settingsFlashNoHardware,
+              comfort
+                  ? l10n.settingsFlashComfort
+                  : l10n.settingsFlashNoHardware,
               style: CrowdTokens.intro.copyWith(color: t.text),
             ),
           ),
@@ -1461,43 +1475,26 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 }
 
 /// The iOS reminder above Start: an app cannot silence notifications there, so
-/// the host is asked to. The two settings to look for are in bold, each behind
-/// the icon iOS itself uses for it, so the line can be read at a glance.
+/// the host is asked to. The two settings to look for are in bold, no icons
+/// (owner, 2026-12-23).
 ///
-/// [text] marks them with `**`; every locale names Do Not Disturb first and
-/// Airplane Mode second.
+/// [text] marks them with `**`.
 class _DndTip extends StatelessWidget {
   const _DndTip(this.text);
 
   final String text;
-
-  static const _icons = [Icons.dark_mode_rounded, Icons.flight_rounded];
 
   @override
   Widget build(BuildContext context) {
     final t = CrowdTokens.of(context);
     final base = CrowdTokens.footnote.copyWith(color: t.textMuted);
     final strong = base.copyWith(color: t.text, fontWeight: FontWeight.w700);
-    final iconSize = MediaQuery.textScalerOf(context).scale(14);
     final parts = text.split('**');
-    var term = 0;
     return Text.rich(
       TextSpan(
         children: [
           for (var i = 0; i < parts.length; i++)
-            if (i.isEven)
-              TextSpan(text: parts[i])
-            else ...[
-              if (term < _icons.length)
-                WidgetSpan(
-                  alignment: PlaceholderAlignment.middle,
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 3),
-                    child: Icon(_icons[term++], size: iconSize, color: t.text),
-                  ),
-                ),
-              TextSpan(text: parts[i], style: strong),
-            ],
+            TextSpan(text: parts[i], style: i.isOdd ? strong : null),
         ],
       ),
       style: base,

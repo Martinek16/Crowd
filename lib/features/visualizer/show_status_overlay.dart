@@ -7,10 +7,13 @@ import '../../l10n/app_localizations.dart';
 import '../group_mode/connection_plan.dart';
 import 'visualizer_overlay_theme.dart';
 
+/// Why the flashlight cannot light in Flash.
+enum NoLight { tooWarm, noFlashlight }
+
 /// What the overlay shows. A null field hides its row.
 @immutable
 class ShowStatus {
-  const ShowStatus({this.mic, this.guests, this.link});
+  const ShowStatus({this.mic, this.guests, this.link, this.noLight});
 
   /// How well this phone hears the music, 0..3 bars (null on a guest).
   final int? mic;
@@ -20,15 +23,17 @@ class ShowStatus {
 
   /// Group link (host and guest; null when alone).
   final LinkTier? link;
+
+  /// Flash only: set while the screen is black and the light cannot come on.
+  final NoLight? noLight;
 }
 
 /// Status over the running show, opened by a double tap: microphone, group,
 /// and how to leave.
 ///
-/// Three quick taps end the show; doing nothing closes the overlay. A tap
-/// counts only after [armDelay] (a burst that opened the overlay keeps pushing
-/// that back), with a single finger, short, still, and off the screen edges
-/// where a gripping hand rests.
+/// One more tap ends the show (three in all, owner 2026-12-22); doing nothing
+/// closes the overlay. The tap has to be a single finger, short, still, and off
+/// the screen edges where a gripping hand rests.
 class ShowStatusOverlay extends StatefulWidget {
   const ShowStatusOverlay({
     super.key,
@@ -44,15 +49,6 @@ class ShowStatusOverlay extends StatefulWidget {
   final VoidCallback onDismiss;
   final double edgeWidth;
 
-  static const int exitTaps = 3;
-  static const Duration armDelay = Duration(milliseconds: 600);
-
-  /// Quiet time needed after a too-early tap. Longer than [tapGap], so no
-  /// steady burst can ever add up to an exit.
-  static const Duration rearmDelay = Duration(milliseconds: 500);
-
-  /// Longest gap between two of the exit taps.
-  static const Duration tapGap = Duration(milliseconds: 450);
   static const Duration timeout = Duration(seconds: 5);
   static const Duration maxTap = Duration(milliseconds: 350);
   static const Duration refresh = Duration(milliseconds: 500);
@@ -63,14 +59,10 @@ class ShowStatusOverlay extends StatefulWidget {
 }
 
 class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
-  Timer? _armTimer;
   Timer? _timeoutTimer;
   Timer? _holdTimer;
-  Timer? _gapTimer;
   late final Timer _refreshTimer;
   late ShowStatus _status;
-  bool _armed = false;
-  int _taps = 0;
   final Set<int> _down = <int>{};
   int? _candidate;
   Offset _start = Offset.zero;
@@ -82,23 +74,11 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
     _refreshTimer = Timer.periodic(ShowStatusOverlay.refresh, (_) {
       setState(() => _status = widget.read());
     });
-    _startArming(ShowStatusOverlay.armDelay);
-    _restartTimeout();
-  }
-
-  void _restartTimeout() {
-    _timeoutTimer?.cancel();
     _timeoutTimer = Timer(ShowStatusOverlay.timeout, () {
       // A finger still down must not count after the overlay is gone.
       _dropCandidate();
       widget.onDismiss();
     });
-  }
-
-  void _startArming(Duration delay) {
-    _armed = false;
-    _armTimer?.cancel();
-    _armTimer = Timer(delay, () => _armed = true);
   }
 
   void _dropCandidate() {
@@ -121,10 +101,6 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
       _dropCandidate();
       return;
     }
-    if (!_armed) {
-      _startArming(ShowStatusOverlay.rearmDelay);
-      return;
-    }
     _candidate = e.pointer;
     _start = p;
     _holdTimer = Timer(ShowStatusOverlay.maxTap, _dropCandidate);
@@ -141,14 +117,7 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
     _down.remove(e.pointer);
     if (!mounted || e.pointer != _candidate) return;
     _dropCandidate();
-    _gapTimer?.cancel();
-    if (_taps + 1 >= ShowStatusOverlay.exitTaps) {
-      widget.onExit();
-      return;
-    }
-    _taps++;
-    _restartTimeout();
-    _gapTimer = Timer(ShowStatusOverlay.tapGap, () => _taps = 0);
+    widget.onExit();
   }
 
   void _onCancel(PointerCancelEvent e) {
@@ -158,10 +127,8 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
 
   @override
   void dispose() {
-    _armTimer?.cancel();
     _timeoutTimer?.cancel();
     _holdTimer?.cancel();
-    _gapTimer?.cancel();
     _refreshTimer.cancel();
     super.dispose();
   }
@@ -172,6 +139,12 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
     final mic = _status.mic;
     final guests = _status.guests;
     final link = _status.link;
+    final noLight = _status.noLight;
+    final noLightText = switch (noLight) {
+      NoLight.tooWarm => l10n.visLightTooWarm,
+      NoLight.noFlashlight => l10n.settingsFlashNoHardware,
+      null => null,
+    };
     // Just below the notch / Dynamic Island, also with the system bars hidden.
     final top = math.max(
       MediaQuery.paddingOf(context).top,
@@ -179,6 +152,12 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
     );
 
     final items = <Widget>[
+      if (noLight != null)
+        Icon(
+          Icons.flashlight_off_rounded,
+          size: _iconSize,
+          color: CrowdTokens.dark.statusWarn,
+        ),
       if (mic != null) _StatusItem(icon: Icons.mic_rounded, bars: mic),
       if (guests != null)
         Semantics(
@@ -260,6 +239,16 @@ class _ShowStatusOverlayState extends State<ShowStatusOverlay> {
                         ],
                       ),
                     ),
+                    if (noLightText != null) ...[
+                      const SizedBox(height: CrowdTokens.s8),
+                      Text(
+                        noLightText,
+                        textAlign: TextAlign.center,
+                        style: CrowdTokens.note.copyWith(
+                          color: VisualizerOverlayTheme.textMuted,
+                        ),
+                      ),
+                    ],
                     if (mic != null && mic <= 1) ...[
                       const SizedBox(height: CrowdTokens.s8),
                       Text(

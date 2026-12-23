@@ -224,7 +224,7 @@ Every swap goes through `_commitUnifiedSwap`: evidence-gate D freeze (off), per-
 
 ### Shared show state (issue-150, `sst_enabled`, off)
 
-`lib/audio/show_state.dart`. Once per audio frame the screen builds one `ShowState` (mode, sureness, brightness level) from the loudness, the analyzer's drop edge and pre-drop breath, silence and `InterludeDetector` (`interlude_enabled`). It goes to `SwapEffect.showState` (Basic) and `MusicalFrame.show` (Pulse, Flash, later effects). Beat and cadence stay with `ShowClock` / `BarCadence`. While on, it replaces the brightness paths above on every screen effect (not Flash's torch, not group clients, not with "brightness follows the music" off). Fast brightness steps are charged to the `FlashLimiter` budget (`chargeBrightnessStep`). Off = `null` everywhere, behaviour unchanged.
+`lib/audio/show_state.dart`. Once per audio frame the screen builds one `ShowState` (mode, sureness, brightness level) from the loudness, the raw bass, the pre-drop breath, silence and `TempoSureness` (`tempo_sure_enabled`; an unsure tempo raises the bar for a change, up to one per 8 s, and lowers the light). When the beat goes it says wait (effects rest on their low side); the first hit is flagged (`ShowState.hit`) and a drop counts only after 0.6 s of low end. The analyzer's drop edge shows nothing while this is on. It goes to `SwapEffect.showState` (Basic) and `MusicalFrame.show` (Pulse, later effects). Flash has no rules of its own then: `FlashEffect.followBasic` runs a second `SwapEffect` and the torch is on for its primary colour, off for the second (not group guests). Brightness has three levels (50/70/95 %). Beat and cadence stay with `ShowClock` / `BarCadence`. While on, it replaces the brightness paths above on every screen effect (not Flash's torch, not group clients, not with "brightness follows the music" off). Fast brightness steps are charged to the `FlashLimiter` budget (`chargeBrightnessStep`). Off = `null` everywhere, behaviour unchanged.
 
 ## 6. Config flow
 
@@ -345,7 +345,8 @@ directions, so the room beacon, broadcast JOIN and broadcast JOIN_ACK never arri
 ### Careful mode (epilepsy switch)
 
 One local switch (`carefulModeProvider`, Settings -> Comfort mode), off by default,
-read when a show starts. When on: Flash is mapped to Basic, the torch never fires and
+read when a show starts. When on: Flash stays Flash but its torch is slowed (`calm_torch.dart`,
+at most one change per 2 s on a beat edge; no other effect is swapped) and
 `FlashLimiter.carefulMode` tightens the screen budget to at most 2 flashes/s, >= 500 ms between
 them, dL 0.05 (only ever stricter than the plain / remote limits; 2/s is Crowd's own margin under the
 WCAG 2.2 SC 2.3.1 / ITU-R BT.1702 ceiling of 3/s). It is NOT passed on to other phones in a group, and telemetry does not record it.

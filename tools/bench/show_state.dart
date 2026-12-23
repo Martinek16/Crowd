@@ -58,7 +58,7 @@ void main() {
           nowMs: t.toDouble(),
           rms: a.raw.rms,
           silent: a.raw.rms < 0.004,
-          dropEdge: a.isDropEdge,
+          low: a.raw.nativeBassRaw ?? 0,
           breath: a.isPreDropBreath,
           bpm: a.bpm,
         );

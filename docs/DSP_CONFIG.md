@@ -327,11 +327,11 @@ does not move). All dark; see `work/issue-104.md`.
 | Key | Dart default | Clamp | What it does |
 |---|---|---|---|
 | `fe_tempo_stride` | 0 | `>= 0.5` = on | Flash: ON/OFF changes on the beat and is held for the fewest of 1, 2, 4 beats lasting `fe_tempo_min_hold_ms` (every beat < 75 BPM, every 2nd 75–150, a bar > 150); ON from the downbeat; a drop restarts ON. Silence / no pulse unchanged (legacy). A/B: Flash `swap_count`/min steadier across tempos |
-| `fe_screen_black` | 0 | `>= 0.5` = on | Flash: the screen stays solid black, only the torch flashes (no white screen flash, no afterglow). Off = legacy white screen flash. issue-113 |
 | `fe_tempo_min_hold_ms` | 800 | [700, 1500] | Shortest held state |
 | `pe_sharp` | 0 | `>= 0.5` = on | Pulse: hard-edged rings, max 2, >= 400 ms apart, no bloom |
 | `fe_no_pulse_grace_ms` | 0 | [0, 20000] | issue-114: Flash with `fe_no_pulse_off`: NO PULSE within this long after the last trusted beat runs the slow keep-alive instead of going dark; silence unchanged |
 | `ui_native_bars` | 1 | `>= 0.5` = on | issue-105: hide system bars natively on Android 16 (API 36 ignores immersiveSticky) |
+| `call_exit_enabled` | 0 | `>= 0.5` = on | issue-160: an accepted phone call ends the show (ringing changes nothing) |
 | `brt_os_floor` | 0 | [0, 1.0] | issue-105 / issue-142: panel brightness floor (fraction of the cap); the rest of the dim is painted via `ContentDim`. When `>= 0.85`, skips redundant OS brightness IPC writes (`bof` in telemetry) |
 | `grp_invert_enabled` | 0 | `>= 0.5` = on | Shows "Half opposite" on the setup screen (cached config) and arms it in the show (`settingsSync` byte 16) |
 | `alag_enabled` | 0 | `>= 0.5` = on | issue-106: group guests open the mic (permission asked then) and measure their acoustic lag behind the host; telemetry only (`alag` event) |

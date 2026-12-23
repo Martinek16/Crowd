@@ -251,7 +251,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get visHostDisconnected => 'Host disconnected';
 
   @override
-  String get visTapToExit => 'Tap 3× to exit';
+  String get visTapToExit => 'Tap again to exit';
+
+  @override
+  String get visLightTooWarm =>
+      'Phone too warm. The light comes back by itself.';
 
   @override
   String get visTapForStatus => 'Tap 2× for status and exit';
@@ -798,6 +802,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actionOpenSettings => 'Open Settings';
 
   @override
+  String get settingsFlashComfort =>
+      'Comfort mode: the flashlight blinks slowly.';
+
+  @override
   String get settingsFlashNoHardware => 'No flashlight on this device';
 
   @override
@@ -957,7 +965,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get carefulTitle => 'Turn on comfort mode';
 
   @override
-  String get carefulBody => 'No Flash or flashlight, calmer colour changes.';
+  String get carefulBody => 'Calmer colour changes; Flash blinks slowly.';
 
   @override
   String get safetyNotSafe =>

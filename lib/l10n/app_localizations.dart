@@ -571,8 +571,14 @@ abstract class AppLocalizations {
   /// No description provided for @visTapToExit.
   ///
   /// In en, this message translates to:
-  /// **'Tap 3× to exit'**
+  /// **'Tap again to exit'**
   String get visTapToExit;
+
+  /// No description provided for @visLightTooWarm.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone too warm. The light comes back by itself.'**
+  String get visLightTooWarm;
 
   /// No description provided for @visTapForStatus.
   ///
@@ -1552,6 +1558,12 @@ abstract class AppLocalizations {
   /// **'Open Settings'**
   String get actionOpenSettings;
 
+  /// No description provided for @settingsFlashComfort.
+  ///
+  /// In en, this message translates to:
+  /// **'Comfort mode: the flashlight blinks slowly.'**
+  String get settingsFlashComfort;
+
   /// Inline Setup notice shown when Flash effect is selected on a device without camera flash hardware
   ///
   /// In en, this message translates to:
@@ -1825,7 +1837,7 @@ abstract class AppLocalizations {
   /// No description provided for @carefulBody.
   ///
   /// In en, this message translates to:
-  /// **'No Flash or flashlight, calmer colour changes.'**
+  /// **'Calmer colour changes; Flash blinks slowly.'**
   String get carefulBody;
 
   /// No description provided for @safetyNotSafe.

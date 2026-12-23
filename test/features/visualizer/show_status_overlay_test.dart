@@ -47,53 +47,12 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> arm(WidgetTester tester) =>
-      tester.pump(ShowStatusOverlay.armDelay);
-
   const middle = Offset(400, 300);
 
-  Future<void> tap(WidgetTester tester, int times, [int gapMs = 150]) async {
-    for (var i = 0; i < times; i++) {
-      await tester.tapAt(middle);
-      await tester.pump(Duration(milliseconds: gapMs));
-    }
-  }
-
-  testWidgets('three quick taps exit, two do not', (tester) async {
+  testWidgets('one tap leaves, also straight after it opened', (tester) async {
     await pump(tester);
-    await arm(tester);
-    await tap(tester, 2);
-    expect(exits, 0);
-    await tap(tester, 1);
+    await tester.tapAt(middle);
     expect(exits, 1);
-  });
-
-  testWidgets('slow taps never add up', (tester) async {
-    await pump(tester);
-    await arm(tester);
-    await tap(tester, 5, 600);
-    expect(exits, 0);
-  });
-
-  testWidgets('a burst that runs on from the opening never exits', (
-    tester,
-  ) async {
-    await pump(tester);
-    await tap(tester, 20);
-    expect(exits, 0);
-    // A pause, then three deliberate taps.
-    await arm(tester);
-    await tap(tester, 3);
-    expect(exits, 1);
-  });
-
-  testWidgets('no steady burst exits, at any pace', (tester) async {
-    for (final gap in [150, 300, 370, 400, 440, 480]) {
-      await pump(tester);
-      await tap(tester, 10, gap);
-      expect(exits, 0, reason: '$gap ms');
-      await tester.pumpWidget(const SizedBox.shrink());
-    }
   });
 
   testWidgets('a thumb resting on the edge does not block leaving', (
@@ -101,8 +60,7 @@ void main() {
   ) async {
     await pump(tester);
     final thumb = await tester.startGesture(const Offset(5, 300));
-    await arm(tester);
-    await tap(tester, 3);
+    await tester.tapAt(middle);
     expect(exits, 1);
     await thumb.up();
   });
@@ -124,10 +82,7 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await arm(tester);
-    await tap(tester, 2);
-    // The second tap restarted the 5 s; rest a finger just before it ends.
-    await tester.pump(const Duration(milliseconds: 4700));
+    await tester.pump(const Duration(milliseconds: 4900));
     final finger = await tester.startGesture(middle);
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpWidget(const SizedBox.shrink());
@@ -139,8 +94,6 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await arm(tester);
-    await tap(tester, 2);
 
     final held = await tester.startGesture(middle);
     await tester.pump(const Duration(milliseconds: 360));
@@ -219,6 +172,21 @@ void main() {
       await pump(tester, locale: locale, textScale: 3);
       expect(tester.takeException(), isNull, reason: '$locale');
       await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
+  testWidgets('says why the light cannot come on, only then', (tester) async {
+    var status = host;
+    await pump(tester, read: () => status);
+    expect(find.byIcon(Icons.flashlight_off_rounded), findsNothing);
+    for (final (why, text) in [
+      (NoLight.tooWarm, 'Phone too warm. The light comes back by itself.'),
+      (NoLight.noFlashlight, 'No flashlight on this device'),
+    ]) {
+      status = ShowStatus(mic: 3, noLight: why);
+      await tester.pump(ShowStatusOverlay.refresh);
+      expect(find.byIcon(Icons.flashlight_off_rounded), findsOneWidget);
+      expect(find.text(text), findsOneWidget);
     }
   });
 

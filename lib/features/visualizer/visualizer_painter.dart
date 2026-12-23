@@ -39,11 +39,16 @@ class VisualizerPainter extends CustomPainter {
     // from alive) and the group crossfade. It now runs on
     // `SwapEffect.drawGate`, the last common point before pixels, where it sees
     // the actual value and every path that produces one.
+    // Pulse rings and blooms reach past the screen's edges. Unclipped, they
+    // lie over the page that comes in while the show slides away.
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
     currentEffect?.paint(canvas, size, colorA, colorB, settings, deltaTimeMs);
     if (dimGain < 0.999) {
       _dimPaint.color = ContentDim.modulateGrey(dimGain);
       canvas.drawRect(Offset.zero & size, _dimPaint);
     }
+    canvas.restore();
   }
 
   @override

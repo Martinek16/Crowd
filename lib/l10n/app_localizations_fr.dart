@@ -255,7 +255,11 @@ class AppLocalizationsFr extends AppLocalizations {
   String get visHostDisconnected => 'Hôte déconnecté';
 
   @override
-  String get visTapToExit => 'Appuie 3× pour quitter';
+  String get visTapToExit => 'Appuie encore pour quitter';
+
+  @override
+  String get visLightTooWarm =>
+      'Téléphone trop chaud. La lumière reviendra toute seule.';
 
   @override
   String get visTapForStatus => 'Appuie 2× : état et sortie';
@@ -806,6 +810,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String get actionOpenSettings => 'Ouvrir les réglages';
 
   @override
+  String get settingsFlashComfort =>
+      'Mode confort : le flash clignote lentement.';
+
+  @override
   String get settingsFlashNoHardware => 'Aucun flash sur cet appareil';
 
   @override
@@ -966,7 +974,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get carefulTitle => 'Activer le mode confort';
 
   @override
-  String get carefulBody => 'Ni Flash ni lampe torche, couleurs plus calmes.';
+  String get carefulBody => 'Couleurs plus calmes ; Flash clignote lentement.';
 
   @override
   String get safetyNotSafe =>

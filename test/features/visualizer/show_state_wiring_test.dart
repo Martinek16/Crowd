@@ -3,6 +3,8 @@
 import 'dart:math';
 import 'dart:ui';
 
+import 'package:crowd/audio/audio_analyzer.dart';
+import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/musical_conductor.dart';
 import 'package:crowd/audio/show_state.dart';
 import 'package:crowd/common/models.dart';
@@ -10,64 +12,67 @@ import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _hold = ShowState(
-    mode: ShowMode.quietBeforeDrop, sure: 1, level: 0.5, sinceMs: 0);
-const _calm =
-    ShowState(mode: ShowMode.calm, sure: 1, level: 0.4, sinceMs: 0);
+  mode: ShowMode.quietBeforeDrop,
+  sure: 1,
+  level: 0.5,
+  sinceMs: 0,
+);
+const _hit = ShowState(
+  mode: ShowMode.normal,
+  sure: 1,
+  level: 0.6,
+  sinceMs: 0,
+  hit: true,
+);
 
 ShowState _normal(double level) =>
     ShowState(mode: ShowMode.normal, sure: 1, level: level, sinceMs: 0);
 
-MusicalFrame _f(int t,
-        {int idx = 0,
-        double bpm = 128,
-        bool beat = false,
-        bool drop = false,
-        ShowState? show}) =>
-    MusicalFrame(
-      nowMs: t,
-      isSilent: false,
-      isConfidentPulse: true,
-      beatEdge: beat,
-      downbeatEdge: false,
-      dropEdge: drop,
-      bpm: bpm,
-      barPhase: 0,
-      energy: 0.7,
-      subBass: 0.3,
-      spectralCentroid: 0.5,
-      brightnessEnv: 0.8,
-      beatIdx: idx,
-      clockBeat: beat,
-      clockStrideEdge: beat && idx.isEven,
-      clockLeading: true,
-      show: show,
-    );
+MusicalFrame _f(
+  int t, {
+  int idx = 0,
+  double bpm = 128,
+  bool beat = false,
+  bool drop = false,
+  ShowState? show,
+}) => MusicalFrame(
+  nowMs: t,
+  isSilent: false,
+  isConfidentPulse: true,
+  beatEdge: beat,
+  downbeatEdge: false,
+  dropEdge: drop,
+  bpm: bpm,
+  barPhase: 0,
+  energy: 0.7,
+  subBass: 0.3,
+  spectralCentroid: 0.5,
+  brightnessEnv: 0.8,
+  beatIdx: idx,
+  clockBeat: beat,
+  clockStrideEdge: beat && idx.isEven,
+  clockLeading: true,
+  show: show,
+);
 
-final _flash =
-    VisualizerSettings(palette: ColorPalette.nature, style: EffectStyle.flash);
-final _pulse =
-    VisualizerSettings(palette: ColorPalette.nature, style: EffectStyle.pulse);
-
-/// Torch toggle times over [seconds] at 120 BPM.
-List<int> _toggles(ShowState? show, {int seconds = 30}) {
-  final fx = FlashEffect()..applyRemoteConfig({'fe_basic_cadence': 1});
-  final out = <int>[];
-  var was = fx.torchOn;
-  for (var i = 0; i < seconds * 2; i++) {
-    final t = 10000 + i * 500;
-    fx.onMusicalFrame(_f(t, idx: i, bpm: 120, beat: true, show: show), _flash);
-    if (fx.torchOn != was) out.add(t);
-    was = fx.torchOn;
-  }
-  return out;
-}
+final _flash = VisualizerSettings(
+  palette: ColorPalette.nature,
+  style: EffectStyle.flash,
+);
+final _pulse = VisualizerSettings(
+  palette: ColorPalette.nature,
+  style: EffectStyle.pulse,
+);
 
 /// Runs Pulse clean rings through changing tempos and re-phased beats; returns the smallest gap
 /// between neighbouring rings seen on any frame.
 (double, int) _rings(ShowState? Function(int beat) show) {
   final fx = PulseEffectV2()
-    ..applyRemoteConfig(
-        {'pe_sharp': 1, 'pe_clean_rings': 1, 'pe_cr_smooth': 1});
+    ..applyRemoteConfig({
+      'pe_sharp': 1,
+      'pe_clean_rings': 1,
+      'pe_cr_smooth': 1,
+    });
   var minGap = 1.0;
   var most = 0;
   var t = 10000.0;
@@ -78,16 +83,25 @@ List<int> _toggles(ShowState? show, {int seconds = 30}) {
     final beatMs = 60000 / bpm;
     for (var at = 0.0; at < beatMs; at += 16) {
       fx.onMusicalFrame(
-          // Every 17th beat the clock re-phases: one extra beat soon after.
-          _f((t + at).round(),
-              idx: i,
-              bpm: bpm,
-              beat: at == 0 || (i % 17 == 5 && at == 96),
-              show: show(i)),
-          _pulse);
+        // Every 17th beat the clock re-phases: one extra beat soon after.
+        _f(
+          (t + at).round(),
+          idx: i,
+          bpm: bpm,
+          beat: at == 0 || (i % 17 == 5 && at == 96),
+          show: show(i),
+        ),
+        _pulse,
+      );
       final rec = PictureRecorder();
-      fx.paint(Canvas(rec), const Size(400, 800), const Color(0xFF000000),
-          const Color(0xFFFFFFFF), _pulse, 16);
+      fx.paint(
+        Canvas(rec),
+        const Size(400, 800),
+        const Color(0xFF000000),
+        const Color(0xFFFFFFFF),
+        _pulse,
+        16,
+      );
       rec.endRecording().dispose();
       final e = fx.debugCleanRingEdges; // oldest first
       most = max(most, e.length);
@@ -112,31 +126,174 @@ void main() {
     expect(fx.debugCalmBlocks(20000, 'bl'), isFalse);
   });
 
-  test('Flash: still before a drop, slow but not stuck when calm', () {
-    expect(_toggles(null).length, greaterThan(20));
-    expect(_toggles(_hold), isEmpty);
-    final calm = _toggles(_calm);
-    expect(calm, isNotEmpty);
-    for (var i = 1; i < calm.length; i++) {
-      expect(calm[i] - calm[i - 1], greaterThanOrEqualTo(8000));
+  test('Basic rests on the second colour and lands the hit on the first', () {
+    final fx = SwapEffect();
+    final analyzer = AudioAnalyzer();
+    var t = 10000;
+    void frame(ShowState show, double rms) {
+      t += 500;
+      fx.showState = show;
+      fx.onAnalyzedAudio(
+        analyzer.analyze(
+          AudioFeatures.fromMap({
+            'type': 'features',
+            't': t,
+            'rms': rms,
+            'bands': [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+          }),
+        ),
+        t,
+        _pulse,
+      );
     }
+
+    frame(_normal(0.7), 0.3);
+    if (!fx.isShowingA) return fail('expected to start on the first colour');
+    frame(_hold, 0.001);
+    expect(fx.isShowingA, isFalse);
+    frame(_hold, 0.001);
+    expect(fx.isShowingA, isFalse);
+    frame(_hit, 0.3);
+    expect(fx.isShowingA, isTrue);
   });
+
+  // The wait used to start only after calm had already taken over, so nothing
+  // put the light out when a song ended.
+  // Which colour Basic stopped on depends on where in the bar the song ends.
+  for (final bpm in [100, 128, 170]) {
+    for (final noise in [0.001, 0.004, 0.012]) {
+      test('Basic and Flash end on the low side after the music stops '
+          '($bpm BPM, noise $noise)', () {
+        const cfg = {'fe_basic_cadence': 1};
+        // Eight song ends spread over one bar.
+        for (var phase = 0; phase < 8; phase++) {
+          final end = 41000 + (phase * 30000 / bpm).round();
+          final swap = SwapEffect()..applyRemoteConfig(cfg);
+          final flash = FlashEffect()..applyRemoteConfig(cfg);
+          final engine = ShowStateEngine()
+            ..applyRemoteConfig({'sst_enabled': 1, 'sst_flow_enabled': 1});
+          final a1 = AudioAnalyzer(), a2 = AudioAnalyzer();
+          final beat = 60000 / bpm;
+          final rng = Random(5);
+          var litLate = 0, firstLate = 0;
+          for (var t = 1000; t < 80000; t += 20) {
+            final music = t < end;
+            final kick = music && t % beat < 60;
+            final rms = music
+                ? (kick ? 0.4 : 0.15) + rng.nextDouble() * 0.05
+                : noise * (0.5 + rng.nextDouble() * 0.5);
+            AnalyzedAudio feed(AudioAnalyzer a) => a.analyze(
+              AudioFeatures.fromMap({
+                'type': 'features',
+                't': t,
+                'rms': rms,
+                'bands': [kick ? 1.0 : 0.05, kick ? 1.0 : 0.05, 0.2, 0.2, 0.2],
+                'onset': kick ? 0.9 : 0.05,
+                'nativeOsf': kick ? 0.9 : 0.05,
+                'nativeIsBeat': music && t % beat < 20,
+                'pllBpm': bpm.toDouble(),
+              }),
+            );
+            final x = feed(a1), y = feed(a2);
+            final show = engine.update(
+              nowMs: t.toDouble(),
+              rms: rms,
+              low: kick ? 100 : (music ? 20 : 0.5),
+              silent: rms < 0.004,
+              breath: false,
+              bpm: bpm.toDouble(),
+              sureness: music ? 1 : 0,
+            );
+            swap.showState = show;
+            swap.onAnalyzedAudio(x, t, _flash);
+            flash.followBasic(y, t, _flash, show);
+            if (t > 56000 && flash.torchOn) litLate++;
+            if (t > 56000 && swap.isShowingA) firstLate++;
+          }
+          expect(litLate, 0, reason: 'torch, ends at $end');
+          expect(firstLate, 0, reason: 'Basic colour, ends at $end');
+        }
+      });
+    }
+  }
+
+  for (final steady in [0, 1]) {
+    test('Flash changes with Basic and the first hit after a gap lands on the '
+        'primary colour (fe_steady_pace $steady)', () {
+      final swap = SwapEffect()
+        ..applyRemoteConfig({'fe_basic_cadence': 1, 'fe_steady_pace': steady});
+      final flash = FlashEffect()
+        ..applyRemoteConfig({'fe_basic_cadence': 1, 'fe_steady_pace': steady});
+      final engine = ShowStateEngine()..applyRemoteConfig({'sst_enabled': 1});
+      final a1 = AudioAnalyzer(), a2 = AudioAnalyzer();
+      final basicAt = <int>[], flashAt = <int>[];
+      var col = swap.isShowingA, torch = flash.torchOn;
+      final rng = Random(3);
+      for (var t = 1000; t < 180000; t += 20) {
+        // 120 BPM kicks; every 40 s a 4 s gap; loudness wanders.
+        final gap = t % 40000 > 36000;
+        final kick = !gap && t % 500 < 60;
+        final rms = gap ? 0.02 : (kick ? 0.4 : 0.15) + rng.nextDouble() * 0.05;
+        AnalyzedAudio feed(AudioAnalyzer a) => a.analyze(
+          AudioFeatures.fromMap({
+            'type': 'features',
+            't': t,
+            'rms': rms,
+            'bands': [kick ? 1.0 : 0.1, kick ? 1.0 : 0.1, 0.3, 0.3, 0.3, 0.3],
+            'onset': kick ? 0.9 : 0.05,
+            'nativeOsf': kick ? 0.9 : 0.05,
+            'nativeIsBeat': kick && t % 500 < 20,
+            'pllBpm': 120.0,
+          }),
+        );
+        final x = feed(a1), y = feed(a2);
+        final show = engine.update(
+          nowMs: t.toDouble(),
+          rms: rms,
+          low: kick ? 100 : (gap ? 1 : 20),
+          silent: false,
+          breath: false,
+          bpm: 120,
+        );
+        swap.showState = show;
+        swap.onAnalyzedAudio(x, t, _flash);
+        flash.followBasic(y, t, _flash, show);
+        if (swap.isShowingA != col) basicAt.add(t);
+        if (flash.torchOn != torch) flashAt.add(t);
+        col = swap.isShowingA;
+        torch = flash.torchOn;
+        // The first hit after each gap.
+        if (t > 40000 && t % 40000 == 100) {
+          expect(swap.isShowingA, isTrue, reason: 'hit at $t');
+        }
+        expect(flash.torchOn, swap.isShowingA, reason: 'at $t');
+      }
+      expect(basicAt.length, greaterThan(100));
+      // Basic's very first swap goes to the second colour: the light is already
+      // off then.
+      expect(flashAt, basicAt.skip(1));
+    });
+  }
 
   test('Pulse: rings never come closer than the fixed gap', () {
     for (final level in [0.0, 0.7, 1.0]) {
       final (gap, most) = _rings((_) => _normal(level));
       expect(most, greaterThan(1), reason: 'level $level');
-      expect(gap,
-          greaterThanOrEqualTo(PulseEffectV2.cleanMinGapFrac - 1e-6),
-          reason: 'level $level');
+      expect(
+        gap,
+        greaterThanOrEqualTo(PulseEffectV2.cleanMinGapFrac - 1e-6),
+        reason: 'level $level',
+      );
     }
   });
 
-  test('Pulse: without the state nothing keeps that gap (the guard is real)',
-      () {
-    final (gap, _) = _rings((_) => null);
-    expect(gap, lessThan(PulseEffectV2.cleanMinGapFrac));
-  });
+  test(
+    'Pulse: without the state nothing keeps that gap (the guard is real)',
+    () {
+      final (gap, _) = _rings((_) => null);
+      expect(gap, lessThan(PulseEffectV2.cleanMinGapFrac));
+    },
+  );
 
   test('Pulse: fewer rings before a drop, but never an empty screen', () {
     final (_, usual) = _rings((_) => _normal(0.7));

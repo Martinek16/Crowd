@@ -256,7 +256,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get visHostDisconnected => 'Anfitrião desconectado';
 
   @override
-  String get visTapToExit => 'Toca 3× para sair';
+  String get visTapToExit => 'Toca outra vez para sair';
+
+  @override
+  String get visLightTooWarm => 'Telemóvel muito quente. A luz volta sozinha.';
 
   @override
   String get visTapForStatus => 'Toca 2×: estado e sair';
@@ -803,6 +806,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get actionOpenSettings => 'Abrir definições';
 
   @override
+  String get settingsFlashComfort => 'Modo conforto: a lanterna pisca devagar.';
+
+  @override
   String get settingsFlashNoHardware => 'Este dispositivo não tem lanterna';
 
   @override
@@ -964,7 +970,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get carefulBody =>
-      'Sem Flash nem lanterna, mudanças de cor mais calmas.';
+      'Mudanças de cor mais calmas; o Flash pisca devagar.';
 
   @override
   String get safetyNotSafe =>

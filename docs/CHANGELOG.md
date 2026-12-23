@@ -7,6 +7,14 @@ a value change in `dsp_version_config`.** The current configuration state is in
 Entry format:
 
 ```
+### 2026-12-22 — the shared engine stops waiting while music plays (issue-157)
+**What:** no 8 s bar on an unsure tempo while music clearly plays (loud, low end, sure within 30 s); the wait for the beat ends after `sst_wait_ms` (8 s), or after 4 s on a loud clear beat. Show log `tick` rows gain `sm` and `su`.
+**Why:** on the owner's build-185 shows the engine's own holds were 80–97 % of Basic's extra waiting.
+**Flag / key:** `sst_flow_enabled` (off), `sst_wait_ms`
+**A/B expectation:** waiting seconds per minute of music down; speech changes slightly more often than with the bar.
+**Revert:** `tools/cfg_write.sh set sst_flow_enabled=0`
+**Outcome:** (not on a phone yet)
+
 ### YYYY-MM-DD — short title
 **What:** …
 **Why:** …
@@ -18,6 +26,54 @@ Entry format:
 
 ---
 
+### 2026-12-22 — ordinary phones can upload less (issue-148)
+**What:** `telemetry_upload_level` 1 drops beat events, DSP log and show log; 2 also drops the event log. Phones in `telemetry_full_devices` send everything.
+**Why:** full telemetry does not fit the free database with many users.
+**Flag / key:** `remote_config.telemetry_upload_level` (default 0), `telemetry_full_devices`.
+**A/B expectation:** level 1 halves stored bytes, webapp rating unchanged; level 2 has no webapp rating.
+**Revert:** set the level to 0.
+**Outcome:** off; not yet tried on a phone.
+
+### 2026-12-22 — nothing of the show stays over the page that comes in (issue-151)
+**What:** the effect painter clips to the screen, so rings and glows leave together with the show's page.
+**Why:** owner on build 185: the Pulse ring stayed over Your Show during the swipe back.
+**Flag / key:** none.
+**A/B expectation:** n/a.
+**Revert:** revert the commit.
+**Outcome:** not yet seen on a phone.
+
+### 2026-12-22 — comfort mode keeps Flash, with a slow light (issue-151)
+**What:** comfort mode no longer swaps Flash for Basic (alone, host or guest). The screen stays black; the flashlight changes on the effect's beat edges at most once per 2 s, plain on/off. The comfort switch text and the line under the effect picker say so.
+**Why:** owner: when everyone plays Flash, one phone must not blink with colours.
+**Flag / key:** none (only phones with comfort mode on).
+**A/B expectation:** n/a.
+**Revert:** revert the commit.
+**Outcome:** not yet seen on a phone.
+
+### 2026-12-22 — Flash light stops only at critical heat; status says why it is off (issue-151)
+**What:** the rear torch keeps flashing on a warm phone and stops only at thermal critical (was serious). If iOS itself withholds the torch, the app no longer tries to force it. The two-tap status shows a crossed-out light and one line (too warm, or no flashlight).
+**Why:** owner's own fix; with a black screen a dark torch looked like a broken app.
+**Flag / key:** none (owner's choice).
+**A/B expectation:** none; fewer Flash shows going dark.
+**Revert:** `allowRearTorch` back to L0/L1 only.
+**Outcome:** not yet seen on a phone.
+
+### 2026-12-22 — Flash screen always pure black (issue-151)
+**What:** Flash paints only black, in every state. The white screen flash on a warm phone (thermal L2+) is gone, and no banner, hint, badge or hidden mark is drawn over it; the two-tap status still opens. The panel stays at minimum, also after returning to the app.
+**Why:** owner: the screen must not change while Flash runs.
+**Flag / key:** none (owner asked for it always); `fe_screen_black` is no longer read.
+**A/B expectation:** n/a.
+**Revert:** revert the commit.
+**Outcome:** not yet checked on a phone.
+
+### 2026-12-22 — one engine for all effects (build 185, not switched on yet)
+**What:** shared show state; Flash is Basic with a light; three brightness steps; one steady pace.
+**Why:** owner: Flash inconsistent, brightness moved all the time, pace must not jump.
+**Flag / key:** `sst_enabled`, `tempo_sure_enabled`, `fe_steady_pace`, `btl_half_fix`, `btl_bridge`
+**A/B expectation:** Flash odd steps down, brightness changes down.
+**Revert:** deactivate the row in `supabase/dsp_config_2026_12_22_sst_migration.sql`
+**Outcome:** still measuring
+
 ### 2026-12-22 — Removed code the app does not use (issue-155)
 **What:** Deleted the shadow beat scheduler (`lib/features/visualizer/timing`, only fed the `v2_would_swap` counter), the never-enabled Flash fade (`fe_fade`), the golden-audio generator with `measure_attack_robustness`, and their tests.
 **Why:** Owner (2026-12-22): old, unused things go.
@@ -27,15 +83,15 @@ Entry format:
 **Outcome:** not yet checked on a phone.
 
 ### 2026-12-22 — one shared show state for all effects (issue-150, not merged)
-**What:** `ShowStateEngine` gives one mode (normal / quiet before a drop / drop / calm), how sure it is, and one brightness level (usual music 70 %). All screen effects use that brightness; Basic and Flash hold before a drop and slow down when calm; Pulse ring width follows it and rings keep a fixed minimum gap. Calm comes from `InterludeDetector`.
+**What:** `ShowStateEngine` gives one mode (normal / quiet before a drop / drop / calm), how sure it is, and one brightness level (usual music 70 %). All screen effects use that brightness; Basic and Flash hold before a drop and slow down when calm; Pulse ring width follows it and rings keep a fixed minimum gap. An unsure tempo (`TempoSureness`) raises the bar for a change. While the beat is gone the effects wait; the first hit lands on the primary colour and light.
 **Why:** owner: one engine that feeds every effect, and no flashing through talk.
-**Flag / key:** `sst_enabled`, `interlude_enabled` (both off).
+**Flag / key:** `sst_enabled`, `tempo_sure_enabled` (both off).
 **A/B expectation:** no colour changes and lower light in talk / song end; brightness visibly lower before a drop and higher at it.
 **Revert:** both keys 0.
 **Outcome:** bench only, not measured on a phone.
 
 ### 2026-12-22 — show status on two taps, exit from inside it (issue-147)
-**What:** 2 taps (or Back) open a status overlay: mic bars, connected phones and link (host) or link (guest), shown as one row of icons on top, and "Tap 3× to exit" in the screen centre. 3 quick taps inside it (or Back again) leave. Replaces the Continue / Exit card and the corner badges.
+**What:** 2 taps (or Back) open a status overlay: mic bars, connected phones and link (host) or link (guest), shown as one row of icons on top, and "Tap 3× to exit" in the screen centre. One more tap (or Back again) leaves; a group row only when phones are connected (owner, after phone test). Replaces the Continue / Exit card and the corner badges.
 **Why:** owner: accidental exits, and one calm status instead of small badges.
 **Flag / key:** none (UI).
 **A/B expectation:** n/a.

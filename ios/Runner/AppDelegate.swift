@@ -146,6 +146,8 @@ import UserNotifications
               device.hasTorch else {
             return "no_flash_camera"
         }
+        // A hot phone takes its torch away for a while.
+        guard device.isTorchAvailable else { return "torch_unavailable" }
         torchCallCount += 1
         let t0 = ProcessInfo.processInfo.systemUptime
         do {
@@ -180,6 +182,11 @@ import UserNotifications
         guard let device = AVCaptureDevice.default(for: .video),
               device.hasTorch else {
             return "no_flash_camera"
+        }
+        // Turning on a torch the phone has taken away (too hot) can raise an
+        // exception Swift cannot catch, so ask first.
+        if enabled && !(device.isTorchAvailable && device.isTorchModeSupported(.on)) {
+            return "torch_unavailable"
         }
         let trackTel = enabled || torchCallCount > 0
         if trackTel { torchCallCount += 1 }

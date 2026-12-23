@@ -6,31 +6,30 @@ class _Run {
   final engine = ShowStateEngine()..applyRemoteConfig({'sst_enabled': 1});
   double now = 0;
   late ShowState s;
+  int hits = 0; // in the last play()
   double maxStep = 0; // largest level change between two frames
 
   void play(
     double seconds, {
     double rms = 0.2,
+    double? low, // raw bass; follows the loudness unless given
     bool silent = false,
     bool breath = false,
-    bool drop = false,
-    bool calm = false,
-    double calmSure = 0,
+    double sureness = 1,
   }) {
-    var first = true;
+    hits = 0;
     for (var t = 0.0; t < seconds * 1000; t += 20) {
       final before = now == 0 ? ShowStateEngine.normalLevel : s.level;
       s = engine.update(
         nowMs: now,
         rms: rms,
         silent: silent,
-        dropEdge: drop && first,
+        low: low ?? rms * 500,
         breath: breath,
         bpm: 128,
-        calm: calm,
-        calmSure: calmSure,
+        sureness: sureness,
       );
-      first = false;
+      if (s.hit) hits++;
       final d = (s.level - before).abs();
       if (d > maxStep) maxStep = d;
       now += 20;
@@ -52,87 +51,109 @@ void main() {
     expect(r.s.level, closeTo(0.70, 0.01));
   });
 
-  test('a louder section raises the light slowly, never to full', () {
+  test('a much louder section goes to full slowly and stays there', () {
     final r = _Run()..play(10);
     r.maxStep = 0;
-    r.play(8, rms: 0.3);
-    expect(r.s.level, inExclusiveRange(0.76, 0.86));
-    // 0.12 per second at 50 Hz.
-    expect(r.maxStep, lessThanOrEqualTo(0.12 * 0.02 + 1e-9));
+    r.play(12, rms: 0.3);
+    expect(r.s.level, closeTo(ShowStateEngine.fullLevel, 1e-9));
+    expect(r.maxStep, lessThanOrEqualTo(0.15 * 0.02 + 1e-9));
   });
 
-  test('breath before a drop sinks the light and holds, then the drop lifts it',
-      () {
+  test('small differences in loudness do not move the light at all', () {
     final r = _Run()..play(20);
-    r.play(3, rms: 0.05, breath: true);
+    r.maxStep = 0;
+    for (var i = 0; i < 40; i++) {
+      r.play(1 + (i % 3), rms: 0.2 * (0.85 + 0.075 * (i % 5)));
+    }
+    expect(r.maxStep, 0);
+    expect(r.s.level, ShowStateEngine.normalLevel);
+  });
+
+  test('the beat goes: rest low and wait; the first hit changes at once, '
+      'the drop light follows 0.6 s later', () {
+    final r = _Run()..play(20);
+    r.play(3, rms: 0.05);
     expect(r.s.mode, ShowMode.quietBeforeDrop);
     expect(r.s.holds, isTrue);
     expect(r.s.level, lessThan(0.60));
     expect(r.s.allowsChange(r.now, r.now - 60000), isFalse);
-    r.play(0.6, rms: 0.3, drop: true);
-    expect(r.s.mode, ShowMode.drop);
+    final before = r.s.level;
+    r.play(0.02, rms: 0.3);
+    expect(r.hits, 1);
     expect(r.s.holds, isFalse);
+    expect(r.s.showsDrop, isFalse, reason: 'not confirmed yet');
+    r.play(0.4, rms: 0.3);
+    expect(r.s.level, lessThan(before + 0.1));
+    r.play(0.8, rms: 0.3);
     expect(r.s.showsDrop, isTrue);
     expect(r.s.level, greaterThan(0.92));
   });
 
-  test('a drop with no quiet before it is not shown', () {
+  test('a loud riser without low end is waited out too', () {
     final r = _Run()..play(20);
-    r.play(2, drop: true);
-    expect(r.s.mode, ShowMode.normal);
+    r.play(4, rms: 0.25, low: 2);
+    expect(r.s.holds, isTrue);
+    expect(r.hits, 0);
+    r.play(0.02);
+    expect(r.hits, 1);
+  });
+
+  test('a stray hit costs one change and no drop light', () {
+    final r = _Run()..play(20);
+    r.play(3, rms: 0.05);
+    r.play(0.1, rms: 0.3);
+    expect(r.hits, 1);
+    r.play(0.7, rms: 0.05);
     expect(r.s.showsDrop, isFalse);
-    expect(r.s.level, closeTo(0.70, 0.01));
+    expect(r.s.level, lessThan(0.70));
   });
 
-  test('a detector firing on every beat cannot pump the light', () {
+  test('a stray hit does not spend the real one', () {
     final r = _Run()..play(20);
-    r.maxStep = 0;
-    for (var i = 0; i < 60; i++) {
-      r.play(0.47, drop: true);
-    }
-    expect(r.s.level, lessThan(0.82));
-    expect(r.maxStep, lessThanOrEqualTo(0.12 * 0.02 + 1e-9));
+    r.play(3, rms: 0.05);
+    r.play(0.1, rms: 0.3);
+    r.play(1.5, rms: 0.05);
+    r.play(0.02, rms: 0.3);
+    expect(r.hits, 1);
   });
 
-  test('after a much quieter song, false drops are not believed for long', () {
-    final r = _Run()..play(60);
-    r.play(60, rms: 0.08); // 40 % of the loudness, no quiet part
-    var shown = 0;
-    for (var i = 0; i < 15; i++) {
-      r.play(0.5, rms: 0.08, drop: true);
-      if (r.s.showsDrop) shown++;
-      r.play(3.5, rms: 0.08);
-    }
-    expect(shown, 0);
-  });
-
-  test('right after a change to a quieter song, no false drop is shown', () {
-    for (final gain in [0.4, 0.3]) {
-      final r = _Run()..play(60);
-      var shown = 0;
-      for (var i = 0; i < 20; i++) {
-        r.play(0.5, rms: 0.2 * gain, drop: true);
-        if (r.s.showsDrop) shown++;
-        r.play(3.5, rms: 0.2 * gain);
-      }
-      expect(shown, 0, reason: 'gain $gain');
-    }
-  });
-
-  test('gaps between kicks are not a quiet part', () {
+  test('gaps between kicks are not a wait', () {
     final r = _Run()..play(20);
+    var hits = 0;
     for (var i = 0; i < 20; i++) {
       r.play(0.3, rms: 0.3);
-      r.play(0.2, rms: 0.02, drop: true);
+      hits += r.hits;
+      r.play(0.2, rms: 0.02);
+      hits += r.hits;
     }
+    expect(hits, 0);
     expect(r.s.mode, ShowMode.normal);
   });
 
-  test('a breath that never ends stops holding after 8 s', () {
-    final r = _Run()..play(20);
-    r.play(9, rms: 0.05, breath: true);
-    expect(r.s.holds, isFalse);
+  test('after a change to a quieter song no drop light appears', () {
+    for (final gain in [0.4, 0.3]) {
+      final r = _Run()..play(60);
+      for (var i = 0; i < 200; i++) {
+        r.play(0.1, rms: 0.3 * gain);
+        r.play(0.4, rms: 0.18 * gain);
+        expect(r.s.showsDrop, isFalse, reason: 'gain $gain');
+      }
+    }
   });
+
+  test(
+    'a beat that does not come back ends the wait in calm, not in the dark',
+    () {
+      final r = _Run()..play(20);
+      r.play(10, rms: 0.05);
+      expect(r.s.holds, isTrue);
+      r.play(8, rms: 0.05);
+      expect(r.s.mode, ShowMode.calm);
+      expect(r.s.holds, isFalse);
+      expect(r.s.level, greaterThan(0.4));
+      expect(r.s.allowsChange(r.now, r.now - 8000), isTrue);
+    },
+  );
 
   test('a breath without a quieter sound does nothing', () {
     final r = _Run()..play(20);
@@ -145,25 +166,42 @@ void main() {
     final r = _Run()..play(20);
     r.play(20, rms: 0.001, silent: true);
     expect(r.s.mode, ShowMode.calm);
-    expect(r.s.level, closeTo(0.40, 0.03));
+    expect(r.s.level, closeTo(ShowStateEngine.calmLevel, 0.001));
     expect(r.s.allowsChange(r.now, r.now - 2000), isFalse);
     expect(r.s.allowsChange(r.now, r.now - 8000), isTrue);
   });
 
-  test('a doubtful calm neither holds nor slows', () {
-    final r = _Run()..play(10);
-    r.play(5, calm: true, calmSure: 0.3);
-    expect(r.s.calm, isFalse);
+  test('an unsure tempo raises the bar, never stops; sure again is free', () {
+    final r = _Run()..play(20);
+    r.play(20, sureness: 0);
+    expect(r.s.mode, ShowMode.normal);
+    expect(r.s.level, closeTo(0.50, 0.02));
+    expect(r.s.allowsChange(r.now, r.now - 7000), isFalse);
+    expect(r.s.allowsChange(r.now, r.now - 8000), isTrue);
+    r.play(0.02, sureness: 0.45);
+    expect(r.s.allowsChange(r.now, r.now - 4100), isFalse, reason: 'no flip');
+    r.play(0.02, sureness: 0.8);
     expect(r.s.allowsChange(r.now, r.now - 100), isTrue);
+  });
+
+  test('the wait and the first hit win over an unsure tempo', () {
+    final r = _Run()..play(20);
+    r.play(3, rms: 0.05, sureness: 0);
+    expect(r.s.holds, isTrue);
+    r.play(0.02, rms: 0.3, sureness: 0);
+    expect(r.hits, 1);
+    expect(r.s.allowsChange(r.now, r.now - 100), isTrue);
+    r.play(2, rms: 0.3, sureness: 0);
+    expect(r.s.allowsChange(r.now, r.now - 100), isTrue, reason: 'just back');
   });
 
   test('a refused flash budget leaves only the slow glide', () {
     final r = _Run()..play(20);
     r.engine.chargeFast = (_) => false;
-    r.play(3, rms: 0.05, breath: true);
+    r.play(3, rms: 0.05);
     r.maxStep = 0;
-    r.play(1, rms: 0.3, drop: true);
-    expect(r.maxStep, lessThanOrEqualTo(0.12 * 0.02 + 1e-9));
+    r.play(1.5, rms: 0.3);
+    expect(r.maxStep, lessThanOrEqualTo(0.15 * 0.02 + 1e-9));
   });
 
   test('fast moves are at least 2 s apart whatever the sound does', () {
@@ -187,5 +225,135 @@ void main() {
     r.play(1, rms: double.nan);
     expect(r.s.level.isFinite, isTrue);
     expect(r.s.level, inInclusiveRange(0.0, 1.0));
+  });
+
+  group('sst_flow_enabled: no waiting while music plays', () {
+    _Run flow([Map<String, dynamic> cfg = const {}]) =>
+        _Run()..engine.applyRemoteConfig({'sst_flow_enabled': 1, ...cfg});
+
+    test('off by default: an unsure tempo still raises the bar', () {
+      final r = _Run()..play(20);
+      r.play(10, sureness: 0);
+      expect(r.s.barGapMs, ShowStateEngine.calmGapMs);
+    });
+
+    test('loud music with bass keeps its pace through an unsure tempo', () {
+      final r = flow()..play(20);
+      r.play(12, sureness: 0);
+      expect(r.s.barGapMs, 0);
+    });
+
+    test('talk (no low end) after music still raises the bar', () {
+      final r = flow()..play(20);
+      r.play(30, low: 5, sureness: 0);
+      expect(r.s.allowsChange(r.now, r.now - 3000), isFalse);
+    });
+
+    test('talk that was never a tempo raises the bar', () {
+      final r = flow()..play(20, sureness: 0);
+      expect(r.s.barGapMs, ShowStateEngine.calmGapMs);
+    });
+
+    test('without a sure tempo for 30 s the bar comes back', () {
+      final r = flow()..play(20);
+      r.play(45, sureness: 0);
+      expect(r.s.barGapMs, ShowStateEngine.calmGapMs);
+    });
+
+    test('the wait ends at sst_wait_ms; loud music is normal again, and the '
+        'returning bass still counts', () {
+      final r = flow()..play(20);
+      r.play(4, low: 5, sureness: 0.4);
+      expect(r.s.holds, isTrue);
+      r.play(7, low: 5, sureness: 0.4);
+      r.play(0.1, low: 5, sureness: 0.7);
+      expect(r.s.holds, isFalse);
+      expect(r.s.mode, ShowMode.normal);
+      r.play(0.5);
+      expect(r.hits, 1);
+    });
+
+    test('a clear beat with some low end back ends the wait after 4 s', () {
+      final r = flow()..play(20);
+      r.play(2, low: 5);
+      r.play(4, low: 60);
+      expect(r.s.holds, isFalse);
+      expect(r.s.mode, ShowMode.normal);
+    });
+
+    test('a 15 s riser with a snare roll is waited for until sst_wait_ms', () {
+      final r = flow()..play(20);
+      r.play(7, low: 5, sureness: 0.9);
+      expect(r.s.holds, isTrue);
+      r.play(8, low: 5, sureness: 0.9);
+      expect(r.s.holds, isFalse);
+      r.play(0.5);
+      expect(r.hits, 1);
+    });
+
+    test('a riser with no clear beat is still waited for', () {
+      final r = flow()..play(20);
+      r.play(7, low: 5, sureness: 0.3);
+      expect(r.s.holds, isTrue);
+    });
+
+    test('a quiet wait that runs out is calm, not normal', () {
+      final r = flow()..play(20);
+      r.play(10, rms: 0.05, sureness: 0);
+      expect(r.s.mode, ShowMode.calm);
+    });
+
+    test('a shorter sst_sure_memory_ms brings the bar back sooner', () {
+      final r = flow({'sst_sure_memory_ms': 8000})..play(20);
+      r.play(20, sureness: 0);
+      expect(r.s.barGapMs, ShowStateEngine.calmGapMs);
+    });
+
+    test('a short clear cut holds nothing and its return hits at once', () {
+      final r = flow()..play(20);
+      r.play(2.2, low: 5, sureness: 0.3);
+      expect(r.s.holds, isFalse);
+      r.play(0.5);
+      expect(r.hits, 1);
+    });
+
+    test('a short shallow dip holds nothing and forces no hit', () {
+      final r = flow()..play(20);
+      r.play(2.2, low: 18, sureness: 0.3);
+      expect(r.s.holds, isFalse);
+      r.play(0.5);
+      expect(r.hits, 0);
+    });
+
+    test('very quiet music with a clear beat does not turn calm', () {
+      final r = flow()..play(20, rms: 0.003);
+      r.play(10, rms: 0.003, silent: true);
+      expect(r.s.mode, isNot(ShowMode.calm));
+      r.play(5, rms: 0.0005, silent: true, sureness: 0);
+      expect(r.s.mode, ShowMode.calm);
+    });
+
+    test('a song gap turns calm and the next song is no drop, though sureness '
+        'still reads high', () {
+      final r = flow()..play(20);
+      r.play(4, rms: 0.001, silent: true);
+      expect(r.s.mode, ShowMode.calm);
+      r.play(2);
+      expect(r.s.mode, isNot(ShowMode.drop));
+    });
+
+    test('with sound, changes are never spaced further than 4 s', () {
+      final r = flow()..play(20, sureness: 0);
+      expect(r.s.barGapMs, ShowStateEngine.calmGapMs);
+      expect(r.s.allowsChange(r.now, r.now - 4100), isTrue);
+      final off = _Run()..play(20, sureness: 0);
+      expect(off.s.allowsChange(off.now, off.now - 4100), isFalse);
+    });
+
+    test('sst_wait_ms is clamped', () {
+      final r = flow({'sst_wait_ms': 10})..play(20);
+      r.play(3.5, low: 5, sureness: 0.3);
+      expect(r.s.holds, isTrue);
+    });
   });
 }

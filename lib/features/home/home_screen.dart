@@ -762,7 +762,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ),
             ),
             if (_showLaunch)
-              Positioned.fill(child: LaunchOverlay(palette: palette)),
+              const Positioned.fill(child: LaunchOverlay()),
           ],
         ),
       ),

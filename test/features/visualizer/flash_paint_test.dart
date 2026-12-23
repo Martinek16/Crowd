@@ -1,14 +1,7 @@
 // test/features/visualizer/flash_paint_test.dart
 //
-// FlashEffect paints onto a screen the app has pinned to OS brightness 0
-// (visualizer_screen._updateActiveEffect): the phone is meant to look switched
-// off and the torch is the light. Two things used to be drawn there for the
-// eye and were invisible by construction — a 0.15-alpha CROWD wordmark and a
-// 12 % tint of colour A mixed into the white. Both are gone.
-//
-// The tint is the one that could come back by accident, so it is asserted on
-// the rasterised pixel rather than on the source: a lerp toward colour A is
-// only visible as an unequal R/G/B in the drawn frame.
+// The Flash screen is pure black (owner, 2026-12-22): the torch is the light
+// and nothing on the panel changes, whether the torch is on or off.
 
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -77,33 +70,14 @@ void main() {
     return flash;
   }
 
-  test('the flash is untinted white — colour A does not bleed into it',
-      () async {
-    // Pure red as colour A. The old paint lerped the white 12 % toward it,
-    // which shows up as red > green in the drawn pixel; pure white cannot.
-    final px = await paintCentre(litFlash(), const Color(0xFFFF0000));
-    expect(px[3], 255, reason: 'opaque');
-    expect(px[0], greaterThan(0), reason: 'something was actually drawn');
-    expect((px[0] - px[1]).abs(), lessThanOrEqualTo(1),
-        reason: 'red channel ${px[0]} vs green ${px[1]} — colour A is tinting '
-            'the flash again');
-    expect((px[1] - px[2]).abs(), lessThanOrEqualTo(1));
+  test('a frame with the torch ON is pure black', () async {
+    for (final colourA in const [Color(0xFFFF0000), Color(0xFF0000FF)]) {
+      expect(await paintCentre(litFlash(), colourA), [0, 0, 0, 255]);
+    }
   });
 
-  test('the drawn colour does not depend on the palette at all', () async {
-    final red = await paintCentre(litFlash(), const Color(0xFFFF0000));
-    final blue = await paintCentre(litFlash(), const Color(0xFF0000FF));
-    expect(red, blue,
-        reason: 'two different palettes must paint the same white');
-  });
-
-  test('a dark frame stays black — no wordmark is drawn between flashes',
-      () async {
-    // Never lit: _lum is 0, so the only thing on the canvas is the black base.
-    // The wordmark used to be painted here at 0.15 alpha.
+  test('a frame with the torch off is pure black', () async {
     final px = await paintCentre(FlashEffect(), const Color(0xFFFF0000));
-    expect(px[0], 0);
-    expect(px[1], 0);
-    expect(px[2], 0);
+    expect(px, [0, 0, 0, 255]);
   });
 }

@@ -14,7 +14,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # In iOS, build-name is used as CFBundleShortVersionString while build-number is used as CFBundleVersion.
 # Read more about iOS versioning at
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
-version: 1.0.0+188
+version: 1.0.0+186
 
 environment:
   sdk: ^3.10.7
@@ -54,6 +54,7 @@ dependencies:
   sentry_flutter: ^8.14.2
   flutter_local_notifications: ^22.3.3
   timezone: ^0.11.2
+  crypto: ^3.0.7
 
 dev_dependencies:
   flutter_test:
@@ -77,15 +78,14 @@ flutter_native_splash:
   # separates them with transparency instead. Neither file is bundled — both are
   # read from the path at build time.
   #
-  # 2026-12-22: iOS shows the "Crowd." wordmark in neutral colours as its launch
-  # image (ios/.../LaunchImage*.png, rendered by
-  # test/ui_shots/launch_splash_gen_test.dart from the same widget Flutter's
-  # first frame uses). The OS splash is static and cannot take the palette
-  # picked at runtime, so Flutter starts on the identical picture, then the
-  # ground and the dot take the palette. `splash_blank.png` is only what the
-  # generator reads; do not run `flutter_native_splash:create` over the iOS
-  # launch image. Android 12+ shows a blank dark splash (its icon area is a
-  # circle too small for a wordmark).
+  # 2026-12-23: both platforms show the "Crowd." wordmark as the launch image
+  # (rendered by test/ui_shots/launch_splash_gen_test.dart from the same widget
+  # Flutter's first frame uses). The OS splash is static and cannot take the
+  # palette picked at runtime, so the launch screen never does: fixed colours,
+  # then a fade into Home. Android 12+ shows only a 192 dp circle of its icon,
+  # so the word is smaller there.
+  # `splash_blank.png` is only what the generator reads; do not run
+  # `flutter_native_splash:create` over these launch images.
   color: "#161513"
   color_dark: "#161513"
   image: assets/icons/splash_blank.png

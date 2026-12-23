@@ -258,7 +258,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get visHostDisconnected => 'Host getrennt';
 
   @override
-  String get visTapToExit => '3× tippen zum Beenden';
+  String get visTapToExit => 'Nochmal tippen zum Beenden';
+
+  @override
+  String get visLightTooWarm =>
+      'Handy zu warm. Das Licht kommt von selbst zurück.';
 
   @override
   String get visTapForStatus => '2× tippen: Status und Beenden';
@@ -808,6 +812,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get actionOpenSettings => 'Einstellungen öffnen';
 
   @override
+  String get settingsFlashComfort =>
+      'Komfortmodus: Die Taschenlampe blinkt langsam.';
+
+  @override
   String get settingsFlashNoHardware => 'Dieses Gerät hat keine Taschenlampe';
 
   @override
@@ -968,8 +976,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get carefulTitle => 'Komfortmodus einschalten';
 
   @override
-  String get carefulBody =>
-      'Kein Flash, keine Taschenlampe, ruhigere Farbwechsel.';
+  String get carefulBody => 'Ruhigere Farbwechsel, Flash blinkt langsam.';
 
   @override
   String get safetyNotSafe =>

@@ -31,9 +31,9 @@ enum ThermalGuardLevel {
     ThermalGuardLevel.l3Critical => 0.60,
   };
 
-  /// Rear LED torch is cleanly disabled at L2+ (falls back to screen flash).
-  bool get allowRearTorch =>
-      this == ThermalGuardLevel.l0Nominal || this == ThermalGuardLevel.l1Fair;
+  /// The rear torch keeps flashing on a warm phone and stops only at the
+  /// critical level (owner 2026-12-22). The screen stays black either way.
+  bool get allowRearTorch => this != ThermalGuardLevel.l3Critical;
 
   /// Average Picture Level (paint gain) ceiling at L3 critical thermal state.
   double get maxPaintGain =>

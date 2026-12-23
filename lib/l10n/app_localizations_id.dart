@@ -254,7 +254,11 @@ class AppLocalizationsId extends AppLocalizations {
   String get visHostDisconnected => 'Host terputus';
 
   @override
-  String get visTapToExit => 'Ketuk 3× untuk keluar';
+  String get visTapToExit => 'Ketuk lagi untuk keluar';
+
+  @override
+  String get visLightTooWarm =>
+      'Ponsel terlalu panas. Lampu akan menyala lagi sendiri.';
 
   @override
   String get visTapForStatus => 'Ketuk 2× untuk status & keluar';
@@ -801,6 +805,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get actionOpenSettings => 'Buka Pengaturan';
 
   @override
+  String get settingsFlashComfort => 'Mode nyaman: senter berkedip pelan.';
+
+  @override
   String get settingsFlashNoHardware => 'Perangkat ini tidak memiliki senter';
 
   @override
@@ -962,7 +969,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get carefulBody =>
-      'Tanpa Flash dan senter, pergantian warna lebih tenang.';
+      'Pergantian warna lebih tenang; Flash berkedip pelan.';
 
   @override
   String get safetyNotSafe =>

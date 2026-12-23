@@ -254,7 +254,10 @@ class AppLocalizationsSl extends AppLocalizations {
   String get visHostDisconnected => 'Povezava z gostiteljem prekinjena';
 
   @override
-  String get visTapToExit => 'Tapni 3× za izhod';
+  String get visTapToExit => 'Tapni še enkrat za izhod';
+
+  @override
+  String get visLightTooWarm => 'Telefon je pretopel. Luč se vrne sama.';
 
   @override
   String get visTapForStatus => 'Tapni 2× za stanje in izhod';
@@ -800,6 +803,9 @@ class AppLocalizationsSl extends AppLocalizations {
   String get actionOpenSettings => 'Odpri nastavitve';
 
   @override
+  String get settingsFlashComfort => 'Udobni način: svetilka utripa počasi.';
+
+  @override
   String get settingsFlashNoHardware => 'Ta naprava nima svetilke';
 
   @override
@@ -961,7 +967,7 @@ class AppLocalizationsSl extends AppLocalizations {
   String get carefulTitle => 'Vklopi udobni način';
 
   @override
-  String get carefulBody => 'Brez Flasha in svetilke, mirnejše menjave barv.';
+  String get carefulBody => 'Mirnejše menjave barv, Flash utripa počasi.';
 
   @override
   String get safetyNotSafe =>

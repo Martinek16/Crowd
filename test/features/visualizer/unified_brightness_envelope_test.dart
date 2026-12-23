@@ -97,7 +97,8 @@ void main() {
         thermal: ThermalGuardLevel.l3Critical,
       );
       expect(g3, closeTo(0.35, 1e-6));
-      expect(ThermalGuardLevel.l2Serious.allowRearTorch, isFalse);
+      expect(ThermalGuardLevel.l2Serious.allowRearTorch, isTrue);
+      expect(ThermalGuardLevel.l3Critical.allowRearTorch, isFalse);
       expect(ThermalGuardLevel.l1Fair.allowRearTorch, isTrue);
     });
 

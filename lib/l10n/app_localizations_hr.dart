@@ -253,7 +253,10 @@ class AppLocalizationsHr extends AppLocalizations {
   String get visHostDisconnected => 'Domaćin se odspojio';
 
   @override
-  String get visTapToExit => 'Dodirni 3× za izlaz';
+  String get visTapToExit => 'Dodirni još jednom za izlaz';
+
+  @override
+  String get visLightTooWarm => 'Mobitel je pretopao. Svjetlo se vraća samo.';
 
   @override
   String get visTapForStatus => 'Dodirni 2× za stanje i izlaz';
@@ -800,6 +803,9 @@ class AppLocalizationsHr extends AppLocalizations {
   String get actionOpenSettings => 'Otvori postavke';
 
   @override
+  String get settingsFlashComfort => 'Ugodni način: svjetiljka treperi sporo.';
+
+  @override
   String get settingsFlashNoHardware => 'Ovaj uređaj nema svjetiljku';
 
   @override
@@ -960,7 +966,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get carefulTitle => 'Uključi ugodni način';
 
   @override
-  String get carefulBody => 'Bez Flasha i svjetiljke, mirnije izmjene boja.';
+  String get carefulBody => 'Mirnije izmjene boja, Flash treperi sporo.';
 
   @override
   String get safetyNotSafe =>
