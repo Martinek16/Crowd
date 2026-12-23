@@ -82,6 +82,26 @@ class BeatThisLiveTracker {
   static const double _masterSteadyMs = 8000.0;
   static const double _masterKeepMs = 20000.0;
   double _heardMs = 0.0; // how long readings have named the held tempo
+  // The tempo before this one: coming back to it, its time counts on, so that
+  // a song flapping every few seconds still settles on the longer one.
+  double _homeBpm = 0.0, _homeHeardMs = 0.0, _homeLeftMs = 0.0;
+  static const double _homeKeepMs = 60000.0;
+
+  void _moveAnchor(double nowMs) {
+    final back = _homeBpm > 0.0 &&
+        nowMs - _homeLeftMs <= _homeKeepMs &&
+        (_bpm / _homeBpm - 1).abs() <= 0.06;
+    if (back || _heardMs >= _homeHeardMs || nowMs - _homeLeftMs > _homeKeepMs) {
+      final heard = back ? _homeHeardMs : 0.0;
+      _homeBpm = _anchorBpm;
+      _homeHeardMs = _heardMs;
+      _homeLeftMs = nowMs;
+      _heardMs = heard;
+    } else {
+      _heardMs = 0.0;
+    }
+  }
+
 
   // Jump-dwell state for >6% tempo changes.
   double _pendingBpm = 0.0;
@@ -287,9 +307,9 @@ class BeatThisLiveTracker {
 
       if (_anchorBpm <= 0.0 ||
           (_bpm - _anchorBpm).abs() > 0.06 * _anchorBpm) {
+        _moveAnchor(nowMs);
         _anchorBpm = _bpm;
         _anchorSinceMs = nowMs;
-        _heardMs = 0.0;
       }
       _conf = btlConf;
       _lastValidMs = nowMs;
@@ -374,6 +394,9 @@ class BeatThisLiveTracker {
     _anchorBpm = 0.0;
     _anchorSinceMs = 0.0;
     _heardMs = 0.0;
+    _homeBpm = 0.0;
+    _homeHeardMs = 0.0;
+    _homeLeftMs = 0.0;
     _pendingSeenMs = 0.0;
     _conf = 0.0;
     _phase = 0.0;
