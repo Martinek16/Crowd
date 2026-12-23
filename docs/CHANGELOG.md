@@ -7,6 +7,14 @@ a value change in `dsp_version_config`.** The current configuration state is in
 Entry format:
 
 ```
+### 2026-12-23 — 188: bundled config follows row 51, model preload on
+**What:** `assets/dsp_config_default.json` gained the five faster-pace keys of `dsp_config` row 51 and `native_btl_preload`; build number 188.
+**Why:** the bundled copy must be the combination that was checked; the preload is the fix for the chaotic first seconds (issue-164).
+**Flag / key:** `fe_fast_*`, `fe_steady_hold_bars`, `native_btl_preload`.
+**A/B expectation:** shorter model wait at the start of a show; not measured on a phone yet.
+**Revert:** revert the commit; set `native_btl_preload=0` live.
+**Outcome:** pending the first 188 show.
+
 ### 2026-12-23 — bundled config carries the live engine switches
 **What:** `assets/dsp_config_default.json` now holds all of `dsp_config` row 50 except logging and A/B keys; `tools/cfg_write.sh check` now lists where the file and the live row differ.
 **Why:** 187 audit: a fresh install without internet ran the old behaviour.

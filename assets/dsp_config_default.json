@@ -303,5 +303,11 @@
   "tjh_stable_ms": 20000,
   "trf_enabled": 0,
   "ts2_skew_enabled": 1,
-  "tsg_enabled": 0
+  "tsg_enabled": 0,
+  "fe_fast_pace": 1,
+  "fe_fast_in_s": 30,
+  "fe_fast_out_s": 30,
+  "fe_fast_level": 0.7,
+  "fe_steady_hold_bars": 32,
+  "native_btl_preload": 1
 }

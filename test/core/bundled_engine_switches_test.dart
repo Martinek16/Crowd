@@ -1,6 +1,7 @@
 // A fresh install without internet runs assets/dsp_config_default.json, so it
-// must be the combination that was checked: the whole of dsp_config row 50
-// (test/fixtures/dsp_config_row50.json), minus the exceptions below. When the
+// must be the combination that was checked: the whole of dsp_config row 51
+// plus native_btl_preload=1, which the row gets when 188 is handed out
+// (test/fixtures/dsp_config_row51.json), minus the exceptions below. When the
 // live row changes, update the fixture and the asset together.
 // `tools/cfg_write.sh check` compares the asset with the live row itself.
 import 'dart:convert';
@@ -25,9 +26,9 @@ Map<String, dynamic> _read(String path) =>
     jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
 
 void main() {
-  test('the bundled config is row 50 minus the listed exceptions', () {
+  test('the bundled config is row 51 minus the listed exceptions', () {
     final bundled = _read('assets/dsp_config_default.json');
-    final row = _read('test/fixtures/dsp_config_row50.json')
+    final row = _read('test/fixtures/dsp_config_row51.json')
       ..removeWhere((key, _) => _exceptions.contains(key));
     expect(bundled.keys.toSet(), row.keys.toSet());
     for (final MapEntry(:key, :value) in row.entries) {
