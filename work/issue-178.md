@@ -45,8 +45,9 @@ Review by qa-specialist: PASS, its major point fixed as above (that fix has a te
 `tools/bench/phone_show.dart` on the four hard 188 shows with the shipped settings: forced changes
 1 / 0 / 0 / 0 (15fa1819, 88033e02, afea40ae, 662ceed1), no brightness step in any.
 
-## Open: one test red with the new engine bundled
-`test/features/visualizer/basic_blend_rule_test.dart`, "a loud passage never blends (70.0 BPM)":
-1500 soft frames where 0 are expected. Fails on e36577f too. Passes with `smc_enabled` 0 in the
-bundled config, or with a model reading fed into the test. So: with no model reading, at a slow
-tempo, Basic blends instead of cutting. Not fixed; the test is unchanged.
+## Fixed: no model reading lost the fast start
+With `smc_enabled` the master clock's held start marked the fast start as done on the first frame.
+If the master then gave up without a beat (no model reading), Basic had neither and blended at a
+slow tempo, where build 188 cuts (`basic_blend_rule_test.dart`, 70 BPM, was red). Now the fast start
+is only set aside and comes back. Bench: 77 of 78 tracks identical; `synth_song_9` changes its
+phase from 4.2 s, one change more.

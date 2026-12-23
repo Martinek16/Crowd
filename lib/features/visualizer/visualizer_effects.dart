@@ -1738,6 +1738,7 @@ class SwapEffect extends VisualizerEffect {
   int _fsFirstMs = -1;
   bool _fsStarted = false; // BarCadence has fired on the Dart tempo
   bool _fsHanded = false; // done: in scope once, or the deadline passed
+  bool _fsParked = false; // set aside for a master clock with no beat yet
 
   /// One frame of the fast start. True = handled (the rest of the frame is
   /// skipped: no old-path swaps, no pulses). False = hand over for good.
@@ -3335,8 +3336,20 @@ class SwapEffect extends VisualizerEffect {
       _densityCadence.reset();
     }
     // The master clock has its own start; the fast start would run on the old
-    // trackers' tempo.
-    if (_clock.masterLeads) _fsHanded = true;
+    // trackers' tempo. If the master gives up before it ever had a beat (no
+    // model reading), the old trackers take over, fast start included.
+    if (_clock.masterLeads) {
+      if (_clock.masterHasBeat) {
+        _fsParked = false;
+      } else if (!_fsHanded) {
+        _fsParked = true;
+      }
+      _fsHanded = true;
+    } else if (_fsParked) {
+      _fsParked = false;
+      _fsHanded = false;
+      _fsFirstMs = -1; // the deadline counts from the take-over
+    }
     if (_fsActive && _fastStartFrame(a, nowMs)) return;
 
     // ── Grid-vs-music offset telemetry (anticipation phase 1) ────────────────
@@ -4147,6 +4160,7 @@ class SwapEffect extends VisualizerEffect {
     _fsFirstMs = -1;
     _fsStarted = false;
     _fsHanded = false;
+    _fsParked = false;
     _firstFrameMs = -1;
     _masterHeldMs = -1;
     _beatHeld = false;
