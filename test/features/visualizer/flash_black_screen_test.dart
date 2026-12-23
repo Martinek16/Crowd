@@ -279,6 +279,66 @@ void main() {
   });
   }
 
+  testWidgets('the Flash screen stays black at every heat level',
+      (tester) async {
+    _micBusy = true; // the controller then plays its demo beat
+    _hasTorch = true;
+    _mockPhone(tester);
+    var thermal = 'nominal';
+    const channel = MethodChannel('crowd/device_state');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (c) async => c.method == 'getDeviceState'
+            ? <String, Object>{'batteryLevel': 1.0, 'thermalState': thermal}
+            : null);
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null));
+    for (thermal in ['nominal', 'fair', 'serious', 'critical']) {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'visualizer_intro_host_shown': true,
+        AppStateNotifier.showSettingsKey: jsonEncode({
+          'style': EffectStyle.flash.index,
+        }),
+      });
+      final prefs = await SharedPreferences.getInstance();
+      await tester.pumpWidget(_app(prefs, VisualizerRole.solo));
+      for (var second = 1; second <= 4; second++) {
+        await _settle(tester);
+        expect(await _litPixels(tester), 0, reason: '$thermal, $second s');
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _settle(tester, 10);
+    }
+  });
+
+  testWidgets('a waiting Flash guest has a black screen behind the words',
+      (tester) async {
+    _micBusy = false;
+    _mockPhone(tester);
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'visualizer_intro_guest_shown': true,
+      AppStateNotifier.showSettingsKey: jsonEncode({
+        'style': EffectStyle.flash.index,
+      }),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(_app(prefs, VisualizerRole.client));
+    await _settle(tester, 3);
+    final boundary =
+        _shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final corner = await tester.runAsync(() async {
+      final image = await boundary.toImage();
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      image.dispose();
+      return data!.buffer.asUint8List().sublist(0, 3);
+    });
+    expect(corner, [0, 0, 0]);
+    // Only the words and the Exit button are lit.
+    expect(await _litPixels(tester), lessThan(800 * 600 ~/ 20));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _settle(tester, 12);
+  });
+
   testWidgets('leaving while the light is on does not relight it',
       (tester) async {
     _micBusy = true;

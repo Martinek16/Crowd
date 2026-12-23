@@ -10,3 +10,6 @@ Not fixed (design choice, owner): Your Show, Settings and the custom palette she
 320x568 screen.
 
 Checked by widget renders and the full suite, not on a phone.
+
+## Flash guest screen (2026-12-23)
+A waiting or ended guest in Flash now has a pure black screen behind the words and Exit button (was warm charcoal). The first-run intro and the mic-permission page are not black.
