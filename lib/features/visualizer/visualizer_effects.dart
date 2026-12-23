@@ -2612,6 +2612,11 @@ class SwapEffect extends VisualizerEffect {
   /// True when the colour actually changed.
   bool _commitUnifiedSwap(int nowMs, AnalyzedAudio a,
       {bool forced = false, String? path, bool parked = false}) {
+    // fe_start_calm_s: after the first change, hold until a sure tempo.
+    if (_clock.startHolding && _lastColorSwapMs > 0 && path != 'rest') {
+      _logBlock('start');
+      return false;
+    }
     final isGridSwap =
         (path == 'bl' && a.beatClockState != BeatConfidence.searching) ||
             path == 'fs';
@@ -4773,6 +4778,8 @@ class PulseEffectV2 extends VisualizerEffect {
         _cleanN = 2;
       }
     }
+    // fe_start_calm_s: a ring every second beat until the tempo is sure.
+    if (frame.startHold) _cleanStride = 2;
     final idx = frame.beatIdx >= 0 ? frame.beatIdx : _cleanBeatCount;
     if (frame.clockBeat) _cleanBeatCount++;
     if (frame.fastPace && bpm <= FastPace.maxBpm) _cleanStride = 1;

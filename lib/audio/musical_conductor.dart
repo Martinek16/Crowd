@@ -95,6 +95,9 @@ class MusicalFrame {
   /// issue-147: the ShowClock runs every beat (`fe_fast_pace`).
   final bool fastPace;
 
+  /// `fe_start_calm_s`: the start of the show is still held.
+  final bool startHold;
+
   /// issue-143: true during a pre-drop breath / micro-silence from
   /// [BuildupDropDetector] (`bdd_enabled`) or [UnifiedMusicalState].
   final bool isPreDropBreath;
@@ -145,6 +148,7 @@ class MusicalFrame {
     this.clockStrideEdge = false,
     this.clockLeading = false,
     this.fastPace = false,
+    this.startHold = false,
     this.isPreDropBreath = false,
     this.show,
     this.unifiedState,
@@ -559,6 +563,7 @@ class MusicalConductor {
               : (useClock && clock.strideEdgeThisFrame)),
       clockLeading: a.smcActive || useClock,
       fastPace: useClock && clock.fastPace,
+      startHold: useClock && clock.startHolding,
       isPreDropBreath: !isSilent && a.isPreDropBreath,
       show: showState,
       unifiedState: ums,

@@ -69,6 +69,20 @@ class ShowClock {
   bool _modelSeen = false;
   int _firstRunMs = -1;
 
+  /// `fe_start_calm_s` (issue-171, dark): at the start of a show hold the
+  /// changes until the model and the published tempo first agree, at most this
+  /// long from the first frame in scope. 0 = off.
+  double _startCalmMs = 0;
+  int _startCalmFromMs = -1;
+  bool _startCalmRan = false;
+  bool _startCalmDone = false;
+  static const double _startSureConf = 0.5;
+  static const double _startSureTol = 0.06;
+
+  /// True while the start of the show is held: no tempo is sure yet.
+  bool get startHolding =>
+      _startCalmMs > 0 && _modelTempo && _startCalmRan && !_startCalmDone;
+
   /// True while every beat is a change.
   bool get fastPace =>
       _steady.enabled ? _steady.stride == 1 : _fastPace.active;
@@ -403,6 +417,8 @@ class ShowClock {
     _startWaitMs =
         1000 * (_num(cfg, 'fe_start_wait_s', 0.0, 60.0) ?? _startWaitMs / 1000);
     _modelTempo = cfgBool(cfg, 'btl_tempo_src') ?? _modelTempo;
+    _startCalmMs = 1000 *
+        (_num(cfg, 'fe_start_calm_s', 0.0, 15.0) ?? _startCalmMs / 1000);
     _scopeDrifting = cfgBool(cfg, 'cm_drifting') ?? _scopeDrifting;
     _scopeMinConf = _num(cfg, 'cm_min_conf', 0.0, 1.0) ?? _scopeMinConf;
     _fireLeadMs = _num(cfg, 'se_fire_lead_ms', 0.0, 120.0) ?? _fireLeadMs;
@@ -653,6 +669,27 @@ class ShowClock {
     if (_lastTickMs >= 0 && nowMs < _lastTickMs - 1000) reset();
   }
 
+  void _startCalm(AnalyzedAudio a, int nowMs, bool inScope) {
+    _startCalmRan = true;
+    if (_startCalmDone) return;
+    if (inScope && _startCalmFromMs < 0) _startCalmFromMs = nowMs;
+    final model = a.raw.btlBpm ?? 0;
+    final sure = inScope &&
+        a.btlActive &&
+        (a.raw.btlConf ?? 0) >= _startSureConf &&
+        model > 0 &&
+        (a.bpm / model - 1).abs() <= _startSureTol;
+    if (sure) {
+      _startCalmDone = true;
+      // Nothing measured on the unsure tempo carries over: the grid starts
+      // on the next beat.
+      if (_startCalmMs > 0 && _modelTempo) _bar.reset();
+    } else if (_startCalmFromMs >= 0 &&
+        nowMs - _startCalmFromMs >= _startCalmMs) {
+      _startCalmDone = true;
+    }
+  }
+
   bool _run({
     required AnalyzedAudio a,
     required int nowMs,
@@ -663,6 +700,7 @@ class ShowClock {
   }) {
     if (_firstRunMs < 0) _firstRunMs = nowMs;
     if (a.btlActive) _modelSeen = true;
+    _startCalm(a, nowMs, inScope);
     _mode = ShowClockMode.none;
     _coastStarted = false;
     _coastedMs = 0;
@@ -895,6 +933,9 @@ class ShowClock {
     _anchorSeen = 0;
     _modelSeen = false;
     _firstRunMs = -1;
+    _startCalmFromMs = -1;
+    _startCalmRan = false;
+    _startCalmDone = false;
     _bar.reset();
     _antiphase.reset();
     _onsetPhase.reset();
