@@ -540,6 +540,9 @@ Current thresholds: `_floor 0.009 / _mid 0.0127 / _strong 0.018`; `soundQuality`
 
 ---
 
+`native_audio_fast_restart` (issue-176, iOS, default 0, not in the live row): restart the
+microphone after 1 s without frames instead of after the 4 s watchdog; never during a call.
+
 ## Procedure for changing the configuration
 
 1. Check that the column exists in the target database at all. If not → write a migration in `supabase/`.
