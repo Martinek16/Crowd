@@ -1,7 +1,9 @@
 // The colour rule for Basic (2026-12-22): a sharp switch while the beat is sure
 // and the music is loud, a soft blend when it is quiet or has no sure beat.
 // Synthetic kick through the real analyzer with the bundled config, which is
-// what a solo or host phone runs.
+// what a solo or host phone runs. A phone has the beat model, so [_play] gives
+// its reading too; `model: false` is the fallback (issue-178: there a loud
+// 70 BPM still blends, because the old steady pace is not taken up again).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -22,6 +24,7 @@ const _b = Color(0xFF0000FF);
   required double bpm,
   required double level,
   bool kick = true,
+  bool model = true,
 }) {
   final cfg = jsonDecode(
           File('assets/dsp_config_default.json').readAsStringSync())
@@ -45,6 +48,8 @@ const _b = Color(0xFF0000FF);
   };
   final random = Random(1);
   final beatMs = 60000 / bpm;
+  // The first reading comes after 1.5 s; without a kick there is none.
+  bool hears(int t) => model && kick && t >= 1500;
   for (now = 0; now < 40000; now += 20) {
     final onBeat = kick && (now % beatMs) < 40;
     final v =
@@ -56,6 +61,11 @@ const _b = Color(0xFF0000FF);
       rms: v * .4,
       peak: v,
       timestamp: 1000 + now,
+      bmlBpm: hears(now) ? bpm : 0,
+      bmlConf: hears(now) ? .95 : 0,
+      bmlBeatAgeMs: hears(now) ? now % beatMs : -1,
+      bmlDownAgeMs: -1,
+      bmlRunMs: model ? 40 : null,
     ));
     effect.onAnalyzedAudio(audio, 1000 + now, settings);
     effect.paint(Canvas(ui.PictureRecorder()), const Size(10, 10), _a, _b,
@@ -74,6 +84,12 @@ void main() {
           reason: 'both colours, pure, and it keeps switching');
     });
   }
+
+  test('a loud passage never blends without the model (128 BPM)', () {
+    final shown = _play(bpm: 128, level: .8, model: false);
+    expect(shown.soft, 0);
+    expect(shown.sharpColours, {_a, _b});
+  });
 
   test('a quiet passage blends', () {
     final shown = _play(bpm: 128, level: .06);

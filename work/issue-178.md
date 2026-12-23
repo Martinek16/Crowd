@@ -37,6 +37,11 @@ the finished `.ipa` and fails if the model Swift asks for, or this commit's conf
   decided on the phone try.
 - `workflow_dispatch` adds 4 pretend shows unless `demo_shows=false` is given.
 
+- Without a reading of the beat model (missing, failed, or silent for long) the old trackers lead, but
+  Basic's steady pace is not taken up again once the master clock had it (`_fsHanded`). A loud 70 BPM
+  kick then changes with a soft 1.8 s blend instead of a clean cut. Nothing stands still. With the
+  model 70, 90 and 128 BPM all cut cleanly. Left as it is for this build.
+
 ## Checked (computer only)
 Review by qa-specialist: PASS, its major point fixed as above (that fix has a test, no second review).
 `tools/bench/phone_show.dart` on the four hard 188 shows with the shipped settings: forced changes
