@@ -7,6 +7,29 @@ import 'package:crowd/core/dsp_params.dart';
 
 void main() {
   group('BeatThisLiveTracker', () {
+    // issue-173: 40 s on 130, then the model says 4:3 for [wrongMs].
+    double afterMisread(Map<String, dynamic> cfg, int wrongMs) {
+      final t = BeatThisLiveTracker()
+        ..applyRemoteConfig({'btl_jump_dwell_ms': 1800, ...cfg});
+      for (var ms = 0; ms < 40000 + wrongMs; ms += 20) {
+        t.onFrame(
+          nowMs: ms.toDouble(),
+          btlBpm: ms < 40000 ? 130 : 173,
+          btlConf: 0.9,
+          btlBeatAgeMs: 100,
+        );
+      }
+      return t.bpm;
+    }
+
+    test('a long-held tempo waits longer before it is left', () {
+      const on = {'btl_hold_dwell_ms': 4000};
+      expect(afterMisread(const {}, 2500), 173);
+      expect(afterMisread(on, 2500), 130);
+      // A change that lasts is still taken.
+      expect(afterMisread(on, 4500), 173);
+    });
+
     test('dark launch: inactive by default even when native sends valid BTL', () {
       final t = BeatThisLiveTracker();
       t.onFrame(

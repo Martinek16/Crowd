@@ -62,6 +62,15 @@ class BeatThisLiveTracker {
   double _lastBass = 0.0;
   double _bassRe = 0.0, _bassIm = 0.0;
 
+  // `btl_hold_dwell_ms` (issue-173, dark): the model's 4:3 and similar
+  // misreadings come with high confidence and last a few seconds. Leaving a
+  // tempo held for [_steadyMs] by more than [_farRatio] takes this long, not
+  // [_jumpDwellMs]. 0 = off.
+  double _holdDwellMs = 0.0;
+  static const double _steadyMs = 30000.0;
+  static const double _farRatio = 0.12;
+  double _anchorBpm = 0.0, _anchorSinceMs = 0.0, _pendingSeenMs = 0.0;
+
   // Jump-dwell state for >6% tempo changes.
   double _pendingBpm = 0.0;
   double _pendingSinceMs = 0.0;
@@ -108,6 +117,8 @@ class BeatThisLiveTracker {
     if (_maxBpm < _minBpm * 1.5) _maxBpm = _minBpm * 2.0;
     final jd = d('btl_jump_dwell_ms');
     if (jd != null) _jumpDwellMs = jd.clamp(0.0, 5000.0);
+    final rd = d('btl_hold_dwell_ms');
+    if (rd != null) _holdDwellMs = rd.clamp(0.0, 30000.0);
     final tau = d('btl_smooth_tau_ms');
     if (tau != null) _smoothTauMs = tau.clamp(0.0, 5000.0);
     final hf = d('btl_half_fix');
@@ -143,6 +154,11 @@ class BeatThisLiveTracker {
     }
     return folded;
   }
+
+  bool _guarded(double candidate, double nowMs) =>
+      _holdDwellMs > 0.0 &&
+      nowMs - _anchorSinceMs >= _steadyMs &&
+      (candidate / _bpm - 1).abs() > _farRatio;
 
   /// Feed one audio frame's native BTL fields. Pure & deterministic.
   void onFrame({
@@ -211,10 +227,18 @@ class BeatThisLiveTracker {
           _pendingBpm = 0.0;
         } else {
           // Larger jump (>6%): require sustained agreement for _jumpDwellMs.
-          if (_pendingBpm > 0.0 &&
+          final guarded = _guarded(candidate, nowMs);
+          // The long wait must be one run of readings, not two lone ones.
+          final broken = guarded && nowMs - _pendingSeenMs > 1000.0;
+          _pendingSeenMs = nowMs;
+          if (!broken &&
+              _pendingBpm > 0.0 &&
               (candidate - _pendingBpm).abs() / _pendingBpm <= 0.06) {
+            final dwell = guarded
+                ? math.max(_jumpDwellMs, _holdDwellMs)
+                : _jumpDwellMs;
             if (nowMs >= _pendingSinceMs &&
-                (nowMs - _pendingSinceMs) >= _jumpDwellMs) {
+                (nowMs - _pendingSinceMs) >= dwell) {
               _bpm = candidate;
               _pendingBpm = 0.0;
             }
@@ -225,6 +249,11 @@ class BeatThisLiveTracker {
         }
       }
 
+      if (_anchorBpm <= 0.0 ||
+          (_bpm - _anchorBpm).abs() > 0.06 * _anchorBpm) {
+        _anchorBpm = _bpm;
+        _anchorSinceMs = nowMs;
+      }
       _conf = btlConf;
       _lastValidMs = nowMs;
       _lastFrameMs = nowMs;
@@ -305,6 +334,9 @@ class BeatThisLiveTracker {
     _lastFrameMs = 0.0;
     _bpm = 0.0;
     _rawBpm = 0.0;
+    _anchorBpm = 0.0;
+    _anchorSinceMs = 0.0;
+    _pendingSeenMs = 0.0;
     _conf = 0.0;
     _phase = 0.0;
     _beatInBar = 0;
