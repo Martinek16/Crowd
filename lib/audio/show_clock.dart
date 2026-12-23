@@ -873,8 +873,6 @@ class ShowClock {
       rms: a.raw.rms,
       bpm: a.bpm,
       confidence: a.bpmConfidence,
-      modelBpm: a.modelRawBpm,
-      modelConf: a.modelRawConf,
     );
     if (calm) return;
     _bar.strideOverride = _steady.enabled
@@ -1030,8 +1028,6 @@ class ShowClock {
         rms: a.raw.rms,
         bpm: a.bpm,
         confidence: a.bpmConfidence,
-        modelBpm: a.modelRawBpm,
-        modelConf: a.modelRawConf,
       );
       if (_steady.enabled && !calm) {
         // One pace for every effect; nothing else sets the stride.

@@ -348,11 +348,6 @@ class AnalyzedAudio {
   /// True when on-device BeatML is active and driving tempo/phase.
   final bool bmlActive;
 
-  /// The beat model's reading as it came (0 = none): tempo not folded into
-  /// the allowed range.
-  final double modelRawBpm;
-  final double modelRawConf;
-
   /// issue-147: grows when the gap bridge puts the beat grid down anew.
   final int gridAnchor;
 
@@ -453,8 +448,6 @@ class AnalyzedAudio {
     this.accentPhase = -1,
     this.accentContrast = 0.0,
     this.bmlActive = false,
-    this.modelRawBpm = 0,
-    this.modelRawConf = 0,
     this.gridAnchor = 0,
     this.isPreDropBreath = false,
     this.unifiedState,
@@ -599,8 +592,6 @@ class AnalyzedAudio {
     accentContrast: accentContrast ?? this.accentContrast,
     gatedOsf: gatedOsf ?? this.gatedOsf,
     bmlActive: bmlActive ?? this.bmlActive,
-    modelRawBpm: modelRawBpm,
-    modelRawConf: modelRawConf,
       gridAnchor: gridAnchor,
     isPreDropBreath: isPreDropBreath ?? this.isPreDropBreath,
     unifiedState: unifiedState ?? this.unifiedState,
@@ -2635,8 +2626,6 @@ class AudioAnalyzer {
       accentPhase: _beatClock.accentProfile.phase,
       accentContrast: _beatClock.accentProfile.contrast,
       bmlActive: bmlTracker.active || (gapBridge.active && bmlTracker.tempoSrc),
-      modelRawBpm: features.bmlBpm ?? 0,
-      modelRawConf: features.bmlConf ?? 0,
       gridAnchor: gapBridge.anchors,
       isPreDropBreath: preDropBreathNow,
       unifiedState: unifiedState,
