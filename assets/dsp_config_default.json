@@ -293,7 +293,7 @@
   "pe_stride_bar_lock": 0,
   "pe_v2": 0,
   "pe_v2_bg": 0,
-  "shc_lead_auto": 1,
+  "shc_lead_auto": 0,
   "shc_nat_phase_bias_ms": 0,
   "tjh_enabled": 1,
   "tjh_hold_ms": 2000,

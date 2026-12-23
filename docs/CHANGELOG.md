@@ -8,7 +8,7 @@ Entry format:
 
 ```
 ### 2026-12-23 — 188: bundled config follows row 51, model preload on
-**What:** `assets/dsp_config_default.json` gained the five faster-pace keys of `dsp_config` row 51 and `native_btl_preload`; build number 188.
+**What:** `assets/dsp_config_default.json` follows `dsp_config` row 52 (five faster-pace keys, `shc_lead_auto=0`) plus `native_btl_preload`; build number 188.
 **Why:** the bundled copy must be the combination that was checked; the preload is the fix for the chaotic first seconds (issue-164).
 **Flag / key:** `fe_fast_*`, `fe_steady_hold_bars`, `native_btl_preload`.
 **A/B expectation:** shorter model wait at the start of a show; not measured on a phone yet.
