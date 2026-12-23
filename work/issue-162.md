@@ -10,58 +10,47 @@
 | iPhone feature traces (2026-09-28/29) | 10 x 6 min | one old build | every engine input: exact replay | labels; 1 % quiet, so no test for quiet parts |
 
 All shows are one iPhone 12. 79 shows of 5 min and more.
-Script: `tools/bench/phone_measures.py`. A third of the shows are put aside by a
-hash of the session id and are for judging only.
+Script: `tools/bench/phone_measures.py`. Every show up to 186 has been looked at, so none is held out: judge from 187
+on, on whole new shows.
 
 ## How far a replay can be trusted
-`tools/bench/replay.dart` (engine only, an ideal effect), against the phone:
+`tools/bench/replay.dart` runs the engine with an ideal effect that asks for every
+second beat. On 186 it read stuck seconds 3x high and quiet gaps 1.4x high, and
+185 matched only with "tempo sure" picked on those same shows. Its quiet-gap
+number for 187 follows from the 2 s cap itself, so it is not evidence. Use the
+phone's numbers, and the corpus bench (real effects) for changes not yet on a
+phone. Builds up to 184 cannot be replayed from logs.
 
-| | gaps >4 s loud / quiet, per 10 min | stuck >=6 s, s/min | brightness changes /10 min | changes/min in silence |
-|---|---|---|---|---|
-| 185 phone (5) | 1.8 / 41 | 6.4 | 28 | 0.1 |
-| 185 replay, tempo assumed sure | 1.8 / 43 | 7.7 | 24 | 7.0 |
-| 185 replay, assumed unsure | 60 / 47 | 46 | 34 | 7.4 |
-| 186 phone (3) | 2.6 / 44 | 1.4 | 30 | 0.0 |
-| 186 replay | 1.8 / 61 | 3.7 | 25 | 1.7 |
+The corpus bench reads 2-3x low on gaps: the phone's shows have 15 % quiet time
+and 5.2 quiet parts of 4 s and more per 10 min, the corpus 7.9 % and 2.6.
 
-So: assume "sure" for logs without `su`; gaps are good to about 1.5x, stuck
-seconds read up to 2.6x high, silence cannot be judged from a replay. Builds
-without the engine (up to 184) cannot be replayed from their logs at all; for
-them the phone's own numbers above are the measure. Pulse rings are not
-modelled.
+## Where 186 and 187 stand (worst first)
+Target = best quarter of shows of 20 min and more (Basic 11, Flash 27, Pulse 22).
 
-Why the corpus bench read 2-3x low: the phone's shows have 15 % quiet time and
-5.2 quiet parts of 4 s and more per 10 min; the corpus has 7.9 % and 2.6. The
-ten iPhone traces have 1 % and 0.2.
+1. Talk and music without drums, changes/min (corpus only): 47 / 48 / 91.
+2. Quiet gaps >4 s per 10 min: phone 186 41 / 45; corpus bench 3.4 (186), 1.6
+   (187). "Quiet" on the phone also holds talk and room noise, so no 0 target.
+3. 90 or 180: no truth on the phone until `lo` (187).
+4. Brightness changes /10 min, Basic: 30 on 186 (1 show), target 13.
+5. No light within 0.7 s after a break: 186 12 % / 10 %, target 4 % / 10 %.
+   The 29 % reported earlier counted changes, not light.
 
-## The measures and where they stand
-Target = the best quarter of the phone's own shows. "187" is not yet on the
-phone: gaps and brightness are replayed over all 49 Basic / Flash shows
-(range: tempo assumed sure / unsure); code paths 187 did not touch carry 186's
-phone number.
+Not measured yet: riser holds kept or lost, drop light, resting in talk or room
+noise, on the true beat (the phone log has only the app's own grid).
 
-| measure (Basic / Flash / Pulse) | target | 186 phone (1 / 2 / 0 shows) | 187 |
-|---|---|---|---|
-| gaps >4 s, loud, /10 min | 0 / 0 / 0 | 4.7 / 1.0 / - | replay 0-0.15 |
-| gaps >4 s, quiet, /10 min | 0 / 1.2 / 0 | 41 / 45 / - | replay 0-3.9 |
-| stuck >=6 s, s/min | 0 / 0 / 0 | 1.2 / 1.6 / - | replay 0-0.9 |
-| brightness changes /10 min | 17 / - / - | 30 / - / - | replay 16-28 |
-| first change after a break >0.7 s, % | 8 / 12 / 0 | 29 / 11 / - | as 186 |
-| uneven steps, loud, % | 5 / 8 / 3 | 5.4 / 5.7 / - | as 186 |
-| change >100 ms after the app's own grid, % | 4 / 4 / 23 | 4.1 / 4.3 / - | as 186 |
-| changes/min in silence | - / 0.2 / 1.4 | 0 / 0 / - | as 186 |
-| tempo x2 or /2 jumps /10 min | 0.5 / 0.6 / 1.0 | 0 / 0 / - | as 186 |
-| loud time shown at >=160 BPM, % | unknown truth | 12 / 1.7 / - | as 186 |
-| on the beat of the music | no truth on the phone | - | corpus only: 81 / 80 / 76 % |
-| talk, piano, no beat: changes/min | no labels on the phone | - | corpus only: 49 / 50 / 92 |
-
-## Worst first
-1. Music without a beat and talk: 49 / 50 / 92 changes a minute (corpus; the
-   phone logs cannot label it).
-2. First change after a break, Basic: 29 % late against a target of 8 %
-   (one 186 show only; 12-29 % over the older builds, 41 shows with all effects).
-3. Gaps in quiet music: predicted gone to nearly gone, not yet seen on a phone.
-   Effects' own holds are not in the replay, so expect some.
-4. Brightness changes: predicted at or above target, not yet seen.
-5. 90 or 180: up to a third of loud time is shown at 160 BPM and more in some
-   build groups; which of it is wrong has no truth on the phone until `lo`.
+## Cause of 1 (measured 2026-12-23, nothing changed)
+- `TempoSureness` takes the better of onset strength and band rises (lags up to
+  1.5 s). The band-rise path keeps piano sure: Chopin 91 % and 80 BPM chords 99 %
+  of the time; onset only would give 19 % and 14 %. But many corpus "no pulse"
+  parts mean "no drums" and do have a steady pattern.
+- Unsure alone buys little. Forced unsure: Basic 46.9 -> 40.7, Pulse 90.6 ->
+  75.3 changes/min. Speech reacts most (real 60 -> 49, synthetic 54 -> 25).
+- After a song `sst_sure_memory_ms` (30 s) keeps the bar off while it is loud.
+  At 5 s, together with forced unsure, real speech goes 49 -> 33; at 5 s alone
+  only 60 -> 56.
+- `tempo_sure_hi` 0.65 (settings only): corpus no-pulse 46.9 -> 41.3 (dev),
+  54.0 -> 51.8 (held), Pulse 90.6 -> 76.7, on-beat unchanged. On ten iPhone
+  feature traces the sure share falls from 58 % to 34 %, so not applied.
+- On the three 186 shows that log it, the phone reads sure ~100 % of loud and
+  quiet time. Without a talk recording from the phone it cannot be told whether
+  that is right.

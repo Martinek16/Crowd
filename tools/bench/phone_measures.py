@@ -4,13 +4,13 @@
     python tools/bench/phone_measures.py DIR [DIR ...]
 
 One row per measure, per effect and build group, with the number of shows.
-`judge(sid)` puts a third of the shows aside: tune on the rest only.
+Every show up to 186 has been looked at: none is held out. Judge from
+187 on, on whole new shows.
 Sound classes per 0.1 s: silence (1 s mean rms < 0.015), loud (>= 0.4 x the
 last minute's 75th percentile), else quiet. See work/issue-162.md.
 """
 import bisect
 import glob
-import hashlib
 import json
 import os
 import sys
@@ -37,6 +37,7 @@ def roll_ref(rms,W=600):
 def measure(f):
     h,R,T=load(f); fx=h.get('effect')
     if len(T)<3000: return None
+    rt=[r['t'] for r in R]
     tt=[r['t'] for r in T]; rms=[r['rms'] for r in T]; n=len(T)
     ref=roll_ref(rms)
     # state per tick: 0 silence, 1 quiet music, 2 loud
@@ -91,9 +92,16 @@ def measure(f):
             j=i
             while j<n and st[j]!=2: j+=1
             if j<n and tt[j]-tt[i]>=1500 and i>100 and sum(1 for x in st[j:j+10] if x==2)>=8:
-                k=bisect.bisect_left(ev,tt[j]-150)
-                if k<len(ev):
-                    slow[1]+=1; slow[0]+= ev[k]-tt[j]>700
+                if fx=='pulse':
+                    k=bisect.bisect_left(ev,tt[j]-150)
+                    if k<len(ev):
+                        slow[1]+=1; slow[0]+= ev[k]-tt[j]>700
+                else:
+                    # the light arrived: Basic on colour A, Flash torch on,
+                    # at some point in the first 0.7 s (already there counts).
+                    on=1 if fx=='flash' else 0
+                    slow[1]+=1
+                    slow[0]+=not any(r['c']==on for r in R[bisect.bisect_left(rt,tt[j]):bisect.bisect_right(rt,tt[j]+700)])
             i=j
         else: i+=1
     M['hit_late']=tuple(slow)
@@ -131,8 +139,7 @@ def measure(f):
     M['octave']=(dbl,(mins(1)+mins(2))/10)
     M['fast']=(sum(1 for i in range(n) if st[i]==2 and bp[i]>=160), int(mins(2)*600))
     return M
-KEYS=[('stop_loud','stops >4 s, loud music /10 min'),('stop_quiet','stops >4 s, quiet music /10 min'),('stuck6','seconds stuck >=6 s /min'),('odd','uneven steps, loud %'),('late','change >100 ms after grid %'),('hit_late','first change after break >0.7 s %'),('silence','changes /min in silence'),('bright','brightness level changes /10 min'),('octave','tempo x2 or /2 jumps /10 min'),('fast','loud time at >=160 BPM %')]
-def judge(sid): return int(hashlib.md5(sid.encode()).hexdigest(),16)%3==0
+KEYS=[('stop_loud','stops >4 s, loud music /10 min'),('stop_quiet','stops >4 s, quiet music /10 min'),('stuck6','seconds stuck >=6 s /min'),('odd','uneven steps, loud %'),('late','>100 ms after app\'s own grid %'),('hit_late','after a break: no light in 0.7 s %'),('silence','changes /min in silence'),('bright','brightness level changes /10 min'),('octave','tempo x2 or /2 jumps /10 min'),('fast','loud time at >=160 BPM %')]
 def agg(ms,k):
     v=[m[k] for m in ms if k in m]
     a=sum(x for x,_ in v); b=sum(y for _,y in v)
@@ -149,7 +156,7 @@ def group(build):
 def main(dirs):
     files = [f for d in dirs for f in sorted(glob.glob(os.path.join(d, '*.jsonl')))]
     ms = [m for m in map(measure, files) if m]
-    print(f'{len(ms)} shows of 5 min and more, {sum(judge(m["sid"]) for m in ms)} put aside')
+    print(f'{len(ms)} shows of 5 min and more')
     for fx in ('basic', 'flash', 'pulse'):
         groups = sorted({group(m['build']) for m in ms if m['fx'] == fx})
         print('=====', fx)
@@ -160,6 +167,14 @@ def main(dirs):
                 v, n = agg([m for m in ms if m['fx'] == fx and group(m['build']) == g], key)
                 row += '%14s' % ('-' if v is None else f'{v:.2f} ({n})')
             print(row)
+    print('===== target: best quarter and median of shows of 20 min and more')
+    for fx in ('basic', 'flash', 'pulse'):
+        long = [m for m in ms if m['fx'] == fx and m['loud'] + m['quiet'] + m['sil'] >= 20]
+        print(fx, len(long), 'shows')
+        for key, name in KEYS:
+            v = sorted(a for a, _ in (agg([m], key) for m in long) if a is not None)
+            if v:
+                print(f'  {name:36}{v[len(v) // 4]:8.2f}{v[len(v) // 2]:8.2f}  ({len(v)})')
 
 
 if __name__ == '__main__':
