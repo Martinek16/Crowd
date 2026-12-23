@@ -266,6 +266,30 @@ void main() {
       expect(lo.debugCleanRingNs, hi.debugCleanRingNs);
     });
 
+    test('sound without a beat: a slow ring with the master clock (afea40ae '
+        'stood still for 8.2 s), none in silence, as before without it', () {
+      List<int> rings(bool master, {bool silent = false}) {
+        final fx = clean()..applyRemoteConfig({'smc_enabled': master ? 1 : 0});
+        final at = <int>[];
+        var t = 10000;
+        fx.onVisualEvent = (_, _) => at.add(t);
+        fx.onMusicalFrame(_f(t, beatIdx: 0, clockBeat: true), _pulse);
+        for (t = 10020; t < 34000; t += 20) {
+          fx.onMusicalFrame(
+              _f(t, confident: false, silent: silent), _pulse);
+        }
+        return at;
+      }
+
+      final on = rings(true);
+      expect(on.length, greaterThanOrEqualTo(5));
+      for (var i = 1; i < on.length; i++) {
+        expect(on[i] - on[i - 1], inInclusiveRange(4000, 6000));
+      }
+      expect(rings(true, silent: true), hasLength(1));
+      expect(rings(false), hasLength(1));
+    });
+
     test('never evicts: rings beyond the cap are skipped, not cut', () {
       final fx = clean();
       for (var i = 0; i < 20; i++) {

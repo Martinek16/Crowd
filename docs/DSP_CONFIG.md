@@ -494,6 +494,23 @@ Configured in `dsp_config.params` (parsed by `PhaseResolver` and `ShowClock`, lo
 | `bl_pr_pll` | 0.0 (OFF) | >= 0.5 | 1.0 | Extends `PhaseResolver` (`bl_pr`) to take sole ownership of 180° anti-phase when `liveSrc == 'pll'` in `ShowClock` (bypasses `bc_antiphase` on `'pll'`, `phaseOnly: true` snap). Targets the remaining 31.6 % anti-phase on `src_nat >= 0.5` windows. |
 | `shc_nat_phase_bias_ms` | 0.0 (OFF) | -60..60 | 25.0 | Additive grid-phase advance (ms) applied in `ShowClock._run()` only when `a.bpmSourceIsNative` is true. Positive bias moves `grid_beat` earlier and shifts `hoffr50` (`t_onset - grid_beat`) positive from `-24..-40 ms` toward `0 ms` across all 3 effects. |
 
+### `smc_*` — one clock for all effects (issue-175, `single_master_clock.dart`, dark)
+
+`smc_enabled` (0) also turns on what belongs to it: the tracker's 4 s wait before it leaves a held
+tempo, the held start, 360 ms between flashes of any kind, Pulse's slow ring without a beat.
+
+| Key | Default | Range | Meaning |
+|---|---|---|---|
+| `smc_slew` | 0.25 | 0.02–0.5 | How fast the shown beat moves to the filtered one |
+| `smc_r_phase` | 0.001 | 1e-5–0.1 | Doubt in a reading's beat position |
+| `smc_r_tempo` | 0.012 | 1e-5–1 | Doubt in a reading's tempo |
+| `smc_sigma_w` | in code | 0.005–0.15 | How much the tempo may drift |
+| `smc_kicks`, `smc_r_kick` | 1, 0.0035 | | Kicks correct the beat between readings |
+| `smc_screen_lead_ms` | in code | 15–110 | Screen lead |
+| `smc_torch_hal_ms` | in code | 20–180 | Torch switch-on time until it is measured |
+
+`btl_hold_dwell_ms` (0) is at least 4000 while `smc_enabled` is on.
+
 ### Microphone meter calibration
 
 The thresholds in `_SignalMeter` and the defaults in `soundQuality()` are calibrated on the **measured**
