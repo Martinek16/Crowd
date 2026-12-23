@@ -1894,6 +1894,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         'egb': cfgNum('egb_enabled'),
         'shc': cfgNum('shc_enabled'),
         'shcl': cfgNum('shc_lead_auto'),
+        // The fire lead the show starts from, and whether this phone's learned
+        // value replaced the row's (issue-169).
+        'sfl': cfgNum('se_fire_lead_ms'),
+        'sfll': applyLearnedLead ? 1.0 : 0.0,
         'pev2': cfgNum('pe_v2'),
         'pev2bg': cfgNum('pe_v2_bg'),
         'fep': cfgNum('fe_punch'),
@@ -3834,7 +3838,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       htgHasParity: analyzer.halfTempoGuard.hasParity,
       htgHi: analyzer.halfTempoGuard.parityHi,
       htgLo: analyzer.halfTempoGuard.parityLo,
-      fireLeadMs: effect is SwapEffect ? effect.effectiveFireLeadMs : 0.0,
+      fireLeadMs: switch (effect) {
+        SwapEffect e => e.effectiveFireLeadMs,
+        FlashEffect e => e.basic.effectiveFireLeadMs,
+        PulseEffectV2 _ => _showClock.standaloneLeadMs,
+        _ => 0.0,
+      },
       commitLagMs: effect is SwapEffect ? effect.commitLagMs : 0.0,
       section: analyzed.musicalSection.name,
       dropEdge: analyzed.isDropEdge,
