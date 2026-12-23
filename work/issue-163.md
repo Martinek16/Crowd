@@ -33,3 +33,24 @@ A longer wait before leaving a steady tempo would not have stopped this climb
 in). The log holds only the tracker's output, so no rule can be replayed on the
 phone's data. Added: tick fields `br` / `bc`, the model's raw reading. With one
 show of them, tracker rules can be replayed exactly and judged.
+
+## "On the beat" on the first 187 show (bdc22e3b, Flash, 2026-12-23)
+`hoffr50` comes in two groups: about +43 ms and about -125 to -185 ms. Where the
+kick's repeat is clear (12 s windows, `tempo_from_loudness` method), the beat
+comes after the light by the same amount in both: windows the webapp fails
+median +99 ms (loudness, 10 windows) / +71 ms (`lo`), windows it passes +89 /
++66 (3 windows with clear loudness in the same 10 s). So the lights did not move;
+the measure did: `BeatPresence`'s regular-onset train locks to another hit in
+the bar (it accepts gaps of 1-2 periods, so a train anchored off the beat skips
+the on-beat onsets). The groups are 0.3-0.5 beat apart, not always exactly half.
+Not a lead: 90 -> 60 moves about 30 ms. Short real misses are likely right after
+tempo jumps (11:30, 13:06).
+
+The webapp should not fail a window on `hoffr50` until the app logs the offset
+from kick (low band) attacks; until then "On the beat" is side data. `hoffr` on
+the same phone: 90-98 % on in 173/184/185 shows, 5-74 % in tonight's 186/187
+Flash shows with the same probe code.
+
+Open: the light's absolute delay against the sound cannot be read from a log
+(input delay and torch light-up are not measured). The loudest frame follows the
+light call by about 70 ms in shows with lead 60 and 100-115 ms with lead 90.
