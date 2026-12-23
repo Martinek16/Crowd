@@ -113,8 +113,8 @@ class FastPace {
         (bpm - 2 * _slowBpm).abs() <= 0.08 * bpm;
     // `fe_fast_double`: the music went double time and the shown tempo, held
     // under the range's top, stayed (audit 190, Paradise City: 214 shown as
-    // 107). The same reading comes in a calm intro, which is not loud and
-    // does not last `fe_fast_in_s`.
+    // 107). A calm intro can read the same, and at a show's start it counts as
+    // loud: only confidence and [_doubleInMs] stand against it.
     final isTwice = modelConf >= 0.5 &&
         bpm >= 90 &&
         (modelBpm - 2 * bpm).abs() <= 0.08 * modelBpm;

@@ -117,6 +117,11 @@ Replay of Miha's starts (`phone_show.dart`; beat ages are rebuilt, so only arms 
   751c shows about 86 instead of 174 in seconds 5-15.
 - the gate with 8000 / 0.7 still stands 6.7 s and 11.1 s at 751c's start: it stays off (row 57).
 - `fe_torch_follow` (off): Flash torch takes the brightness step when it turns on. Not on a phone.
-- Paradise City: a double-time rule on the model's raw tempo never fired (longest run 16 s, needs
-  30 s) and was reverted. Piano doubling (November Rain): no signal, the model itself says double.
+- Paradise City: `fe_fast_double` (off) on the model's raw tempo never fired while it had to hold
+  `fe_fast_in_s` (30 s); it now has its own 8 s. Piano doubling (November Rain): no signal, the
+  model itself says double.
 - `make eval` not run for these flags (needs the audio on Miha's PC): required before merge.
+- Replay on b722 (e7b9e00c): every beat at 301-358 and 360-400 s (gaps 1.14 -> 0.56 s), never in
+  the calm intro, 751c unchanged, no second with more than 3 changes.
+- Bench, start flags (78 tracks, gate off): fold 150 alone leaves the start as it was; the longer
+  model wait moves the first change later on 9 tracks (5000 ms: from 3-4 s to 6-7 s), 3500 ms on 1-2.
