@@ -19,7 +19,7 @@ import 'single_master_clock.dart';
 ///
 /// Pure Dart, injected time.
 class MasterClockFeed {
-  MasterClockFeed(this.clock);
+  MasterClockFeed(this.clock, {this.coastMs = 8000});
 
   final SingleMasterClock clock;
 
@@ -44,7 +44,7 @@ class MasterClockFeed {
   static const double modelLateMs = 46;
 
   /// How long the clock runs on without a reading.
-  static const double coastMs = 8000;
+  final double coastMs;
   static const double _soundRms = 0.005;
   static const double _jumpTempo = 0.08;
   static const double _otherTempo = 0.12;

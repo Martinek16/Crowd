@@ -57,27 +57,81 @@ Map<String, Object> _jumps(List<(double, double)> rows) {
   };
 }
 
+/// One way of running the clock over a log.
+class _Arm {
+  _Arm(this.name, Map<String, dynamic> cfg, {double coastMs = 8000, double dwellMs = 0})
+      : feed = MasterClockFeed(
+            SingleMasterClock()..applyRemoteConfig({...cfg, 'smc_enabled': 1}),
+            coastMs: coastMs) {
+    tracker
+      ..applyRemoteConfig({...cfg, 'btl_hold_dwell_ms': dwellMs})
+      ..masterLeads = true;
+  }
+
+  final String name;
+  final MasterClockFeed feed;
+  final tracker = BeatThisLiveTracker();
+  final rows = <(double, double)>[];
+  double ledMs = 0;
+
+  /// Jumps on a change of who leads, and jumps of the clock itself.
+  int handover = 0, own = 0;
+  double _last = 0;
+  bool _led = false;
+
+  void frame(double t, double rms, double? br, double? bc, double? age) {
+    tracker.onFrame(nowMs: t, btlBpm: br, btlConf: bc, btlBeatAgeMs: age);
+    feed.onFrame(
+      nowMs: t,
+      rms: rms,
+      modelBpm: br,
+      modelConf: bc,
+      modelBeatAgeMs: age,
+      modelDownAgeMs: null,
+      trackerBpm: tracker.active ? tracker.bpm : null,
+      trackerBeatAgeMs:
+          tracker.bpm > 0 ? tracker.phase * 60000 / tracker.bpm : 0,
+      trackerHalfBeats: tracker.halfBeats(t),
+      fold: tracker.foldToRange,
+      beatsPerBar: 4,
+      minConf: tracker.minConf,
+    );
+  }
+
+  void tick(double t, double phoneBpm) {
+    final led = feed.locked(t);
+    if (led) ledMs += 100;
+    final bpm = led ? feed.clock.bpm : phoneBpm;
+    if (_last > 0 && (bpm / _last - 1).abs() > 0.08) {
+      led && _led ? own++ : handover++;
+    }
+    _last = bpm;
+    _led = led;
+    rows.add((t, bpm));
+  }
+}
+
 void main(List<String> args) {
-  final cfg = jsonDecode(
-      File('assets/dsp_config_default.json').readAsStringSync()) as Map;
+  final cfg = (jsonDecode(
+          File('assets/dsp_config_default.json').readAsStringSync()) as Map)
+      .cast<String, dynamic>();
   for (final path in args) {
     final ticks = [
       for (final l in File(path).readAsLinesSync())
         if (l.contains('"tick"')) jsonDecode(l) as Map<String, dynamic>,
     ];
-    BeatThisLiveTracker tracker(bool master) => BeatThisLiveTracker()
-      ..applyRemoteConfig(cfg.cast())
-      ..masterLeads = master;
-    final before = tracker(false), after = tracker(true);
-    final clock = SingleMasterClock()
-      ..applyRemoteConfig({...cfg.cast<String, dynamic>(), 'smc_enabled': 1});
-    final feed = MasterClockFeed(clock);
+    final before = BeatThisLiveTracker()..applyRemoteConfig(cfg);
+    final arms = [
+      _Arm('coast8', cfg),
+      _Arm('coast20', cfg, coastMs: 20000),
+      _Arm('coast40', cfg, coastMs: 40000),
+      _Arm('coast20_dwell6', cfg, coastMs: 20000, dwellMs: 6000),
+      _Arm('coast40_dwell8', cfg, coastMs: 40000, dwellMs: 8000),
+    ];
     final phone = <(double, double)>[];
-    final old = <(double, double)>[];
-    final now = <(double, double)>[];
     double? br, bc;
     var beat = -1.0, silentFrom = -1.0;
-    var ledMs = 0.0, musicMs = 0.0, same = 0, compared = 0;
+    var same = 0, compared = 0;
     var i = 0;
     for (var t = 0.0; t < (ticks.last['t'] as num); t += 20) {
       var tick = false;
@@ -104,35 +158,22 @@ void main(List<String> args) {
       silentFrom = rms < 0.004 ? (silentFrom < 0 ? t : silentFrom) : -1;
       if (silentFrom >= 0 && t - silentFrom >= 4000) {
         before.reset();
-        after.reset();
-        feed.reset(newShow: false);
+        for (final a in arms) {
+          a.tracker.reset();
+          a.feed.reset(newShow: false);
+        }
         silentFrom = t;
       }
       final age = br == null ? null : t - beat;
-      for (final x in [before, after]) {
-        x.onFrame(nowMs: t, btlBpm: br, btlConf: bc, btlBeatAgeMs: age);
+      before.onFrame(nowMs: t, btlBpm: br, btlConf: bc, btlBeatAgeMs: age);
+      for (final a in arms) {
+        a.frame(t, rms, br, bc, age);
       }
-      feed.onFrame(
-        nowMs: t,
-        rms: rms,
-        modelBpm: br,
-        modelConf: bc,
-        modelBeatAgeMs: age,
-        modelDownAgeMs: null,
-        trackerBpm: after.active ? after.bpm : null,
-        trackerBeatAgeMs: after.bpm > 0 ? after.phase * 60000 / after.bpm : 0,
-        trackerHalfBeats: after.halfBeats(t),
-        fold: after.foldToRange,
-        beatsPerBar: 4,
-        minConf: after.minConf,
-      );
       if (!tick || rms < 0.004 || bpm <= 0) continue;
-      musicMs += 100;
-      final locked = feed.locked(t);
-      if (locked) ledMs += 100;
       phone.add((t, bpm));
-      old.add((t, before.active ? before.bpm : bpm));
-      now.add((t, locked ? clock.bpm : bpm));
+      for (final a in arms) {
+        a.tick(t, bpm);
+      }
       if (before.active) {
         compared++;
         if ((before.bpm / bpm - 1).abs() <= 0.03) same++;
@@ -140,12 +181,20 @@ void main(List<String> args) {
     }
     stdout.writeln(jsonEncode({
       'log': path.split(RegExp(r'[/\\]')).last,
-      'music_s': (musicMs / 1000).round(),
-      'clock_leads': (ledMs / math.max(1, musicMs) * 100).round(),
+      'music_s': (phone.length / 10).round(),
       'replay_matches_phone': (same / math.max(1, compared) * 100).round(),
-      'phone': _jumps(phone),
-      'replay_before': _jumps(old)..remove('at'),
-      'after': _jumps(now),
+      'phone': _jumps(phone)..remove('at'),
     }));
+    for (final a in arms) {
+      final j = _jumps(a.rows);
+      if (a != arms.last && a != arms[1]) j.remove('at');
+      stdout.writeln(jsonEncode({
+        'arm': a.name,
+        'leads': (a.ledMs / math.max(1, phone.length)).round(),
+        'own': a.own,
+        'handover': a.handover,
+        ...j,
+      }));
+    }
   }
 }

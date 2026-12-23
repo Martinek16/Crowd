@@ -4356,6 +4356,8 @@ class PulseEffectV2 extends VisualizerEffect {
   int _cleanStride = 0; // 0 = not chosen yet
   int _cleanN = 0;
   int _cleanBeatCount = 0;
+  bool _masterClock = false; // `smc_enabled`
+  int _lastCleanRingMs = -10000;
   static const double cleanWidthFrac = 0.40;
   static const int cleanMaxRings = 8; // safety: skip a spawn, never evict
 
@@ -4527,6 +4529,8 @@ class PulseEffectV2 extends VisualizerEffect {
   void applyRemoteConfig(Map<String, dynamic> cfg) {
     final sharp = (cfg['pe_sharp'] as num?)?.toDouble();
     if (sharp != null) _sharp = sharp >= 0.5;
+    final master = cfg['smc_enabled'];
+    if (master is num && master.isFinite) _masterClock = master >= 0.5;
     final clean = cfg['pe_clean_rings'];
     if (clean is num && clean.isFinite) {
       final on = clean >= 0.5;
@@ -4657,7 +4661,11 @@ class PulseEffectV2 extends VisualizerEffect {
       return;
     }
     if (_clean) {
+      final before = _cleanRings.length;
       _cleanFrame(frame);
+      if (_cleanRings.length > before || frame.nowMs < _lastCleanRingMs) {
+        _lastCleanRingMs = frame.nowMs;
+      }
       return;
     }
     _centroid += (frame.spectralCentroid - _centroid) * _centroidLerp;
@@ -4810,9 +4818,9 @@ class PulseEffectV2 extends VisualizerEffect {
       }
       return;
     }
-    if (frame.startHold ||
-        frame.isSilent ||
-        (!frame.clockBeat && !dropRing)) {
+    if (frame.startHold || frame.isSilent) return;
+    if (!frame.clockBeat && !dropRing) {
+      _cleanAmbient(frame);
       return;
     }
     final bpm = frame.bpm;
@@ -4854,6 +4862,24 @@ class PulseEffectV2 extends VisualizerEffect {
     final life = (intervalMs * _cleanN).clamp(600.0, 6000.0);
     if (!_addCleanRing(lifeMs, _cleanN, frame.show)) return;
     _cleanCurrentLifeMs = life;
+    BetaTelemetryService.onColorSwap();
+    emitVisualEvent('pu', frame.leadMs);
+  }
+
+  /// Sound but no beat (NO PULSE): one slow ring every
+  /// [_ambientRingIntervalMs], as the other ring modes do. Without it Pulse
+  /// stood still for 8.2 s while a song faded out (afea40ae, issue-175; dark,
+  /// with `smc_enabled`).
+  void _cleanAmbient(MusicalFrame frame) {
+    if (!_masterClock ||
+        (frame.show?.holds ?? false) ||
+        (frame.show?.over ?? false) ||
+        frame.nowMs - _lastCleanRingMs < _ambientRingIntervalMs ||
+        _cleanRings.length >= cleanMaxRings) {
+      return;
+    }
+    final n = _cleanN == 0 ? 2 : _cleanN;
+    if (!_addCleanRing(_cleanCurrentLifeMs.round(), n, frame.show)) return;
     BetaTelemetryService.onColorSwap();
     emitVisualEvent('pu', frame.leadMs);
   }
