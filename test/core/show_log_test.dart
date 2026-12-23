@@ -48,6 +48,7 @@ void main() {
       expect(kick['ko'], -60);
       expect(kick['at'], 1440);
       expect(kick['of'], 'bl');
+      expect(kick['n'], 1);
       expect(kick['res'], 20);
       expect(kick['k'], 1);
     });

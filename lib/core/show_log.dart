@@ -141,7 +141,8 @@ class ShowLog {
   }
 
   /// A `kick` row: `ko` = ms from the attack to the change (positive: the
-  /// change came after it), `at` = the change on the log's clock, `res` = the
+  /// change came after it), `n` = attacks in the window (more than one: the
+  /// pick may be another note), `at` = the change on the log's clock, `res` = the
   /// gap between the last two frames. No row when no clear attack is near.
   void _kickRow(int cmd, String path) {
     var ref = 0.0;
@@ -151,9 +152,11 @@ class ShowLog {
     if (ref <= 0) return;
     int? attack;
     var strength = 0.0;
+    var found = 0;
     for (final (t, rise) in _rises) {
       if (rise < 0.4 * ref) continue;
       if (t < cmd - _kickBeforeMs || t > cmd + _kickAfterMs) continue;
+      found++;
       if (attack == null || (t - cmd).abs() < (attack - cmd).abs()) {
         attack = t;
         strength = rise / ref;
@@ -164,6 +167,7 @@ class ShowLog {
       'ko': cmd - attack,
       'at': cmd - _t0!,
       'k': (strength * 100).round() / 100,
+      'n': found,
       'of': path,
       'res': _frameT - _prevFrameT,
     });
