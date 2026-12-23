@@ -74,6 +74,21 @@ class ShowClock {
   /// double) have agreed for [_startSureMs], at most this long from the first
   /// frame. 0 = off.
   double _startCalmMs = 0;
+
+  /// `fe_start_step_ms`: while held, one change every this long, on a clear hit
+  /// if one comes just before it is due. 0 = hold the first colour instead.
+  double _startStepMs = 1000;
+  int _stepLastMs = -1;
+  int _stepSoundFromMs = -1;
+  int _stepFrameMs = -1;
+  int _stepReleasedMs = -1;
+  bool _stepNow = false;
+  bool _stepOver = false;
+  double _stepPrevOnset = 0;
+  static const double _stepHitLevel = 0.5;
+  static const double _stepSoundRms = 0.005;
+  static const int _stepHitEarlyMs = 150;
+  static const int _stepFirstMs = 600;
   int _startCalmFromMs = -1;
   bool _startCalmDone = false;
   static const double _startSureConf = 0.5;
@@ -89,6 +104,55 @@ class ShowClock {
       _modelTempo &&
       _startCalmFromMs >= 0 &&
       !_startCalmDone;
+
+  /// This frame is one of the even start steps: every effect changes on it.
+  bool get startStepNow => _stepNow;
+
+  /// A grid change now would double up with the start step just made.
+  bool startStepRecent(int nowMs) =>
+      !_stepOver &&
+      _stepLastMs >= 0 &&
+      nowMs - _stepLastMs < 0.6 * _startStepMs;
+
+  /// The grid made its first change after the release: the steps are over.
+  void endStartSteps() {
+    if (_startCalmDone) _stepOver = true;
+  }
+
+  void _startStep(AnalyzedAudio a, int nowMs) {
+    if (nowMs == _stepFrameMs) return;
+    _stepFrameMs = nowMs;
+    _stepNow = false;
+    final hit =
+        a.gatedOnset >= _stepHitLevel && _stepPrevOnset < _stepHitLevel;
+    _stepPrevOnset = a.gatedOnset;
+    if (_startStepMs <= 0 || _startCalmMs <= 0 || !_modelTempo || _stepOver) {
+      return;
+    }
+    // No beat to move onto (speech, noise): stop 4 s after the release.
+    if (_startCalmDone) {
+      if (_stepReleasedMs < 0) _stepReleasedMs = nowMs;
+      if (nowMs - _stepReleasedMs > 4000 || _stepLastMs < 0) {
+        _stepOver = true;
+        return;
+      }
+    }
+    if (a.raw.rms < _stepSoundRms) return;
+    if (_stepSoundFromMs < 0) _stepSoundFromMs = nowMs;
+    final bool fire;
+    if (_stepLastMs < 0) {
+      fire = hit || nowMs - _stepSoundFromMs >= _stepFirstMs;
+    } else {
+      // Once released, a step only fills a grid change that is late.
+      final due = (_startCalmDone ? 1.5 : 1.0) * _startStepMs;
+      final since = nowMs - _stepLastMs;
+      fire = since >= due || (hit && since >= due - _stepHitEarlyMs);
+    }
+    if (fire) {
+      _stepNow = true;
+      _stepLastMs = nowMs;
+    }
+  }
 
   /// True while every beat is a change.
   bool get fastPace =>
@@ -426,6 +490,8 @@ class ShowClock {
     _modelTempo = cfgBool(cfg, 'btl_tempo_src') ?? _modelTempo;
     _startCalmMs = 1000 *
         (_num(cfg, 'fe_start_calm_s', 0.0, 15.0) ?? _startCalmMs / 1000);
+    _startStepMs =
+        _num(cfg, 'fe_start_step_ms', 0.0, 3000.0) ?? _startStepMs;
     _scopeDrifting = cfgBool(cfg, 'cm_drifting') ?? _scopeDrifting;
     _scopeMinConf = _num(cfg, 'cm_min_conf', 0.0, 1.0) ?? _scopeMinConf;
     _fireLeadMs = _num(cfg, 'se_fire_lead_ms', 0.0, 120.0) ?? _fireLeadMs;
@@ -679,6 +745,11 @@ class ShowClock {
   /// The start hold, once per frame. The owner calls it before anything may
   /// change: the fast start returns before the grid ever runs.
   void startFrame(AnalyzedAudio a, int nowMs) {
+    _startRelease(a, nowMs);
+    _startStep(a, nowMs);
+  }
+
+  void _startRelease(AnalyzedAudio a, int nowMs) {
     if (_startCalmDone) return;
     if (_startCalmFromMs < 0 || nowMs < _startCalmFromMs) {
       _startCalmFromMs = nowMs;

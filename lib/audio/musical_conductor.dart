@@ -98,6 +98,9 @@ class MusicalFrame {
   /// `fe_start_calm_s`: the start of the show is still held.
   final bool startHold;
 
+  /// One of the even start steps of `fe_start_calm_s`.
+  final bool startStep;
+
   /// issue-143: true during a pre-drop breath / micro-silence from
   /// [BuildupDropDetector] (`bdd_enabled`) or [UnifiedMusicalState].
   final bool isPreDropBreath;
@@ -149,6 +152,7 @@ class MusicalFrame {
     this.clockLeading = false,
     this.fastPace = false,
     this.startHold = false,
+    this.startStep = false,
     this.isPreDropBreath = false,
     this.show,
     this.unifiedState,
@@ -511,6 +515,13 @@ class MusicalConductor {
     final tau = targetBrt > _smoothBrt ? 400.0 : 4000.0;
     _smoothBrt += (targetBrt - _smoothBrt) * (1.0 - math.exp(-dtMs / tau));
 
+    // fe_start_calm_s: the first grid beat after the release ends the steps.
+    // Basic reads the same clock and ends them on its own change.
+    final stepRecent = clock?.startStepRecent(nowMs) ?? false;
+    if (tickClock && useClock && clock.beatThisFrame && !stepRecent) {
+      clock.endStartSteps();
+    }
+
     final frame = MusicalFrame(
       nowMs: nowMs,
       isSilent: isSilent,
@@ -563,7 +574,9 @@ class MusicalConductor {
               : (useClock && clock.strideEdgeThisFrame)),
       clockLeading: a.smcActive || useClock,
       fastPace: useClock && clock.fastPace,
-      startHold: useClock && clock.startHolding,
+      startHold:
+          !hostBeats && ((clock?.startHolding ?? false) || stepRecent),
+      startStep: !hostBeats && (clock?.startStepNow ?? false),
       isPreDropBreath: !isSilent && a.isPreDropBreath,
       show: showState,
       unifiedState: ums,

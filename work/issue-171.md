@@ -10,21 +10,31 @@ on it.
 | Basic b25da21a | 2.8 s | 1.2 s, 1.8 s (174 BPM) |
 | Pulse 6e466678 | 3.8 s | 6 rings (106-188 BPM) |
 
-`fe_start_calm_s` (default 0, not in the live row): the first colour stands (Flash: the light
-stays on) until model readings with confidence >= 0.5 and the published tempo (or its half or
-double) have agreed for 1 s, with the current frame among them; at most this many seconds
-from the first frame. Then the grid starts afresh. The fast start, textural and watchdog
-changes are held too. Pulse rings every second beat while held. A group follower is not held.
+`fe_start_calm_s` (default 0, not in the live row) marks the start phase: it ends when model
+readings with confidence >= 0.5 and the published tempo (or its half or double) have agreed for
+1 s, or after that many seconds from the first frame (8 to switch on). A group follower is left
+alone.
 
-Replayed on the 10 Hz logs of the three 188 shows, cap 5 s (the figure the owner was given)
-against 8 s:
+The owner does not want the light to wait, so inside the start phase the show steps evenly:
+one change every `fe_start_step_ms` (default 1000; 0 = the earlier hold of the first colour),
+on a clear hit if one comes up to 150 ms before it is due. The first step is on the first hit,
+or 0.6 s after sound starts. Pulse draws a ring per step. After the phase the grid starts
+afresh, never within 0.6 step of the last step; a step fills in if the grid is later than 1.5
+steps, for at most 4 s.
 
-| show | cap 5 s | cap 8 s |
-|---|---|---|
-| Basic b25da21a | released 3.9 s on 125 BPM | the same |
-| Flash e8f1d06d | released 2.6 s on 133 BPM | the same |
-| Pulse 6e466678 | cap at 5.0 s on a wrong 111 BPM, right about 1 s later | released 7.3 s on 132 BPM |
+Older builds, start of each show in the logs (median): builds 168-173 first change 0.75-1.5 s,
+evenly spaced from 1.1-2.7 s. 188 Basic and Flash: even only from 3.4-3.7 s.
 
-Read from logs without audio features, so the fresh grid after release is not replayed. Not
-proven on a phone. Offline there is no model and every track waits for the cap: do not judge
-the flag with `make eval`.
+The four 188 starts, change times in seconds (from the 10 Hz logs):
+
+| show | today | hold, cap 8 s | steps |
+|---|---|---|---|
+| Basic b25da21a | 1.2 1.8 2.8 4.0 4.8 | 4.0 4.8 | 0.7 1.7 2.7 3.7 4.8 |
+| Flash e8f1d06d | 0.0 0.9 1.5 2.1 3.4 4.5 | 3.4 4.5 | 0.6 1.6 3.1 4.5 |
+| Pulse 6e466678 | 0.8 then every ~0.6 | 7.6 then every ~0.45 | 0.6, every 1.0 to 6.6, 7.6, then every ~0.45 |
+| Basic 97b865f4 | 1.1 1.7 2.3 2.9 4.2 5.1 | 4.2 5.1 | 0.6 1.6 2.6 4.1 5.1 |
+
+The logs have no onsets or audio features: the alignment of steps to hits and the fresh grid
+after the phase are not replayed (today's later changes stand in for it). Not proven on a
+phone. Offline there is no model, so every track would step until the cap: do not judge the
+flag with `make eval`.

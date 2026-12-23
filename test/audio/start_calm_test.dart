@@ -96,7 +96,8 @@ void main() {
     expect(c.startHolding, isFalse);
   });
 
-  test('the grid keeps counting and no colour changes while held', () {
+  /// Times of the colour changes over the first 8 s of a recorded trace.
+  (List<int>, List<int>) play(Map<String, dynamic> extra) {
     final doc =
         jsonDecode(
               File('test/fixtures/swap_golden_config.json').readAsStringSync(),
@@ -105,7 +106,8 @@ void main() {
     final cfg = Map<String, dynamic>.from(doc['merged'] as Map)
       ..removeWhere((_, v) => v is! num)
       ..['btl_tempo_src'] = 1
-      ..['fe_start_calm_s'] = 8;
+      ..['fe_start_calm_s'] = 8
+      ..addAll(extra);
     DspParams.resetAll();
     DspParams.applyMap(cfg);
     addTearDown(DspParams.resetAll);
@@ -123,7 +125,8 @@ void main() {
       style: EffectStyle.basic,
     );
     final beats = <int>[];
-    var changes = 0, second = 0, t0 = -1;
+    final changes = <int>[];
+    var second = 0, t0 = -1;
     var was = effect.isShowingA;
     for (final line in const LineSplitter().convert(
       utf8.decode(gzip.decode(file.readAsBytesSync())),
@@ -139,16 +142,31 @@ void main() {
         t,
         settings,
       );
-      if (effect.isShowingA != was) changes++;
+      if (effect.isShowingA != was) changes.add(t - t0);
       was = effect.isShowingA;
       if (t - t0 >= (second + 1) * 1000) {
         second++;
         beats.add(effect.showClock.barCadence.beats);
       }
     }
-    expect(changes, 0);
+    return (changes, beats);
+  }
+
+  test('the grid keeps counting and no colour changes while held', () {
+    final (changes, beats) = play({'fe_start_step_ms': 0});
+    expect(changes, isEmpty);
     // A refused watchdog used to end every frame and stall the grid at 6 s.
     expect(beats.last, greaterThan(beats[beats.length - 2]), reason: '$beats');
+  });
+
+  test('while the tempo is unsure the colour steps evenly', () {
+    final (changes, _) = play(const {});
+    expect(changes.length, greaterThanOrEqualTo(6), reason: '$changes');
+    expect(changes.first, lessThan(1500), reason: '$changes');
+    for (var i = 1; i < changes.length; i++) {
+      final gap = changes[i] - changes[i - 1];
+      expect(gap, inInclusiveRange(840, 1080), reason: '$changes');
+    }
   });
 
   test('an unsure or different reading waits for the cap', () {

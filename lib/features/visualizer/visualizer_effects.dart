@@ -2612,8 +2612,9 @@ class SwapEffect extends VisualizerEffect {
   /// True when the colour actually changed.
   bool _commitUnifiedSwap(int nowMs, AnalyzedAudio a,
       {bool forced = false, String? path, bool parked = false}) {
-    // fe_start_calm_s: the first colour stands until a sure tempo.
-    if (_startHeld && path != 'rest') {
+    // fe_start_calm_s: until a sure tempo only the start steps change colour.
+    if (path != 'rest' &&
+        (_startHeld || (!followerMode && _clock.startStepRecent(nowMs)))) {
       _logBlock('start');
       return false;
     }
@@ -2703,6 +2704,7 @@ class SwapEffect extends VisualizerEffect {
         return false;
       }
     }
+    if (path != 'rest') _clock.endStartSteps();
     _lastVisualEventMs = nowMs;
     _lastColorSwapMs = nowMs;
     _beatsSinceColorSwap = 0;
@@ -2819,9 +2821,10 @@ class SwapEffect extends VisualizerEffect {
   /// timeout (blind anti-freeze swap) — kept distinct so the B3 A/B can see
   /// whether textural is finding segment edges or just timing out.
   void _commitTexturalSwap(int nowMs, AnalyzedAudio a,
-      {bool maxHoldForced = false}) {
-    if (_startHeld) return;
-    if (_calmBlocks(nowMs, maxHoldForced ? 'txm' : 'tx')) {
+      {bool maxHoldForced = false, bool startStep = false}) {
+    if (_startHeld && !startStep) return;
+    final path = startStep ? 'start' : (maxHoldForced ? 'txm' : 'tx');
+    if (_calmBlocks(nowMs, path)) {
       _logBlock('calm');
       return;
     }
@@ -2844,8 +2847,8 @@ class SwapEffect extends VisualizerEffect {
     _mainBeatGate.record(nowMs);
     BetaTelemetryService.onLatencySample((nowMs - a.raw.timestamp).toDouble());
     _recordSpacing(nowMs);
-    _logPath(maxHoldForced ? 'txm' : 'tx');
-    BeatProbe.instance.onSwap(nowMs, maxHoldForced ? 'txm' : 'tx', 0);
+    _logPath(path);
+    BeatProbe.instance.onSwap(nowMs, path, 0);
     _logPhase(a);
   }
 
@@ -3224,6 +3227,13 @@ class SwapEffect extends VisualizerEffect {
     final startHold = _lastColorSwapMs <= 0 &&
         barCadenceLeads(nowMs) &&
         nowMs - _firstFrameMs < _watchdogMaxHoldMs;
+    if (_clock.startStepNow && !followerMode) {
+      _commitTexturalSwap(nowMs, a, startStep: true);
+      _unifiedChain.notePriorFire(nowMs.toDouble());
+      _texturalNovelty.notePriorFire(nowMs.toDouble());
+      return;
+    }
+
     if (_watchdogEnabled &&
         !_startHeld &&
         !fsHold &&
@@ -4315,7 +4325,6 @@ class PulseEffectV2 extends VisualizerEffect {
   // always finish.
   bool _clean = false;
   final List<_CleanRing> _cleanRings = [];
-  bool _wasStartHold = false;
   int _cleanStride = 0; // 0 = not chosen yet
   int _cleanN = 0;
   int _cleanBeatCount = 0;
@@ -4761,7 +4770,21 @@ class PulseEffectV2 extends VisualizerEffect {
       return;
     }
     final dropRing = _crStride2 && frame.dropEdge && !_dropGrid;
-    if (frame.isSilent || (!frame.clockBeat && !dropRing)) {
+    // fe_start_calm_s: even rings until the tempo is sure.
+    if (frame.startStep) {
+      final n = _cleanN == 0 ? 2 : _cleanN;
+      final life = 1000.0 * n;
+      if (_cleanRings.length < cleanMaxRings &&
+          _addCleanRing(life.round(), n, frame.show)) {
+        _cleanCurrentLifeMs = life;
+        BetaTelemetryService.onColorSwap();
+        emitVisualEvent('pu', frame.leadMs);
+      }
+      return;
+    }
+    if (frame.startHold ||
+        frame.isSilent ||
+        (!frame.clockBeat && !dropRing)) {
       return;
     }
     final bpm = frame.bpm;
@@ -4787,15 +4810,6 @@ class PulseEffectV2 extends VisualizerEffect {
       } else if (_cleanN == 3 && bpm < 95) {
         _cleanN = 2;
       }
-    }
-    // fe_start_calm_s: a ring every second beat until the tempo is sure.
-    if (frame.startHold) {
-      _cleanStride = 2;
-      _wasStartHold = true;
-    } else if (_wasStartHold) {
-      // Chosen afresh, or 140-150 BPM would keep the held pace.
-      _wasStartHold = false;
-      if (!_crStride2) _cleanStride = bpm > 145 ? 2 : 1;
     }
     final idx = frame.beatIdx >= 0 ? frame.beatIdx : _cleanBeatCount;
     if (frame.clockBeat) _cleanBeatCount++;
