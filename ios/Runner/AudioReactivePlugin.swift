@@ -685,7 +685,8 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
     private func setupAudioTap() -> Bool {
         let inputNode = audioEngine.inputNode
         let hardware = inputNode.inputFormat(forBus: 0)
-        guard hardware.sampleRate > 0, hardware.channelCount > 0 else { return false }
+        guard hardware.sampleRate > 0, hardware.channelCount > 0,
+              inputNode.outputFormat(forBus: 0).sampleRate > 0 else { return false }
         let format = inputNode.outputFormat(forBus: 0)
         currentSampleRate = format.sampleRate
 
