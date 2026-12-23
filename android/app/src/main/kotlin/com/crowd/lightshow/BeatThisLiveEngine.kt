@@ -21,17 +21,17 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * On-device BeatML (INT8 ONNX, issue-140) engine for Android.
+ * On-device Beat This! Live (INT8 ONNX, issue-140) engine for Android.
  *
- * Loaded lazily ONLY when `native_bml_enabled >= 0.5`. Runs on a dedicated
+ * Loaded lazily ONLY when `native_btl_enabled >= 0.5`. Runs on a dedicated
  * single-thread background executor every 240 ms (12 mel frames) over the last
  * 5.0 s (250 frames) of 128-bin Slaney log-mel spectrograms (`22.05 kHz`,
  * `n_fft=1024`, `hop=441`, `log1p(1000 * x)`), matching `torchaudio`.
  */
-class BeatMlEngine(private val context: Context) : AudioReactivePlugin.BmlEngine {
+class BeatThisLiveEngine(private val context: Context) : AudioReactivePlugin.BtlEngine {
     companion object {
-        private const val TAG = "Crowd/BeatML"
-        private const val ASSET_PATH = "assets/models/beat_ml_int8.onnx"
+        private const val TAG = "Crowd/BTL"
+        private const val ASSET_PATH = "assets/models/beat_this_live_int8.onnx"
         private const val TARGET_SR = 22050.0
         private const val N_FFT = 1024
         private const val N_BINS = N_FFT / 2 + 1 // 513
@@ -45,7 +45,7 @@ class BeatMlEngine(private val context: Context) : AudioReactivePlugin.BmlEngine
     }
 
     private val executor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "CrowdBeatML").apply { isDaemon = true }
+        Thread(r, "CrowdBTL").apply { isDaemon = true }
     }
     private val busy = AtomicBoolean(false)
     private val resetGen = AtomicLong(0L)
@@ -57,7 +57,7 @@ class BeatMlEngine(private val context: Context) : AudioReactivePlugin.BmlEngine
     @Volatile private var loadFailed = false
 
     // Latest immutable inference result read by audio thread on emit.
-    @Volatile private var lastSnap: AudioReactivePlugin.BmlSnapshot? = null
+    @Volatile private var lastSnap: AudioReactivePlugin.BtlSnapshot? = null
 
     // Resampler + STFT + mel ring state (audio-thread owned).
     private var lpState = 0.0
@@ -173,10 +173,10 @@ class BeatMlEngine(private val context: Context) : AudioReactivePlugin.BmlEngine
                 ortEnv = env
                 ortSession = env.createSession(modelBytes, opts)
             }
-            Log.i(TAG, "Loaded BeatML INT8 ONNX (${modelBytes.size / 1024} KB)")
+            Log.i(TAG, "Loaded Beat This! Live INT8 ONNX (${modelBytes.size / 1024} KB)")
         } catch (e: Throwable) {
             loadFailed = true
-            Log.e(TAG, "Failed to load BeatML ONNX: ${e.message}")
+            Log.e(TAG, "Failed to load Beat This! Live ONNX: ${e.message}")
         }
     }
 
@@ -336,7 +336,7 @@ class BeatMlEngine(private val context: Context) : AudioReactivePlugin.BmlEngine
 
         if (resetGen.get() != gen) return
         if (beatTimes.size < 2) {
-            lastSnap = AudioReactivePlugin.BmlSnapshot(0.0, 0.0, -1.0, -1.0, runMs)
+            lastSnap = AudioReactivePlugin.BtlSnapshot(0.0, 0.0, -1.0, -1.0, runMs)
             return
         }
 
@@ -346,7 +346,7 @@ class BeatMlEngine(private val context: Context) : AudioReactivePlugin.BmlEngine
             if (dt in 250.0..1400.0) rawIbis.add(dt)
         }
         if (rawIbis.isEmpty()) {
-            lastSnap = AudioReactivePlugin.BmlSnapshot(0.0, 0.0, -1.0, -1.0, runMs)
+            lastSnap = AudioReactivePlugin.BtlSnapshot(0.0, 0.0, -1.0, -1.0, runMs)
             return
         }
         rawIbis.sort()
@@ -377,7 +377,7 @@ class BeatMlEngine(private val context: Context) : AudioReactivePlugin.BmlEngine
         val peakConf = (1.0 / (1.0 + exp(-peakLogit.toDouble()))).coerceIn(0.0, 1.0)
         val conf = (peakConf * regularity * regularity).coerceIn(0.0, 1.0)
         if (resetGen.get() != gen) return
-        lastSnap = AudioReactivePlugin.BmlSnapshot(
+        lastSnap = AudioReactivePlugin.BtlSnapshot(
             bpm = bpm,
             conf = conf,
             lastBeatMs = beatTimes.last(),
@@ -386,7 +386,7 @@ class BeatMlEngine(private val context: Context) : AudioReactivePlugin.BmlEngine
         )
     }
 
-    override fun snapshot(nowMs: Long): AudioReactivePlugin.BmlSnapshot? = lastSnap
+    override fun snapshot(nowMs: Long): AudioReactivePlugin.BtlSnapshot? = lastSnap
 
     override fun reset() {
         resetGen.incrementAndGet()

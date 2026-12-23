@@ -239,13 +239,13 @@ class ShowClock {
   /// positive (e.g. +30 ms moves measured `-30 ms` on native-driven windows
   /// toward `0 ms` across Basic, Pulse, and Flash). 0.0 = off, bit-identical.
   double _natPhaseBiasMs = 0.0;
-  /// `bml_phase_src` (dark, default OFF): when on-device BeatML is
-  /// active (`a.bmlActive`), steer BarCadence directly from BeatML's neural beat
+  /// `btl_phase_src` (dark, default OFF): when on-device Beat This! Live is
+  /// active (`a.btlActive`), steer BarCadence directly from BTL's neural beat
   /// phase (`a.beatPhase`) instead of the competing legacy onset trackers
   /// (`bass`/`osf`/`nb`/`b01`). Eliminates mid-window `bl_ps` switches and
   /// phase drift across Basic, Pulse, and Flash.
-  bool _bmlPhaseSrc = false;
-  bool get bmlPhaseSrc => _bmlPhaseSrc;
+  bool _btlPhaseSrc = false;
+  bool get btlPhaseSrc => _btlPhaseSrc;
   final OnsetPeakGoff _peakGoff = OnsetPeakGoff();
   double _prevGatedOnset = 0;
 
@@ -491,7 +491,7 @@ class ShowClock {
     _bar.guardInSection = _steadyGuard && _steady.enabled;
     _startWaitMs =
         1000 * (_num(cfg, 'fe_start_wait_s', 0.0, 60.0) ?? _startWaitMs / 1000);
-    _modelTempo = cfgBool(cfg, 'bml_tempo_src') ?? _modelTempo;
+    _modelTempo = cfgBool(cfg, 'btl_tempo_src') ?? _modelTempo;
     _startCalmMs = 1000 *
         (_num(cfg, 'fe_start_calm_s', 0.0, 15.0) ?? _startCalmMs / 1000);
     // 0 holds; under 500 ms Pulse could ring more than 3 times a second.
@@ -508,7 +508,7 @@ class ShowClock {
     _seLeadAuto = cfgBool(cfg, 'se_lead_auto_enabled') ?? _seLeadAuto;
     _natPhaseBiasMs =
         _num(cfg, 'shc_nat_phase_bias_ms', -60.0, 60.0) ?? _natPhaseBiasMs;
-    _bmlPhaseSrc = cfgBool(cfg, 'bml_phase_src') ?? _bmlPhaseSrc;
+    _btlPhaseSrc = cfgBool(cfg, 'btl_phase_src') ?? _btlPhaseSrc;
     // The loop's own keys, with SwapEffect's clamps (it applies the same map
     // to the same object; idempotent).
     adaptiveLead.minLeadMs =
@@ -760,9 +760,9 @@ class ShowClock {
       _startCalmFromMs = nowMs;
     }
     // A reading the model is unsure of says nothing either way.
-    final model = a.raw.bmlBpm ?? 0;
-    final read = a.bmlActive &&
-        (a.raw.bmlConf ?? 0) >= _startSureConf &&
+    final model = a.raw.btlBpm ?? 0;
+    final read = a.btlActive &&
+        (a.raw.btlConf ?? 0) >= _startSureConf &&
         model > 0 &&
         a.bpm > 0;
     var release = false;
@@ -804,7 +804,7 @@ class ShowClock {
     required bool calm,
   }) {
     if (_firstRunMs < 0) _firstRunMs = nowMs;
-    if (a.bmlActive) _modelSeen = true;
+    if (a.btlActive) _modelSeen = true;
     startFrame(a, nowMs);
     _mode = ShowClockMode.none;
     _coastStarted = false;
@@ -898,17 +898,17 @@ class ShowClock {
           live &&
           liveSrc == 'pll' &&
           _phaseRes.appliesTo(liveSrc);
-      final useBmlPhase = _bmlPhaseSrc && a.bmlActive;
-      if (useBmlPhase && a.gridAnchor > _anchorSeen) _bar.snapNextObservation();
+      final useBtlPhase = _btlPhaseSrc && a.btlActive;
+      if (useBtlPhase && a.gridAnchor > _anchorSeen) _bar.snapNextObservation();
       _anchorSeen = a.gridAnchor;
-      var gridPhase = useBmlPhase
+      var gridPhase = useBtlPhase
           ? a.beatPhase
           : (liveTracker != null
               ? _phaseSel.corrected(liveSrc, liveTracker.phase, a.bpm)
               : (onsetSteer
                   ? _onsetPhase.phase
                   : (prOwnsPll ? alignmentPhase(a) : pllPhase)));
-      if (!useBmlPhase && _phaseRes.enabled && live) {
+      if (!useBtlPhase && _phaseRes.enabled && live) {
         _phaseRes.noteLeader(liveSrc, a.bpm);
         if (_phaseRes.appliesTo(liveSrc)) {
           gridPhase = _phaseRes.resolve(
@@ -922,12 +922,12 @@ class ShowClock {
           _bar.snapNextObservation(phaseOnly: true);
         }
       }
-      if (!useBmlPhase && _natPhaseBiasMs != 0.0 && a.bpmSourceIsNative && a.bpm > 0) {
+      if (!useBtlPhase && _natPhaseBiasMs != 0.0 && a.bpmSourceIsNative && a.bpm > 0) {
         final beatMs = 60000.0 / a.bpm;
         gridPhase = (gridPhase + _natPhaseBiasMs / beatMs) % 1.0;
         if (gridPhase < 0) gridPhase += 1.0;
       }
-      final pllTrusted = useBmlPhase
+      final pllTrusted = useBtlPhase
           ? true
           : (live
               ? liveSrc != PhaseSourceSelector.none
@@ -981,9 +981,8 @@ class ShowClock {
         accentContrast: a.accentContrast,
       );
       _mode = ShowClockMode.inScope;
-      _live = useBmlPhase ? true : live;
-      // Logged as the phase source; the webapp reads it under this name.
-      _liveSrc = useBmlPhase ? 'btl' : liveSrc;
+      _live = useBtlPhase ? true : live;
+      _liveSrc = useBtlPhase ? 'btl' : liveSrc;
       _onsetSteer = onsetSteer;
       _pllTrusted = pllTrusted;
       _coastedMs = _coasting ? nowMs - _coastStartMs : 0;

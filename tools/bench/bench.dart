@@ -1,12 +1,12 @@
 // Automatic test bench (issue-147): recorded native feature traces + replayed
-// BeatML output (tools/bench/gen_beat_ml.py) -> the REAL AudioAnalyzer
-// with BeatML active -> the screen's noise gate -> Basic (SwapEffect), Flash and
+// Beat This! Live output (tools/bench/gen_btl.py) -> the REAL AudioAnalyzer
+// with BTL active -> the screen's noise gate -> Basic (SwapEffect), Flash and
 // Pulse exactly as tools/eval/run_eval.dart / effects_eval.dart drive them.
 // Writes raw events per track and effect; tools/bench/score.py scores them.
 //
 //   BENCH_JOB=job.json flutter test tools/bench/bench.dart
 // job: {"config": "<json path>", "set": {key: value,…} (overlay, optional),
-//       "tracks": [{"name":…, "trace":…, "bml":…}], "out": "<dir>"}
+//       "tracks": [{"name":…, "trace":…, "btl":…}], "out": "<dir>"}
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -19,7 +19,6 @@ import 'package:crowd/audio/show_clock.dart';
 import 'package:crowd/audio/show_state.dart'; //SHOW
 import 'package:crowd/audio/tempo_sureness.dart'; //SHOW
 import 'package:crowd/common/models.dart';
-import 'package:crowd/core/dsp_config_v2.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter/painting.dart';
@@ -27,8 +26,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 const int _cfgDelayMs = 700;
 
-class _Bml {
-  _Bml(String path) {
+class _Btl {
+  _Btl(String path) {
     for (final l in File(path).readAsLinesSync()) {
       if (l.isEmpty) continue;
       final r = jsonDecode(l) as List;
@@ -43,18 +42,18 @@ class _Bml {
   final beatAge = <double>[], downAge = <double>[];
   int _i = 0;
 
-  /// Adds the BeatML fields of the snapshot valid at [ms] to a feature map.
+  /// Adds the BTL fields of the snapshot valid at [ms] to a feature map.
   void inject(Map<String, dynamic> m, int ms) {
     while (_i + 1 < t.length && t[_i + 1] <= ms) {
       _i++;
     }
     if (t.isEmpty || t[_i] > ms || bpm[_i] <= 0) return;
     final dt = ms - t[_i];
-    m['bmlBpm'] = bpm[_i];
-    m['bmlConf'] = conf[_i];
-    m['bmlBeatAgeMs'] = beatAge[_i] + dt;
-    if (downAge[_i] >= 0) m['bmlDownAgeMs'] = downAge[_i] + dt;
-    m['bmlRunMs'] = 24.0;
+    m['btlBpm'] = bpm[_i];
+    m['btlConf'] = conf[_i];
+    m['btlBeatAgeMs'] = beatAge[_i] + dt;
+    if (downAge[_i] >= 0) m['btlDownAgeMs'] = downAge[_i] + dt;
+    m['btlRunMs'] = 24.0;
   }
 }
 
@@ -70,16 +69,14 @@ void main() {
         jsonDecode(File(jobPath).readAsStringSync()) as Map<String, dynamic>;
     final base = Map<String, dynamic>.from(
         jsonDecode(File(job['config'] as String).readAsStringSync()) as Map);
-    final cfg = DspConfigV2.canonicalKeys({...base, ...((job['set'] as Map?)?.cast<String, dynamic>() ?? {})});
+    final cfg = {...base, ...((job['set'] as Map?)?.cast<String, dynamic>() ?? {})};
     final outDir = Directory(job['out'] as String)..createSync(recursive: true);
     for (final t in (job['tracks'] as List).cast<Map<String, dynamic>>()) {
       final name = t['name'] as String;
       final res = <String, dynamic>{};
       for (final fx in const ['basic', 'flash', 'pulse']) {
         res[fx] = _run(File(t['trace'] as String),
-            (t['bml'] ?? t['btl']) == null
-                ? null
-                : _Bml((t['bml'] ?? t['btl']) as String), cfg, fx);
+            t['btl'] == null ? null : _Btl(t['btl'] as String), cfg, fx);
       }
       File('${outDir.path}/$name.json').writeAsStringSync(jsonEncode(res));
       stdout.writeln('bench $name');
@@ -88,7 +85,7 @@ void main() {
 }
 
 Map<String, dynamic> _run(
-    File trace, _Bml? bml, Map<String, dynamic> cfg, String fx) {
+    File trace, _Btl? btl, Map<String, dynamic> cfg, String fx) {
   DspParams.resetAll();
   final analyzer = AudioAnalyzer();
   analyzer.applyRemoteConfig(const {'bpm_range_min': 40.0, 'bpm_range_max': 192.0});
@@ -114,7 +111,7 @@ Map<String, dynamic> _run(
   double bpmNow = 0;
   var wasOn = flash.torchOn;
   var lastPaintT = 0;
-  var bmlFrames = 0, frames = 0;
+  var btlFrames = 0, frames = 0;
   void ev(int t) => events.add([t, double.parse(bpmNow.toStringAsFixed(2))]);
   swap.onSwapPath = (_) => ev(tNow);
   pulse.onVisualEvent = (p, _) {
@@ -127,7 +124,7 @@ Map<String, dynamic> _run(
     if (map['type'] != 'features') continue;
     final t = (map['t'] as num).toInt();
     tNow = t;
-    bml?.inject(map, t);
+    btl?.inject(map, t);
     if (!applied && t >= _cfgDelayMs) {
       DspParams.resetAll();
       DspParams.applyMap(cfg);
@@ -144,7 +141,7 @@ Map<String, dynamic> _run(
     }
     final raw = analyzer.analyze(AudioFeatures.fromMap(map));
     frames++;
-    if (raw.bmlActive) bmlFrames++;
+    if (raw.btlActive) btlFrames++;
     if (raw.isDropEdge) drops.add(t);
     final a = applyAnalyzedNoiseGate(raw, noiseFloor);
     if (a.bpm > 0) bpmNow = a.bpm;
@@ -213,7 +210,7 @@ Map<String, dynamic> _run(
     'events': events,
     'drops': drops,
     'silent': silent,
-    'bml_share': frames == 0 ? 0 : bmlFrames / frames,
+    'btl_share': frames == 0 ? 0 : btlFrames / frames,
     'end': tNow,
   };
 }

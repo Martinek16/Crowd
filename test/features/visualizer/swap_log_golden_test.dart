@@ -18,7 +18,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crowd/core/dsp_config_v2.dart';
 import 'package:crowd/audio/analyzed_noise_gate.dart';
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
@@ -53,8 +52,7 @@ String _fnv(String s) {
 Map<String, dynamic> _liveCfg() {
   final doc = jsonDecode(File('test/fixtures/swap_golden_config.json').readAsStringSync())
       as Map<String, dynamic>;
-  final m = DspConfigV2.canonicalKeys(
-      Map<String, dynamic>.from(doc['merged'] as Map));
+  final m = Map<String, dynamic>.from(doc['merged'] as Map);
   m.removeWhere((_, v) => v is! num);
   return m;
 }

@@ -4,7 +4,7 @@ import '../core/dsp_params.dart';
 
 /// Online 4/8/16-bar phrase & hypermeter tracker (issue-145, Phase 2).
 ///
-/// On each confirmed downbeat (from `bmlDownAgeMs` or `BeatClock.isDownbeat`),
+/// On each confirmed downbeat (from `btlDownAgeMs` or `BeatClock.isDownbeat`),
 /// computes bar-synchronous novelty `N_bar(m)` across sub-bass, 6-band profile,
 /// onset density, and harmonic flux, then updates forgetting phase histograms
 /// `H_4[m mod 4]` and `H_8[m mod 8]` (`lambda_H = 0.90`).

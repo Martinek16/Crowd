@@ -3,7 +3,7 @@ import 'package:crowd/audio/single_master_clock.dart';
 
 void main() {
   group('SingleMasterClock', () {
-    test('OOSM Kalman fusion converges quickly on 240 ms delayed BeatML measurements', () {
+    test('OOSM Kalman fusion converges quickly on 240 ms delayed BTL measurements', () {
       final clk = SingleMasterClock();
       clk.applyRemoteConfig({'smc_enabled': 1});
       expect(clk.enabled, isTrue);
@@ -11,20 +11,20 @@ void main() {
       // True ground-truth tempo: 128 BPM (beat period = 468.75 ms).
       const trueBpm = 128.0;
       const periodMs = 60000.0 / trueBpm;
-      const bmlDelayMs = 240.0;
+      const btlDelayMs = 240.0;
 
-      // Simulate 16 ms frames for 6 seconds, injecting BeatML every 240 ms.
-      var lastBmlMs = -1000.0;
+      // Simulate 16 ms frames for 6 seconds, injecting BTL every 240 ms.
+      var lastBtlMs = -1000.0;
       for (var t = 0.0; t <= 6000.0; t += 16.0) {
         clk.stepTo(t);
-        if (t - lastBmlMs >= 240.0) {
-          lastBmlMs = t;
-          // Most recent beat before (t - bmlDelayMs)
-          final obsTime = t - bmlDelayMs;
+        if (t - lastBtlMs >= 240.0) {
+          lastBtlMs = t;
+          // Most recent beat before (t - btlDelayMs)
+          final obsTime = t - btlDelayMs;
           if (obsTime >= 0) {
             final lastBeat = (obsTime / periodMs).floor() * periodMs;
             final ageMs = t - lastBeat;
-            clk.fuseBmlMeasurement(
+            clk.fuseBtlMeasurement(
               bpm: trueBpm,
               beatAgeMs: ageMs,
               confidence: 0.92,
@@ -49,7 +49,7 @@ void main() {
       for (var t = 0.0; t <= 4000.0; t += 20.0) {
         clk.stepTo(t);
         if (t % 240.0 == 0) {
-          clk.fuseBmlMeasurement(
+          clk.fuseBtlMeasurement(
             bpm: 120.0,
             beatAgeMs: t % 500.0,
             confidence: 0.95,
@@ -66,7 +66,7 @@ void main() {
       for (var t = 4020.0; t <= 6500.0; t += 20.0) {
         clk.stepTo(t);
         if (t % 240.0 == 0) {
-          clk.fuseBmlMeasurement(
+          clk.fuseBtlMeasurement(
             bpm: 144.0,
             beatAgeMs: (t - 4000.0) % newPeriod,
             confidence: 0.92,
@@ -83,7 +83,7 @@ void main() {
     test('Gated DSP kick fusion accepts on-beat kicks and rejects off-beat syncopation', () {
       final clk = SingleMasterClock();
       clk.applyRemoteConfig({'smc_enabled': 1});
-      clk.fuseBmlMeasurement(
+      clk.fuseBtlMeasurement(
         bpm: 120.0,
         beatAgeMs: 0.0,
         confidence: 0.9,
@@ -110,7 +110,7 @@ void main() {
     test('Torch phase leads screen phase by torchHalLatencySec and Huber-EMA stays bounded', () {
       final clk = SingleMasterClock();
       clk.applyRemoteConfig({'smc_enabled': 1});
-      clk.fuseBmlMeasurement(
+      clk.fuseBtlMeasurement(
         bpm: 120.0,
         beatAgeMs: 0.0,
         confidence: 0.9,
@@ -139,7 +139,7 @@ void main() {
 
       // Half-time stride recommended above 168 BPM.
       clk.reset();
-      clk.fuseBmlMeasurement(
+      clk.fuseBtlMeasurement(
         bpm: 175.0,
         beatAgeMs: 0.0,
         confidence: 0.9,

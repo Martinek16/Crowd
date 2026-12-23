@@ -13,7 +13,6 @@ import '../../audio/audio_reactive_bridge.dart';
 import '../../core/app_health_diagnostics.dart';
 import '../../core/app_info.dart';
 import '../../core/device/device_checker.dart';
-import '../../core/dsp_config_v2.dart';
 import '../../core/supabase_service.dart';
 import '../../common/crowd_sheet.dart';
 
@@ -88,7 +87,7 @@ abstract final class StartupCoordinator {
         final v2 = await SupabaseService.fetchDspConfigV2(AppInfo.version);
         if (v2 != null && v2.isNotEmpty) {
           AppHealthDiagnostics.instance.applyRemoteConfig(v2);
-          await _preloadModel(DspConfigV2.canonicalKeys(v2));
+          await _preloadModel(v2);
         }
       }
     } catch (_) {
@@ -96,12 +95,12 @@ abstract final class StartupCoordinator {
     }
   }
 
-  /// `native_bml_preload` (issue-164, dark): load the beat model while Home
+  /// `native_btl_preload` (issue-164, dark): load the beat model while Home
   /// is up. The first load after an install is compiled on the phone and can
   /// take tens of seconds, which otherwise falls into the show.
   static Future<void> _preloadModel(Map<String, dynamic> cfg) async {
     bool on(String k) => cfg[k] is num && (cfg[k] as num) >= 0.5;
-    if (on('native_bml_enabled') && on('native_bml_preload')) {
+    if (on('native_btl_enabled') && on('native_btl_preload')) {
       await AudioReactiveBridge().preloadModel();
     }
   }

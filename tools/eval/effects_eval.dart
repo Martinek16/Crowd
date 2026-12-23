@@ -28,7 +28,6 @@ import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/musical_conductor.dart';
 import 'package:crowd/audio/show_clock.dart';
 import 'package:crowd/common/models.dart';
-import 'package:crowd/core/dsp_config_v2.dart';
 import 'package:crowd/core/dsp_params.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter/painting.dart';
@@ -60,7 +59,7 @@ void main() {
     for (final path in (job['traces'] as List).cast<String>()) {
       final row = <String, dynamic>{};
       for (final arm in const ['A', 'B']) {
-        final cfg = DspConfigV2.canonicalKeys(arm == 'A' ? cfgA : cfgB);
+        final cfg = arm == 'A' ? cfgA : cfgB;
         for (final fx in const ['flash', 'pulse']) {
           final acc = _run(File(path), cfg, fx);
           row['$fx.$arm'] = acc.summary(fx);

@@ -91,15 +91,6 @@ void _registerFontLicences() {
   });
 }
 
-/// BeatML is our build of Beat This! Live (CPJKU, MIT); the MIT licence asks for
-/// its text to travel with the model.
-void _registerModelLicence() {
-  LicenseRegistry.addLicense(() async* {
-    final mit = await rootBundle.loadString('assets/licenses/BeatML.txt');
-    yield LicenseEntryWithLineBreaks(['BeatML (Beat This! Live)'], mit);
-  });
-}
-
 void main() {
   // runZonedGuarded catches async errors that escape Flutter's own zone
   // (e.g. an uncaught Future.error inside a callback). FlutterError.onError
@@ -122,7 +113,6 @@ Future<void> _bootstrap() async {
     }
   });
   _registerFontLicences();
-  _registerModelLicence();
   // Keep native splash visible until startup work completes
   FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
 

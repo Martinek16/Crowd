@@ -1,4 +1,4 @@
-/// `bml_bridge` (issue-147, dark): keeps the beat through the seconds after a
+/// `btl_bridge` (issue-147, dark): keeps the beat through the seconds after a
 /// gap, while the model's window is still filling.
 ///
 /// Measured on the engine clip: after the beat returns the model needs about
@@ -42,7 +42,7 @@ class GapBridge {
   int get anchors => _anchors;
 
   void applyRemoteConfig(Map<String, dynamic> cfg) {
-    final v = cfg['bml_bridge'];
+    final v = cfg['btl_bridge'];
     if (v is num && v.isFinite) _enabled = v >= 0.5;
     if (!_enabled) reset();
   }

@@ -38,7 +38,7 @@ class UnifiedMusicalState {
   /// `tau_release=0.5*T`) — survives 1–2 bar pre-drop silences.
   final double tensionMemory;
 
-  /// Fused rhythmic pulse confidence (`[0, 1]`) from BeatML, bank salience, and
+  /// Fused rhythmic pulse confidence (`[0, 1]`) from BTL, bank salience, and
   /// `SingleMasterClock` phase variance.
   final double pulseConfidence;
 
@@ -216,7 +216,7 @@ class MusicalStateEngine {
     required double highEnergy,
     required double spectralCentroid,
     required double bpm,
-    required double bmlConfidence,
+    required double btlConfidence,
     required double bankSalience,
     required double clockPhaseVariance,
     double phraseProgress = 0.0,
@@ -298,7 +298,7 @@ class MusicalStateEngine {
     }
 
     // 2. Single fused pulseConfidence R in [0, 1] + hysteresis (0.45 / 0.30).
-    final bmlC = bmlConfidence.isFinite ? bmlConfidence.clamp(0.0, 1.0) : 0.0;
+    final btlC = btlConfidence.isFinite ? btlConfidence.clamp(0.0, 1.0) : 0.0;
     final salNorm = bankSalience.isFinite
         ? ((bankSalience - 1.2) / 3.0).clamp(0.0, 1.0)
         : 0.0;
@@ -306,7 +306,7 @@ class MusicalStateEngine {
         ? (1.0 / (1.0 + 25.0 * math.max(0.0, clockPhaseVariance)))
         : 0.0;
     final rawPulseConf =
-        (0.50 * bmlC + 0.25 * salNorm + 0.25 * clkTerm).clamp(0.0, 1.0);
+        (0.50 * btlC + 0.25 * salNorm + 0.25 * clkTerm).clamp(0.0, 1.0);
     // Cold-start fast-track: enter groove in <0.5 s on rhythmic songs while
     // keeping ballads/piano (rawPulseConf < 0.25) 100% calm.
     final fastTrack =

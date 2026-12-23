@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crowd/core/dsp_config_v2.dart';
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/show_clock.dart';
@@ -26,12 +25,12 @@ void main() {
     int modelAt = 2000,
   }) {
     final c = ShowClock()
-      ..applyRemoteConfig({...live, 'bml_tempo_src': 1, ...cfg});
+      ..applyRemoteConfig({...live, 'btl_tempo_src': 1, ...cfg});
     for (var t = 0; t < 20000; t += 21) {
       final has = t >= modelAt;
       final f = frame(t, bpm: bpm);
       final a = f.copyWith(
-        bmlActive: has,
+        btlActive: has,
         raw: AudioFeatures(
           env: f.raw.env,
           onset: f.raw.onset,
@@ -39,8 +38,8 @@ void main() {
           rms: f.raw.rms,
           peak: f.raw.peak,
           timestamp: t,
-          bmlBpm: has ? model : null,
-          bmlConf: has ? conf : null,
+          btlBpm: has ? model : null,
+          btlConf: has ? conf : null,
         ),
       );
       c.startFrame(a, t);
@@ -66,12 +65,12 @@ void main() {
   });
 
   test('one sure reading does not release', () {
-    final c = ShowClock()..applyRemoteConfig({'bml_tempo_src': 1, ...on});
+    final c = ShowClock()..applyRemoteConfig({'btl_tempo_src': 1, ...on});
     for (var t = 0; t < 7000; t += 21) {
       final f = frame(t, bpm: 130);
       c.startFrame(
         f.copyWith(
-          bmlActive: true,
+          btlActive: true,
           raw: AudioFeatures(
             env: 0,
             onset: 0,
@@ -79,8 +78,8 @@ void main() {
             rms: f.raw.rms,
             peak: f.raw.peak,
             timestamp: t,
-            bmlBpm: 130,
-            bmlConf: t >= 2000 && t < 2040 ? 0.9 : 0.2,
+            btlBpm: 130,
+            btlConf: t >= 2000 && t < 2040 ? 0.9 : 0.2,
           ),
         ),
         t,
@@ -90,7 +89,7 @@ void main() {
   });
 
   test('the cap runs without a beat ever in scope', () {
-    final c = ShowClock()..applyRemoteConfig({'bml_tempo_src': 1, ...on});
+    final c = ShowClock()..applyRemoteConfig({'btl_tempo_src': 1, ...on});
     for (var t = 0; t <= 8000; t += 20) {
       c.startFrame(frame(t), t);
     }
@@ -104,11 +103,9 @@ void main() {
               File('test/fixtures/swap_golden_config.json').readAsStringSync(),
             )
             as Map;
-    final cfg = DspConfigV2.canonicalKeys(
-      Map<String, dynamic>.from(doc['merged'] as Map),
-    )
+    final cfg = Map<String, dynamic>.from(doc['merged'] as Map)
       ..removeWhere((_, v) => v is! num)
-      ..['bml_tempo_src'] = 1
+      ..['btl_tempo_src'] = 1
       ..['fe_start_calm_s'] = 8
       ..addAll(extra);
     DspParams.resetAll();
@@ -178,12 +175,10 @@ void main() {
               File('test/fixtures/swap_golden_config.json').readAsStringSync(),
             )
             as Map;
-    final cfg = DspConfigV2.canonicalKeys(
-      Map<String, dynamic>.from(doc['merged'] as Map),
-    )
+    final cfg = Map<String, dynamic>.from(doc['merged'] as Map)
       ..removeWhere((_, v) => v is! num)
-      ..['bml_tempo_src'] = 1
-      ..['bml_phase_src'] = 1
+      ..['btl_tempo_src'] = 1
+      ..['btl_phase_src'] = 1
       ..['fe_start_calm_s'] = 8;
     DspParams.resetAll();
     DspParams.applyMap(cfg);
@@ -208,7 +203,7 @@ void main() {
           rms: 0.08 + 0.04 * ((t ~/ 700) % 3),
         );
         final a = f.copyWith(
-          bmlActive: has,
+          btlActive: has,
           raw: AudioFeatures(
             env: 0.5,
             onset: f.raw.onset,
@@ -221,8 +216,8 @@ void main() {
             nativePllBpm: 130,
             nativeTempoConf: 0.9,
             nativeBeatPhase: f.raw.nativeBeatPhase,
-            bmlBpm: has ? 130 : null,
-            bmlConf: has ? 0.9 : null,
+            btlBpm: has ? 130 : null,
+            btlConf: has ? 0.9 : null,
           ),
         );
         effect.onAnalyzedAudio(a, 100000 + t, settings);

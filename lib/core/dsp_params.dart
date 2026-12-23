@@ -1526,22 +1526,22 @@ abstract final class DspParams {
         'readings via lower-quartile ring (16 samples) to reject OS scheduling '
         'jitter. 0 = raw single-sample write (status quo).',
   );
-  static final nativeBmlEnabled = DspParam(
-    'native_bml_enabled',
+  static final nativeBtlEnabled = DspParam(
+    'native_btl_enabled',
     defaultValue: 0,
     min: 0,
     max: 1,
     description:
-        'Dark launch (issue-140): run on-device BeatML (INT8 ONNX / '
+        'Dark launch (issue-140): run on-device Beat This! Live (INT8 ONNX / '
         'iOS CoreML) every 240 ms on background thread. 0 = unloaded.',
   );
-  static final nativeBmlThresh = DspParam(
-    'native_bml_thresh',
+  static final nativeBtlThresh = DspParam(
+    'native_btl_thresh',
     defaultValue: 0.0,
     min: -1.0,
     max: 2.0,
     description:
-        'BeatML SCLM beat logit threshold (issue-140). 0.0 = 50% '
+        'Beat This! Live SCLM beat logit threshold (issue-140). 0.0 = 50% '
         'probability (recommended for live phone mic); 1.0 = 73% (studio).',
   );
   // Octave fix (deploy-polish 2026-07-03): the resonator bank has no octave
@@ -1737,7 +1737,7 @@ abstract final class DspParams {
     max: 1,
     description:
         'Disable legacy DspLearner rules r1-r5 (obsolete under BarCadence + '
-        'BeatML; r3 swapRateHz > 4.5 is unreachable under the 334 ms '
+        'BeatThisLive; r3 swapRateHz > 4.5 is unreachable under the 334 ms '
         'WCAG floor). 0 = legacy ON (default), 1 = legacy OFF (only r6/r7 run).',
   );
   static final learnLeadEnabled = DspParam(
@@ -2199,7 +2199,7 @@ abstract final class DspParams {
     nativeStaleEnabled, nativeReblendConf, pllTempoInject, nbV2, nbV2KickMix,
     pllKickPhase,
     nativeMicSrc, nativeMicFieldDim, nativeInputGain, nativePcmFloat,
-    nativeTsLpfEnabled, nativeBmlEnabled, nativeBmlThresh,
+    nativeTsLpfEnabled, nativeBtlEnabled, nativeBtlThresh,
     natSalienceLock, natSalienceMin,
     // Learner
     learnScoreV2, learnScoreV3, learnLegacyRulesOff, learnLeadEnabled,
@@ -2284,8 +2284,8 @@ abstract final class DspParams {
     'native_input_gain',
     'native_pcm_float',
     'native_ts_lpf_enabled',
-    'native_bml_enabled',
-    'native_bml_thresh',
+    'native_btl_enabled',
+    'native_btl_thresh',
   };
 
   /// Build the native subset of the config map (strips Dart-only keys).

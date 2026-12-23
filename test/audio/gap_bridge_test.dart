@@ -2,7 +2,7 @@ import 'package:crowd/audio/gap_bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  GapBridge on() => GapBridge()..applyRemoteConfig({'bml_bridge': 1});
+  GapBridge on() => GapBridge()..applyRemoteConfig({'btl_bridge': 1});
 
   /// Kicks every [period] ms from [at] for [secs] seconds; returns the end.
   double play(GapBridge g, double at, double secs,

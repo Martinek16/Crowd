@@ -448,11 +448,11 @@ class SessionEventLogger {
   double _bexScoreSum  = 0;
   double _bexPrecSum   = 0;
   int    _bexFirstStableMs = -1;
-  // BeatML (issue-140) per-window telemetry.
-  int    _bmlN         = 0;
-  double _bmlBpmSum    = 0;
-  int    _bmlRunN      = 0;
-  double _bmlRunMsSum  = 0;
+  // Beat This! Live (issue-140) per-window telemetry.
+  int    _btlN         = 0;
+  double _btlBpmSum    = 0;
+  int    _btlRunN      = 0;
+  double _btlRunMsSum  = 0;
   int    _firstLockedMs    = -1;
   // Every swap gap of the whole session, for the one number the owner can read
   // without tools: the median gap in MILLISECONDS, held against the real tempo
@@ -1079,8 +1079,8 @@ class SessionEventLogger {
     double? liveConf,
     int    accentCycle    = 0,
     double accentContrast = 0.0,
-    double bmlBpm         = 0.0,
-    double bmlRunMs       = 0.0,
+    double btlBpm         = 0.0,
+    double btlRunMs       = 0.0,
   }) {
     if (!isStarted) return;
     if (liveConf != null && liveConf.isFinite) { _liveConfSum += liveConf; _liveConfCount++; }
@@ -1108,13 +1108,13 @@ class SessionEventLogger {
       _bexPrecSum += bexPrec;
       _bexN++;
     }
-    if (bmlBpm.isFinite && bmlBpm > 0) {
-      _bmlBpmSum += bmlBpm;
-      _bmlN++;
+    if (btlBpm.isFinite && btlBpm > 0) {
+      _btlBpmSum += btlBpm;
+      _btlN++;
     }
-    if (bmlRunMs.isFinite && bmlRunMs > 0) {
-      _bmlRunMsSum += bmlRunMs;
-      _bmlRunN++;
+    if (btlRunMs.isFinite && btlRunMs > 0) {
+      _btlRunMsSum += btlRunMs;
+      _btlRunN++;
     }
     if (clockConfirms != null) _bcConfirmCum = clockConfirms;
     if (clockMisses != null) _bcMissCum = clockMisses;
@@ -1598,11 +1598,8 @@ class SessionEventLogger {
       if (_firstLockedMs >= 0) 'lock_ms': _firstLockedMs,
       if (_bexFirstStableMs >= 0) 'bex_first_ms': _bexFirstStableMs,
       if (_bexN > 0) 'bex_bpm': double.parse((_bexBpmSum / _bexN).toStringAsFixed(1)),
-      // Also under the old names until the webapp reads bml_*.
-      if (_bmlN > 0) 'bml_bpm': double.parse((_bmlBpmSum / _bmlN).toStringAsFixed(1)),
-      if (_bmlRunN > 0) 'bml_ms': double.parse((_bmlRunMsSum / _bmlRunN).toStringAsFixed(1)),
-      if (_bmlN > 0) 'btl_bpm': double.parse((_bmlBpmSum / _bmlN).toStringAsFixed(1)),
-      if (_bmlRunN > 0) 'btl_ms': double.parse((_bmlRunMsSum / _bmlRunN).toStringAsFixed(1)),
+      if (_btlN > 0) 'btl_bpm': double.parse((_btlBpmSum / _btlN).toStringAsFixed(1)),
+      if (_btlRunN > 0) 'btl_ms': double.parse((_btlRunMsSum / _btlRunN).toStringAsFixed(1)),
       if (_bexN > 0)
         'bex_score': double.parse((_bexScoreSum / _bexN).toStringAsFixed(3)),
       if (_bexN > 0)
@@ -2685,7 +2682,7 @@ class SessionEventLogger {
     _srcFrames = 0; _srcNativeN = 0;
     _srcBexN = 0; _bexStableN = 0; _bexHeldN = 0; _bexN = 0;
     _bexBpmSum = 0; _bexScoreSum = 0; _bexPrecSum = 0;
-    _bmlN = 0; _bmlBpmSum = 0; _bmlRunN = 0; _bmlRunMsSum = 0;
+    _btlN = 0; _btlBpmSum = 0; _btlRunN = 0; _btlRunMsSum = 0;
     _nConfEmaSum = 0; _nConfEmaN = 0;
     _dConfSum = 0; _dConfN = 0;
     _dBpmSum = 0; _dBpmN = 0;
