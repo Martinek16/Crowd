@@ -199,6 +199,8 @@ class ShowLog {
       'lconf': _lconf.isFinite ? (_lconf * 100).round() / 100 : null,
       'np': ?(np == null ? null : (np ? 1 : 0)),
       'sm': ?showState?.mode.index,
+      // The show reads as over: the light rests (issue-167).
+      'ov': ?((showState?.over ?? false) ? 1 : null),
       'su': ?(showState == null ? null : (showState!.sureness < 0.35 ? 0 : 1)),
       'lo': ?_round(_low),
       'sr': ?_round(_sureness),
