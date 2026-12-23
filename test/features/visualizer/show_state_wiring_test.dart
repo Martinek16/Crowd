@@ -7,6 +7,7 @@ import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
 import 'package:crowd/audio/musical_conductor.dart';
 import 'package:crowd/audio/show_state.dart';
+import 'package:crowd/audio/speech_calm_gate.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -304,5 +305,155 @@ void main() {
     final (_, held) = _rings((_) => _hold);
     expect(held, greaterThan(0));
     expect(held, lessThan(usual));
+  });
+
+  group('no beat (scg_enabled): nothing changes without one', () {
+    ShowState state(CalmStep pace, {bool hit = false, bool guarded = true}) =>
+        ShowState(
+          mode: ShowMode.normal,
+          sure: 1,
+          level: 0.5,
+          sinceMs: 0,
+          hit: hit,
+          guarded: guarded,
+          pace: pace,
+          slowGapMs: pace == CalmStep.none ? 0 : 1750,
+        );
+    const paths = ['bl', 'blh', 'wd', 'wk', 'tx', 'txm', 'uc'];
+
+    test('locked: no path passes, the safety nets included', () {
+      final fx = SwapEffect()
+        ..debugLastColorSwapMs = 10000
+        ..showState = state(CalmStep.hold);
+      for (final p in paths) {
+        expect(fx.debugCalmBlocks(90000, p), isTrue, reason: p);
+      }
+    });
+
+    test('slow: only the grid passes, and not before four beats', () {
+      final fx = SwapEffect()
+        ..debugLastColorSwapMs = 10000
+        ..showState = state(CalmStep.slow);
+      expect(fx.debugCalmBlocks(11000, 'bl'), isTrue);
+      expect(fx.debugCalmBlocks(12000, 'bl'), isFalse);
+      for (final p in paths.skip(1)) {
+        expect(fx.debugCalmBlocks(90000, p), isTrue, reason: p);
+      }
+    });
+
+    test('with a beat every net works as before, gate on or off', () {
+      final fx = SwapEffect()..debugLastColorSwapMs = 10000;
+      for (final guarded in [true, false]) {
+        fx.showState = state(CalmStep.none, guarded: guarded);
+        for (final p in paths) {
+          expect(fx.debugCalmBlocks(15000, p), isFalse, reason: p);
+        }
+      }
+    });
+
+    test('Pulse makes no ring while locked, and starts again after', () {
+      final (_, usual) = _rings((_) => state(CalmStep.none));
+      expect(usual, greaterThan(1));
+      final (_, locked) = _rings((_) => state(CalmStep.hold));
+      expect(locked, 0);
+    });
+
+    test('talking after music, whole chain: Basic stands, the torch is off, '
+        'the first hit brings both back', () {
+      const cfg = {
+        'fe_basic_cadence': 1,
+        'sst_enabled': 1,
+        'sst_flow_enabled': 1,
+        'sst_quiet_enabled': 1,
+        'scg_enabled': 1,
+      };
+      final swap = SwapEffect()..applyRemoteConfig(cfg);
+      final flash = FlashEffect()..applyRemoteConfig(cfg);
+      final engine = ShowStateEngine()..applyRemoteConfig(cfg);
+      final a1 = AudioAnalyzer(), a2 = AudioAnalyzer();
+      final rng = Random(11);
+      final swaps = <int>[];
+      swap.onSwapPath = (_) => swaps.add(0);
+      var talking = 0, lit = 0, back = -1;
+      const from = 40000, to = 80000;
+      for (var t = 1000; t < 90000; t += 20) {
+        final talk = t >= from && t < to;
+        final kick = !talk && t % 500 < 60;
+        // Syllables: a level that jumps about, with no tempo in it.
+        final word = talk && rng.nextDouble() < 0.12;
+        final rms = talk
+            ? (word ? 0.16 : 0.05) * (0.6 + 0.8 * rng.nextDouble())
+            : (kick ? 0.4 : 0.15) + rng.nextDouble() * 0.05;
+        AnalyzedAudio feed(AudioAnalyzer a) => a.analyze(
+              AudioFeatures.fromMap({
+                'type': 'features',
+                't': t,
+                'rms': rms,
+                'bands': [kick ? 1.0 : 0.1, kick ? 1.0 : 0.1, 0.3, 0.3, 0.3, 0.3],
+                'onset': kick || word ? 0.9 : 0.05,
+                'nativeOsf': kick || word ? 0.9 : 0.05,
+                'nativeIsBeat': kick && t % 500 < 20,
+                'pllBpm': 120.0,
+              }),
+            );
+        final x = feed(a1), y = feed(a2);
+        final show = engine.update(
+          nowMs: t.toDouble(),
+          rms: rms,
+          low: kick ? 100 : (talk ? 6 : 20),
+          silent: false,
+          breath: false,
+          bpm: 120,
+          sureness: talk ? 0.1 : 1,
+          beatConf: talk ? 0.1 : 1,
+        );
+        final n = swaps.length;
+        swap.showState = show;
+        swap.onAnalyzedAudio(x, t, _flash);
+        flash.followBasic(y, t, _flash, show);
+        // 4 s: what the measures need to be sure there is no beat.
+        if (t > from + 4000 && talk) {
+          talking += swaps.length - n;
+          if (flash.torchOn) lit++;
+        }
+        if (t >= to && back < 0 && swaps.length > n) back = t - to;
+      }
+      expect(swaps.length, greaterThan(60), reason: 'music changes');
+      expect(talking, 0);
+      expect(lit, 0);
+      expect(back, inInclusiveRange(0, 1000));
+    });
+
+    test('with the shared state a second director changes nothing', () {
+      List<int> run(bool ums) {
+        final swap = SwapEffect()..applyRemoteConfig({'fe_basic_cadence': 1});
+        final a = AudioAnalyzer()
+          ..applyRemoteConfig({'ums_enabled': ums ? 1 : 0});
+        final at = <int>[];
+        var now = 0;
+        swap.onSwapPath = (_) => at.add(now);
+        for (now = 1000; now < 60000; now += 20) {
+          final kick = now % 500 < 60;
+          final x = a.analyze(
+            AudioFeatures.fromMap({
+              'type': 'features',
+              't': now,
+              'rms': kick ? 0.4 : 0.15,
+              'bands': [kick ? 1.0 : 0.1, kick ? 1.0 : 0.1, 0.3, 0.3, 0.3, 0.3],
+              'onset': kick ? 0.9 : 0.05,
+              'nativeOsf': kick ? 0.9 : 0.05,
+              'nativeIsBeat': kick && now % 500 < 20,
+              'pllBpm': 120.0,
+            }),
+          );
+          if (now == 30000) expect(x.unifiedState != null, ums);
+          swap.showState = state(CalmStep.none);
+          swap.onAnalyzedAudio(x, now, _flash);
+        }
+        return at;
+      }
+
+      expect(run(true), run(false));
+    });
   });
 }
