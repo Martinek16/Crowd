@@ -27,11 +27,23 @@ Not measurable from the logs. Needed per change: signed ms from the torch call
 to the nearest kick attack in the mic signal, plus the input latency; the LED's
 own delay needs one high-speed video.
 
-## Recommendation
+## Recommendation (corrected)
 
-One setting, on the phone, after 187 Basic and Pulse are measured:
-`fe_fast_pace=1`, `fe_fast_out_s=30`. It is in 187, needs no build, goes back
-by one row. In three of four replayed shows it is every beat for 75 % of the
-time, the pace still goes up and down 6-10 times a show (against "never up and
-down in a short time"; shortest span 25 s), and the tempo misread can still
-switch it on. It is a trial of the feel, not a finished rule. No phase rule for the strong hit.
+The first proposal (`fe_fast_out_s=30` only) changed pace 6-10 times a show.
+Replayed 288 combinations of the existing keys on the five 186/187 shows, then
+the pick on 76 other phone shows (57 h, older builds):
+
+`fe_fast_pace=1`, `fe_fast_in_s=30`, `fe_fast_out_s=30`, `fe_fast_level=0.7`,
+`fe_steady_hold_bars=32`.
+
+| | five 186/187 shows | 76 other shows |
+|---|---|---|
+| pace changes per show | 0, 0, 0, 2, 3 | median 2, p90 11, max 19 |
+| shortest time between two | 427 s | 43 s |
+| every beat | 0-45 % | 15 % (never in 25 shows) |
+
+`fe_steady_hold_bars=32` is what guarantees the gap (128 beats: 59 s at 130
+BPM, 45 s at 170). About 5.5 changes an hour, fewer than one a song. In
+ac5ded71 it never speeds up, so nothing would change there. Picked on five
+shows; a replay, not a phone test. All keys are in 187: no build, one row back.
+No phase rule for the strong hit.
