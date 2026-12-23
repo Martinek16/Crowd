@@ -244,7 +244,13 @@ class BarCadence {
   /// `fe_steady_tempo_guard` (issue-170, dark): keep the [symmetryGuard]
   /// 1x <-> 2x step while [sectionStride] is only on because of
   /// `fe_steady_pace`. Set by ShowClock.
-  bool guardInSection = false;
+  bool get guardInSection => _guardInSection;
+  set guardInSection(bool on) {
+    _guardInSection = on;
+    if (!on) _sectionOct = 0;
+  }
+
+  bool _guardInSection = false;
 
   /// Octave step the guard is holding against the section override: −1 the
   /// tempo halved (override / 2), +1 it doubled (override x 2), 0 none.

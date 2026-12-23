@@ -10,4 +10,7 @@ Cause: steady pace sets `BarCadence.sectionStride`, which skips the `symmetryGua
 `fe_steady_tempo_guard` (default 0, not in the live row): keeps the step under steady
 pace and holds the halved/doubled stride against the steady override.
 
+The held step stays until the next re-seed: an 86 BPM song straight after a 172 one
+changes every beat, as main does, not every second beat.
+
 Not proven on a phone. The offline eval has no Beat This model.

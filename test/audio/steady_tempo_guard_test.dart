@@ -57,6 +57,43 @@ void main() {
     );
   });
 
+  test('a reset or the flag going off forgets the held step', () {
+    for (final forget in <void Function(BarCadence)>[
+      (c) => c.reset(),
+      (c) => c
+        ..guardInSection = false
+        ..guardInSection = true,
+    ]) {
+      final c = BarCadence()
+        ..strideCap = true
+        ..symmetryGuard = true
+        ..applyRemoteConfig({'bl_prefer_stride_2': 1, 'bl_symmetry_guard': 1})
+        ..sectionStride = true
+        ..strideOverride = 2
+        ..guardInSection = true;
+      var pos = 0.0;
+      void run(double fromMs, double toMs, double bpm) {
+        for (var t = fromMs; t < toMs; t += 10) {
+          pos += 10 / (60000 / bpm);
+          c.onFrame(
+            nowMs: t,
+            phase: pos % 1.0,
+            bpm: bpm,
+            leadMs: 0,
+            beatInBar: pos.floor() % 4,
+          );
+        }
+      }
+
+      run(0, 12000, 200);
+      run(12000, 20000, 100);
+      expect(c.stride, 1);
+      forget(c);
+      run(20000, 30000, 100);
+      expect(c.stride, 2);
+    }
+  });
+
   test('the flag acts only together with fe_steady_pace', () {
     bool on(Map<String, dynamic> cfg) =>
         (ShowClock()..applyRemoteConfig(cfg)).barCadence.guardInSection;
