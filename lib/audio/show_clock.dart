@@ -70,14 +70,17 @@ class ShowClock {
   int _firstRunMs = -1;
 
   /// `fe_start_calm_s` (issue-171, dark): at the start of a show hold the
-  /// changes until the model and the published tempo first agree, at most this
-  /// long from the first frame in scope. 0 = off.
+  /// changes until a sure model reading and the published tempo have agreed for
+  /// [_startSureMs], at most this long from the first frame in scope. 0 = off.
   double _startCalmMs = 0;
   int _startCalmFromMs = -1;
   bool _startCalmRan = false;
   bool _startCalmDone = false;
   static const double _startSureConf = 0.5;
   static const double _startSureTol = 0.06;
+  static const int _startSureMs = 1000;
+  int _startSureFromMs = -1;
+  double _startSureBpm = 0;
 
   /// True while the start of the show is held: no tempo is sure yet.
   bool get startHolding =>
@@ -673,13 +676,21 @@ class ShowClock {
     _startCalmRan = true;
     if (_startCalmDone) return;
     if (inScope && _startCalmFromMs < 0) _startCalmFromMs = nowMs;
+    // A reading the model is unsure of says nothing either way.
     final model = a.raw.btlBpm ?? 0;
-    final sure = inScope &&
+    if (inScope &&
         a.btlActive &&
         (a.raw.btlConf ?? 0) >= _startSureConf &&
-        model > 0 &&
-        (a.bpm / model - 1).abs() <= _startSureTol;
-    if (sure) {
+        model > 0) {
+      if ((a.bpm / model - 1).abs() > _startSureTol) {
+        _startSureFromMs = -1;
+      } else if (_startSureFromMs < 0 ||
+          (model / _startSureBpm - 1).abs() > _startSureTol) {
+        _startSureFromMs = nowMs;
+        _startSureBpm = model;
+      }
+    }
+    if (_startSureFromMs >= 0 && nowMs - _startSureFromMs >= _startSureMs) {
       _startCalmDone = true;
       // Nothing measured on the unsure tempo carries over: the grid starts
       // on the next beat.
@@ -936,6 +947,7 @@ class ShowClock {
     _startCalmFromMs = -1;
     _startCalmRan = false;
     _startCalmDone = false;
+    _startSureFromMs = -1;
     _bar.reset();
     _antiphase.reset();
     _onsetPhase.reset();

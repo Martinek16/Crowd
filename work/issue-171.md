@@ -10,10 +10,14 @@ on it.
 | Basic b25da21a | 2.8 s | 1.2 s, 1.8 s (174 BPM) |
 | Pulse 6e466678 | 3.8 s | 6 rings (106-188 BPM) |
 
-`fe_start_calm_s` (default 0, not in the live row): after the first change hold until the
-first reading with model confidence >= 0.5 that is within 6 % of the published tempo, at most
-this many seconds; then the grid starts afresh. Pulse rings every second beat while held.
+`fe_start_calm_s` (default 0, not in the live row): after the first change hold until model
+readings with confidence >= 0.5 and the published tempo have agreed (6 %) for 1 s, at most
+this many seconds (8 proposed); then the grid starts afresh. Pulse rings every second beat
+while held.
 
-Figures are read from the show logs; the logs have no audio features, so the fresh grid after
-release is not replayed. Not proven on a phone. Not covered: Flash's uneven steps up to ~5 s
-and Pulse's 111 BPM up to ~6 s (the model itself read 111).
+On the three 188 logs that releases at 3.9 s (Basic, 125 BPM), 2.6 s (Flash, 133) and 7.3 s
+(Pulse, 132). Without the 1 s Pulse was released at 3.8 s on a wrong 111 BPM.
+
+Figures are read from the 10 Hz show logs, which have no audio features, so the fresh grid
+after release is not replayed. Not proven on a phone. The flag is inert offline (no model)
+except that every track then waits for the cap: do not judge it with `make eval`.

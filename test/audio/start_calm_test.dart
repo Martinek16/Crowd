@@ -45,8 +45,8 @@ void main() {
     expect(releasedAt(const {}), 21);
   });
 
-  test('released by the first sure reading that agrees', () {
-    expect(releasedAt(on), closeTo(2000, 30));
+  test('released once sure readings have agreed for a second', () {
+    expect(releasedAt(on), closeTo(3000, 60));
   });
 
   test('an unsure or different reading waits for the cap', () {
