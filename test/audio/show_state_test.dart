@@ -528,6 +528,32 @@ void main() {
       expect(r.s.allowsChange(r.now, r.now - 4 * beat), isTrue);
     });
 
+    test('a doubtful beat with no grid: the brightness still moves', () {
+      final r = run()
+        ..play(20)
+        ..play(4, sureness: 0.55);
+      expect(r.s.slow && !r.s.locked, isTrue);
+      var lo = 1.0, hi = 0.0;
+      for (var i = 0; i < 40; i++) {
+        r.play(0.2, sureness: 0.55);
+        if (r.s.level < lo) lo = r.s.level;
+        if (r.s.level > hi) hi = r.s.level;
+      }
+      expect(hi - lo, greaterThan(0.08));
+    });
+
+    test('a late frame makes no jump of a drop', () {
+      final r = run()
+        ..play(30)
+        ..play(5, rms: 0.05, low: 5)
+        ..play(0.66, rms: 0.3);
+      final before = r.s.level;
+      r.now += 230;
+      r.play(0.02, rms: 0.3);
+      expect(r.s.showsDrop, isTrue);
+      expect(r.s.level - before, lessThanOrEqualTo(0.08));
+    });
+
     test('a drop lifts the light by no more than 0.08 in 100 ms', () {
       final r = run()
         ..play(30)

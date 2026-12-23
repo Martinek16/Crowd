@@ -59,8 +59,8 @@ class SpeechCalmGate {
   static const double noisyChroma = 0.88;
   static const double speechLikely = 0.60;
 
-  /// A model that names no tempo says "no beat"; one that is silent for longer
-  /// than this is not running, and the tempo measure decides alone.
+  /// A model that names no tempo says "no beat"; after this long without one
+  /// (also: no model on this phone) the tempo measure decides alone.
   static const double _modelGoneMs = 10000;
 
   /// After a first hit the measures need this long to hear the new beat.
@@ -130,7 +130,8 @@ class SpeechCalmGate {
     if (_score < _holdUnder) _holdMs = _holdInMs;
   }
 
-  /// [beatConf] is null while the model names no tempo; [chromaEntropy] is
+  /// [beatConf] is null while the model names no tempo (the phones send 0 for
+  /// both then: the caller makes it null); [chromaEntropy] is
   /// null or 0 where the platform sends none.
   CalmStep update({
     required double nowMs,

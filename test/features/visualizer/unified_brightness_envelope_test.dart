@@ -2,6 +2,7 @@ import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crowd/audio/show_state.dart';
+import 'package:crowd/common/crowd_color_math.dart';
 import 'package:crowd/audio/unified_musical_state.dart';
 import 'package:crowd/features/visualizer/flash_limiter.dart';
 import 'package:crowd/features/visualizer/unified_brightness_envelope.dart';
@@ -256,6 +257,28 @@ void main() {
             expect(env.brightness, inInclusiveRange(0.14, 1.0));
           }
         }
+      }
+    });
+
+    test('late frames (4 fps, a resumed app) make no jump either', () {
+      for (final dt in [0.1, 0.25, 3.0, double.nan]) {
+        env.reset();
+        play(show(ShowLight.usual), 10);
+        final before = env.brightness;
+        env.stepShow(
+            show: show(ShowLight.full, drop: true),
+            dtSec: dt,
+            autoBrightnessEnabled: true);
+        expect(env.brightness - before, lessThanOrEqualTo(0.08), reason: '$dt');
+      }
+    });
+
+    test('forLight is the inverse of what is painted', () {
+      for (final share in [0.05, 0.3, 0.5, 0.9, 1.0]) {
+        final b = UnifiedBrightnessEnvelope.forLight(share);
+        final light = CrowdColorMath.srgbToLinear(
+            UnifiedBrightnessEnvelope.stevensGain(b));
+        expect(light, closeTo(share, 0.01));
       }
     });
 

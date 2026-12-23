@@ -343,6 +343,22 @@ void main() {
       }
     });
 
+    test('a calm part with a beat keeps the safety nets', () {
+      final fx = SwapEffect()
+        ..debugLastColorSwapMs = 10000
+        ..showState = const ShowState(
+          mode: ShowMode.calm,
+          sure: 1,
+          level: 0.5,
+          sinceMs: 0,
+          guarded: true,
+          maxGapMs: 2000,
+        );
+      for (final p in paths) {
+        expect(fx.debugCalmBlocks(15000, p), isFalse, reason: p);
+      }
+    });
+
     test('open on a hit alone: beats pass, forced changes wait', () {
       final fx = SwapEffect()
         ..debugLastColorSwapMs = 10000

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../../audio/show_state.dart';
 import '../../audio/unified_musical_state.dart';
+import '../../common/crowd_color_math.dart';
 import '../../core/device/device_checker.dart';
 import '../../core/dsp_params.dart';
 
@@ -222,6 +223,13 @@ class UnifiedBrightnessEnvelope {
     return math.min(stevensGain(_bEnv), thermal.maxPaintGain);
   }
 
+  /// The value that paints [share] of the panel's light, 0..1: the inverse of
+  /// [stevensGain] with the display's own curve.
+  static double forLight(double share) => math.pow(
+          CrowdColorMath.linearToSrgb(share.clamp(0.0, 1.0)), 1 / stevensExponent)
+      .toDouble()
+      .clamp(minBrightness, maxBrightness);
+
   /// The brightness of each step of the shared state (issue-177): a few fixed
   /// levels far apart, reached in one glide and then left alone.
   static const Map<ShowLight, double> levels = {
@@ -261,6 +269,9 @@ class UnifiedBrightnessEnvelope {
       _bEnv = maxBrightness;
       return math.min(1.0, thermal.maxPaintGain);
     }
+    // A late frame (4 fps while idle, a resumed app) moves no further than a
+    // tenth of a second would: more reads as a jump (SPEC R3).
+    final slew = math.min(dt, 0.1);
     var target = levels[show.light]!;
     if (show.light == ShowLight.open) {
       _breathMs += dt * 1000;
@@ -274,7 +285,7 @@ class UnifiedBrightnessEnvelope {
     }
     final up = show.showsDrop ? _dropPerS : _upPerS;
     final down = show.light == ShowLight.breath ? _breathPerS : _downPerS;
-    _bEnv = (_bEnv + (target - _bEnv).clamp(-down * dt, up * dt))
+    _bEnv = (_bEnv + (target - _bEnv).clamp(-down * slew, up * slew))
         .clamp(minBrightness, maxBrightness);
     return math.min(stevensGain(_bEnv), thermal.maxPaintGain);
   }

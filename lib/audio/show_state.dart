@@ -48,9 +48,10 @@ class ShowState {
   bool get slow => pace != CalmStep.none;
 
   /// No beat is heard, so a forced change would be a change without a reason
-  /// (SPEC R1/R6). With the gate off always false: the nets work as before.
-  bool get noForced =>
-      guarded && (slow || calm || holds || over || unproven);
+  /// (SPEC R1/R6); the brightness breathes instead. Not in a calm part with a
+  /// beat: there the nets are what keeps the show from standing still. With
+  /// the gate off always false: the nets work as before.
+  bool get noForced => guarded && (slow || holds || over || unproven);
 
   /// The longest a calm or barred state may space two changes. 4 s while there
   /// is any sound (`sst_flow_enabled`): on the owner's phone 24 of the 32
@@ -637,17 +638,18 @@ class ShowStateEngine {
         go(_step == _Level.full ? _Level.usual : _Level.calm);
       }
     }
-    // Without a beat only the brightness moves: a slow breath.
+    // Without a sure beat the brightness always moves: a slow breath, on
+    // whichever level the light is.
     _breathMs = pace == CalmStep.none ? 0 : _breathMs + dt * 1000;
     _wasDoubtful = pace != CalmStep.none;
-    final target = switch (_step) {
-      _Level.calm =>
-        calmLevel -
-            _breathDepth *
-                (0.5 - 0.5 * math.cos(2 * math.pi * _breathMs / breathPeriodMs)),
-      _Level.usual => normalLevel,
-      _Level.full => fullLevel,
-    };
+    final target =
+        switch (_step) {
+          _Level.calm => calmLevel,
+          _Level.usual => normalLevel,
+          _Level.full => fullLevel,
+        } -
+        _breathDepth *
+            (0.5 - 0.5 * math.cos(2 * math.pi * _breathMs / breathPeriodMs));
 
     if (newDrop &&
         target > _level &&
@@ -658,7 +660,8 @@ class ShowStateEngine {
     if (_moving) {
       final step = (target - _level) * _alpha(dt, 0.10);
       // A rise that reads as a jump is none (SPEC R3: 0.08 in 100 ms).
-      _level += guarded ? math.min(step, _fastPerS * dt) : step;
+      // Nor after a late frame.
+      _level += guarded ? math.min(step, _fastPerS * math.min(dt, 0.1)) : step;
       if (nowMs - _fastMoveMs >= (guarded ? 1000 : 400)) _moving = false;
     } else {
       // A straight glide that ends exactly on the level and stays there.

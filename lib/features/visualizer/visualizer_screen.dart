@@ -1244,8 +1244,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // ThermalGuard L0-L3.
       final ums = _lastAnalyzed?.unifiedState;
       if (wide != null && !_wideLed) {
-        // Takes over where the light stands, or the change itself is a step.
-        _unifiedBrightness.reset(initialBrightness: _smoothBrightness);
+        // Takes over with the light the panel gave until now; the panel goes
+        // up only after this frame (_updateAutoBrightness).
+        _unifiedBrightness.reset(
+            initialBrightness: UnifiedBrightnessEnvelope.forLight(
+                _smoothBrightness / max(_maxBrightness, 0.15)));
       }
       _wideLed = wide != null;
       if (wide != null || (_unifiedBrightness.enabled && ums != null)) {
@@ -2549,6 +2552,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       );
       var osTarget = thermal.osBrightnessCap * _deviceBrightnessFactor;
       if (wide != null) {
+        // The paint dims first; the other way round is a flash.
+        if (!_wideLed) return;
         // A low battery still dims the panel; the show log gets what is seen.
         if (nowMs - _lastBrightnessUpdateMs >= 100) {
           _lastBrightnessUpdateMs = nowMs;
@@ -4295,7 +4300,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             breath: analyzed.isPreDropBreath,
             bpm: analyzed.bpm,
             sureness: sureness,
-            beatConf: analyzed.raw.bmlConf,
+            beatConf: (analyzed.raw.bmlBpm ?? 0) > 0
+                ? analyzed.raw.bmlConf
+                : null,
             chromaEntropy: analyzed.raw.chromaEntropy,
           )
         : null;
