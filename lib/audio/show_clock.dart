@@ -57,6 +57,14 @@ class ShowClock {
   final SteadyPace _steady = SteadyPace();
   bool get steadyPace => _steady.enabled;
 
+  /// `fe_start_wait_s` (issue-164, dark): at the start of a show, while the
+  /// on-device model has not named a tempo yet, change every 4 beats. The
+  /// value is how long to wait for it at most; 0 = off.
+  double _startWaitMs = 0;
+  bool _modelTempo = false;
+  bool _modelSeen = false;
+  int _firstRunMs = -1;
+
   /// True while every beat is a change.
   bool get fastPace =>
       _steady.enabled ? _steady.stride == 1 : _fastPace.active;
@@ -386,6 +394,9 @@ class ShowClock {
     _enabled = cfgBool(cfg, 'shc_enabled') ?? _enabled;
     _fastPace.applyRemoteConfig(cfg);
     _steady.applyRemoteConfig(cfg);
+    _startWaitMs =
+        1000 * (_num(cfg, 'fe_start_wait_s', 0.0, 60.0) ?? _startWaitMs / 1000);
+    _modelTempo = cfgBool(cfg, 'btl_tempo_src') ?? _modelTempo;
     _scopeDrifting = cfgBool(cfg, 'cm_drifting') ?? _scopeDrifting;
     _scopeMinConf = _num(cfg, 'cm_min_conf', 0.0, 1.0) ?? _scopeMinConf;
     _fireLeadMs = _num(cfg, 'se_fire_lead_ms', 0.0, 120.0) ?? _fireLeadMs;
@@ -644,6 +655,8 @@ class ShowClock {
     required double leadMs,
     required bool calm,
   }) {
+    if (_firstRunMs < 0) _firstRunMs = nowMs;
+    if (a.btlActive) _modelSeen = true;
     _mode = ShowClockMode.none;
     _coastStarted = false;
     _coastedMs = 0;
@@ -779,12 +792,15 @@ class ShowClock {
       if (_steady.enabled && !calm) {
         // One pace for every effect; nothing else sets the stride.
         _bar.sectionStride = true;
-        _bar.strideOverride = _steady.update(
+        final stride = _steady.update(
           nowMs: nowMs.toDouble(),
           wanted: _fastPace.active ? 1 : 2,
           bpm: a.bpm,
           confidence: a.bpmConfidence,
         );
+        final waiting =
+            _modelTempo && !_modelSeen && nowMs - _firstRunMs < _startWaitMs;
+        _bar.strideOverride = waiting ? 4 : stride;
       } else if (_fastPace.active && !calm) {
         // Basic rewrites both every frame; the standalone path keeps what was
         // last set, so it is taken back below.
@@ -868,6 +884,8 @@ class ShowClock {
     _steady.reset();
     _fastSet = false;
     _anchorSeen = 0;
+    _modelSeen = false;
+    _firstRunMs = -1;
     _bar.reset();
     _antiphase.reset();
     _onsetPhase.reset();

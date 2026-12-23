@@ -73,6 +73,34 @@ bool basic(ShowClock c, int t, AnalyzedAudio a, {bool inScope = true}) {
 }
 
 void main() {
+  group('ShowClock — start wait for the model (fe_start_wait_s)', () {
+    /// Grid changes in [from]..[to] ms; the model answers from [modelAt] ms.
+    int changes(Map<String, dynamic> cfg, int modelAt, int from, int to) {
+      final c = ShowClock()
+        ..applyRemoteConfig({...live, 'fe_steady_pace': 1, ...cfg});
+      var n = 0;
+      for (var t = 0; t < to; t += 21) {
+        final a = frame(t).copyWith(btlActive: t >= modelAt);
+        if (basic(c, t, a) && t >= from) n++;
+      }
+      return n;
+    }
+
+    const on = {'fe_start_wait_s': 45, 'btl_tempo_src': 1};
+
+    test('changes every 4 beats until the model answers, then every 2', () {
+      expect(changes(on, 1 << 30, 10000, 30000), closeTo(10, 1));
+      expect(changes(on, 8000, 14000, 34000), closeTo(20, 1));
+    });
+
+    test('off by default, without the model, and after the cap', () {
+      expect(changes(const {}, 1 << 30, 10000, 30000), closeTo(20, 1));
+      expect(changes(const {'fe_start_wait_s': 45}, 1 << 30, 10000, 30000),
+          closeTo(20, 1));
+      expect(changes(on, 1 << 30, 50000, 70000), closeTo(20, 1));
+    });
+  });
+
   group('ShowClock — Basic driver', () {
     test('steady grid: in scope, beats one period apart', () {
       final c = ShowClock()..applyRemoteConfig(live);
