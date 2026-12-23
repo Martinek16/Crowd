@@ -1,62 +1,48 @@
-# CLAUDE.md — Crowd
+# Crowd
 
-Flutter audio-reactive light-show app (Android + iOS). Phones become synchronized concert
-lights: the mic listens, the DSP pipeline finds the beat, effects fire on it. Group mode syncs
-phones over Wi-Fi Aware, with no internet. Version: read `pubspec.yaml`.
+Flutter app (Android + iOS) that turns phones into concert lights following the music: the mic
+listens, one shared engine finds the beat, effects only draw it. Group mode syncs phones with no
+internet. Deliberately simple: nothing for users to tune.
 
-Crowd is a deliberately simple utility: no tuning UI for users, the mic stores nothing, all
-tuning is fleet-side (remote config + telemetry).
+Talk to the owner in Slovenian, short, in everyday words.
 
-## Rules
+## Never
 
-- Talk to the owner in Slovenian, very short, in everyday words: what is done, what is running,
-  what is needed from the owner.
-- Merges into `main`, live config writes and anything that deletes data need the owner's yes.
-  Commits and pushes to feature branches do not.
-- No `flutter build` / `flutter run` unless the owner asks. Use `flutter analyze` / `flutter test`
-  in Bash. The owner has no Android device (since 2026-12-19); the app still ships for Android.
-- New runtime behaviour ships OFF behind a remote flag, so it can be switched back.
-- [`docs/SPEC.md`](docs/SPEC.md) is the target for cadence, brightness and colour. Only the
-  owner edits it.
-- The visual never goes dark or static during music. In NO PULSE (SPEC R1) brightness carries
-  this and the colour watchdog and forced swaps must not fire; in CONFIDENT PULSE they are the
-  safety net, so do not weaken them there.
-- A change to flash safety, the audio engine, group connection or data deletion gets a
-  `qa-specialist` review before it is reported done.
-- Audio/visual changes merge only if `make eval` total is at least main and no track drops more
-  than 2 points. No new flag without an eval result that justifies it.
-- Each change has a `work/issue-<n>.md`; structural changes update `docs/ARCHITECTURE.md` in the
-  same commit.
+- More than 3 flashes per second, on screen or torch (`visual_safety_seam.dart`).
+- Store or send sound. Numbers only.
+- Merge into `main`, or delete data, tests or files, without the owner's yes.
+- Say something works on a phone without data from a phone.
 
-## Commands
+A change to flash safety, the audio engine, group connection or data deletion needs a separate
+review before you call it done.
+
+## Checks
 
 ```bash
-flutter analyze --no-pub        # must report no issues, infos included
-flutter test                    # full suite (test/audio = DSP only)
-python .claude/hooks/verify.py  # scoped checks for the changed files
-flutter gen-l10n                # after editing lib/l10n/app_*.arb (9 locales)
-make eval                       # corpus -> eval/score.json + report.html
-make eval-compare BRANCH=x      # x vs main
-scripts/new_worktree.sh <path> <branch>   # worktree that can build (copies dart_defines)
+flutter analyze --no-pub   # no issues, infos included
+flutter test               # while working: test/audio or the folder you touched
+flutter gen-l10n           # after editing lib/l10n/app_*.arb (all 9 languages)
+make eval                  # songs through the real engine; tools/eval/README.md
+make eval-compare BRANCH=x # needed to merge audio/visual changes: total >= main, no song down > 2
 ```
 
-## Things the code does not tell you
+Flutter is 3.41.1, as in CI. App builds only when the owner asks.
 
-- Live config is one table, `dsp_config` (JSONB `params`); `dsp_version_config` is frozen.
-  Read with `tools/cfg_write.sh show` / `check` (run `check` before every version build), write
-  with `set key=value`. New tables need a `supabase/*_migration.sql`.
-- `remote_cfg n` does not prove a flag arrived: modules with their own key prefix (`opg_*`,
-  `toa_*`) never move that count, so log such flags explicitly.
-- `goff` is measured at the gated-onset rising edge against the grid, locked only. Positive =
-  grid late, negative = grid early.
-- `lib/styles/` is preview-only; runtime effects are in
-  `lib/features/visualizer/visualizer_effects.dart`.
-- Telemetry analysis lives in the webapp (`C:\Crowd\webapp`), not here.
+## Gotchas
 
-## UI
-
-`CrowdTokens` / `AppColors` colours, matte look: no purple gradients, glassmorphism or neon
-glows. Sizes through `context.dp` / `context.sp`. Time-based smoothing `exp(-k * dt)`. Log with
-`AppLogger`, never `print()`. All user-facing text through `lib/l10n`.
-
-Domain procedures: skills `dsp-change`, `investigate-bug`, `crowd-native`, `crowd-networking`.
+- `docs/SPEC.md` is the target behaviour; only the owner edits it. Other docs are snapshots.
+  Before trying an audio idea, search the Retired table in `docs/ab_flags.md`: it may have failed.
+- Live settings are the table `dsp_config`, not the code. `tools/cfg_write.sh show` / `check` read;
+  `set` changes every phone at once. A missing key means the Dart default, not off.
+  `assets/dsp_config_default.json` is the fallback inside the app: keep it equal to the live row.
+- New behaviour ships off behind a `dsp_config` key, and with the key off nothing may change.
+- `remote_cfg n` in the logs counts only keys in `DspParams`. Modules that read their own keys
+  (`opg_*`, `toa_*`) are not in it, so it does not prove a key arrived.
+- `goff` positive = our grid is late. `host_grid_steer.dart` uses the opposite sign.
+- Engine code in `lib/audio` takes the time as a parameter; reading the clock breaks replays.
+- Kotlin and Swift do the same audio work: change both, with the same keys and limits.
+  `flutter test` compiles neither, so say "not compiled" until a build has run.
+- `ios/Runner/WifiAwareStub.swift` is the real iOS group connection, not a stub.
+- Phones on different app versions share a group: only append to messages in
+  `lib/core/binary_protocol.dart`, and check lengths before reading.
+- A plain `git worktree add` cannot run the eval; use `scripts/new_worktree.sh`.

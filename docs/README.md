@@ -57,7 +57,6 @@ scripts/new_worktree.sh ../crowd_x feat/new-thing feat/ui-redesign-plus-audio  #
 
 ## Related, but elsewhere
 
-* Platform detail (Kotlin/Swift capture, FFT, native PLL) → the `crowd-native` skill.
-* Wire formats and group sync → the `crowd-networking` skill.
-* Project rules, commands, definition of done → `CLAUDE.md` at the repo root.
+* Project rules, commands and gotchas → `CLAUDE.md` at the repo root.
+* Wire formats → `lib/core/binary_protocol.dart`.
 * Migrations → `supabase/*_migration.sql`, one per config change.
