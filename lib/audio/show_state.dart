@@ -16,7 +16,13 @@ class ShowState {
     this.hit = false,
     this.sureness = 1,
     this.over = false,
+    this.maxGapMs = ShowStateEngine.calmGapMs,
   });
+
+  /// The longest a calm or barred state may space two changes. 4 s while there
+  /// is any sound (`sst_flow_enabled`): on the owner's phone 24 of the 32
+  /// stretches of 6 s and more with loud sound were the 8 s.
+  final double maxGapMs;
 
   /// The music has stopped (`sst_flow_enabled` only): long silence, or a wait
   /// that ran out into a room far quieter than the music. Effects go to their
@@ -65,7 +71,7 @@ class ShowState {
     if (holds || over) return false;
     if (hit || lastChangeMs <= 0) return true;
     return nowMs - lastChangeMs >=
-        (calm ? ShowStateEngine.calmGapMs : barGapMs);
+        math.min(calm ? ShowStateEngine.calmGapMs : barGapMs, maxGapMs);
   }
 }
 
@@ -154,6 +160,7 @@ class ShowStateEngine {
   static const double _earlyMs = 4000;
   static const double _earlyHeldMs = 2000;
   static const double _overRel = 0.15; // room noise against the music
+  static const double _flowGapMs = 4000;
   static const double _clearCutLow = 0.08; // share of the music's low end
   static const double _playRel = 0.7;
   static const double _playLow = 0.6;
@@ -505,6 +512,7 @@ class ShowStateEngine {
       sinceMs: _sinceMs,
       hit: hit,
       sureness: _barred ? 0 : 1,
+      maxGapMs: _flow && !silent ? _flowGapMs : calmGapMs,
       over:
           _flow &&
           (longSilent ||

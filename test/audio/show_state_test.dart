@@ -141,17 +141,19 @@ void main() {
     }
   });
 
-  test('a beat that does not come back ends the wait in calm, not in the dark',
-      () {
-    final r = _Run()..play(20);
-    r.play(10, rms: 0.05);
-    expect(r.s.holds, isTrue);
-    r.play(8, rms: 0.05);
-    expect(r.s.mode, ShowMode.calm);
-    expect(r.s.holds, isFalse);
-    expect(r.s.level, greaterThan(0.4));
-    expect(r.s.allowsChange(r.now, r.now - 8000), isTrue);
-  });
+  test(
+    'a beat that does not come back ends the wait in calm, not in the dark',
+    () {
+      final r = _Run()..play(20);
+      r.play(10, rms: 0.05);
+      expect(r.s.holds, isTrue);
+      r.play(8, rms: 0.05);
+      expect(r.s.mode, ShowMode.calm);
+      expect(r.s.holds, isFalse);
+      expect(r.s.level, greaterThan(0.4));
+      expect(r.s.allowsChange(r.now, r.now - 8000), isTrue);
+    },
+  );
 
   test('a breath without a quieter sound does nothing', () {
     final r = _Run()..play(20);
@@ -340,11 +342,18 @@ void main() {
       expect(r.s.mode, isNot(ShowMode.drop));
     });
 
+    test('with sound, changes are never spaced further than 4 s', () {
+      final r = flow()..play(20, sureness: 0);
+      expect(r.s.barGapMs, ShowStateEngine.calmGapMs);
+      expect(r.s.allowsChange(r.now, r.now - 4100), isTrue);
+      final off = _Run()..play(20, sureness: 0);
+      expect(off.s.allowsChange(off.now, off.now - 4100), isFalse);
+    });
+
     test('sst_wait_ms is clamped', () {
       final r = flow({'sst_wait_ms': 10})..play(20);
       r.play(3.5, low: 5, sureness: 0.3);
       expect(r.s.holds, isTrue);
     });
   });
-
 }

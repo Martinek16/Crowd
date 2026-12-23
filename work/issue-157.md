@@ -66,3 +66,20 @@ Second review: a song gap still read as sure music, so the next song fired a
 drop (and with `tempo_sure_enabled=0` silence was never seen). "Very quiet but
 playing" now also needs the level (half the music's). The tables above were
 measured before this fix.
+
+## Third round: song end, short cuts, the phone's long stretches
+- A song ending could leave Basic on the first colour and Flash lit (the wait
+  started after calm had taken over). `ShowState.over` puts both on the low side.
+- A short gap gets its first hit again when the low end all but vanished.
+- With any sound a calm or barred state spaces changes by 4 s at most.
+
+Stretches of 6 s and more in his 185 show logs, through the real engine
+(`tools/bench/stuck.dart`; bass and sureness are not logged, so the worst of four
+made-up values): loud 32 -> 8 left (6.0-8.4 s, the wait for the beat), quieter
+10 -> 3, silent 42 -> 36 (correct). With the flag off the same run keeps 24 of
+the 32, so it reproduces the phone well.
+Bench, seconds in such stretches per minute with loud sound, Basic: 173 0.00,
+185 1.41, new 0.27. The phone's 185 figure is 2.8-4.0: the bench understates
+the sticking two to three times.
+The whole-show test of `claude/prebuild-check` passes with the live fixture and
+with the four new settings.
