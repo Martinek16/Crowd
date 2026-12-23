@@ -1,6 +1,6 @@
 # issue-175: one clock for all effects, start under 2 s (milestone 1)
 
-Everything is behind `smc_enabled` (default and live 0). Off = byte-identical (bench: 234 of 234
+Everything is behind `smc_enabled` (default and live 0). Off = byte-identical (bench: 312 of 312
 event lists; eval 66.37 = 66.37).
 
 ## What was wrong
@@ -73,12 +73,35 @@ First change on a beat: median 1.95-1.99 s; under 2 s in 50-55 % of the songs.
 `make eval`'s scoring on the recorded traces (`tools/eval/run_eval.dart`, reproduces the PC's
 66.37): flag on without the model 66.37; with the model 67.06 (off) → 74.55 (on).
 
+### Where the light really lands (own offset NOT taken off)
+Command before the beat (median) and hits within 50 ms, flag off -> on. "Seen" adds the display time:
+38 ms on the screen (measured on SM-G780G, `tools/eval/scoring.json`), 75-105 ms for the torch
+(assumed). No iPhone has been measured.
+
+| | command, ms before | at the command | seen |
+|---|---|---|---|
+| Basic | 72 -> 52 | 18 -> 41 % | 57 -> 90 % |
+| Pulse | 36 -> 52 | 52 -> 41 % | 71 -> 89 % |
+| Flow | 35 -> 52 | 52 -> 41 % | 72 -> 89 % |
+| Flash | 72 -> 107 | 19 -> 1 % | 63-74 -> 80-92 % |
+
+At least 88 % holds for a screen delay of 40-75 ms and a torch delay of 90-130 ms; outside that,
+`smc_screen_lead_ms` / the torch switch-on time moves it.
+
+Flag off at 57dcabf against 71ae451: eval 78 of 78 event logs byte-identical without the model and 78
+of 78 with it; bench 78 of 78 for each of the four effects.
+
 ## Open before the flag goes on
-- `make eval` gate (no track more than 2 points down) is NOT met with the flag on. Three tracks lose more than 2 points: halftime_140 -7.3 (changes 14 ms before the
-  beat instead of 34 ms, on-beat itself better) and ballad_never_easy -7.0 (brightness without a beat
-  0.526 against 0.524 with one), jump_100_140 -2.8. Without the model the total is the same (66.37)
-  but five lose more: x3_96_rolls -25.6, accel_90_120 -10.9, speech_new_may_day -4.8,
-  guitar_strum -4.6, rit_128_100 -3.7 (11 gain more than 2).
+- `make eval` gate (no track more than 2 points down) is NOT met with the flag on.
+  With the model (56 tracks gain more than 2, 3 lose): halftime_140 -7.3 (starts at 154 instead of 140
+  BPM, on the beat 1.7 s later), ballad_never_easy -7.0 (brightness without a beat 0.526 against 0.524
+  with one costs 50 points of that part; after the pause on the beat 2.6 s later), jump_100_140 -2.8
+  (same brightness rule; on-beat 68 -> 92 %).
+  Without the model (11 gain, 5 lose, total the same 66.37): x3_96_rolls -25.6, accel_90_120 -10.9,
+  speech_new_may_day -4.8, guitar_strum -4.6, rit_128_100 -3.7. The clock waits 2.5 s for the model,
+  then the old trackers start later than without the flag. They hear x3 at 192 instead of 96, so which
+  half of the beat the light takes hangs on the moment they start: with 2.3 or 2.7 s other tracks
+  fall. Letting the first change wait for a beat instead of the watchdog did not help (-26.1).
 - Half of the songs still need more than 2 s for the first change on a beat (median 1.95-1.99 s).
 - Existing fault with the flag OFF (also on main): Flow and Pulse book their drop surges on the wall
   clock, the colour changes on the session clock, in one shared list. After such surges colour
