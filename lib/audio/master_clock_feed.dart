@@ -19,7 +19,7 @@ import 'single_master_clock.dart';
 ///
 /// Pure Dart, injected time.
 class MasterClockFeed {
-  MasterClockFeed(this.clock, {this.coastMs = 8000});
+  MasterClockFeed(this.clock, {this.coastMs = 20000});
 
   final SingleMasterClock clock;
 
@@ -43,7 +43,9 @@ class MasterClockFeed {
   /// Measured on 44 recordings against the reference beats: median 46 ms.
   static const double modelLateMs = 46;
 
-  /// How long the clock runs on without a reading.
+  /// How long the clock runs on without a reading. On four phone shows
+  /// (issue-175) 8 s left 55 % of the tempo jumps on the way to the old
+  /// trackers and back; 20 s took most of them away, 40 s hardly more.
   final double coastMs;
   static const double _soundRms = 0.005;
   static const double _jumpTempo = 0.08;

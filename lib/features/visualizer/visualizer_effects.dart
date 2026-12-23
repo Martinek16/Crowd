@@ -4357,7 +4357,7 @@ class PulseEffectV2 extends VisualizerEffect {
   int _cleanN = 0;
   int _cleanBeatCount = 0;
   bool _masterClock = false; // `smc_enabled`
-  int _lastCleanRingMs = -10000;
+  int _lastCleanRingMs = -1;
   static const double cleanWidthFrac = 0.40;
   static const int cleanMaxRings = 8; // safety: skip a spawn, never evict
 
@@ -4663,7 +4663,10 @@ class PulseEffectV2 extends VisualizerEffect {
     if (_clean) {
       final before = _cleanRings.length;
       _cleanFrame(frame);
-      if (_cleanRings.length > before || frame.nowMs < _lastCleanRingMs) {
+      if (_cleanRings.length > before ||
+          _lastCleanRingMs < 0 ||
+          frame.startHold ||
+          frame.nowMs < _lastCleanRingMs) {
         _lastCleanRingMs = frame.nowMs;
       }
       return;
@@ -5605,6 +5608,7 @@ class PulseEffectV2 extends VisualizerEffect {
     _cleanStride = 0;
     _cleanN = 0;
     _cleanBeatCount = 0;
+    _lastCleanRingMs = -1;
     _v2.reset();
     _v2ClockSeeded = false;
     _v2ClockOffsetMs = 0.0;

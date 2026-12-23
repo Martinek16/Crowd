@@ -8,8 +8,8 @@ Entry format:
 
 ```
 ### 2026-12-23 — one clock for all four effects, held start (issue-175)
-**What:** with the flag on, Basic, Pulse, Flow and Flash count the beats of `SingleMasterClock`; what it may believe is decided in `MasterClockFeed`. The first colour breathes until two beats agree; the settings saved on the phone apply before the network answers. At least 360 ms between flashes.
-**Why:** two clocks ran side by side and the start was uneven for 3.5 s.
+**What:** with the flag on, Basic, Pulse, Flow and Flash count the beats of `SingleMasterClock`; what it may believe is decided in `MasterClockFeed`. The first colour breathes until two beats agree; the settings saved on the phone apply before the network answers. At least 360 ms between flashes. A held tempo is left only after 4 s, also after doubt; Pulse makes a slow ring where there is sound but no beat.
+**Why:** two clocks ran side by side and the start was uneven for 3.5 s; on 188 the tempo flapped 3:2, 4:3 and 2:1 and Pulse stood still for 8 s in a fade-out.
 **Flag / key:** `smc_enabled` (0); tuning `smc_slew`, `smc_r_phase`, `smc_r_tempo`, `smc_kicks`, `smc_r_kick`.
 **A/B expectation:** changes within 50 ms of the beat 70-74 → 91-92 % on 78 recordings; no worse on phones without the model.
 **Revert:** `smc_enabled=0`.

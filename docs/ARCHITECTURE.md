@@ -136,8 +136,10 @@ guarded against jumps) to [`SingleMasterClock`](../lib/audio/single_master_clock
 trackers, the anti-phase test, fast start and the metronome do not run; the watchdog stays as the
 net. `smcHold` (start, no beat yet) holds every colour change; `StartBreath` dims and lifts the
 held colour. `MasterClockFeed.leads` is false while the model has no beat to offer (2.5 s of
-silence from the model at the start, 5 s without agreement, 8 s without a reading): then the old
-chain above leads, never both.
+silence from the model at the start, 5 s without agreement, 20 s without a reading): then the
+old chain above leads, never both. While the flag is on `BeatThisLiveTracker.masterLeads` makes the
+tracker wait 4 s before it leaves a held tempo and keep it over doubt (3:2, 4:3, 2:1 flaps), and
+`VisualSafetySeam` keeps 360 ms between flashes of any kind.
 
 ## 5. What changes the brightness
 

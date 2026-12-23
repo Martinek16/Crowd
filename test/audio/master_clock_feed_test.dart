@@ -149,7 +149,7 @@ void main() {
     r.run(12000, bpm: 120, model: false);
     expect(r.feed.locked(r.t), isTrue);
     expect(r.off(120).abs(), lessThan(40));
-    r.run(17000, bpm: 120, model: false);
+    r.run(29000, bpm: 120, model: false);
     expect(r.feed.locked(r.t), isFalse);
   });
 
@@ -173,17 +173,17 @@ void main() {
     expect(r.feed.locked(r.t), isTrue);
   });
 
-  test('a beat lost for 8 s hands over; the next start needs two beats', () {
+  test('a beat lost for 20 s hands over; the next start needs two beats', () {
     final r = Rig();
     r.run(8000, bpm: 120);
-    r.run(17000, bpm: 120, model: false);
+    r.run(29000, bpm: 120, model: false);
     expect(r.feed.leads(r.t), isFalse);
     expect(r.feed.holding(r.t), isFalse, reason: 'only a show start is held');
     double? at;
-    r.run(20000, bpm: 90, beat0: 17000, each: () {
+    r.run(32000, bpm: 90, beat0: 29000, each: () {
       if (at == null && r.feed.leads(r.t)) at = r.t;
     });
-    expect(at! - 17000, inInclusiveRange(800, 2300));
+    expect(at! - 29000, inInclusiveRange(800, 2300));
     expect(r.clock.bpm, closeTo(90, 1));
   });
 
