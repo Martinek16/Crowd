@@ -14,9 +14,11 @@ from) and `sfll` (1 = the phone's learned value replaced the row's, `learn_lead_
 Not proven: the size of the shift on a phone (nearest-onset matching moves less than the
 lead). The `kick` rows of 188 (issue-168) measure both effects the same way.
 
+Flash's webapp offsets and score may move in 188 with no change in the light.
+
 ## Reading one round of 188 shows
 
-Per effect, from the show log: `kick` rows with `n` = 1, `of` = swap paths (Basic), `fx`
+Per effect, from the show log: `kick` rows (read as in issue-168), `of` = swap paths (Basic), `fx`
 (Flash), `pu` (Pulse): median `ko` + `inLatMs` = ms the command came after the sound
 (negative: before). Compare with the lead in `beat_sample.lead`. Torch and screen have their
 own delay after the command, which no log sees: that needs a video.

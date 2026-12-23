@@ -17,6 +17,8 @@ Reading it: iOS back-dates each frame to its hop, so command after sound is abou
 `ko + inLatMs` (plus 0 to 11 ms). Do not add `bufMs`. `inLatMs` is only there when the model
 loaded. Torch and screen delay after the command are still unmeasured.
 
-Before averaging: keep `n` = 1 rows (with two attacks the nearest one may be an off-beat
-note, and beyond about 100 ms the value flips to it), drop quiet rows by `rms` (the threshold
-is relative, so noise makes rows too), and filter out `of` = fxk, wd, rest.
+Before averaging: drop quiet rows by `rms` (the threshold is relative, so noise makes rows
+too) and filter out `of` = fxk, wd, rest. Report the median of all rows next to the median of
+the `n` = 1 rows, with the share of rows kept and the tempo. Do not use `n` = 1 alone: at
+fast tempo it drops exactly the large errors (simulated: true +120 ms at 170 BPM reads 45).
+Trust a value only where both medians agree (about up to 130 BPM and within 100 ms).
