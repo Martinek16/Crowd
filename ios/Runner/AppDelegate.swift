@@ -154,7 +154,10 @@ import UserNotifications
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
             let l = Float(min(max(level, 0.01), 1.0))
-            try device.setTorchModeOn(level: min(l, AVCaptureDevice.maxAvailableTorchLevel))
+            // Full is the sentinel, not 1.0: a warm phone allows less than 1.0
+            // and would throw.
+            try device.setTorchModeOn(
+                level: l >= 1 ? AVCaptureDevice.maxAvailableTorchLevel : l)
             let dtMs = (ProcessInfo.processInfo.systemUptime - t0) * 1000.0
             if dtMs >= 0 && dtMs <= 2000 {
                 lastMeasuredTorchLatencyMs = dtMs

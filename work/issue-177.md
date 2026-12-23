@@ -111,3 +111,12 @@ Bench (78 recordings, model on), gate off -> gate as in 190 -> gate with 8000 / 
 speech changes a minute Basic 58 -> 7 -> 10, Pulse 120 -> 11 -> 17; tracks with no change
 for over 5 s at the start Basic 1 -> 6 -> 2, Pulse 0 -> 5 -> 2; gaps of 6 s and more in
 music Basic 0 -> 2 -> 2, Flash 0 -> 2 -> 1.
+
+Replay of Miha's starts (`phone_show.dart`; beat ages are rebuilt, so only arms compare):
+- start fold 150 + 5 s wait: b722 shows 86-96 from second 3 instead of 176-190 until second 14;
+  751c shows about 86 instead of 174 in seconds 5-15.
+- the gate with 8000 / 0.7 still stands 6.7 s and 11.1 s at 751c's start: it stays off (row 57).
+- `fe_torch_follow` (off): Flash torch takes the brightness step when it turns on. Not on a phone.
+- Paradise City: a double-time rule on the model's raw tempo never fired (longest run 16 s, needs
+  30 s) and was reverted. Piano doubling (November Rain): no signal, the model itself says double.
+- `make eval` not run for these flags (needs the audio on Miha's PC): required before merge.
