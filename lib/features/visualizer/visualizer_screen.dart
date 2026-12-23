@@ -5751,6 +5751,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             basicSectionLevel: _sectionLevel,
           );
           // issue-150: the Basic inside Flash closes the same loops as Basic.
+          // Why a change was held, as for Basic (issue-164): without it a
+          // Flash show cannot say why the light stood still.
+          flash.basic.onSwapBlocked = (reason) {
+            _sessionEventLogger.logSwapBlocked(reason);
+            _showLog?.held(reason);
+          };
           flash.basic.onRotation =
               (nowMs) => _audioController.analyzer.notifyVisualRotation(nowMs);
           flash.basic.onGridOffset = (offsetMs) =>
