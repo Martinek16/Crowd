@@ -6432,7 +6432,9 @@ class FlashEffect extends VisualizerEffect {
       _lastToggleMs = nowMs;
       _togglePending = false;
       BetaTelemetryService.onColorSwap();
-      emitVisualEvent('fx', 0);
+      // Basic's colour flips `lead` before its beat, so the light does too:
+      // the telemetry has to plan the beat the same way (issue-169).
+      emitVisualEvent('fx', basic._appliedFireLeadMs);
     }
     active = _screenOn;
   }

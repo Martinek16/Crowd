@@ -227,6 +227,8 @@ void main() {
       final engine = ShowStateEngine()..applyRemoteConfig({'sst_enabled': 1});
       final a1 = AudioAnalyzer(), a2 = AudioAnalyzer();
       final basicAt = <int>[], flashAt = <int>[];
+      final leads = <double>[];
+      flash.onVisualEvent = (path, lead) => leads.add(lead);
       var col = swap.isShowingA, torch = flash.torchOn;
       final rng = Random(3);
       for (var t = 1000; t < 180000; t += 20) {
@@ -272,6 +274,8 @@ void main() {
       // Basic's very first swap goes to the second colour: the light is already
       // off then.
       expect(flashAt, basicAt.skip(1));
+      // The light reports the beat it was fired early for, as Basic does.
+      expect(leads.where((l) => l > 0), isNotEmpty);
     });
   }
 
