@@ -4166,17 +4166,20 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       bands: analyzed.raw.bands,
       nativeOsf: analyzed.raw.nativeOsf ?? analyzed.gatedOsf,
     );
+    // Raw bass; the normalised bands where a platform sends none.
+    final showLow =
+        analyzed.raw.nativeBassRaw ??
+        (analyzed.raw.bands.length > 1
+            ? analyzed.raw.bands[0] + analyzed.raw.bands[1]
+            : 0.0);
+    showLog?.engineInput(showLow, sureness);
     // A group client keeps following its host; it decides nothing itself.
     _show = _showEngine.enabled && widget.role != VisualizerRole.client
         ? _showEngine.update(
             nowMs: audioNowMs.toDouble(),
             rms: analyzed.raw.rms,
             silent: _isSilent || analyzed.raw.rms < 0.004,
-            // Raw bass; the normalised bands where a platform sends none.
-            low: analyzed.raw.nativeBassRaw ??
-                (analyzed.raw.bands.length > 1
-                    ? analyzed.raw.bands[0] + analyzed.raw.bands[1]
-                    : 0.0),
+            low: showLow,
             breath: analyzed.isPreDropBreath,
             bpm: analyzed.bpm,
             sureness: sureness,

@@ -44,3 +44,24 @@ piano track and a vocal part where the beat stops.
 ## Costs
 - A quiet breakdown before a drop is no longer held still; only a loud riser is.
 - Talk and applause after music change up to every 2-2.5 s (was 4-4.5 s).
+
+## Tempo 180 or 90 (02:07-02:14, session f4e19325)
+Likely 90, about 75 %. Only Beat This! reads 182. The filter bank and the
+native tracker read 90 throughout, and the loudness repeats every 0.62-0.65 s in
+two of the three stretches. Against: onsets come every 0.3-0.35 s (also true of
+eighths at 90), and on corpus tracks at 170-174 the bank can read either. The
+same split (model double, bank and native half) is in many of the owner's
+sessions (a0e10cf8: 68 of 76 fast samples). Not changed: halving the shared
+tempo also has to pick which half is the beat. The new `lo` field settles it on
+the next show (a 90 kick repeats every 0.67 s, a 180 one every 0.33 s).
+
+## Flash lead 90 or 60 ms
+Kept at 90. Planned change before the heard onset (`hoff50` median): 173 (90 ms)
+14 ms, 185 (60 ms) 21 and 40 ms, 186 (90 ms) 40 ms. The setting does not explain
+the number: 60 gave 40 too. Torch command against the published beat: 173 -85,
+185 -61 to -83, 186 -103 ms. When the LED really lights cannot be known without
+a camera; no number the app could log gives it.
+
+## Added to the show log
+`tick` rows gain `lo` and `sr`, the shared engine's two inputs the log lacked
+(numbers only, about 16 bytes a row before compression).

@@ -32,7 +32,7 @@ Entry format:
 **Flag / key:** `sst_quiet_enabled`, `sst_steady_level_enabled` (both off; need `sst_flow_enabled`, except the steady one)
 **A/B expectation:** gaps over 4 s per 10 min down to about 173's; fewer level changes; no change in odd steps or on-beat.
 **Revert:** set either key to 0
-**Outcome:** (computer only, not on a phone)
+**Outcome:** (computer only, not on a phone). The show log's `tick` rows also gain `lo` and `sr` (no flag; only with `showlog_enabled`).
 
 ### 2026-12-22 — ordinary phones can upload less (issue-148)
 **What:** `telemetry_upload_level` 1 drops beat events, DSP log and show log; 2 also drops the event log. Phones in `telemetry_full_devices` send everything.

@@ -1,6 +1,6 @@
-// A phone's show log through the real ShowStateEngine (issue-159). The log has
-// loudness, tempo and whether the tempo was sure at 10 Hz; the low end is not
-// logged and is taken to follow the loudness. The effect is an ideal one: it
+// A phone's show log through the real ShowStateEngine (issue-161). The log has
+// loudness, tempo and whether the tempo was sure at 10 Hz; logs before
+// issue-161 have no low end, which is then taken to follow the loudness. The effect is an ideal one: it
 // asks for a change every second beat.
 //
 //   SHOWLOGS=a.jsonl,b.jsonl CFG='{"sst_flow_enabled":1}' \
@@ -63,10 +63,10 @@ void main() {
           nowMs: t,
           rms: rms,
           silent: rms < 0.004,
-          low: rms * 500,
+          low: (r['lo'] as num?)?.toDouble() ?? rms * 500,
           breath: false,
           bpm: bpm,
-          sureness: (r['su'] as int? ?? 1).toDouble(),
+          sureness: ((r['sr'] ?? r['su'] ?? 1) as num).toDouble(),
         );
         if (newTick && r['sm'] != null) {
           compared++;

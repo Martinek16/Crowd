@@ -42,6 +42,19 @@ void main() {
       expect(rows[1]['st'], 'locked');
     });
 
+    test('lo is the largest low end since the last tick, sr the sureness', () {
+      log.header(0, const {});
+      log.engineInput(3.456, 0.5);
+      log.engineInput(9.0, 0.25);
+      log.tick(0.4);
+      expect(rows.last['lo'], 9.0);
+      expect(rows.last['sr'], 0.25);
+      log.engineInput(double.nan, 1);
+      log.tick(0.4);
+      expect(rows.last.containsKey('lo'), isFalse);
+      expect(rows.last['sr'], 1.0);
+    });
+
     test('brightness is null until a value was written — never NaN (JSON.parse)', () {
       log.header(0, const {});
       log.frame(10, frame());

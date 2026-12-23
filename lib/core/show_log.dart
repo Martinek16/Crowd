@@ -28,6 +28,7 @@ import '../audio/show_state.dart';
 /// | `lconf` | `tick` rows: RAW tempo confidence (`AnalyzedAudio.liveConf`). `conf` is `bpmConfidence`, which is `max(raw, 0.85 locked / 0.55 drifting / 0.20 searching)` and therefore reads 0.85 whenever the clock is locked |
 /// | `np` | `tick` rows: 1 = NO PULSE, 0 = CONFIDENT PULSE (SPEC R1) as the running effect decides it; absent when not known |
 /// | `sm`, `su` | `tick` rows: the shared engine's mode (0 normal, 1 waiting for the beat, 2 drop, 3 calm) and 0 while it holds changes back for an unsure tempo, else 1 (issue-156); absent without the engine |
+/// | `lo`, `sr` | `tick` rows: low end (largest since the last tick) and raw tempo sureness 0–1 as the shared engine gets them (issue-161) |
 /// | `why: held:<r>` | a swap the effect withheld, `r` = its block reason (`gap`, `pg`, `fl`, …). Max one row per 250 ms, or per 100 ms when the reason changes |
 /// | `why: onset` | a REGULAR onset (`BeatPresence.regularEdge`) — at most the tempo rate |
 /// | `why: swap:pu` / `swap:fx` / `swap:fxk` | Pulse ring / Flash beat change / Flash keep-alive (issue-118). Pulse rows add `life` (ring ms) and `s` (strength 0–1); on Flash `c` is the torch, 1 = on |
@@ -147,6 +148,18 @@ class ShowLog {
   /// The shared engine's state, for the `tick` rows.
   ShowState? showState;
 
+  double? _low;
+  double? _sureness;
+
+  /// What the shared engine was fed this frame (issue-161): raw low end and
+  /// tempo sureness 0–1. The next `tick` row carries the largest low end since
+  /// the last one (`lo`) and the sureness (`sr`): with them a replay is exact,
+  /// and a 90 / 180 tempo doubt shows in how the low end repeats.
+  void engineInput(double low, double sureness) {
+    if (low.isFinite && (_low == null || low > _low!)) _low = low;
+    _sureness = sureness.isFinite ? sureness : null;
+  }
+
   /// A swap the effect withheld, with its block reason. Throttled on audio
   /// time like `SessionEventLogger.logSwapBlocked`: blocks can fire every frame.
   void held(String reason) {
@@ -175,10 +188,16 @@ class ShowLog {
       'np': ?(np == null ? null : (np ? 1 : 0)),
       'sm': ?showState?.mode.index,
       'su': ?(showState == null ? null : (showState!.sureness < 0.35 ? 0 : 1)),
+      'lo': ?_round(_low),
+      'sr': ?_round(_sureness),
     });
     _rms = frameRms;
     _rmsPeak = 0;
+    _low = null;
   }
+
+  static double? _round(double? v) =>
+      v == null ? null : (v * 100).round() / 100;
 
   /// Anything else worth a row (`cfg`, `start`, `end`), with extra fields.
   void marker(String why, [Map<String, Object?> extra = const {}]) => _row(why, extra);
