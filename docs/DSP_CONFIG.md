@@ -575,3 +575,12 @@ where t.app_version = '1.4.7'
   and e.key not in ('app_version','first_seen_at','notes')
 order by e.key;
 ```
+
+## Start and no-beat gate (audit 190, all off by default)
+
+| key | default | range | what |
+|---|---|---|---|
+| `smc_no_model_hold_ms` | 2500 | 2500..5000 | how long the start waits for the model's first word |
+| `smc_start_fold_bpm` | 0 (off) | 140..200 | the show does not start above this; half is taken |
+| `scg_first_hold_ms` | 300 | 300..20000 | how long before the first sure beat the gate waits to hold |
+| `scg_open_conf` | 0 (off) | 0.5..0.99 | the model alone this sure for 1 s ends a hold |

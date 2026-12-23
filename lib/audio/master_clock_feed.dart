@@ -76,6 +76,7 @@ class MasterClockFeed {
   double _onBeat = 0, _halfway = 0, _halfwayMs = 0;
   bool _otherHalf = false;
   double _octaveFor = 0, _octaveBy = 1, _octaveSinceMs = -1;
+  double _foldUntilMs = -1; // the start of the show, see [_beginStart]
 
   /// The clock has a beat worth showing.
   bool locked(double nowMs) => _running && nowMs - _lastReadingMs <= coastMs;
@@ -119,6 +120,7 @@ class MasterClockFeed {
     _octaveFor = 0;
     _octaveBy = 1;
     _octaveSinceMs = -1;
+    _foldUntilMs = -1;
     _onBeat = 0;
     _halfway = 0;
     _otherHalf = false;
@@ -235,7 +237,15 @@ class MasterClockFeed {
     if (_octaveFor <= 0 ||
         (tracker / _octaveFor - 1).abs() > _jumpTempo) {
       _octaveFor = tracker;
-      _octaveBy = 1;
+      // The tracker's next word in the first seconds is as early as its
+      // first one.
+      final top = clock.startFoldBpm;
+      _octaveBy = nowMs < _foldUntilMs &&
+              top > 0 &&
+              tracker > top &&
+              fold(tracker / 2) == tracker / 2
+          ? 0.5
+          : 1;
       _octaveSinceMs = -1;
     }
     final by = raw > 1.5 * tracker ? 2.0 : (raw < 0.67 * tracker ? 0.5 : 1.0);
@@ -327,6 +337,7 @@ class MasterClockFeed {
   void _beginStart(double nowMs, double bpm, double beatMs,
       double Function(double) fold) {
     final top = clock.startFoldBpm;
+    if (!_startOver) _foldUntilMs = nowMs + _octaveUpMs;
     if (_startOver || top <= 0 || bpm <= top || fold(bpm / 2) != bpm / 2) {
       _begin(nowMs, bpm, beatMs);
       return;

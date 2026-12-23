@@ -74,6 +74,15 @@ class Rig {
 }
 
 void main() {
+  test('smc_start_fold_bpm: a second high word in the first seconds is halved',
+      () {
+    final r = Rig()..clock.applyRemoteConfig({'smc_start_fold_bpm': 150});
+    r.run(3000, bpm: 156);
+    expect(r.clock.bpm, closeTo(78, 1));
+    r.run(7000, bpm: 176);
+    expect(r.clock.bpm, closeTo(88, 1));
+  });
+
   test('smc_start_fold_bpm: a show that hears double time first starts at half',
       () {
     final r = Rig()..clock.applyRemoteConfig({'smc_start_fold_bpm': 160});

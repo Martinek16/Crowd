@@ -188,6 +188,8 @@ class SpeechCalmGate {
     _slowMs = _count(_slowMs, _score < _slowUnder, dt, _holdInMs);
     // The tempo measure starts at 1 before it has heard anything.
     if (beatConf != null && beatConf >= 0.5 && _score >= _holdUntil) {
+      // What piled up while waiting for this must not close it now.
+      if (!_proven && _holdMs >= _holdInMs) _holdMs = 0;
       _proven = true;
     }
     final inMs = _proven ? _holdInMs : _firstHoldMs;

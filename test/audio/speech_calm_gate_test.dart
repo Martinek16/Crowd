@@ -24,6 +24,13 @@ class _Run {
 }
 
 void main() {
+  test('scg_first_hold_ms: unsure and then clear never ends in a hold', () {
+    final r = _Run(const {'scg_enabled': 1, 'scg_first_hold_ms': 8000});
+    r.play(6, sureness: 0.3, conf: 0.3);
+    expect(r.play(20, sureness: 0.9, conf: 0.9, until: CalmStep.hold), -1);
+    expect(r.gate.step, CalmStep.none);
+  });
+
   test('scg_first_hold_ms: a model unsure for its first seconds holds nothing',
       () {
     final r = _Run(const {'scg_enabled': 1, 'scg_first_hold_ms': 8000});
