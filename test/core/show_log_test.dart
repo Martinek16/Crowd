@@ -55,6 +55,18 @@ void main() {
       expect(rows.last['sr'], 1.0);
     });
 
+    test('br and bc are the model reading, absent without one', () {
+      log.header(0, const {});
+      log.modelInput(170.9, 0.62);
+      log.tick(0.4);
+      expect(rows.last['br'], 170.9);
+      expect(rows.last['bc'], 0.62);
+      log.modelInput(0, null);
+      log.tick(0.4);
+      expect(rows.last.containsKey('br'), isFalse);
+      expect(rows.last.containsKey('bc'), isFalse);
+    });
+
     test('brightness is null until a value was written — never NaN (JSON.parse)', () {
       log.header(0, const {});
       log.frame(10, frame());
