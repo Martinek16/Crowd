@@ -187,3 +187,18 @@ beat model is at least 0.6 sure. Not committed: separate review NO-GO.
 Basic beat source: nothing to change. In d2f7/e855 97 % of changes came from the one clock, and
 it let go only around near silence. What the webapp shows as a source change is mostly the change
 on the first hit after a quiet moment (97 of 5555).
+
+## Bar move only where the sequence already broke: tried, not taken (2026-12-24)
+
+Master clock, `BarCadence.onMaster`: instead of moving to the downbeat after 16 beats beside it,
+move only after a change was not shown. No key, computer only, 78 tracks, row 58.
+
+| | 191 | trial |
+|---|---|---|
+| 3-beat steps, Basic / Flash | 0.77 / 0.94 % | 0.25 / 1.13 % |
+| changes on beat 2 or 4, Basic / Flash | 24 / 25 % | 47 / 51 % |
+| total score | 74.37 | 74.35 (synth_song_23 -14) |
+
+Speech and no-beat changes about the same. In steady music the sequence hardly ever breaks, so
+the count stays where it started. Engine left as 191; not replayed on phone shows or reviewed,
+since nothing is taken.
