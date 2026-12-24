@@ -3288,7 +3288,7 @@ class SwapEffect extends VisualizerEffect {
     // (never-freeze invariant). se_rms_gate_enabled=0 → legacy threshold.
     final rmsGateOpen =
         earlyGateOpen ?? _rmsGate.update(a.raw.rms, nowMs.toDouble());
-    if (_rmsGateEnabled ? !rmsGateOpen : a.raw.rms < 0.005) {
+    if (_rmsGateEnabled ? !rmsGateOpen && !a.smcHeard : a.raw.rms < 0.005) {
       if (_barCadence.symmetryGuard) {
         final dtMsSilent = (_lastAudioTimestampMs > 0)
             ? (a.raw.timestamp - _lastAudioTimestampMs).clamp(1, 200).toDouble()

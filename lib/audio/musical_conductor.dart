@@ -273,7 +273,7 @@ class MusicalConductor {
     // (issue-177).
     final ums = showState == null ? a.unifiedState : null;
     _noiseGate.update(a.raw.rms, nowMs.toDouble());
-    final isSilentLegacy = !_noiseGate.isOpen;
+    final isSilentLegacy = !_noiseGate.isOpen && !a.smcHeard;
     final isSilent =
         ums != null ? ums.section == UnifiedSection.silence : isSilentLegacy;
 

@@ -33,6 +33,17 @@ class MasterClockFeed {
   /// first word comes after about 1 s of sound).
   static const double noModelHoldMs = 2500;
 
+  /// ... and up to this long while the sound itself has no steady tempo
+  /// ([startSure]).
+  static const double startDoubtMaxMs = 10000;
+
+  /// The second witness of a start: how steady the hits that can be heard are
+  /// (`TempoSureness`). The model can name a wrong tempo and be sure of it
+  /// (0.92 on a live intro, audit 190). Over 312 starts on the 78 recordings
+  /// four of the six under 0.6 were wrong, of the rest one in ten. On while
+  /// [SingleMasterClock.startFoldBpm], the other guard of the start, is.
+  static const double startSure = 0.6;
+
   static const double startMinConf = 0.10;
 
   /// ... and for the beat that confirms the first one.
@@ -66,6 +77,8 @@ class MasterClockFeed {
   bool _modelSpoke = false;
   bool _running = false;
   bool _startOver = false;
+  bool _startDoubt = false; // the second witness said no, see [startSure]
+  bool _doubts = false; // ... on this frame
 
   double _seenBpm = 0, _seenConf = -1, _seenBeatMs = -1;
   double _startBeatMs = -1, _startPeriodMs = 0;
@@ -90,7 +103,15 @@ class MasterClockFeed {
       !_startOver &&
       (_soundFromMs < 0 ||
           nowMs - _soundFromMs <
-              (_modelSpoke ? startHoldMaxMs : clock.startNoModelHoldMs));
+              (!_modelSpoke
+                  ? clock.startNoModelHoldMs
+                  : _startDoubt
+                  ? startDoubtMaxMs
+                  : startHoldMaxMs));
+
+  /// The start waits for steady hits: what the model names now is not to be
+  /// remembered either, or the tracker pulls the clock back to it later.
+  bool get doubts => _doubts;
 
   /// The show follows this clock; false = the old trackers.
   bool leads(double nowMs) =>
@@ -104,6 +125,8 @@ class MasterClockFeed {
     _lastReadingMs = -1;
     _lastHeardMs = -1;
     _modelSpoke = false;
+    _startDoubt = false;
+    _doubts = false;
     _running = false;
     _seenBpm = 0;
     _seenConf = -1;
@@ -129,7 +152,7 @@ class MasterClockFeed {
 
   /// One audio frame. [trackerBpm] / [trackerBeatAgeMs] are the tracker's view
   /// of the same reading (null while it has none); [fold] puts a raw tempo in
-  /// the allowed range.
+  /// the allowed range; [sureness] is the second witness (1 = not asked).
   void onFrame({
     required double nowMs,
     required double rms,
@@ -145,16 +168,27 @@ class MasterClockFeed {
     double minConf = 0.35,
     double sub = 0,
     double bass = 0,
+    double sureness = 1,
   }) {
     if (!nowMs.isFinite) return;
     if (_soundFromMs < 0 && rms >= _soundRms) _soundFromMs = nowMs;
     clock.stepTo(nowMs);
     if (_running && !locked(nowMs)) _stop();
+    _doubts =
+        !_running &&
+        !_startOver &&
+        clock.startFoldBpm > 0 &&
+        sureness < startSure;
+    if (_doubts) _startDoubt = true;
     if (!_startOver && !holding(nowMs)) _startOver = true;
 
     final fresh = _fresh(nowMs, modelBpm, modelConf, modelBeatAgeMs, minConf);
     if (!_running) {
       if (!fresh) return;
+      if (_doubts) {
+        _startBeatMs = -1; // two new beats, once the hits are steady
+        return;
+      }
       // Back after a gap: the tempo from before it is left only the way the
       // tracker leaves it, not on two beats.
       if (_startOver &&

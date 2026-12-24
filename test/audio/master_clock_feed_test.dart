@@ -18,6 +18,7 @@ class Rig {
   double t = 0;
   double _readAt = -1e9;
   double? _bpm, _beatMs;
+  double sureness = 1;
 
   /// Runs to [until]. [bpm] is the real tempo with a beat at [beat0]; [says]
   /// what the model names, [beside] how far (beats) it puts the beat.
@@ -59,6 +60,7 @@ class Rig {
         fold: (b) => b,
         beatsPerBar: 4,
         bass: bass,
+        sureness: sureness,
       );
       each?.call();
     }
@@ -99,6 +101,40 @@ void main() {
     expect(r.clock.bpm, closeTo(88, 1));
     r.run(20000, bpm: 176);
     expect(r.clock.bpm, closeTo(176, 2));
+  });
+
+  test('a sure model alone does not start the show: the hits must be steady',
+      () {
+    final r = Rig()..clock.applyRemoteConfig({'smc_start_fold_bpm': 150});
+    r.sureness = 0.4;
+    r.run(8000, bpm: 176);
+    expect(r.feed.locked(r.t), isFalse);
+    expect(r.feed.holding(r.t), isTrue);
+    expect(r.feed.doubts, isTrue);
+    r.sureness = 0.8;
+    r.run(9500, bpm: 130);
+    expect(r.feed.locked(r.t), isTrue);
+    expect(r.feed.doubts, isFalse);
+    expect(r.clock.bpm, closeTo(130, 1));
+    // Once it runs, the second witness is not asked again.
+    r.sureness = 0.2;
+    r.run(14000, bpm: 130);
+    expect(r.feed.locked(r.t), isTrue);
+  });
+
+  test('the wait for steady hits ends', () {
+    final r = Rig()..clock.applyRemoteConfig({'smc_start_fold_bpm': 150});
+    r.sureness = 0.4;
+    r.run(MasterClockFeed.startDoubtMaxMs + 500, bpm: 130);
+    expect(r.feed.holding(r.t), isFalse);
+    r.run(12500, bpm: 130);
+    expect(r.feed.locked(r.t), isTrue);
+  });
+
+  test('smc_start_fold_bpm off: the second witness is not asked', () {
+    final r = Rig()..sureness = 0.2;
+    r.run(3000, bpm: 130);
+    expect(r.feed.locked(r.t), isTrue);
   });
 
   test('smc_start_fold_bpm off (default): starts where the model says', () {

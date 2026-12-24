@@ -222,6 +222,7 @@ _Result _replay(
       noiseFloor = noiseFloorFromConfig(cfg, noiseFloor);
       applied = true;
     }
+    analyzer.heardSureness = _num(r, 'sr', 1);
     final raw = analyzer.analyze(AudioFeatures.fromMap({
       'type': 'features',
       't': now,

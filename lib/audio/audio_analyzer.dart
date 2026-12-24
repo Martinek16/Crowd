@@ -378,6 +378,11 @@ class AnalyzedAudio {
   /// The master clock has a beat to show; [smcHold]: sound but no beat yet at
   /// the start, the first colour stands.
   final bool smcLocked;
+
+  /// The master clock heard its beat lately and there is sound. A noise gate
+  /// that learns the level takes even, quiet music for the room (audit 190: a
+  /// show stood for 15 s); with this it stays open.
+  bool get smcHeard => smcLocked && bpmConfidence >= 0.85 && raw.rms >= 0.005;
   final bool smcHold;
 
   /// The first beat of the bar ([beatInBar] 0) is certain.
@@ -721,6 +726,10 @@ class AudioAnalyzer {
   final BuildupDropDetector buildupDrop = BuildupDropDetector();
   final SingleMasterClock masterClock = SingleMasterClock();
   late final MasterClockFeed clockFeed = MasterClockFeed(masterClock);
+
+  /// How steady the hits that can be heard are (`TempoSureness`), from the
+  /// frame before: whoever measures it sets it. 1 = not measured.
+  double heardSureness = 1;
   final MusicalStateEngine musicalStateEngine = MusicalStateEngine();
   final HarmonicChangeGate harmonicGate = HarmonicChangeGate();
   final StructureClassifier structureClassifier = StructureClassifier();
@@ -2425,7 +2434,9 @@ class AudioAnalyzer {
         beatsPerBar: _beatClock.beatsPerBar,
         sub: bands.isNotEmpty ? bands[0] : 0.0,
         bass: bands.length > 1 ? bands[1] : 0.0,
+        sureness: heardSureness,
       );
+      if (clockFeed.doubts) bmlTracker.reset();
       if (masterClock.kicks && smcKickRise >= 0.22 && smcKickEnergy >= 0.45) {
         masterClock.fuseDspKickOnset(
           kickStrength: smcKickEnergy,
@@ -2915,6 +2926,7 @@ class AudioAnalyzer {
     _dropRecovery.reset();
     buildupDrop.reset();
     clockFeed.reset();
+    heardSureness = 1;
     musicalStateEngine.reset();
     harmonicGate.reset();
     structureClassifier.reset();

@@ -4313,6 +4313,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       bands: analyzed.raw.bands,
       nativeOsf: analyzed.raw.nativeOsf ?? analyzed.gatedOsf,
     );
+    _audioController.analyzer.heardSureness = sureness;
     // Raw bass; the normalised bands where a platform sends none.
     final showLow =
         analyzed.raw.nativeBassRaw ??

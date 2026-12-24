@@ -125,3 +125,18 @@ Replay of Miha's starts (`phone_show.dart`; beat ages are rebuilt, so only arms 
   the calm intro, 751c unchanged, no second with more than 3 changes.
 - Bench, start flags (78 tracks, gate off): fold 150 alone leaves the start as it was; the longer
   model wait moves the first change later on 9 tracks (5000 ms: from 3-4 s to 6-7 s), 3500 ms on 1-2.
+
+## The start and the stop after it (751c, b722)
+
+- A start needs a second witness: besides two beats of the model, steady hits (`TempoSureness`
+  at least 0.6). Until then the first colour stands and the brightness breathes, at most 10 s.
+  On with `smc_start_fold_bpm`; 0 brings back the old start.
+- The learned noise gates (Basic and the conductor) took even, quiet music for the room: 751c
+  stood at 18-22 and 23-28 s. They stay open while the master clock hears its beat (`smcHeard`).
+- 751c: eight changes at about 86 BPM until second 15 -> none; first change 9.8 s at 130 BPM (the song
+  settles at 120-123 from second 37); longest stop 4.5 s -> under 3 s. Seconds 16-31 still run at
+  100-108: the model names that tempo. b722 and four older shows: same start.
+- Bench, 78 recordings: 74 start the same; four without drums (fingerpicked guitar, nocturne,
+  waltz, single piano chords) start after 9-11 s instead of 6. On the beat 94 / 88 / 93 % in
+  Basic / Flash / Pulse as before; changes without a beat 50 -> 50, 51 -> 51, 93 -> 95 a minute.
+- Tried and dropped: `se_rms_gate_enabled` = 0 ends the stops too, but on the beat 94 -> 76 %.

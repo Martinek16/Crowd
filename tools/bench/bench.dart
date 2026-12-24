@@ -127,6 +127,7 @@ Map<String, dynamic> _run(
         nowMs: t.toDouble(), //SHOW
         bands: raw.raw.bands, //SHOW
         nativeOsf: raw.raw.nativeOsf ?? raw.gatedOsf); //SHOW
+    analyzer.heardSureness = sure; //SHOW
     if (engine.enabled) { //SHOW
       show = engine.update( //SHOW
           nowMs: t.toDouble(), //SHOW

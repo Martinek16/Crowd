@@ -74,6 +74,24 @@ void main() {
       expect(mc.calmConfMin, closeTo(0.80, 1e-9));
     });
 
+    test('even, quiet music is no noise while the master clock hears a beat',
+        () {
+      final mc = MusicalConductor()
+        ..applyRemoteConfig(<String, dynamic>{'mc_enabled': 1});
+      bool silentAt(int t, {double conf = 0.85, double rms = 0.035}) => mc
+          .update(
+              _frame(nowMs: t, rms: rms, bpmConf: conf)
+                  .copyWith(smcLocked: true),
+              t)!
+          .isSilent;
+      for (var t = 0; t <= 5000; t += 25) {
+        expect(silentAt(t), isFalse, reason: 't=$t');
+      }
+      // The clock only runs on, or the sound is gone: the gate decides.
+      expect(silentAt(5025, conf: 0.55), isTrue);
+      expect(silentAt(5050, rms: 0.002), isTrue);
+    });
+
     test('steady ambient noise stays silent while dynamic music opens gate',
         () {
       final mc = MusicalConductor()
