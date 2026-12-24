@@ -13,6 +13,9 @@ Talk to the owner in Slovenian, short, in everyday words.
 - Merge into `main`, or delete data, tests or files, without the owner's yes.
 - Say something works on a phone without data from a phone.
 
+App settings in `dsp_config` need no yes: when checks show a setting makes the app better, turn it
+on, keep the way back and tell the owner. Other live database changes need the owner's yes.
+
 A change to flash safety, the audio engine, group connection or data deletion needs a separate
 review before you call it done.
 
@@ -35,7 +38,7 @@ Flutter is 3.41.1, as in CI. App builds only when the owner asks.
 - Live settings are the table `dsp_config`, not the code. `tools/cfg_write.sh show` / `check` read;
   `set` changes every phone at once. A missing key means the Dart default, not off.
   `assets/dsp_config_default.json` is the fallback inside the app: keep it equal to the live row.
-- New behaviour ships off behind a `dsp_config` key, and with the key off nothing may change.
+- No new switches. The way back is the previous version or an existing setting.
 - `remote_cfg n` in the logs counts only keys in `DspParams`. Modules that read their own keys
   (`opg_*`, `toa_*`) are not in it, so it does not prove a key arrived.
 - `goff` positive = our grid is late. `host_grid_steer.dart` uses the opposite sign.

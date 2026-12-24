@@ -22,8 +22,6 @@
       "Bash(scripts/build_apk.sh*)",
       "Bash(make device-test BUILD=1*)",
       "Bash(BUILD=1 *)",
-      "Bash(tools/cfg_write.sh set *)",
-      "Bash(bash tools/cfg_write.sh set *)",
       "Bash(tools/cfg_write.sh v2 *)",
       "Bash(bash tools/cfg_write.sh v2 *)",
       "Bash(adb install *)",
