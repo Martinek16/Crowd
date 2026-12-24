@@ -209,3 +209,5 @@ since nothing is taken.
 compares; `ps` = beat source of the last grid or hit change, also for Flash (`bl_ps` had it for
 Basic only); `bi` = beat in the bar (0 = first), `bs` = 1 when the first beat is sure. `swap:*`
 rows carry `bi` too. No behaviour, key or database change.
+`tl` / `th` = lamp level sent last / highest since the row before (0-1), once the lamp is used.
+Screen brightness needed nothing: `b` is already on every `tick` row (10 Hz).

@@ -46,6 +46,20 @@ void main() {
       expect(rows.last['bi'], 2);
     });
 
+    test('a tick says what the lamp got, a short flash included', () {
+      log.header(0, const {});
+      log.frame(0, frame());
+      log.tick(0.5);
+      expect(rows.last.containsKey('tl'), isFalse);
+      log.torchSent(0.75);
+      log.torchSent(0);
+      log.tick(0.5);
+      expect(rows.last['tl'], 0);
+      expect(rows.last['th'], 0.75);
+      log.tick(0.5);
+      expect(rows.last['th'], 0);
+    });
+
     test('a kick row says how far the change is from the attack', () {
       var wall = 0;
       final log = ShowLog(

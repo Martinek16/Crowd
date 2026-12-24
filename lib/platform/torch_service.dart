@@ -130,6 +130,10 @@ class TorchService {
 
   static double _level = 0;
 
+  /// Told every level that goes to the lamp (0 = off, 1 = full), for the show
+  /// log. Skipped repeats are not told again.
+  static void Function(double level)? onSent;
+
   /// Driver levels the torch can be dimmed to (issue-119): 1 = on/off only,
   /// >1 = dimmable (Android 13+ strength levels; iOS reports 100). 0 = no
   /// torch or an older platform build without the method.
@@ -158,6 +162,7 @@ class TorchService {
     _isOn = true;
     _level = l;
     _torchActivated = true;
+    onSent?.call(l);
     _sessionCalls++;
     _channel
         .invokeMethod<Object?>('setTorchLevel', {'level': l})
@@ -189,6 +194,7 @@ class TorchService {
     _isOn = enabled;
     _level = 0;
     if (enabled) _torchActivated = true;
+    onSent?.call(enabled ? 1 : 0);
     _invoke(enabled, countTelemetry: _torchActivated);
   }
 
@@ -197,6 +203,7 @@ class TorchService {
     final wasOn = _isOn;
     _isOn = false;
     _level = 0;
+    if (wasOn) onSent?.call(0);
     _invoke(false, countTelemetry: wasOn);
   }
 

@@ -274,6 +274,17 @@ class ShowLog {
   /// A regular onset (BeatPresence.regularEdge).
   void onset() => _row('onset');
 
+  // The lamp: the level sent last, and the highest since the last `tick` (a
+  // flash can be shorter than a tick). Null until the lamp is first used.
+  double? _torch;
+  double _torchPeak = 0;
+
+  /// A level that went to the lamp, 0 = off, 1 = full.
+  void torchSent(double level) {
+    _torch = level;
+    if (level > _torchPeak) _torchPeak = level;
+  }
+
   /// The panel brightness as last written; sampled at 10 Hz.
   void tick(double brightness) {
     _b = brightness;
@@ -298,7 +309,10 @@ class ShowLog {
       if (phaseSource.isNotEmpty) 'ps': phaseSource,
       ..._bar,
       if (_barSure) 'bs': 1,
+      'tl': ?_round(_torch),
+      if (_torch != null) 'th': _round(_torchPeak),
     });
+    _torchPeak = _torch ?? 0;
     _rms = frameRms;
     _rmsPeak = 0;
     _low = null;

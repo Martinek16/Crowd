@@ -2432,6 +2432,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     );
     _showRec = rec;
     _showLog = ShowLog(rec.add);
+    TorchService.onSent = (level) => _showLog?.torchSent(level);
     _dispMeter = DisplayLatencyMeter();
     if (!_timingsHooked) {
       SchedulerBinding.instance.addTimingsCallback(_onFrameTimings);
@@ -3729,6 +3730,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _restoreBrightness();
     // Stop audio capture to release microphone
     TorchService.onHalLatencyMeasured = null;
+    TorchService.onSent = null;
     _audioController.stop();
     // Release effect cache (dispose releases sensor subscriptions etc.)
     for (final effect in _effectCache.values) {
