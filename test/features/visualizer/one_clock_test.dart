@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:crowd/audio/musical_conductor.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/features/visualizer/visualizer_effects.dart';
@@ -110,6 +113,30 @@ void main() {
     expect(odd.length, lessThanOrEqualTo(1));
     // Upcoming beat (1 past the last heard one) + offset is even in the bar.
     expect((((e.last + 62) / 500).round() + 1) % 2, 0);
+  });
+
+  test('Basic does not stop in music of one even loudness', () {
+    final cfg = {
+      ...(jsonDecode(File('assets/dsp_config_default.json').readAsStringSync())
+              as Map)
+          .cast<String, dynamic>(),
+      'bl_heard': 0, // these frames carry no onsets
+    };
+    final swap = SwapEffect()..applyRemoteConfig(cfg);
+    final settings = VisualizerSettings(
+        palette: ColorPalette.values.first, style: EffectStyle.basic);
+    var now = 0;
+    final at = <int>[];
+    swap.onSwapPath = (p) {
+      if (p == 'bl') at.add(now);
+    };
+    for (now = 1000; now < 30000; now += 20) {
+      swap.onAnalyzedAudio(master(now, 120), now, settings);
+    }
+    expect(at.length, greaterThan(20));
+    for (var i = 1; i < at.length; i++) {
+      expect(at[i] - at[i - 1], inInclusiveRange(900, 2100));
+    }
   });
 
   test('fast music never changes on every beat', () {
