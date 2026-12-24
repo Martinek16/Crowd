@@ -1,8 +1,8 @@
 # docs/ — what lives where
 
 Maintained documents plus the active lighting work. Nothing else belongs here: one-off
-reports go in chat, and plans that have been executed go into `CHANGELOG.md` as an entry, not
-into a file of their own.
+reports go in chat, and what changed and why is in the commit and the pull request. Older notes
+(`work/issue-*.md`, `CHANGELOG.md`), still named in some comments, are in the git history.
 
 ## Maintained — keep these current
 
@@ -11,7 +11,6 @@ into a file of their own.
 | [SPEC.md](SPEC.md) | what the show must do, as measurable rules, and the *Known gaps* where the code differs | the target every change is judged against. Owner-authored |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | every audio/visual module, and the decision chain behind a colour swap and a brightness change | how the pipeline works now |
 | [FLAGS_AUDIT.md](FLAGS_AUDIT.md) | every `dsp_version_config` column: active / default / never enabled / dead, plus duplicate mechanisms | which config does anything (snapshot 2026-09-30) |
-| [CHANGELOG.md](CHANGELOG.md) | what changed, when, why, and whether it was kept | history and the reasoning behind a decision |
 | [DSP_CONFIG.md](DSP_CONFIG.md) | every remote key, its clamp, and the schema state | what a key means and where its default lives |
 | [DSP_MODULES.md](DSP_MODULES.md) | every pipeline module and whether it runs | which module owns a behaviour |
 | [ab_flags.md](ab_flags.md) | dark-launch register, live arms, retired arms | **what has already been tried and failed** |
@@ -33,8 +32,6 @@ on its own. Read in this order.
 |---|---|
 | [lighting/svetlobna-pravila.md](lighting/svetlobna-pravila.md) | the lighting-design specification (layers, colour, safety). Owner-authored |
 | [lighting/osnovni-efekt.md](lighting/osnovni-efekt.md) | the `GridEngine` specification. Owner-authored, supersedes the basic-effect parts of the above |
-| [lighting/ANALIZA.md](lighting/ANALIZA.md) | the code audited against both specs: 26 checklist answers, the threshold table with a spec column, the gap list G-1…G-20, and the change plan |
-| [lighting/FAZA0.md](lighting/FAZA0.md) | the three measurements taken before any code changed. A snapshot of that moment, not current state |
 | [lighting/QUERIES.md](lighting/QUERIES.md) | every telemetry query with its baseline value, to be re-run after the rework and compared |
 
 `QUERIES.md` is the one that has to survive: without those baselines there is nothing to
