@@ -414,6 +414,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Issue 59: Dynamic breathing hold-dimming & swap-lift brightness.
   final BrightnessBreathing _brightnessBreathing = BrightnessBreathing();
   bool _wideLed = false;
+
+  /// Host with no guest when the show opened: it keeps the painted brightness
+  /// to the end, so the panel is never handed back in the middle of a show.
+  bool _startedAlone = false;
   final UnifiedBrightnessEnvelope _unifiedBrightness =
       UnifiedBrightnessEnvelope();
   double _lastUnifiedOsCap = -1.0;
@@ -1035,6 +1039,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _freshAnalyzerThisShow = _audioController.beginShow();
     _udpTransport = ref.read(udpTransportProvider);
     _groupRepo = ref.read(groupRepositoryProvider);
+    _startedAlone =
+        widget.role == VisualizerRole.host && _groupRepo.memberCount <= 1;
     _deviceStateChannel = ref.read(deviceStateChannelProvider);
     _callWatch.startIfForced();
     if (widget.role == VisualizerRole.client && widget.session != null) {
@@ -1230,8 +1236,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // gliding down into silence so fade-outs never step at 4 FPS.
       final umsForIdle = _lastAnalyzed?.unifiedState;
       final wide = _wideLightShow;
+      // A guest joined: what they show, also sent on to them.
+      final groupPanel =
+          wide != null && _hasGuests ? _showPanelBrightness(wide) : null;
+      final groupLight = groupPanel == null
+          ? null
+          : groupPanel / max(_maxBrightness, 0.15);
       final ubeAnimating = wide != null
-          ? _unifiedBrightness.isMovingFor(wide)
+          ? _unifiedBrightness.isMovingFor(wide, light: groupLight)
           : _unifiedBrightness.enabled &&
               (!_isSilent ||
                   (umsForIdle != null &&
@@ -1280,6 +1292,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                 dtSec: _paintDeltaMs / 1000.0,
                 autoBrightnessEnabled: _autoBrightness,
                 thermal: thermal,
+                light: groupLight,
               )
             : _unifiedBrightness.step(
                 state: ums!,
@@ -1290,7 +1303,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         // The envelope answers in screen values; the painter wants light and
         // encodes it itself. Handed on as it was, half as bright looked 80 %.
         _contentGain = CrowdColorMath.srgbToLinear(painted);
-        _smoothBrightness = _unifiedBrightness.brightness;
+        // One scale for the logs and the next hand-over: the light given, as a
+        // panel number. A painted value alone is not comparable with one.
+        _smoothBrightness = wide != null
+            ? groupPanel ?? _contentGain * max(_maxBrightness, 0.15)
+            : _unifiedBrightness.brightness;
       }
       if (_brandBurstRemainingMs > 0) {
         _brandBurstRemainingMs =
@@ -2214,6 +2231,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     try {
       // Force fresh OS write on entry/resume/exit-from-flash (issue-142).
       _lastWrittenPanel = double.nan;
+      _lastUnifiedOsCap = -1.0;
       // Flash keeps the panel at minimum. Written again here because the OS
       // may drop the override while the app is away. The battery / thermal
       // reading still runs: it decides whether the rear torch may light.
@@ -2556,14 +2574,27 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   }
 
   /// The shared state when it leads the wide painted brightness
-  /// (`ube_enabled`, issue-177). Not in a group: guests get one number for
-  /// their panel, and it would not be the same shade.
+  /// (`ube_enabled`, issue-177): alone, which for the app means a host without
+  /// guests. A show that starts with guests keeps one number for every panel.
   ShowState? get _wideLightShow =>
       _unifiedBrightness.enabled &&
-          widget.role == VisualizerRole.solo &&
-          _currentStyle != EffectStyle.flash
+          _currentStyle != EffectStyle.flash &&
+          (widget.role == VisualizerRole.solo ||
+              (_startedAlone && _autoBrightness))
       ? _show
       : null;
+
+  bool get _hasGuests =>
+      widget.role == VisualizerRole.host && _groupRepo.memberCount > 1;
+
+  /// The panel brightness the shared state asks for: what a group shows.
+  double _showPanelBrightness(ShowState show) {
+    final (floor, ceiling) = _brightnessRange();
+    // Room above the usual ceiling that only a sure drop reaches.
+    final top = min(ceiling + 0.12 * _maxBrightness, 0.9 * _maxBrightness);
+    // The level is a share of the show's maximum: usual music is 70 %.
+    return max(floor, show.level * top);
+  }
 
   void _updateAutoBrightness(
     AnalyzedAudio audio, {
@@ -2609,11 +2640,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       if (nowMs - _lastBrightnessUpdateMs < 100) return;
       _lastBrightnessUpdateMs = nowMs;
       _easeMaxBrightnessCap();
-      final (floor, ceiling) = _brightnessRange();
-      // Room above the usual ceiling that only a sure drop reaches.
-      final top = min(ceiling + 0.12 * _maxBrightness, 0.9 * _maxBrightness);
-      // The level is a share of the show's maximum: usual music is 70 %.
-      _smoothBrightness = max(floor, show.level * top);
+      _smoothBrightness = _showPanelBrightness(show);
       _writeBrightness(_smoothBrightness, fast: true);
       return;
     }
@@ -5363,7 +5390,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
     // v0x04: host's absolute screen brightness. Clients follow this so the same
     // colour renders at the same brightness across the group → same shade.
-    _syncPayloadBuf[76] = (_smoothBrightness.clamp(0.0, 1.0) * 255).round();
+    // Painted alone, the host still sends the number a panel would get: a
+    // guest that just joined, or one dropped from the roster, keeps its level.
+    final wide = _wideLightShow;
+    final shared = wide != null ? _showPanelBrightness(wide) : _smoothBrightness;
+    _syncPayloadBuf[76] = (shared.clamp(0.0, 1.0) * 255).round();
 
     // v0x05: shared swap-grid descriptor (bytes 77..97). Length-guarded tail.
     // bpm/stride/anchor are steered every frame in _steerHostGrid; here we just

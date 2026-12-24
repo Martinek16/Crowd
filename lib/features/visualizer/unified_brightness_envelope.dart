@@ -232,12 +232,15 @@ class UnifiedBrightnessEnvelope {
 
   /// The brightness of each step of the shared state (issue-177): a few fixed
   /// levels far apart, reached in one glide and then left alone.
+  /// Three levels far apart (owner 2026-12-24): quiet, usual and full are
+  /// about 8, 30 and 100 % of the panel's light. Never near black: "music
+  /// over" also fires in very quiet playing.
   static const Map<ShowLight, double> levels = {
-    ShowLight.rest: 0.24,
-    ShowLight.breath: 0.34,
+    ShowLight.rest: 0.43,
+    ShowLight.breath: 0.43,
     ShowLight.open: 0.50,
-    ShowLight.calm: 0.50,
-    ShowLight.usual: 0.74,
+    ShowLight.calm: 0.43,
+    ShowLight.usual: 0.67,
     ShowLight.full: 1.00,
   };
   static const double _breathDepth = 0.18;
@@ -250,19 +253,26 @@ class UnifiedBrightnessEnvelope {
   static const double _breathPerS = 0.30;
   double _breathMs = 0;
 
-  /// True while a glide or a breath is under way.
-  bool isMovingFor(ShowState show) =>
-      show.light == ShowLight.open ||
-      (levels[show.light]! - _bEnv).abs() > 0.004;
+  /// True while a glide or a breath is under way. [light] as in [stepShow].
+  bool isMovingFor(ShowState show, {double? light}) =>
+      light != null
+          ? (forLight(light) - _bEnv).abs() > 0.004
+          : show.light == ShowLight.open ||
+              (levels[show.light]! - _bEnv).abs() > 0.004;
 
   /// As [step], led by the shared state: with it on there is one director, and
   /// [UnifiedMusicalState] (its sections changed 17 times a minute on the
   /// bench) does not move the light.
+  ///
+  /// [light] replaces the steps with a share of the panel's light: a host with
+  /// guests shows what they show (they follow one panel number), reached at the
+  /// same rates, so a guest joining or leaving is a glide and not a jump.
   double stepShow({
     required ShowState show,
     required double dtSec,
     required bool autoBrightnessEnabled,
     ThermalGuardLevel thermal = ThermalGuardLevel.l0Nominal,
+    double? light,
   }) {
     final dt = dtSec.isFinite ? dtSec.clamp(0.0, 0.25) : 0.01667;
     if (!autoBrightnessEnabled) {
@@ -272,8 +282,8 @@ class UnifiedBrightnessEnvelope {
     // A late frame (4 fps while idle, a resumed app) moves no further than a
     // tenth of a second would: more reads as a jump (SPEC R3).
     final slew = math.min(dt, 0.1);
-    var target = levels[show.light]!;
-    if (show.light == ShowLight.open) {
+    var target = light != null ? forLight(light) : levels[show.light]!;
+    if (light == null && show.light == ShowLight.open) {
       _breathMs += dt * 1000;
       target -= _breathDepth *
           (0.5 -

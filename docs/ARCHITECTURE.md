@@ -250,7 +250,7 @@ tracker wait 4 s before it leaves a held tempo and keep it over doubt (3:2, 4:3,
 
 `ShowStateEngine` owns a [`SpeechCalmGate`](../lib/audio/speech_calm_gate.dart). It smooths the mean of the beat model's confidence and `TempoSureness` and steps the show down: `slow` (a change every four beats, `BarCadence.slow`) or `hold` (nothing changes, `ShowState.locked`). The brightness breathes in both. `ShowState.noForced` tells the effects that only a grid beat may change something: Basic's watchdog, wake and texture paths, Pulse's slow ring and Flow's glow stay quiet, and the watchdog counts its time only from where the beat is back. The first returning hit opens the gate on the same frame, if the low end then stays. While it holds, the loudness references of the music are kept. `SpeechCalmGate.speechScore` is the place for a speech classifier; none is wired.
 
-With the shared state on it is the only director: `UnifiedMusicalState` no longer reaches the effects or the brightness (its Basic path bypassed the master clock). `ube_enabled` then paints `ShowState.light` through `UnifiedBrightnessEnvelope.stepShow` (solo only; groups keep one number for every panel).
+With the shared state on it is the only director: `UnifiedMusicalState` no longer reaches the effects or the brightness (its Basic path bypassed the master clock). `ube_enabled` then paints `ShowState.light` through `UnifiedBrightnessEnvelope.stepShow` (a host that opened the show without guests, or solo). While guests are in, the same envelope glides to the light of the one panel number they follow; a show that opens with guests stays on that number throughout.
 
 ## 6. Config flow
 

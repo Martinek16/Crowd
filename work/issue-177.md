@@ -22,8 +22,8 @@ same event for event (the rest: the analyzer's own drop / breath flags). Candida
   (6.4 s). No watchdog, wake or texture change without a beat.
 - The music's first hit opens it on the same frame; if the low end does not stay (0.6 s) it was a
   word and it closes.
-- Brightness: six steps (over 0.24, wait 0.34, calm 0.50, usual 0.74, drop 1.00), one glide between
-  two and then still. At most 0.072 in 100 ms. The old wiring encoded the gain twice (0.5 looked
+- Brightness: three levels (quiet 0.43, usual 0.67, full 1.00 = about 8, 30 and 100 % of the panel's
+  light; owner 2026-12-24), no-beat breathing from 0.50, one glide between two and then still. At most 0.072 in 100 ms. The old wiring encoded the gain twice (0.5 looked
   like 0.8); fixed under the flag.
 
 ## Measured (computer only, not on a phone)
@@ -73,7 +73,10 @@ are the seconds in which one of them is already sure again, and the 4 s after a 
 - waltz_blue_danube stands 11.6 s, running_breakdown 8.8 s: both measures lose the beat there.
 - The noisy-harmony rule (`chromaEntropy > 0.88`) is covered by unit tests only: the recordings have
   no chroma.
-- `ube_enabled` acts in a solo show only; the host sends guests one panel number.
+- `ube_enabled` acts for a host that opened the show without guests (the app has no solo start, so
+  until 191 it never ran). Guests get one panel number; while they are in, the host paints that light.
+  Not on a phone: whether the panel number is linear in light, heat, battery, the status overlay.
+  Torch (`fe_torch_follow`): 12.5 / 37.5 / 100 %. `make eval` not run (no corpus audio in the cloud).
 - Flash is dark while held (torch off, black screen), as decided; where the hold is wrong (the
   waltz) that is 11.6 s of dark.
 - Groups: fixed (kShowHoldFlag bit 6 on syncTick byte 74, backward compatible): while the host

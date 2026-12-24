@@ -273,6 +273,29 @@ void main() {
       }
     });
 
+    test('a guest joining or leaving glides to the group and back, no jump',
+        () {
+      env.reset();
+      final s = show(ShowLight.full);
+      play(s, 12);
+      final alone = env.brightness;
+      final group = UnifiedBrightnessEnvelope.forLight(0.57);
+      var last = alone;
+      for (final light in [0.57, null]) {
+        for (var i = 0; i < 600; i++) {
+          env.stepShow(
+              show: s,
+              dtSec: 1 / 60,
+              autoBrightnessEnabled: true,
+              light: light);
+          expect((env.brightness - last).abs(), lessThan(0.01));
+          last = env.brightness;
+        }
+        expect(env.brightness, closeTo(light == null ? alone : group, 0.001));
+        expect(env.isMovingFor(s, light: light), isFalse);
+      }
+    });
+
     test('forLight is the inverse of what is painted', () {
       for (final share in [0.05, 0.3, 0.5, 0.9, 1.0]) {
         final b = UnifiedBrightnessEnvelope.forLight(share);

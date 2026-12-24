@@ -1,12 +1,24 @@
+import 'dart:math' as math;
+
 import '../../audio/show_state.dart';
 import 'flash_fade.dart';
-import 'unified_brightness_envelope.dart';
 
 /// `fe_torch_follow` (off): how strong the torch is while Flash has it on, taken
-/// from the brightness step Basic's screen would have. It only chooses the
+/// from the shared state's brightness step. It only chooses the
 /// strength: when the light is on or off stays the effect's decision, so no
 /// flash is added.
 class TorchFollow {
+  /// Three strengths far apart (owner 2026-12-24): quiet, usual, full. Closer
+  /// ones (50/75/100 %) could hardly be told apart on a blinking lamp.
+  static const Map<ShowLight, double> levels = {
+    ShowLight.rest: 0.125,
+    ShowLight.breath: 0.125,
+    ShowLight.open: 0.125,
+    ShowLight.calm: 0.125,
+    ShowLight.usual: 0.375,
+    ShowLight.full: 1.00,
+  };
+
   double _level = 0; // 0 = the light is off
 
   /// The level for this frame, 0 = off. Latched when the light turns on: the
@@ -19,9 +31,10 @@ class TorchFollow {
   }) {
     if (!on || !heatOk) return _level = 0;
     if (_level <= 0) {
-      _level = quantiseTorchLevel(
-        UnifiedBrightnessEnvelope.levels[light]!,
-        steps,
+      // A lamp with few steps takes its lowest, never none: "on" stays on.
+      _level = math.max(
+        quantiseTorchLevel(levels[light]!, steps),
+        1 / math.min(math.max(steps, 1), 8),
       );
     }
     return _level;

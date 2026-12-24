@@ -12,6 +12,23 @@ void main() {
     expect(at(ShowLight.full), 1.0);
   });
 
+  test('quiet, usual and full are far apart', () {
+    double at(ShowLight l, int n) =>
+        TorchFollow().step(on: true, light: l, steps: n);
+    expect(at(ShowLight.calm, steps), 0.125);
+    expect(at(ShowLight.usual, steps), 0.375);
+    expect(at(ShowLight.full, steps), 1.0);
+  });
+
+  test('a lamp with few steps still lights on every step', () {
+    for (var n = 2; n <= 8; n++) {
+      for (final l in ShowLight.values) {
+        expect(TorchFollow().step(on: true, light: l, steps: n), greaterThan(0),
+            reason: '$l $n');
+      }
+    }
+  });
+
   test('the light is on exactly when asked, whatever the brightness does', () {
     final follow = TorchFollow();
     var flips = 0, wasOn = false;
