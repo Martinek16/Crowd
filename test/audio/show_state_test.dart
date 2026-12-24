@@ -83,6 +83,7 @@ void main() {
       watch(12, 0.1);
       watch(12, 0.35);
     }
+    expect(starts.length, greaterThan(1));
     for (var i = 1; i < starts.length; i++) {
       expect(starts[i] - starts[i - 1],
           greaterThanOrEqualTo(ShowStateEngine.peakGapMs));
