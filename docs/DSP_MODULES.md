@@ -1,7 +1,7 @@
 # DSP modules — what each one does and whether it runs
 
 Pipeline reference. Concrete configured values are in [DSP_CONFIG.md](DSP_CONFIG.md),
-history in [CHANGELOG.md](CHANGELOG.md), dark-launch state in [ab_flags.md](ab_flags.md).
+history in git, dark-launch state in [ab_flags.md](ab_flags.md).
 
 > **Incomplete, verified 2026-09-13.** The tables below were written against 1.4.7 on
 > 2026-08-14 and never caught up. Thirteen modules that exist in `lib/audio/` are missing

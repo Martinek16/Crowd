@@ -3,7 +3,7 @@
 A living record of **what is actually configured in production**, not what could be.
 Update it every time you change a row in `dsp_version_config`.
 
-The change history is in [CHANGELOG.md](CHANGELOG.md). The list of all A/B flags is in
+The change history is in git. The list of all A/B flags is in
 [ab_flags.md](ab_flags.md).
 
 ---
@@ -121,7 +121,7 @@ Everything else is identical; each new row was a `%ROWTYPE` copy of the previous
 | `se_lead_target_early_ms` | 90 | 90 | 90 | 65 reverted the same day — at cadence 380/380 the light was late (`sphase` 69 % behind the beat) |
 
 The last three are under measurement. Details, expectations and revert lines are in
-[CHANGELOG.md](CHANGELOG.md).
+the git history.
 
 ### `dsp_config` v2 — active rows
 
@@ -518,7 +518,7 @@ Current thresholds: `_floor 0.009 / _mid 0.0127 / _strong 0.018`; `soundQuality`
 2. If the value must hold on an already released APK, or if the column is among those written by
    `upsertDspVersionConfig`, publish it through **v2** (`dsp_config.params`).
 3. **One lever at a time.** Write down the revert line in advance.
-4. Write an entry in [CHANGELOG.md](CHANGELOG.md): what, why, which metric must move and in which direction.
+4. Write in the commit message: what, why, which metric must move and in which direction.
 5. After the measurement: keep or revert — and write that down again. Refresh the tables in this document.
 
 The revert line is always of the form:

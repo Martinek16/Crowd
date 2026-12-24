@@ -59,20 +59,10 @@ android/key.properties
 # MCP config (may contain tokens/secrets)
 .mcp.json
 
-# Claude: the dev system (agents, skills, hooks, shared settings) is tracked;
-# local settings, hook state and agent worktrees are not.
+# Claude: only the shared permissions are tracked
 .claude/*
-!.claude/agents/
-!.claude/skills/
-!.claude/hooks/
 !.claude/settings.json
-.claude/hooks/__pycache__/
-
-# Antigravity: dev config tracked; local state ignored
-.agents/*
-!.agents/skills.json
-!.agents/hooks.json
-
+.agents/
 
 # tooling / generated artifacts
 .claude-flow/

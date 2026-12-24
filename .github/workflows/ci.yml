@@ -1,4 +1,4 @@
-# Pull-request validation: the same gate as CLAUDE.md "Definition of Done" 1-2.
+# Pull-request validation: analyze and tests.
 # Runs on PRs and by hand only, so pushes to work branches cost no Actions minutes.
 # The eval gate (make eval-compare) needs the Android SDK + JVM harness and stays local.
 name: ci
