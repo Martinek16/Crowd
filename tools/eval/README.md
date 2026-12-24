@@ -175,3 +175,7 @@ Protocol: same playlist, order, volume and phone position for A and B; one effec
 25 min; at least 3 shows a side before the verdict means anything. A candidate is one
 `dsp_config` row (way back: `active=false`) that has passed `make eval`, never more than
 3 flashes a second.
+
+`show_response.sql` judges one show on its own, against what it heard: held in silence, back
+with the sound, standing still in sound, tempo jumps and long stretches at 150+ BPM, brightness,
+closing after silence. Run it after every show; it needs no comparable music.
