@@ -22,8 +22,9 @@ same event for event (the rest: the analyzer's own drop / breath flags). Candida
   (6.4 s). No watchdog, wake or texture change without a beat.
 - The music's first hit opens it on the same frame; if the low end does not stay (0.6 s) it was a
   word and it closes.
-- Brightness: three levels (quiet 0.43, usual 0.67, full 1.00 = about 8, 30 and 100 % of the panel's
-  light; owner 2026-12-24), no-beat breathing from 0.50, one glide between two and then still. At most 0.072 in 100 ms. The old wiring encoded the gain twice (0.5 looked
+- Brightness: three levels (quiet 0.43, usual 0.63, loud 0.82 = about 8, 25 and 55 % of the panel's
+  light) and a peak (1.00; 6 s when the music steps up to loud or drops, at most one per 30 s; owner
+  2026-12-24), no-beat breathing from 0.50, one glide between two and then still. At most 0.072 in 100 ms. The old wiring encoded the gain twice (0.5 looked
   like 0.8); fixed under the flag.
 
 ## Measured (computer only, not on a phone)
@@ -76,7 +77,7 @@ are the seconds in which one of them is already sure again, and the 4 s after a 
 - `ube_enabled` acts for a host that opened the show without guests (the app has no solo start, so
   until 191 it never ran). Guests get one panel number; while they are in, the host paints that light.
   Not on a phone: whether the panel number is linear in light, heat, battery, the status overlay.
-  Torch (`fe_torch_follow`): 12.5 / 37.5 / 100 %. `make eval` not run (no corpus audio in the cloud).
+  Torch (`fe_torch_follow`): 12.5 / 25 / 50 %, peak 100 %. `make eval` not run (no corpus audio in the cloud).
 - Flash is dark while held (torch off, black screen), as decided; where the hold is wrong (the
   waltz) that is 11.6 s of dark.
 - Groups: fixed (kShowHoldFlag bit 6 on syncTick byte 74, backward compatible): while the host

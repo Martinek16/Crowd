@@ -59,6 +59,36 @@ void main() {
     expect(r.maxStep, lessThanOrEqualTo(0.15 * 0.02 + 1e-9));
   });
 
+  test('stepping up to loud is a short peak, rare, then plain loud', () {
+    final r = _Run()..play(10);
+    var peakS = 0.0;
+    final starts = <double>[];
+    var was = false;
+    void watch(double seconds, double rms) {
+      for (var i = 0; i < seconds * 10; i++) {
+        r.play(0.1, rms: rms);
+        final on = r.s.light == ShowLight.peak;
+        if (on) peakS += 0.1;
+        if (on && !was) starts.add(r.now);
+        was = on;
+      }
+    }
+
+    watch(14, 0.3);
+    expect(starts, hasLength(1));
+    expect(peakS, closeTo(ShowStateEngine.peakMs / 1000, 0.3));
+    expect(r.s.light, ShowLight.full);
+    // Up and down as fast as the engine allows: never two peaks close together.
+    for (var k = 0; k < 8; k++) {
+      watch(12, 0.1);
+      watch(12, 0.35);
+    }
+    for (var i = 1; i < starts.length; i++) {
+      expect(starts[i] - starts[i - 1],
+          greaterThanOrEqualTo(ShowStateEngine.peakGapMs));
+    }
+  });
+
   test('small differences in loudness do not move the light at all', () {
     final r = _Run()..play(20);
     r.maxStep = 0;

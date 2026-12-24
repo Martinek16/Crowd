@@ -9,15 +9,16 @@ void main() {
     double at(ShowLight l) =>
         TorchFollow().step(on: true, light: l, steps: steps);
     expect(at(ShowLight.rest), lessThan(at(ShowLight.usual)));
-    expect(at(ShowLight.full), 1.0);
+    expect(at(ShowLight.peak), 1.0);
   });
 
   test('quiet, usual and full are far apart', () {
     double at(ShowLight l, int n) =>
         TorchFollow().step(on: true, light: l, steps: n);
     expect(at(ShowLight.calm, steps), 0.125);
-    expect(at(ShowLight.usual, steps), 0.375);
-    expect(at(ShowLight.full, steps), 1.0);
+    expect(at(ShowLight.usual, steps), 0.25);
+    expect(at(ShowLight.full, steps), 0.5);
+    expect(at(ShowLight.peak, steps), 1.0);
   });
 
   test('a lamp with few steps still lights on every step', () {
@@ -52,7 +53,7 @@ void main() {
     final first = follow.step(on: true, light: ShowLight.usual, steps: steps);
     expect(follow.step(on: true, light: ShowLight.full, steps: steps), first);
     follow.step(on: false, light: ShowLight.full, steps: steps);
-    expect(follow.step(on: true, light: ShowLight.full, steps: steps), 1.0);
+    expect(follow.step(on: true, light: ShowLight.peak, steps: steps), 1.0);
   });
 
   test('the heat cut wins', () {

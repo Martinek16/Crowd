@@ -232,17 +232,19 @@ class UnifiedBrightnessEnvelope {
 
   /// The brightness of each step of the shared state (issue-177): a few fixed
   /// levels far apart, reached in one glide and then left alone.
-  /// Three levels far apart (owner 2026-12-24): quiet, usual and full are
-  /// about 8, 30 and 100 % of the panel's light. Never near black: "music
-  /// over" also fires in very quiet playing.
+  /// Levels far apart (owner 2026-12-24): quiet, usual and loud are about 8,
+  /// 25 and 55 % of the panel's light, so the short peak (100 %) still stands
+  /// out. Never near black: "music over" also fires in very quiet playing.
   static const Map<ShowLight, double> levels = {
     ShowLight.rest: 0.43,
     ShowLight.breath: 0.43,
     ShowLight.open: 0.50,
     ShowLight.calm: 0.43,
-    ShowLight.usual: 0.67,
-    ShowLight.full: 1.00,
+    ShowLight.usual: 0.63,
+    ShowLight.full: 0.82,
+    ShowLight.peak: 1.00,
   };
+
   static const double _breathDepth = 0.18;
 
   /// Per second: up, down. The rise to a drop is the fastest, and still slower

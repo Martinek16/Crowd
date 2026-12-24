@@ -241,7 +241,7 @@ void main() {
       final groove = env.brightness;
       play(show(ShowLight.breath), 4);
       final breath = env.brightness;
-      play(show(ShowLight.full, drop: true), 2);
+      play(show(ShowLight.peak, drop: true), 2);
       expect(env.brightness - groove, greaterThanOrEqualTo(0.15));
       expect(env.brightness - breath, greaterThanOrEqualTo(0.55));
     });

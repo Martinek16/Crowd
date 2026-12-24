@@ -130,6 +130,9 @@ enum ShowLight {
   calm,
   usual,
   full,
+
+  /// The climax: a short spell above loud, when the music steps up to it.
+  peak,
 }
 
 /// The three levels the loudness moves between.
@@ -157,6 +160,12 @@ class ShowStateEngine {
   static const double normalLevel = 0.70;
   static const double calmLevel = 0.50;
   static const double fullLevel = 0.95;
+
+  /// [ShowLight.peak]: how long it lasts, and the shortest time from the start
+  /// of one to the start of the next, so it stays rare and never flickers.
+  static const double peakMs = 6000;
+  static const double peakGapMs = 30000;
+  double _peakAtMs = -peakGapMs;
 
   /// A level is kept at least this long before loudness alone may move it.
   static const double levelHoldMs = 4000;
@@ -350,6 +359,7 @@ class ShowStateEngine {
     _startMs = -1;
     _silentSinceMs = -1;
     _dropMs = -100000;
+    _peakAtMs = -peakGapMs;
     _fastMoveMs = -100000;
     _moving = false;
     _barred = false;
@@ -605,6 +615,7 @@ class ShowStateEngine {
     // True once [now] has held for [ms] without a break.
     bool held(double since, double ms) => since >= 0 && nowMs - since >= ms;
     final arc = _ref > 0 ? _slow / _ref : 1.0;
+    final wasFull = _step == _Level.full;
     if (newDrop) {
       go(_Level.full);
     } else if (mode == ShowMode.calm ||
@@ -644,6 +655,12 @@ class ShowStateEngine {
           held(_softerSinceMs, _steady ? _steadySofterMs : 4000)) {
         go(_step == _Level.full ? _Level.usual : _Level.calm);
       }
+    }
+    // The music has just stepped up to loud, or dropped: that is its peak.
+    if (_step == _Level.full &&
+        (!wasFull || newDrop) &&
+        nowMs - _peakAtMs >= peakGapMs) {
+      _peakAtMs = nowMs;
     }
     // Without a sure beat the brightness always moves: a slow breath, on
     // whichever level the light is.
@@ -701,7 +718,8 @@ class ShowStateEngine {
           : switch (_step) {
               _Level.calm => ShowLight.calm,
               _Level.usual => ShowLight.usual,
-              _Level.full => ShowLight.full,
+              _Level.full =>
+                nowMs - _peakAtMs < peakMs ? ShowLight.peak : ShowLight.full,
             },
       mode: mode,
       sure: sure,

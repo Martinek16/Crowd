@@ -8,16 +8,19 @@ import 'flash_fade.dart';
 /// strength: when the light is on or off stays the effect's decision, so no
 /// flash is added.
 class TorchFollow {
-  /// Three strengths far apart (owner 2026-12-24): quiet, usual, full. Closer
-  /// ones (50/75/100 %) could hardly be told apart on a blinking lamp.
+  /// Each step twice the one under it (owner 2026-12-24): quiet, usual, loud,
+  /// and the short peak at full. Closer ones (50/75/100 %) could hardly be told
+  /// apart on a blinking lamp.
   static const Map<ShowLight, double> levels = {
     ShowLight.rest: 0.125,
     ShowLight.breath: 0.125,
     ShowLight.open: 0.125,
     ShowLight.calm: 0.125,
-    ShowLight.usual: 0.375,
-    ShowLight.full: 1.00,
+    ShowLight.usual: 0.25,
+    ShowLight.full: 0.50,
+    ShowLight.peak: 1.00,
   };
+
 
   double _level = 0; // 0 = the light is off
 
