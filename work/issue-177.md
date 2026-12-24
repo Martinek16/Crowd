@@ -170,3 +170,20 @@ numbers. "191" is dc3e5c1 with row 58.
 whether 96 ms early is right needs a slow-motion video.
 
 A/B of real shows: `tools/eval/ab_sessions.sql` (read-only; README "Real shows, A/B").
+
+## Softer hold in quiet playing: tried, not taken (2026-12-24)
+
+Phone shows on 191: many long waits in audible playing are one grid change blocked by `bl_heard`
+(no onset in 2 beats). Tried: an onset counts for 4 beats while the clock hears the beat and the
+beat model is at least 0.6 sure. Not committed: separate review NO-GO.
+
+- 78 tracks, row 58: waits of 4 beats and more 1.5/1.9 -> 1.4/1.7 % (Basic/Flash). Total
+  74.37 -> 74.63 comes from one track (accel_break_decel +19.8), so no real gain.
+- It loosens where it must not: most released changes fell in no-beat stretches of the
+  references, among them speech (speech_new_may_day 32 s) and just after a beat stop. The model
+  stays sure for a few seconds after the beat ends, so its confidence cannot guard this.
+- edm_running_breakdown -2.7 (over the 2-point limit).
+
+Basic beat source: nothing to change. In d2f7/e855 97 % of changes came from the one clock, and
+it let go only around near silence. What the webapp shows as a source change is mostly the change
+on the first hit after a quiet moment (97 of 5555).
