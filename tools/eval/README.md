@@ -164,3 +164,14 @@ Lab ranks every uploaded arm this way. Never writes `dsp_config`. See work/issue
 table `eval_runs` (idempotent). The webapp Lab tab shows each
 arm against the baseline per track. Needs `SUPABASE_SERVICE_ROLE_KEY` (env or `.env.local`).
 See work/issue-98.md.
+
+## Real shows, A/B
+
+`ab_sessions.sql` compares whole phone shows per effect: B = the newest run of shows with one
+build + config, A = the run before it. Run it read-only on the Supabase project (SQL editor or
+connector) after the webapp has analysed the shows. Nothing is switched inside a song.
+
+Protocol: same playlist, order, volume and phone position for A and B; one effect per show,
+25 min; at least 3 shows a side before the verdict means anything. A candidate is one
+`dsp_config` row (way back: `active=false`) that has passed `make eval`, never more than
+3 flashes a second.

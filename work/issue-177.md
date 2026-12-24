@@ -168,3 +168,5 @@ numbers. "191" is dc3e5c1 with row 58.
 55 tracks score more than 2 points higher, 4 lower: piano_s1_chords_room -8.3, halftime_140
 -6.5, accel_break_decel -4.2, song_20 -3.7. The torch delay of the iPhone is not known, so
 whether 96 ms early is right needs a slow-motion video.
+
+A/B of real shows: `tools/eval/ab_sessions.sql` (read-only; README "Real shows, A/B").
