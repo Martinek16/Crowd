@@ -75,7 +75,9 @@ of the 85 ms constant.
 | Android-only dependencies | compiled against the real `android.jar` + `flutter.jar`; at runtime a file run touches only `Handler`, `Looper`, `AudioTimestamp` (field initialisers), `Log`, and `Context`/`AudioManager`/`PowerManager` (the periodic telemetry event, which never reaches the trace). Those seven are shimmed in `tools/jvm-harness/src/shim`. `AudioCaptureService` (androidx) has a compile-only stand-in. Any other Android call on the path would throw "Stub!" and fail the run. No app source was edited. |
 | AudioAnalyzer, noise gate, SwapEffect | **the app's code**, called the way VisualizerScreen calls them. |
 | Clock | the effect gets the audio time. The phone passes `DateTime.now()` (SPEC G10) — eval shows the audio-clock behaviour. |
-| Config | the committed snapshot `tools/eval/config/<version>.json` (row + v2 merged, as the phone merges). Dart side applied at 700 ms (the phone's fetch delay), before that Dart defaults. **Gap:** the native side gets the live config from frame 0; the phone runs its first ~0.7 s on registry defaults. |
+| Config | the bundled settings `assets/dsp_config_default.json` (= the live row, `tools/cfg_write.sh check`); `--config` takes another file or a snapshot. Dart side applied at 700 ms (the phone's fetch delay), before that Dart defaults. **Gap:** the native side gets the config from frame 0; the phone runs its first ~0.7 s on registry defaults. |
+| Beat model | recorded output per track (`tools/bench/gen_beat_ml.py`, a port of the Android engine), made once from the audio. Not the iPhone's CoreML. |
+| Flash | `FlashEffect` driven as the screen drives it (`flash.runN.jsonl`, one `torch` row per switch). Torch strength and the torch's own delay are not modelled. |
 | Per-device learned overrides (`DspLearner`), A/B split | not applied — eval is a clean device. |
 | `pll_tempo_inject` (Dart → native tempo feedback) | cannot be modelled: native runs before Dart. Off live. |
 | Brightness | VisualizerScreen's `brt_env` branch (live), rebuilt from the same pure functions (`brtEnvTarget`, `brtEnvStep`) with the screen's palette floor/ceiling and the effect's `calmBrightnessScale`. The legacy energy-LPF branch, `brt_stepped`, the startup SilenceDetector dim and the battery cap are NOT modelled; with `brt_env` off, `b` is NaN and no brightness metric is scored. Upgrade path: move `_updateAutoBrightness` into a pure class both use. |
@@ -131,6 +133,20 @@ the Dart pipeline and reports, per trace, the NO PULSE share of music time, colo
 swaps/min and the share of swaps on the app's grid. No reference beat — it cannot judge on-beat
 precision, only whether the show behaves like a show. Run it for every arm that changes when or
 whether the colour moves.
+
+## Reported, not scored
+
+`score.json` → `summary`, per track `metrics` and `flash`: holds over 4 s in music (stops),
+changes where there is no beat and in the 20 s after music, speech tracks, double and half
+tempo, and Flash (switch-ons, how early they are asked for and how steadily, light in parts
+without a beat, most switch-ons in one second). Score, weights and gates are unchanged.
+
+`shows` replays the real shows of `shows.json` when their logs are in `eval/showlogs/`
+(`--shows <dir>`): stops in loud sound and the tempo in named windows, next to what the phone
+did. A log has no sound, so it cannot judge the beat; where a window's true tempo was never
+measured its `note` says so.
+
+Without the audio, replay recorded traces: `make eval ARGS="--traces <dir> --bml <dir>"`.
 
 ## A config proposal in one command: `propose.py`
 

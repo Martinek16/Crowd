@@ -20,6 +20,8 @@ import 'dart:math';
 import 'package:crowd/audio/analyzed_noise_gate.dart';
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
+import 'package:crowd/audio/musical_conductor.dart';
+import 'package:crowd/audio/show_clock.dart';
 import 'package:crowd/audio/show_state.dart';
 import 'package:crowd/audio/tempo_sureness.dart';
 import 'package:crowd/common/models.dart';
@@ -55,6 +57,8 @@ void main() {
     final clock = job['clock'] as String? ?? 'audio';
     final seed = (job['seed'] as num?)?.toInt() ?? 1;
     final tempoLog = job['tempo_log'] == true;
+    // `effects`: 'basic' writes events.run{i}.jsonl, 'flash' flash.run{i}.jsonl.
+    final effects = (job['effects'] as List?)?.cast<String>() ?? const ['basic'];
 
     for (final t in (job['tracks'] as List).cast<Map<String, dynamic>>()) {
       final out = Directory(t['out'] as String)..createSync(recursive: true);
@@ -83,11 +87,15 @@ void main() {
         }
         // Seed per run: in `wall` mode two runs see different jitter, which is
         // the point — it shows what the phone's DateTime.now() does to R7.
-        final events = _replay(File(tracePath), cfg, cfgDelayMs,
-            clock: clock, rng: Random(seed * 1000 + run), tempoLog: tempoLog,
-            bml: t['bml'] as String?,
-            show: job['show'] == true || cfgBool(cfg, 'scg_enabled') == true);
-        File('${out.path}/events.run$run.jsonl').writeAsStringSync(events);
+        for (final fx in effects) {
+          final events = _replay(File(tracePath), cfg, cfgDelayMs,
+              clock: clock, rng: Random(seed * 1000 + run), tempoLog: tempoLog,
+              bml: t['bml'] as String?,
+              flashShow: fx == 'flash',
+              show: job['show'] == true || cfgBool(cfg, 'scg_enabled') == true);
+          File('${out.path}/${fx == 'flash' ? 'flash' : 'events'}.run$run.jsonl')
+              .writeAsStringSync(events);
+        }
         stdout.writeln('${t['name']} run $run: ${out.path}');
       }
     }
@@ -113,7 +121,7 @@ Map<String, dynamic> _nativeConfig(Map<String, dynamic> cfg) {
 /// device log replaces it), never earlier than the previous frame.
 String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
     {required String clock, required Random rng, bool tempoLog = false,
-    String? bml, bool show = false}) {
+    String? bml, bool show = false, bool flashShow = false}) {
   // The beat model's recorded output (tools/bench); without it the eval runs
   // on the old trackers, as `make eval` does.
   final model = bml == null ? null : BmlReplay(bml);
@@ -126,9 +134,15 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
   // `_minBpm`/`_maxBpm`; a drift shows up as deterministic = false.
   analyzer.applyRemoteConfig(const {'bpm_range_min': 40.0, 'bpm_range_max': 192.0});
   final effect = SwapEffect();
+  // Flash as the screen drives it: with the shared state it follows Basic's
+  // moments, without it the conductor's frames.
+  final flash = FlashEffect();
+  final showClock = ShowClock();
+  final conductor = MusicalConductor()..showClock = showClock;
+  var torchOn = flash.torchOn;
   final settings = VisualizerSettings(
     palette: ColorPalette.values.first,
-    style: EffectStyle.basic,
+    style: flashShow ? EffectStyle.flash : EffectStyle.basic,
   );
   final brt = _BrightnessModel(resolveColors(settings), cfg);
   // The shared state the app runs since build 186. Off unless asked for, so
@@ -194,6 +208,9 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
       DspParams.applyMap(cfg);
       analyzer.applyRemoteConfig(cfg);
       effect.applyRemoteConfig(cfg);
+      flash.applyRemoteConfig(cfg);
+      conductor.applyRemoteConfig(cfg);
+      showClock.applyRemoteConfig(cfg);
       brt.configure(cfg);
       if (show) engine.applyRemoteConfig(cfg);
       sureness.applyRemoteConfig(cfg);
@@ -240,6 +257,8 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
         nowMs: t.toDouble(),
         bands: raw.raw.bands,
         nativeOsf: raw.raw.nativeOsf ?? raw.gatedOsf);
+    // As the screen: the master clock's start asks for it on the next frame.
+    analyzer.heardSureness = sure;
     if (engine.enabled) {
       effect.showState = engine.update(
           nowMs: t.toDouble(),
@@ -276,7 +295,22 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
       now = max(lastNow, t + 15 + rng.nextInt(21));
       lastNow = now;
     }
-    effect.onAnalyzedAudio(a, now, settings);
+    if (!flashShow) {
+      effect.onAnalyzedAudio(a, now, settings);
+      continue;
+    }
+    final state = effect.showState;
+    conductor.showState = state;
+    final frame = conductor.update(a, now, tickClock: state == null);
+    if (state != null) {
+      flash.followBasic(a, now, settings, state);
+    } else if (frame != null) {
+      flash.onMusicalFrame(frame, settings);
+    }
+    if (flash.torchOn != torchOn) {
+      torchOn = flash.torchOn;
+      log.marker('torch', {'on': torchOn ? 1 : 0});
+    }
   }
   DspParams.resetAll();
   return '${lines.join('\n')}\n';

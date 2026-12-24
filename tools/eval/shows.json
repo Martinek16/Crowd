@@ -1,0 +1,15 @@
+{
+ "_comment": "The owner's two real shows kept as a fixed replay (issue-177). The logs hold numbers, no sound. A tempo window is compared with `bpm`; where the true tempo was never measured against the sound, `note` says what the number rests on.",
+ "751c813e": {
+  "windows": [
+   {"name": "start", "from": 16, "to": 31, "bpm": 122.5, "note": "tempo the song settles at; not checked against sound"},
+   {"name": "steady", "from": 40, "to": 200, "bpm": 122.5, "note": "model and phone agree"}
+  ]
+ },
+ "b722cdca": {
+  "windows": [
+   {"name": "steady", "from": 20, "to": 260, "bpm": 99, "note": "model and phone agree"},
+   {"name": "piano", "from": 440, "to": 700, "bpm": 77, "note": "estimate; the model itself says double"}
+  ]
+ }
+}

@@ -1,11 +1,19 @@
 """`make eval`: every corpus track through the real pipeline, scored against SPEC.md.
 
-    python tools/eval/eval.py [--config tools/eval/config/1.6.7.json] [--tracks a,b]
-                              [--app-root <dir>] [--out eval] [--runs 2]
+    python tools/eval/eval.py [--config <file>] [--tracks a,b] [--app-root <dir>]
+                              [--out eval] [--runs 2] [--bml <dir>] [--traces <dir>]
+                              [--shows <dir>] [--no-model]
 
 Writes eval/score.json and eval/report.html (+ per-track logs in eval/out/<track>/).
 `--app-root` points the harness and the Dart runner at another checkout of the app
 (used by compare.py); corpus, config and scoring always come from this checkout.
+
+The settings are the bundled ones (assets/dsp_config_default.json = the live row,
+`tools/cfg_write.sh check`). Each track runs with the beat model's output, made
+from its audio once and kept in eval/beat_ml/ (--bml takes a ready folder), or
+without the model (--no-model). --traces replays recorded feature traces instead
+of the audio. Basic is scored; Flash, stops, changes without a beat, double tempo
+and the replay of two real shows (shows.py) are reported only.
 """
 import argparse
 import html
@@ -18,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import metrics  # noqa: E402
+import shows  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 IS_WIN = os.name == "nt"
@@ -55,8 +64,75 @@ def git(args, cwd):
 
 
 def default_config():
-    ver = re.search(r"^version:\s*([0-9.]+)", (ROOT / "pubspec.yaml").read_text(), re.M).group(1)
-    return ROOT / "tools/eval/config" / f"{ver}.json"
+    """What a fresh install runs, and what the live row must match."""
+    return ROOT / "assets/dsp_config_default.json"
+
+
+def load_config(path: Path):
+    """An eval snapshot (`merged`) or a flat file of settings."""
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if "merged" in doc:
+        return doc
+    ver = re.search(r"^version:\s*(\S+)", (ROOT / "pubspec.yaml").read_text(), re.M).group(1)
+    return {"merged": doc.get("params", doc), "app_version": ver}
+
+
+def model_outputs(names, folder: Path | None, env):
+    """track -> the beat model's output file; made from the audio when missing."""
+    if folder is None:
+        folder = ROOT / "eval/beat_ml" / sha256(ROOT / "assets/models/beat_ml_int8.onnx")[:8]
+        todo = [n for n in names if not (folder / f"{n}.jsonl").exists()
+                and (ROOT / "corpus" / n / "audio.wav").exists()]
+        if todo:
+            print(f"running the beat model on {len(todo)} track(s) …")
+            sh([sys.executable, str(ROOT / "tools/bench/gen_beat_ml.py"), str(folder), *todo],
+               cwd=ROOT, env=env)
+    missing = [n for n in names if not (folder / f"{n}.jsonl").exists()]
+    if missing:
+        raise SystemExit(f"no beat model output for {', '.join(missing[:5])} in {folder} "
+                         f"(--bml <dir>, or --no-model to score the old trackers)")
+    return {n: str((folder / f"{n}.jsonl").resolve()) for n in names}
+
+
+def flash_total(rows):
+    add = lambda k: sum(r[k] for r in rows)  # noqa: E731
+    per = lambda a, b: round(a / b, 2) if b else None  # noqa: E731
+    weigh = lambda k: sum((r[k] or 0) * r["music_ons"] for r in rows)  # noqa: E731
+    return {
+        "offset_ms": per(weigh("offset_ms"), add("music_ons")),
+        "steady_share": per(weigh("steady_share"), add("music_ons")),
+        "stops_per_10_min": per(10 * add("stops"), add("pulse_minutes")),
+        "stop_s_per_10_min": per(10 * add("stop_s"), add("pulse_minutes")),
+        "no_pulse_ons_per_min": per(add("no_pulse_ons"), add("no_pulse_minutes")),
+        "no_pulse_lit_share": per(add("no_pulse_lit_s"), 60 * add("no_pulse_minutes")),
+        "max_ons_per_s": max(r["max_ons_per_s"] for r in rows),
+    }
+
+
+def summary(results):
+    """The numbers that are not in the score, over all tracks."""
+    ms = [r["metrics"] for r in results.values()]
+    add = lambda k: sum(m[k] or 0 for m in ms)  # noqa: E731
+    per = lambda a, b: round(a / b, 3) if b else None  # noqa: E731
+    ticks = add("tempo_ticks")
+    basic = {
+        "stops_per_10_min": per(10 * add("pulse_stops"), add("pulse_minutes")),
+        "stop_s_per_10_min": per(10 * add("pulse_stop_s"), add("pulse_minutes")),
+        "no_pulse_changes_per_min": per(add("no_pulse_changes"), add("no_pulse_minutes")),
+        "after_music_changes_per_part": per(add("after_music_changes"), add("after_music_parts")),
+        "double_tempo_share": per(sum((m["tempo_double_share"] or 0) * m["tempo_ticks"] for m in ms), ticks),
+        "half_tempo_share": per(sum((m["tempo_half_share"] or 0) * m["tempo_ticks"] for m in ms), ticks),
+    }
+    out = {"basic": basic}
+    flash = [r["flash"] for r in results.values() if "flash" in r]
+    if flash:
+        out["flash"] = flash_total(flash)
+    speech = {n: {"basic_changes": r["metrics"]["no_pulse_changes"],
+                  "flash_ons": r.get("flash", {}).get("no_pulse_ons"),
+                  "minutes": r["metrics"]["no_pulse_minutes"]}
+              for n, r in results.items() if "speech" in n}
+    out["speech"] = speech
+    return out
 
 
 def main():
@@ -72,14 +148,20 @@ def main():
                          "(tools/eval/device_latency.json, from fetch_showlog.py --latency) instead of the 85 ms constant")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                     help="overlay a config key for this run (an arm); repeatable")
+    ap.add_argument("--bml", type=Path, default=None, help="folder of <track>.jsonl beat model outputs")
+    ap.add_argument("--no-model", action="store_true", help="score without the beat model")
+    ap.add_argument("--traces", type=Path, default=None,
+                    help="folder of <track>.jsonl recorded feature traces, replayed instead of the audio")
+    ap.add_argument("--shows", type=Path, default=ROOT / "eval/showlogs",
+                    help="folder with the show logs listed in shows.json")
     ap.add_argument("--clock", choices=["audio", "wall"], default="audio",
                     help="audio = se_audio_clock on (default); wall = simulated DateTime.now() jitter")
     a = ap.parse_args()
 
     cfg_path = (a.config or default_config()).resolve()
     if not cfg_path.exists():
-        raise SystemExit(f"{cfg_path} missing — run: make eval-config")
-    cfg_doc = json.loads(cfg_path.read_text())
+        raise SystemExit(f"{cfg_path} missing")
+    cfg_doc = load_config(cfg_path)
     overlay = {}
     for kv in a.set:
         k, v = kv.split("=", 1)
@@ -104,6 +186,10 @@ def main():
     for d in sorted((ROOT / "corpus").iterdir()):
         if not d.is_dir() or (want and d.name not in want):
             continue
+        if a.traces:
+            if (d / "reference.json").exists() and (a.traces / f"{d.name}.jsonl").exists():
+                tracks.append(d)
+            continue
         if not (d / "audio.wav").exists() or not (d / "reference.json").exists():
             print(f"skip {d.name}: needs audio.wav and reference.json (make reference)")
             continue
@@ -120,20 +206,28 @@ def main():
     app = a.app_root.resolve()
     env = java_env()
     gradlew = ROOT / "android" / ("gradlew.bat" if IS_WIN else "gradlew")
-    print("building jvm-harness …")
-    sh([str(gradlew), "-p", str(app / "tools/jvm-harness"), "installDist", "-q"], cwd=app, env=env)
+    if not a.traces:
+        print("building jvm-harness …")
+        sh([str(gradlew), "-p", str(app / "tools/jvm-harness"), "installDist", "-q"], cwd=app, env=env)
     harness = app / "tools/jvm-harness/build/install/jvm-harness/bin" / ("jvm-harness.bat" if IS_WIN else "jvm-harness")
 
     out = a.out.resolve()
     (out / "out").mkdir(parents=True, exist_ok=True)
+    bml = {} if a.no_model else model_outputs([d.name for d in tracks], a.bml, env)
+    flags = cfg_doc["merged"]
     job = {
         "config": cfg_doc["merged"],
+        "effects": ["basic", "flash"],
+        # The app runs the shared state whenever it is on; so does the eval.
+        "show": bool(flags.get("sst_enabled") or flags.get("scg_enabled")),
         "harness": str(harness),
         "cfg_delay_ms": 700,
         "runs": a.runs,
         "clock": a.clock,
         "tracks": [{"name": d.name, "wav": str((d / "audio.wav").resolve()),
-                    "out": str(out / "out" / d.name)} for d in tracks],
+                    "out": str(out / "out" / d.name),
+                    **({"trace": str((a.traces / f"{d.name}.jsonl").resolve())} if a.traces else {}),
+                    **({"bml": bml[d.name]} if d.name in bml else {})} for d in tracks],
     }
     job_path = out / "out" / "job.json"
     job_path.write_text(json.dumps(job), encoding="utf-8")
@@ -143,8 +237,10 @@ def main():
     results = {}
     for d in tracks:
         tdir = out / "out" / d.name
-        runs = [(tdir / f"events.run{i}.jsonl").read_bytes() for i in range(1, a.runs + 1)]
-        det = all(r == runs[0] for r in runs)
+        det = True
+        for name in ("events", "flash"):
+            runs = [(tdir / f"{name}.run{i}.jsonl").read_bytes() for i in range(1, a.runs + 1)]
+            det = det and all(r == runs[0] for r in runs)
         events = metrics.load_events(tdir / "events.run1.jsonl")
         ref = json.loads((d / "reference.json").read_text())
         m = metrics.compute(events, ref, scoring, det)
@@ -159,13 +255,22 @@ def main():
             "gates": g,
             "components": comp,
             "metrics": m,
+            "flash": metrics.compute_flash(metrics.load_events(tdir / "flash.run1.jsonl"), ref, scoring),
         }
         failed = [k for k, ok in g.items() if not ok]
         print(f"  {d.name:32s} {track_score:6.2f}  Q={q_tot['q_total']:5.1f}  {status}{'  (' + ', '.join(failed) + ')' if failed else ''}")
 
     total = round(sum(r["score"] for r in results.values()) / len(results), 2)
     q_total_mean = round(sum(r["q_total"]["q_total"] for r in results.values()) / len(results), 2)
+    extra = summary(results)
+    # An older checkout (compare.py) has no replay to run.
+    replayed = (shows.replay(a.shows, cfg_doc["merged"], app, out / "out" / "shows", env, IS_WIN)
+                if app == ROOT else None)
     doc = {
+        "summary": extra,
+        "shows": replayed,
+        "beat_model": not a.no_model,
+        "source": "traces" if a.traces else "audio",
         "total": total,
         "q_total": q_total_mean,
         "deterministic": all(r["metrics"]["deterministic"] for r in results.values()),
@@ -185,6 +290,11 @@ def main():
     (out / "score.json").write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
     (out / "report.html").write_text(report(doc, tracks, out), encoding="utf-8")
     print(f"TOTAL {total}  Q_TOTAL {q_total_mean}  FAIL {len(doc['failed_tracks'])}/{len(results)}  deterministic={doc['deterministic']}  -> {out / 'score.json'}, {out / 'report.html'}")
+    print("not scored: " + json.dumps(extra))
+    if replayed:
+        print("real shows: " + json.dumps(replayed))
+    else:
+        print(f"real shows: none of the logs in shows.json found in {a.shows}")
 
 
 # ── report ─────────────────────────────────────────────────────────────────

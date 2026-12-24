@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/eval"))
-from eval import java_env, default_config, IS_WIN  # noqa: E402
+from eval import java_env, default_config, load_config, IS_WIN  # noqa: E402
 from field_eval import normalise, measure  # noqa: E402
 
 
@@ -45,7 +45,7 @@ def main():
     ap.add_argument("--traces", default="tools/results/*.golden.jsonl")
     a = ap.parse_args()
     arms = json.loads(a.arms.read_text(encoding="utf-8"))
-    cfg = json.loads(default_config().read_text())["merged"]
+    cfg = load_config(default_config())["merged"]
     out = ROOT / "eval/sweep" / a.name
     traces = []
     for src in sorted(ROOT.glob(a.traces)):

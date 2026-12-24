@@ -60,6 +60,72 @@ def f_measure(ref, est, tol):
     return 0.0 if hits == 0 else 2 * p * rcl / (p + rcl)
 
 
+STOP_S = 4.0   # a colour or torch hold this long in music counts as a stop
+TAIL_S = 20.0  # how long after the music "after the music" lasts
+
+
+def gaps_over(times, a, b, limit):
+    """Lengths of the holds longer than `limit` inside [a, b)."""
+    before = [t for t in times if t <= a]
+    edges = [before[-1] if before else a] + [t for t in times if a < t < b] + [b]
+    return [y - x for x, y in zip(edges, edges[1:]) if y - x > limit]
+
+
+def compute_flash(events, ref, scoring):
+    """Flash, reported only: the torch rows of flash.runN.jsonl, in decision
+    time. How long the iPhone's torch takes was never measured, so there is no
+    on-beat share: `offset_ms` is how early or late the switch-on is asked for
+    (negative = before the beat) and `steady_share` how many of them sit within
+    on_beat_ms of that usual offset, which no delay changes."""
+    th = scoring["thresholds"]
+    tol = th["on_beat_ms"] / 1000.0
+    beats = np.array(ref["beats"], float)
+    segs = ref["segments"]
+    rows = [(e["t"] / 1000.0, int(e["on"])) for e in events if e["why"] == "torch"]
+    times = [t for t, _ in rows]
+    ons = [t for t, on in rows if on]
+
+    def part(t, label):
+        s = seg_at(segs, t)
+        return s if s and s["label"] == label else None
+
+    music_ons = [t for t in ons if part(t, "pulse")]
+    stops, pulse_s, np_s, np_lit = [], 0.0, 0.0, 0.0
+    np_ons = 0
+    for s in segs:
+        if s["label"] == "pulse":
+            a = s["start"] + th["latency_max_s"]
+            if s["end"] > a:
+                pulse_s += s["end"] - a
+                stops += gaps_over(times, a, s["end"], STOP_S)
+        else:
+            a = s["start"] + th["no_pulse_grace_s"]
+            if s["end"] <= a:
+                continue
+            np_s += s["end"] - a
+            np_ons += sum(1 for t in ons if a <= t < s["end"])
+            edges = [a] + [t for t in times if a < t < s["end"]] + [s["end"]]
+            for x, y in zip(edges, edges[1:]):
+                before = [on for t, on in rows if t <= x]
+                np_lit += (y - x) if before and before[-1] else 0.0
+    offs = np.array([t - beats[np.argmin(np.abs(beats - t))] for t in music_ons]) if len(beats) else np.array([])
+    usual = float(np.median(offs)) if len(offs) else 0.0
+    per_s = max((sum(1 for u in ons if t <= u < t + 1.0) for t in ons), default=0)
+    return {
+        "ons": len(ons),
+        "offset_ms": round(usual * 1000, 1) if len(offs) else None,
+        "steady_share": float(np.mean(np.abs(offs - usual) <= tol)) if len(offs) else None,
+        "music_ons": len(music_ons),
+        "pulse_minutes": round(pulse_s / 60.0, 3),
+        "stops": len(stops),
+        "stop_s": round(sum(stops), 2),
+        "no_pulse_minutes": round(np_s / 60.0, 3),
+        "no_pulse_ons": np_ons,
+        "no_pulse_lit_s": round(np_lit, 2),
+        "max_ons_per_s": per_s,
+    }
+
+
 def compute(events, ref, scoring, deterministic: bool):
     th = scoring["thresholds"]
     lat = th["display_latency_ms"] / 1000.0
@@ -221,6 +287,26 @@ def compute(events, ref, scoring, deterministic: bool):
     m["no_pulse_violations_per_min"] = (len(viol) / np_min) if np_min > 0 else None
     m["no_pulse_violations_by_reason"] = reasons
 
+    # ── Stops in music, changes without a beat, double tempo (issue-177) ────
+    # Reported only: not scored, not gated.
+    stops = []
+    for start, end in runs:
+        a0 = start + th["latency_max_s"]
+        if end <= a0:
+            continue
+        stops += gaps_over([t for t, _ in seen], a0, end, STOP_S)
+    m["pulse_minutes"] = round(sum(max(0.0, e - s - th["latency_max_s"]) for s, e in runs) / 60.0, 3)
+    m["pulse_stops"] = len(stops)
+    m["pulse_stop_s"] = round(sum(stops), 2)
+    np_all = [ts for ts, _ in seen if (s := seg_at(segs, ts)) and s["label"] == "no_pulse"
+              and ts - s["start"] > th["no_pulse_grace_s"]]
+    m["no_pulse_changes"] = len(np_all)
+    # The first TAIL_S of a part without a beat that follows music.
+    tails = [s for s in nopulse if any(abs(p["end"] - s["start"]) < 0.5 for p in pulse)]
+    m["after_music_changes"] = sum(1 for ts, _ in seen
+                                   for s in tails if s["start"] + th["no_pulse_grace_s"] <= ts < min(s["end"], s["start"] + TAIL_S))
+    m["after_music_parts"] = len(tails)
+
     # ── R5 start-up and resume: latency to the first stable swap ─────────────
     def first_stable(seg):
         run = []
@@ -250,7 +336,7 @@ def compute(events, ref, scoring, deterministic: bool):
     m["latencies"] = lats
 
     # ── R2 tempo, strict and octave-tolerant ─────────────────────────────────
-    strict = tolerant = n_t = 0
+    strict = tolerant = n_t = double = half = 0
     for e in ticks:
         ts = e["t"] / 1000.0
         s = seg_at(segs, ts)
@@ -264,8 +350,13 @@ def compute(events, ref, scoring, deterministic: bool):
         ok = abs(e["bpm"] / ref_bpm - 1) <= th["tempo_tol"]
         strict += ok
         tolerant += ok or any(abs(e["bpm"] / (ref_bpm * f) - 1) <= th["tempo_tol"] for f in (2.0, 0.5))
+        double += abs(e["bpm"] / (ref_bpm * 2.0) - 1) <= th["tempo_tol"]
+        half += abs(e["bpm"] / (ref_bpm * 0.5) - 1) <= th["tempo_tol"]
     m["tempo_strict"] = strict / n_t if n_t else None
     m["tempo_octave_tolerant"] = tolerant / n_t if n_t else None
+    m["tempo_double_share"] = double / n_t if n_t else None
+    m["tempo_half_share"] = half / n_t if n_t else None
+    m["tempo_ticks"] = n_t
 
     ref_pulse_beats = np.array([b for b in beats if (s := seg_at(segs, b)) and s["label"] == "pulse"])
     est_pulse = np.array([b for b in grid if (s := seg_at(segs, b)) and s["label"] == "pulse"])

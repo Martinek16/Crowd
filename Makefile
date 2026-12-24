@@ -14,8 +14,9 @@ TRACKS ?=
 .PHONY: eval eval-compare eval-config reference venv device-test
 
 ## Score every corpus track against SPEC.md -> eval/score.json, eval/report.html
+## ARGS="--traces <dir> --bml <dir>" replays recorded traces instead of audio
 eval:
-	$(PY) tools/eval/eval.py $(if $(TRACKS),--tracks $(TRACKS))
+	$(PY) tools/eval/eval.py $(if $(TRACKS),--tracks $(TRACKS)) $(ARGS)
 
 ## Same eval on BASE and BRANCH, diffed; fails on a regression
 eval-compare:

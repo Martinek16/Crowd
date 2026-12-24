@@ -46,8 +46,7 @@ def git(*args: str) -> str:
 
 
 def config_file() -> str:
-    ver = re.search(r"^version:\s*([0-9.]+)", (ROOT / "pubspec.yaml").read_text(), re.M).group(1)
-    return str(Path("tools/eval/config") / f"{ver}.json")
+    return str(Path("assets/dsp_config_default.json"))
 
 
 def run(cmd: list[str]) -> None:

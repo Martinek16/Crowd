@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "tools/device"))
 import metrics  # noqa: E402
 import tempo_sources  # noqa: E402
 import marker as sync  # noqa: E402
-from eval import java_env, default_config, IS_WIN  # noqa: E402
+from eval import java_env, default_config, load_config, IS_WIN  # noqa: E402
 from field_eval import normalise  # noqa: E402
 from score_device import marker_lag  # noqa: E402
 
@@ -41,7 +41,7 @@ def main():
     ap.add_argument("--name", default="base")
     ap.add_argument("--tempo-log", action="store_true", help="log every tempo detector once a second (e: tmp rows)")
     a = ap.parse_args()
-    cfg = json.loads(default_config().read_text())["merged"]
+    cfg = load_config(default_config())["merged"]
     for kv in a.set:
         k, v = kv.split("=", 1)
         cfg[k] = json.loads(v)

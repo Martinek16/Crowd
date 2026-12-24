@@ -11,6 +11,8 @@
 // loudness. So this judges how often and why something changes, never whether
 // it was on the beat. The `phone` line is what the phone itself did.
 // WHY=1 also prints the 10 s before every forced change, second by second.
+// CONFIG=<json> takes these settings instead of the bundled ones (flat, or an
+// eval snapshot with `merged`), OUT=<json> writes changes and tempo per second.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -82,6 +84,14 @@ class _Result {
 
   /// Pace of the shared state at each change.
   final paces = <String>[];
+
+  /// The tempo shown, once a second.
+  final tempo = <(double, double)>[];
+
+  Map<String, dynamic> toJson() => {
+        'changes': [for (final (t, p) in changes) [t, p]],
+        'tempo': [for (final (t, b) in tempo) [t, b]],
+      };
 }
 
 void _report(String name, _Result r, List<_Span> calm, double soundMin) {
@@ -256,6 +266,7 @@ _Result _replay(
             beatConf: raw.raw.bmlConf)
         : null;
     if (now % 1000 == 0) {
+      res.tempo.add((t, raw.bpm));
       res.seconds.add('rms=${level.toStringAsFixed(3)} lo=${r['lo']} sr=${r['sr']} '
           'br=${r['br']} bc=${r['bc']} bpm=${raw.bpm.toStringAsFixed(0)} '
           'pace=${show?.pace.name} mode=${show?.mode.name} over=${show?.over} '
@@ -307,8 +318,11 @@ void main() {
       stdout.writeln('SHOWLOGS not set — nothing to do');
       return;
     }
-    final base = (jsonDecode(File('assets/dsp_config_default.json').readAsStringSync()) as Map)
-        .cast<String, dynamic>();
+    var base = (jsonDecode(File(Platform.environment['CONFIG'] ??
+            'assets/dsp_config_default.json')
+        .readAsStringSync()) as Map).cast<String, dynamic>();
+    base = (base['merged'] as Map?)?.cast<String, dynamic>() ?? base;
+    final out = <String, dynamic>{};
     final set = (jsonDecode(Platform.environment['SET'] ??
             '{"smc_enabled":1,"scg_enabled":1,"ube_enabled":1}') as Map)
         .cast<String, dynamic>();
@@ -324,6 +338,12 @@ void main() {
       final soundMin =
           ticks.where((r) => _num(r, 'rms') >= 0.004).length / 600;
       final phone = _Result();
+      for (final r in ticks) {
+        final t = _num(r, 't');
+        if (t ~/ 1000 >= phone.tempo.length) {
+          phone.tempo.add((t, _num(r, 'bpm')));
+        }
+      }
       for (final r in rows) {
         final why = '${r['why']}';
         if (why.startsWith('swap:')) phone.changes.add((_num(r, 't'), why.substring(5)));
@@ -333,8 +353,19 @@ void main() {
           'build=${head['build']} sound=${soundMin.toStringAsFixed(1)} min, no beat '
           '${(calm.fold(0.0, (s, x) => s + x.$2 - x.$1) / 60000).toStringAsFixed(1)} min in ${calm.length}');
       _report('phone', phone, calm, soundMin);
-      _report('before', _replay(ticks, fx, DspConfigV2.canonicalKeys(base)), calm, soundMin);
-      _report('after', _replay(ticks, fx, DspConfigV2.canonicalKeys({...base, ...set})), calm, soundMin);
+      final before = _replay(ticks, fx, DspConfigV2.canonicalKeys(base));
+      _report('before', before, calm, soundMin);
+      if (set.isNotEmpty) {
+        _report('after', _replay(ticks, fx, DspConfigV2.canonicalKeys({...base, ...set})), calm, soundMin);
+      }
+      out[path.split(RegExp(r'[/\\]')).last] = {
+        'effect': fx,
+        'loud': [for (final r in ticks) [_num(r, 't'), _num(r, 'rms')]],
+        'phone': phone.toJson(),
+        'replay': before.toJson(),
+      };
     }
+    final file = Platform.environment['OUT'];
+    if (file != null) File(file).writeAsStringSync(jsonEncode(out));
   }, timeout: const Timeout(Duration(hours: 2)));
 }

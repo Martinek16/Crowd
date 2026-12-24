@@ -140,3 +140,31 @@ Replay of Miha's starts (`phone_show.dart`; beat ages are rebuilt, so only arms 
   waltz, single piano chords) start after 9-11 s instead of 6. On the beat 94 / 88 / 93 % in
   Basic / Flash / Pulse as before; changes without a beat 50 -> 50, 51 -> 51, 93 -> 95 a minute.
 - Tried and dropped: `se_rms_gate_enabled` = 0 ends the stops too, but on the beat 94 -> 76 %.
+
+## Evaluation sees the new engine (2026-12-24)
+
+`make eval` now runs the bundled settings (row 58) with the beat model, scores Basic as before
+and reports Flash, stops, changes without a beat, double tempo and the replay of shows 751c and
+b722 (tools/eval/README.md, "Reported, not scored"). Score, weights and gates are unchanged.
+No app code changed.
+
+First measurement, 78 recorded traces (computer, Android DSP and model; not a phone).
+"188" is build 188's own code (54077b5) with row 53; today's code with row 53 gives the same
+numbers. "191" is dc3e5c1 with row 58.
+
+| | 188 | 191 |
+|---|---|---|
+| total score | 66.35 | 74.37 |
+| on the beat (Basic) | 69.0 | 90.5 |
+| first stable change | 31.1 | 69.0 |
+| double tempo, share of music | 6.5 % | 4.5 % |
+| half tempo | 2.1 % | 3.4 % |
+| Basic changes a minute without a beat | 52.8 | 52.5 |
+| Flash switch-ons a minute without a beat | 26.3 | 26.1 |
+| Flash switch-on asked before the beat (median) | 49 ms | 96 ms |
+| Flash switch-ons within 70 ms of that | 84 % | 92 % |
+| stops over 4 s in music | 0 | 0 |
+
+55 tracks score more than 2 points higher, 4 lower: piano_s1_chords_room -8.3, halftime_140
+-6.5, accel_break_decel -4.2, song_20 -3.7. The torch delay of the iPhone is not known, so
+whether 96 ms early is right needs a slow-motion video.
