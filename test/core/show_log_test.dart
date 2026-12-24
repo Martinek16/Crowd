@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:crowd/audio/audio_analyzer.dart';
 import 'package:crowd/audio/audio_features.dart';
+import 'package:crowd/audio/show_state.dart';
 import 'package:crowd/core/show_log.dart';
 import 'package:crowd/core/show_log_recorder.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +26,24 @@ void main() {
     setUp(() {
       rows = [];
       log = ShowLog((l) => rows.add(jsonDecode(l) as Map<String, dynamic>));
+    });
+
+    test('carries the loudness compared at the end of music, source and bar',
+        () {
+      log.header(0, const {});
+      log.frame(0, frame().copyWith(beatInBar: 2));
+      log.showState = const ShowState(
+          mode: ShowMode.calm, sure: 1, level: 0.5, sinceMs: 0,
+          over: true, musicRef: 0.41234, musicNow: 0.0123);
+      log.phaseSource = 'smc';
+      log.tick(0.5);
+      final tick = rows.last;
+      expect(tick['rf'], 0.4123);
+      expect(tick['sl'], 0.0123);
+      expect(tick['ps'], 'smc');
+      expect(tick['bi'], 2);
+      log.effectEvent('fx', c: 1);
+      expect(rows.last['bi'], 2);
     });
 
     test('a kick row says how far the change is from the attack', () {

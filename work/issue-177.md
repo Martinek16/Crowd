@@ -202,3 +202,10 @@ move only after a change was not shown. No key, computer only, 78 tracks, row 58
 Speech and no-beat changes about the same. In steady music the sequence hardly ever breaks, so
 the count stays where it started. Engine left as 191; not replayed on phone shows or reviewed,
 since nothing is taken.
+
+## Show log: numbers that were missing (2026-12-24, logging only)
+
+`tick` rows: `rf` / `sl` = usual loudness and loudness now, what "the music is over" (`ov`)
+compares; `ps` = beat source of the last grid or hit change, also for Flash (`bl_ps` had it for
+Basic only); `bi` = beat in the bar (0 = first), `bs` = 1 when the first beat is sure. `swap:*`
+rows carry `bi` too. No behaviour, key or database change.

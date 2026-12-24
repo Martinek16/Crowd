@@ -113,6 +113,8 @@ class ShowLog {
     _lconf = a.liveConf;
     _st = a.beatClockState.name;
     _rms = a.raw.rms;
+    _beatInBar = a.beatInBar;
+    _barSure = a.smcBarSure;
     if (_rms > _rmsPeak) {
       _rmsPeak = _rms;
       _rmsPeakT = _t;
@@ -184,7 +186,7 @@ class ShowLog {
   void swap(String path) {
     _colour = 1 - _colour;
     _changed(path);
-    _row('swap:$path');
+    _row('swap:$path', _bar);
   }
 
   /// A visible event of a non-Basic effect (issue-118): a Pulse ring (`pu`)
@@ -197,7 +199,7 @@ class ShowLog {
       {int? c, Map<String, Object?> extra = const {}}) {
     if (c != null) _colour = c;
     _changed(path);
-    _row('swap:$path', extra);
+    _row('swap:$path', {...extra, ..._bar});
   }
 
   /// The effect's own A/B state after a change it did not report as a swap
@@ -224,6 +226,17 @@ class ShowLog {
 
   double? _low;
   double? _sureness;
+
+  /// The beat source of the colour (or Flash light), written on `tick` rows as
+  /// `ps`; empty before the first change.
+  String phaseSource = '';
+
+  // The beat in the bar (0 = the first, -1 unknown) and whether it is sure.
+  int _beatInBar = -1;
+  bool _barSure = false;
+
+  Map<String, Object?> get _bar =>
+      _beatInBar < 0 ? const {} : {'bi': _beatInBar};
 
   /// What the shared engine was fed this frame (issue-161): raw low end and
   /// tempo sureness 0–1. The next `tick` row carries the largest low end since
@@ -279,11 +292,21 @@ class ShowLog {
       'sr': ?_round(_sureness),
       'br': ?_round(_modelBpm),
       'bc': ?_round(_modelConf),
+      // What "the music is over" compares (`ov`): usual level and level now.
+      'rf': ?_level(showState?.musicRef),
+      'sl': ?_level(showState?.musicNow),
+      if (phaseSource.isNotEmpty) 'ps': phaseSource,
+      ..._bar,
+      if (_barSure) 'bs': 1,
     });
     _rms = frameRms;
     _rmsPeak = 0;
     _low = null;
   }
+
+  // As `rms`: four places, the quiet end matters.
+  static double? _level(double? v) =>
+      v == null || !(v > 0) ? null : (v * 10000).round() / 10000;
 
   static double? _round(double? v) =>
       v == null ? null : (v * 100).round() / 100;

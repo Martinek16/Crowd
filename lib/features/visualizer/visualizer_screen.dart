@@ -4418,6 +4418,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           ? effLog.isCalmNow
           : (musicalFrame == null ? null : !musicalFrame.isConfidentPulse);
       showLog.showState = _show;
+      showLog.phaseSource = effLog is SwapEffect
+          ? effLog.lastPhaseSource
+          : effLog is FlashEffect
+              ? effLog.basic.lastPhaseSource
+              : '';
       showLog.tick(_lastWrittenBrightness);
     }
     // Drive visual effects with gated audio (Basic keeps its R4 SwapEffect

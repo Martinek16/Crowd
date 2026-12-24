@@ -23,7 +23,14 @@ class ShowState {
     this.unproven = false,
     this.slowGapMs = 0,
     this.light = ShowLight.usual,
+    this.musicRef = 0,
+    this.musicNow = 0,
   });
+
+  /// The loudness "the music is over" compares: this music's own level and the
+  /// level now (rms, smoothed). Read only by the show log.
+  final double musicRef;
+  final double musicNow;
 
   /// How far the pace has stepped down for want of a beat (`scg_enabled`).
   final CalmStep pace;
@@ -706,6 +713,8 @@ class ShowStateEngine {
           ? (quiet ? _quietGapMs : _flowGapMs)
           : calmGapMs,
       over: over,
+      musicRef: _ref,
+      musicNow: _slow,
     );
   }
 

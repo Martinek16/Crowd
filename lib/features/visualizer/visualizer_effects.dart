@@ -1093,7 +1093,12 @@ class SwapEffect extends VisualizerEffect {
   /// A committed BarCadence swap: register its beat for [_hearing] and report
   /// what drove it. [path]: `in` the grid is steering, `fw` the flywheel runs
   /// on its own (grid distrusted, or no crossing for 1.5 beats), `co` coast.
+  /// Where the beat of the last grid or hit change came from (`bl_ps`), for
+  /// the show log; also while Flash follows this Basic unseen.
+  String lastPhaseSource = '';
+
   void _noteBlSwap(int nowMs, String path, String phaseSrc) {
+    lastPhaseSource = phaseSrc;
     _hearing.noteSwap(beatMs: nowMs + _appliedFireLeadMs, path: path);
     onBlSwap?.call(phaseSrc, _barCadence.strideWhy, _appliedFireLeadMs);
   }
