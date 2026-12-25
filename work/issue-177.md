@@ -274,3 +274,8 @@ Corpus 75.26 with live row 59, the bundled config is the same row.
 - **mountain_king (67.4 → 65.3): not a fault.** The metric wants the part without a beat darker than the rest.
   Here that is the loud ending (134-150 s, ten times the level of the first 80 s), and the brightness
   follows the loudness: 0.82 there, 0.63 at the quiet start.
+
+- 2026-12-26 screen punch (no new key, part of `ube_enabled`, host alone, Basic/Pulse): a sudden hit glides the
+  painted light to full at the drop's rate (0.72/s), holds 0.5 s, falls at 0.12/s. Not in Comfort mode, on a
+  group's panel number, or while the beat or music is gone. Replay 751c (Basic): hits reaching 90 % of the
+  range 1 -> 68 of 68, time near the top 1 -> 9 %. Not on a phone, `make eval` not run.

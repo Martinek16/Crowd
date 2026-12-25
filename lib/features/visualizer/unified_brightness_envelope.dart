@@ -87,6 +87,7 @@ class UnifiedBrightnessEnvelope {
     _energySeeded = false;
     _lastNowMs = -1.0;
     _breathMs = 0;
+    _punchLeftS = 0;
   }
 
   /// True while the brightness envelope is still gliding toward its target
@@ -246,11 +247,18 @@ class UnifiedBrightnessEnvelope {
   static const double _breathPerS = 0.30;
   double _breathMs = 0;
 
+  /// A sudden hit ([ShowState.punch]) takes the light to the top for this
+  /// long, at the drop's rate; from there it glides down as always.
+  static const double _punchHoldS = 0.5;
+  double _punchLeftS = 0;
+
   /// True while a glide or a breath is under way. [light] as in [stepShow].
   bool isMovingFor(ShowState show, {double? light}) =>
       light != null
           ? (forLight(light) - _bEnv).abs() > 0.004
-          : _breathes(show) ||
+          : show.punch ||
+              _punchLeftS > 0 ||
+              _breathes(show) ||
               (levels[show.light]! - _bEnv).abs() > 0.004;
 
   /// Without a beat the light breathes on the level it is on, but not on one so
@@ -271,6 +279,7 @@ class UnifiedBrightnessEnvelope {
     required double dtSec,
     ThermalGuardLevel thermal = ThermalGuardLevel.l0Nominal,
     double? light,
+    bool punches = true,
   }) {
     final dt = dtSec.isFinite ? dtSec.clamp(0.0, 0.25) : 0.01667;
     // A late frame (4 fps while idle, a resumed app) moves no further than a
@@ -288,7 +297,18 @@ class UnifiedBrightnessEnvelope {
     } else {
       _breathMs = 0;
     }
-    final up = show.showsDrop ? _dropPerS : _upPerS;
+    // Not on guests' panel number, and not while the beat or the music is gone.
+    if (!punches || light != null || show.light.index < ShowLight.calm.index) {
+      _punchLeftS = 0;
+    } else if (show.punch) {
+      _punchLeftS = _punchHoldS;
+    }
+    final punching = _punchLeftS > 0;
+    if (punching) {
+      _punchLeftS -= slew;
+      target = maxBrightness;
+    }
+    final up = show.showsDrop || punching ? _dropPerS : _upPerS;
     final down = show.light == ShowLight.breath ? _breathPerS : _downPerS;
     _bEnv = (_bEnv + (target - _bEnv).clamp(-down * slew, up * slew))
         .clamp(minBrightness, maxBrightness);

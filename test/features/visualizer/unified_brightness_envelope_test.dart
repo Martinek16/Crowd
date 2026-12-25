@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'dart:ui' show Color;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -335,5 +337,44 @@ void main() {
               thermal: ThermalGuardLevel.l3Critical),
           closeTo(0.35, 1e-6));
     });
+  });
+
+  test('a hit glides to the top without a jump and glides back', () {
+    ShowState at(bool punch, [ShowLight light = ShowLight.usual]) => ShowState(
+        mode: ShowMode.normal,
+        sure: 1,
+        level: 0.7,
+        sinceMs: 0,
+        light: light,
+        punch: punch);
+    final usual = UnifiedBrightnessEnvelope.levels[ShowLight.usual]!;
+    final env = UnifiedBrightnessEnvelope()..reset(initialBrightness: usual);
+    var was = env.brightness, top = was, biggest = 0.0;
+    for (var i = 0; i < 300; i++) {
+      env.stepShow(show: at(i < 12), dtSec: 1 / 60);
+      biggest = math.max(biggest, (env.brightness - was).abs());
+      was = env.brightness;
+      top = math.max(top, was);
+    }
+    expect(top, greaterThan(0.95));
+    expect(biggest * 6, lessThan(0.08), reason: 'per 100 ms');
+    expect(env.brightness, closeTo(usual, 0.01));
+
+    for (final (bool punches, double? light, ShowLight step) in [
+      (false, null, ShowLight.usual),
+      (true, 0.25, ShowLight.usual),
+      (true, null, ShowLight.rest),
+    ]) {
+      final still = UnifiedBrightnessEnvelope()
+        ..reset(initialBrightness: usual);
+      for (var i = 0; i < 60; i++) {
+        still.stepShow(
+            show: at(true, step),
+            dtSec: 1 / 60,
+            light: light,
+            punches: punches);
+      }
+      expect(still.brightness, lessThanOrEqualTo(usual + 0.01), reason: '$step');
+    }
   });
 }

@@ -1301,6 +1301,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
                 dtSec: _paintDeltaMs / 1000.0,
                 thermal: thermal,
                 light: groupLight,
+                punches: !_careful,
               )
             : _unifiedBrightness.step(
                 state: ums!,

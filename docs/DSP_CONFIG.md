@@ -524,7 +524,7 @@ Both need the shared state (`sst_enabled`). Levels and times are in code, on pur
 | Key | Default | Meaning |
 |---|---|---|
 | `scg_enabled` | 0 | `SpeechCalmGate`: no beat = no colour or torch change, brightness breathes; doubtful beat = a change every four beats; no forced change (watchdog and the like) without a beat |
-| `ube_enabled` | 0 | Painted brightness on three levels (about 8, 25 and 55 % of the panel's light) and a short peak at 100 %, led by the shared state. Runs for a solo screen or a host that opened the show without guests; while guests are in, it paints the same light as their panel number |
+| `ube_enabled` | 0 | Painted brightness on three levels (about 8, 25 and 55 % of the panel's light) and a short peak at 100 %, led by the shared state. Runs for a solo screen or a host that opened the show without guests; while guests are in, it paints the same light as their panel number. Host alone: a sudden hit (`ShowState.punch`) glides the screen to full and back (not in Comfort mode) |
 
 `ums_enabled`, `stc_enabled`, `hmt_enabled`, `hcg_enabled` no longer lead anything while the shared state is on.
 
