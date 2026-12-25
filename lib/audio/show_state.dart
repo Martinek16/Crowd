@@ -248,6 +248,17 @@ class ShowStateEngine {
   /// and is waited for as before; the returning first hit still counts.
   static const double _quietGapMs = 2000;
 
+  /// Also with `sst_quiet_enabled`: the music is not over while sound goes on
+  /// unbroken with the low end this music has, well above the quietest the room
+  /// has been. An outro at 7 % of the music's level stood still for 31 s on a
+  /// 2026-12-24 show. Talk breaks off and has little low end, an empty room is
+  /// its own floor.
+  static const double _onEven = 0.5;
+  static const double _onLow = 0.4;
+  static const double _onRoom = 10;
+  static const double _onAfterMs = 3000;
+  static const double _onMemoryMs = 2000;
+
   /// `sst_steady_level_enabled` (issue-159, dark): the loudness alone moves
   /// the brightness only after a long, clear change.
   static const double _steadyHoldMs = 8000;
@@ -298,6 +309,10 @@ class ShowStateEngine {
   double _ref = 0; // rms of this music, ~20 s
   double _lowFast = 0; // low end, ~0.3 s
   double _lowRef = 0; // low end of this music, ~20 s
+  double _room = double.infinity; // the quietest it has been, ~0.3 s
+  double _roomMs = 0;
+  double _onSinceMs = -1;
+  double _onAtMs = -100000;
   double _lowGoneSinceMs = -1;
   double _deepSinceMs = -1;
   bool _gone = false; // the beat is gone, a hit is awaited
@@ -349,6 +364,10 @@ class ShowStateEngine {
     _ref = 0;
     _lowFast = 0;
     _lowRef = 0;
+    _room = double.infinity;
+    _roomMs = 0;
+    _onSinceMs = -1;
+    _onAtMs = -100000;
     _lowGoneSinceMs = -1;
     _deepSinceMs = -1;
     _gone = false;
@@ -434,6 +453,20 @@ class ShowStateEngine {
       _lowRef += (l - _lowRef) * _alpha(dt, warm ? 1 : (l > _lowRef ? 20 : 45));
     }
     _slow += (r - _slow) * _alpha(dt, 3);
+    // The first two seconds of a microphone are no measure of the room. The
+    // floor is forgotten in ~10 min: the phone may be somewhere else by then.
+    _roomMs += dt * 1000;
+    if (_roomMs >= 2000 && r > 0) {
+      _room = math.min(_room * math.exp(dt / 600), _fast);
+    }
+    _onSinceMs =
+        !silent &&
+            _slow >= _onRoom * _room &&
+            _fast >= _onEven * _slow &&
+            _lowFast * _ref >= _onLow * _lowRef * _fast
+        ? (_onSinceMs < 0 ? nowMs : _onSinceMs)
+        : -1;
+    if (_onSinceMs >= 0 && nowMs - _onSinceMs >= _onAfterMs) _onAtMs = nowMs;
     final rel = _ref > 0 ? _fast / _ref : 1.0;
     final lowRel = _lowRef > 0 ? _lowFast / _lowRef : 1.0;
     final warm = _startMs < 0 || nowMs - _startMs < _warmUpMs;
@@ -701,7 +734,8 @@ class ShowStateEngine {
             (_gone &&
                 waited >= _waitMs &&
                 _slow < _overRel * _ref &&
-                sureRaw < sureEnough));
+                sureRaw < sureEnough &&
+                !(_quiet && nowMs - _onAtMs < _onMemoryMs)));
     return ShowState(
       pace: pace,
       guarded: guarded,

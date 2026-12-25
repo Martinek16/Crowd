@@ -434,6 +434,55 @@ void main() {
       expect(r.s.over, isTrue);
     });
 
+    /// Seconds of [seconds] in which the music counts as over.
+    double over(_Run r, double seconds, void Function(int i) play) {
+      var n = 0;
+      for (var i = 0; i < seconds * 10; i++) {
+        play(i);
+        if (r.s.over) n++;
+      }
+      return n / 10;
+    }
+
+    test('an outro far under the music, with its low end, is not over', () {
+      // 2026-12-24, Flash, 6138 s: 0.035 after full scale, in a silent room.
+      final r = quiet()
+        ..play(4, rms: 0.0003, silent: true)
+        ..play(30, rms: 0.5);
+      final s = over(r, 60, (_) => r.play(0.1, rms: 0.035, sureness: 0));
+      expect(s, lessThan(3));
+      expect(r.s.allowsChange(r.now, r.now - 2000), isTrue);
+      r.play(5, rms: 0.0003, silent: true);
+      expect(r.s.over, isTrue, reason: 'and then it ends');
+    });
+
+    test('talk and applause after the music are still over', () {
+      final talk = quiet()
+        ..play(4, rms: 0.0003, silent: true)
+        ..play(30, rms: 0.5);
+      // Words of 0.6 s with pauses, even with as much low end as the music.
+      // Later the engine takes any lasting level for the music, as before.
+      final t = over(talk, 25, (i) {
+        talk.play(0.1, rms: i % 10 < 6 ? 0.05 : 0.002, sureness: 0);
+      });
+      expect(t, greaterThan(15));
+      final claps = quiet()
+        ..play(4, rms: 0.0003, silent: true)
+        ..play(30, rms: 0.5);
+      final c = over(claps, 25, (i) {
+        claps.play(0.1, rms: i.isEven ? 0.05 : 0.04, low: 5, sureness: 0);
+      });
+      expect(c, greaterThan(15));
+    });
+
+    test('a humming room is over: it is no louder than its own floor', () {
+      final r = quiet()
+        ..play(6, rms: 0.01)
+        ..play(30, rms: 0.5);
+      final s = over(r, 60, (_) => r.play(0.1, rms: 0.012, sureness: 0));
+      expect(s, greaterThan(45));
+    });
+
     test('a level near the limit does not flap', () {
       final r = quiet()..play(30);
       r.play(10, rms: 0.08);
