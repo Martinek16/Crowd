@@ -60,6 +60,30 @@ void main() {
       expect(rows.last['th'], 0);
     });
 
+    test('tick rows carry how long the lamp took, and its refusals', () {
+      final log = ShowLog(
+        (l) => rows.add(jsonDecode(l) as Map<String, dynamic>),
+        now: () => 0,
+      )..header(0, const {});
+      log.frame(0, frame());
+      log.tick(0.5);
+      expect(rows.last.containsKey('tw'), isFalse);
+      expect(rows.last.containsKey('tx'), isFalse);
+      log
+        ..torchAnswered(12.4, true)
+        ..torchAnswered(31.6, true)
+        ..torchAnswered(4, false)
+        ..tick(0.5);
+      expect(rows.last['tw'], 32);
+      expect(rows.last['tx'], 1);
+      log.tick(0.5);
+      expect(rows.last.containsKey('tw'), isFalse);
+      expect(rows.last.containsKey('tx'), isFalse);
+      log.torchLost(120);
+      expect(rows.last['why'], 'held:lost');
+      expect(rows.last['dl'], 120);
+    });
+
     test('a kick row says how far the change is from the attack', () {
       var wall = 0;
       final log = ShowLog(

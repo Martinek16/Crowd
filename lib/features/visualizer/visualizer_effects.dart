@@ -6584,6 +6584,15 @@ class FlashEffect extends VisualizerEffect {
   /// that Basic: it decides, and nothing of Flash's own cadence runs.
   final SwapEffect basic;
 
+  // Since when the light is owed a change the torch gap still holds back.
+  int _owedSinceMs = -1;
+
+  /// How long the last change waited for the torch gap (show log).
+  int lastToggleWaitMs = 0;
+
+  /// A change that waited this long and was then no longer wanted (show log).
+  void Function(int waitedMs)? onToggleLost;
+
   /// Runs Basic on [a] and puts the light on exactly while Basic shows the
   /// first colour. Only the torch safety gap can delay it.
   void followBasic(AnalyzedAudio a, int nowMs, VisualizerSettings settings,
@@ -6597,9 +6606,17 @@ class FlashEffect extends VisualizerEffect {
     if (show.locked && basic._showingA) basic._showing = false;
     // Once the music is over the light ends off, whatever Basic shows.
     final want = basic.isShowingA && !show.over;
+    if (_screenOn == want) {
+      if (_owedSinceMs >= 0) onToggleLost?.call(nowMs - _owedSinceMs);
+      _owedSinceMs = -1;
+    } else if (_owedSinceMs < 0) {
+      _owedSinceMs = nowMs;
+    }
     if (_screenOn != want &&
         safetySeam.admitTorchToggle(nowMs,
             minGapMs: VisualSafetySeam.hardMinTorchGapMs)) {
+      lastToggleWaitMs = nowMs - _owedSinceMs;
+      _owedSinceMs = -1;
       _screenOn = want;
       _lastToggleMs = nowMs;
       _togglePending = false;
@@ -7356,6 +7373,8 @@ class FlashEffect extends VisualizerEffect {
     _pendingHighPeak = 0.0;
     _lastAttackMs = -1;
     _lastToggleMs = 0;
+    _owedSinceMs = -1;
+    lastToggleWaitMs = 0;
     _lastFrameMs = 0;
     _silentMs = 0;
     unifiedTorchLevel = null;

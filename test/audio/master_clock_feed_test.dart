@@ -18,7 +18,9 @@ class Rig {
   double t = 0;
   double _readAt = -1e9;
   double? _bpm, _beatMs;
+  double _said = 0.9;
   double sureness = 1;
+  double conf = 0.9; // of the model
 
   /// Runs to [until]. [bpm] is the real tempo with a beat at [beat0]; [says]
   /// what the model names, [beside] how far (beats) it puts the beat.
@@ -40,6 +42,7 @@ class Rig {
         final heard = t - 200;
         if (heard > beat0) {
           _bpm = says ?? bpm;
+          _said = conf;
           _beatMs = beat0 + ((heard - beat0) / p).floor() * p + beside * p;
         }
       }
@@ -51,7 +54,7 @@ class Rig {
         nowMs: t,
         rms: rms,
         modelBpm: age == null ? null : _bpm,
-        modelConf: age == null ? null : 0.9,
+        modelConf: age == null ? null : _said,
         modelBeatAgeMs: age,
         modelDownAgeMs: null,
         trackerBpm: age == null ? null : _bpm,
@@ -163,6 +166,39 @@ void main() {
     expect(r.feed.holding(r.t), isFalse);
     expect(r.clock.bpm, closeTo(120, 1));
     expect(r.off(120).abs(), lessThan(15));
+  });
+
+  test('a start on weak readings is a guess: the first sure tempo replaces it',
+      () {
+    // halftime_140: 158 and 154 at confidence 0.24, then 143 at 1.0.
+    Rig started(double conf) {
+      final r = Rig()..conf = conf;
+      while (!r.feed.locked(r.t) && r.t < 5000) {
+        r.run(r.t + 20, bpm: 143, says: 154);
+      }
+      expect(r.feed.locked(r.t), isTrue);
+      expect(r.clock.bpm, closeTo(154, 1));
+      r.conf = 0.9;
+      r.run(r.t + 260, bpm: 143);
+      return r;
+    }
+
+    final guess = started(0.24);
+    expect(guess.clock.bpm, closeTo(143, 0.5));
+    guess.run(guess.t + 1000, bpm: 143);
+    expect(guess.off(143).abs(), lessThan(25), reason: 'the lights glide');
+    expect(started(0.9).clock.bpm, greaterThan(144.5),
+        reason: 'a sure start is corrected slowly, as before');
+  });
+
+  test('only the start is a guess: later 7 % away is blended in', () {
+    final r = Rig()..conf = 0.24;
+    r.run(2500, bpm: 120);
+    r.conf = 0.9;
+    r.run(6000, bpm: 120);
+    expect(r.clock.bpm, closeTo(120, 1));
+    r.run(6260, bpm: 120, says: 128.5);
+    expect(r.clock.bpm, lessThan(127));
   });
 
   test('beats that do not agree do not start it, and the hold ends', () {

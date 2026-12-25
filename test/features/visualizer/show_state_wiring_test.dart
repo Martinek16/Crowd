@@ -307,6 +307,48 @@ void main() {
     expect(held, lessThan(usual));
   });
 
+  test('Flash says how long the torch gap held a change, and which were lost',
+      () {
+    const over = ShowState(
+        mode: ShowMode.calm, sure: 1, level: 0.5, sinceMs: 0, over: true);
+    // A hit puts the light on at 11000; the music ends 100 ms later, inside
+    // the torch gap, until [overUntil].
+    (List<int>, List<int>) waits(int overUntil) {
+      final flash = FlashEffect();
+      final analyzer = AudioAnalyzer();
+      final waited = <int>[], lost = <int>[];
+      flash
+        ..onVisualEvent = ((_, _) => waited.add(flash.lastToggleWaitMs))
+        ..onToggleLost = lost.add;
+      for (var t = 10000; t < 11500; t += 20) {
+        final a = analyzer.analyze(AudioFeatures.fromMap({
+          'type': 'features',
+          't': t,
+          'rms': 0.2,
+          'bands': [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+        }));
+        flash.followBasic(
+            a,
+            t,
+            _flash,
+            t < 11000
+                ? _hold
+                : t == 11000
+                ? _hit
+                : t >= 11100 && t < overUntil
+                ? over
+                : _normal(0.7));
+      }
+      return (waited, lost);
+    }
+
+    final (held, none) = waits(12000);
+    expect(held.sublist(held.length - 2), [0, 240]);
+    expect(none, isEmpty);
+    final (_, lost) = waits(11200);
+    expect(lost, [100]);
+  });
+
   test('no pulse: no rescue in Basic, the torch keeps its own', () {
     List<int> changes(bool noPulse, bool torch) {
       final show = ShowState(

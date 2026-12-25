@@ -134,6 +134,10 @@ class TorchService {
   /// log. Skipped repeats are not told again.
   static void Function(double level)? onSent;
 
+  /// Told how long the phone took to answer a "light on" (ms from the call to
+  /// the answer, which comes once the lamp has switched) and whether it did it.
+  static void Function(double ms, bool ok)? onAnswered;
+
   /// Driver levels the torch can be dimmed to (issue-119): 1 = on/off only,
   /// >1 = dimmable (Android 13+ strength levels; iOS reports 100). 0 = no
   /// torch or an older platform build without the method.
@@ -164,11 +168,13 @@ class TorchService {
     _torchActivated = true;
     onSent?.call(l);
     _sessionCalls++;
+    final sent = Stopwatch()..start();
     _channel
         .invokeMethod<Object?>('setTorchLevel', {'level': l})
         .then((status) {
       final st = status is String ? status : 'ok';
       _noteOnResult(st);
+      onAnswered?.call(sent.elapsedMicroseconds / 1000, st == 'ok');
       if (st == 'ok') {
         _lastFailure = null;
         _pollHalLatency();
@@ -214,12 +220,16 @@ class TorchService {
   /// no trace anywhere.
   static void _invoke(bool enabled, {bool countTelemetry = true}) {
     if (countTelemetry) _sessionCalls++;
+    final sent = Stopwatch()..start();
     _channel
         .invokeMethod<Object?>('setTorch', {'enabled': enabled})
         .then((status) {
       // Older platform builds answered with a bool; treat true as "ok".
       final s = status is String ? status : (status == true ? 'ok' : 'false');
-      if (enabled) _noteOnResult(s);
+      if (enabled) {
+        _noteOnResult(s);
+        onAnswered?.call(sent.elapsedMicroseconds / 1000, s == 'ok');
+      }
       if (s == 'ok') {
         _lastFailure = null;
         if (enabled) _pollHalLatency();

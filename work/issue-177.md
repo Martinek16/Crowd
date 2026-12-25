@@ -215,3 +215,29 @@ Basic only); `bi` = beat in the bar (0 = first), `bs` = 1 when the first beat is
 rows carry `bi` too. No behaviour, key or database change.
 `tl` / `th` = lamp level sent last / highest since the row before (0-1), once the lamp is used.
 Screen brightness needed nothing: `b` is already on every `tick` row (10 Hz).
+
+## Night of 2026-12-25: standstills, the start, Flash numbers (for the build after 192)
+
+Numbers before and after are in `work/overnight_run_state.md`, section A2. No new key.
+
+- **End of a show.** A noise under a second in all no longer starts the 120 s of quiet again
+  (`quiet_auto_close.dart`).
+- **"Music over" (`ov`).** Under `sst_quiet_enabled`: unbroken sound with at least 40 % of the
+  music's share of low end, 20 dB above the quietest the room has been, is still music, however far
+  under the loud part. Before, an outro at 7 % of the level stood still for 31 s.
+- **NO PULSE (SPEC R1, gap G11).** Under `sst_quiet_enabled`, with a model on the phone: 0.8 s
+  under confidence 0.3 = the light breathes on its step and the colour watchdog rests. Flash keeps
+  the watchdog. With "brightness follows the music" off nothing changes.
+- **A start on weak readings is a guess.** The first reading of 0.5 and surer replaces its tempo
+  when it is more than 6 % away. One corpus track of 78 starts better (halftime_140), no phone show
+  starts differently.
+- **Rejected: the double tempo by share.** Counting the readings that name the double, instead of
+  asking for 12 s without a break, freed two tracks (+18, +13) and broke two that are at the right
+  tempo (-20, -19). The model names the double there just as plainly. Dropped after one try;
+  song_20 stays at 86 for 171 BPM (-3.7 against 188, its changes are on the beat).
+- **Flash numbers in the show log.** `swap:fx` rows: `dl` = ms the torch gap held the change back.
+  `held:lost` = a change that never came because the light was wanted as it was before the gap was
+  over, `dl` = how long it waited. `tick` rows: `tw` = longest time the phone took to switch the
+  lamp on since the row before (ms, call to answer), `tx` = refusals. Why Basic inside Flash held a
+  change was there already (`held:*`), and so were the lamp's own times for a whole show
+  (`torch_sum`: `t_lat_p50` / `t_lat_p95`). What the eye sees after the answer needs a camera.

@@ -1614,7 +1614,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // issue-118: the same event in the show log, so the webapp's "what the
     // screen did" list is filled for Pulse / Flash as it is for Basic.
     if (cur is FlashEffect) {
-      _showLog?.effectEvent(path, c: cur.torchOn ? 1 : 0);
+      _showLog?.effectEvent(path, c: cur.torchOn ? 1 : 0, extra: {
+        // How long the change was held back by the flash limit.
+        if (cur.lastToggleWaitMs > 0) 'dl': cur.lastToggleWaitMs,
+      });
     } else if (cur is PulseEffectV2) {
       _showLog?.effectEvent(path, extra: {
         'life': cur.lastRingLifeMs,
@@ -2451,6 +2454,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _showRec = rec;
     _showLog = ShowLog(rec.add);
     TorchService.onSent = (level) => _showLog?.torchSent(level);
+    TorchService.onAnswered = (ms, ok) => _showLog?.torchAnswered(ms, ok);
     _dispMeter = DisplayLatencyMeter();
     if (!_timingsHooked) {
       SchedulerBinding.instance.addTimingsCallback(_onFrameTimings);
@@ -3758,6 +3762,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // Stop audio capture to release microphone
     TorchService.onHalLatencyMeasured = null;
     TorchService.onSent = null;
+    TorchService.onAnswered = null;
     _audioController.stop();
     // Release effect cache (dispose releases sensor subscriptions etc.)
     for (final effect in _effectCache.values) {
@@ -6005,6 +6010,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             flash.setTorchLevelSteps(steps);
           });
           flash.onVisualEvent = _onEffectVisualEvent;
+          flash.onToggleLost = (ms) => _showLog?.torchLost(ms);
           return flash;
       }
     });

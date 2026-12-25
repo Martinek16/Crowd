@@ -285,6 +285,25 @@ class ShowLog {
     if (level > _torchPeak) _torchPeak = level;
   }
 
+  // How long the phone took to switch the lamp on: the longest since the last
+  // `tick`, and how many times it refused.
+  double? _torchWait;
+  int _torchRefused = 0;
+
+  /// The phone answered a "light on" after [ms].
+  void torchAnswered(double ms, bool ok) {
+    if (!ok) {
+      _torchRefused++;
+    } else if (ms.isFinite && ms >= 0 && ms > (_torchWait ?? -1)) {
+      _torchWait = ms;
+    }
+  }
+
+  /// A change of the lamp that was due but never made: the flash limit held it
+  /// for [ms], and by then the light was wanted as it was. Never throttled, so
+  /// the rows can be counted.
+  void torchLost(int ms) => _row('held:lost', {'dl': ms});
+
   /// The panel brightness as last written; sampled at 10 Hz.
   void tick(double brightness) {
     _b = brightness;
@@ -311,8 +330,12 @@ class ShowLog {
       if (_barSure) 'bs': 1,
       'tl': ?_round(_torch),
       if (_torch != null) 'th': _round(_torchPeak),
+      'tw': ?_torchWait?.round(),
+      if (_torchRefused > 0) 'tx': _torchRefused,
     });
     _torchPeak = _torch ?? 0;
+    _torchWait = null;
+    _torchRefused = 0;
     _rms = frameRms;
     _rmsPeak = 0;
     _low = null;
