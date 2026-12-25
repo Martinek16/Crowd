@@ -976,7 +976,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get carefulTitle => 'Komfortmodus einschalten';
 
   @override
-  String get carefulBody => 'Ruhigere Farbwechsel, Flash blinkt langsam.';
+  String get carefulBody => 'Ruhigere Farbwechsel, Blitz blinkt langsam.';
 
   @override
   String get safetyNotSafe =>

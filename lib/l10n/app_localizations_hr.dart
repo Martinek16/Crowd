@@ -966,7 +966,7 @@ class AppLocalizationsHr extends AppLocalizations {
   String get carefulTitle => 'Uključi ugodni način';
 
   @override
-  String get carefulBody => 'Mirnije izmjene boja, Flash treperi sporo.';
+  String get carefulBody => 'Mirnije izmjene boja, Bljesak treperi sporo.';
 
   @override
   String get safetyNotSafe =>

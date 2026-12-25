@@ -969,7 +969,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get carefulBody =>
-      'Pergantian warna lebih tenang; Flash berkedip pelan.';
+      'Pergantian warna lebih tenang; Kilat berkedip pelan.';
 
   @override
   String get safetyNotSafe =>

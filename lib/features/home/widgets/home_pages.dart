@@ -1339,6 +1339,10 @@ class _AudioPageState extends State<AudioPage> {
     final expanded =
         CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
     final compact = CrowdTokens.sizeClassOf(context) == CrowdSizeClass.compact;
+    // Advanced (raw numbers) and the learning reset are developer tools since
+    // 2026-12-25 (owner): a store user gets the verdict and the one measurement.
+    // Deleting the data itself is in Settings.
+    final devTools = widget.showDevTools;
     final resetButton = SubpageButton(
       label: l10n.audioLearningResetCta,
       filled: false,
@@ -1366,9 +1370,10 @@ class _AudioPageState extends State<AudioPage> {
         ?status,
         Row(
           children: [
-            Expanded(child: resetButton),
+            if (devTools) Expanded(child: resetButton),
             if (supportsCalibration) ...[
-              SizedBox(width: compact ? CrowdTokens.s8 : CrowdTokens.s12),
+              if (devTools)
+                SizedBox(width: compact ? CrowdTokens.s8 : CrowdTokens.s12),
               Expanded(
                 child: SubpageButton(
                   label: l10n.latencyCalCta,
@@ -1387,7 +1392,7 @@ class _AudioPageState extends State<AudioPage> {
     return CrowdSubpage(
       title: l10n.audioPageTitle,
       intro: l10n.audioIntro,
-      bottomActions: actions,
+      bottomActions: devTools || supportsCalibration ? actions : null,
       maxWidth: expanded
           ? CrowdTokens.maxExpandedWidth
           : CrowdTokens.maxPageWidth,
@@ -1399,13 +1404,18 @@ class _AudioPageState extends State<AudioPage> {
             children: [
               Expanded(flex: 6, child: factsWidget),
               const SizedBox(width: CrowdTokens.s24),
-              Expanded(flex: 5, child: advancedWidget),
+              Expanded(
+                flex: 5,
+                child: devTools ? advancedWidget : const SizedBox.shrink(),
+              ),
             ],
           )
         else ...[
           factsWidget,
-          const SizedBox(height: CrowdTokens.s16),
-          advancedWidget,
+          if (devTools) ...[
+            const SizedBox(height: CrowdTokens.s16),
+            advancedWidget,
+          ],
         ],
       ],
     );

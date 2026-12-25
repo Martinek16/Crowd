@@ -104,7 +104,9 @@ void main() {
     ) async {
       SharedPreferences.setMockInitialValues({});
       await tester.pumpWidget(
-        _appShell(home: const AudioPage(supportsCalibration: false)),
+        _appShell(
+          home: const AudioPage(supportsCalibration: false, showDevTools: true),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -216,13 +218,16 @@ void main() {
           .setMockMethodCallHandler(channel, null);
     });
 
-    test('mute/unmute/stopListening/isBatteryOptimized handle missing plugin', () async {
-      final dsc = DeviceStateChannel();
-      await dsc.muteForVisualizer();
-      await dsc.unmuteForVisualizer();
-      await dsc.stopListening();
-      expect(await dsc.isBatteryOptimized(), isFalse);
-    });
+    test(
+      'mute/unmute/stopListening/isBatteryOptimized handle missing plugin',
+      () async {
+        final dsc = DeviceStateChannel();
+        await dsc.muteForVisualizer();
+        await dsc.unmuteForVisualizer();
+        await dsc.stopListening();
+        expect(await dsc.isBatteryOptimized(), isFalse);
+      },
+    );
   });
 
   group('GuestPhaseOverlay Exit visibility & callback', () {

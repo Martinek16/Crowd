@@ -261,10 +261,21 @@ void main() {
       },
     );
 
-    testWidgets('keeps the audio summary, explanation and reset on one page', (
+    testWidgets('a store build has no Advanced and no reset, only Measure', (
       tester,
     ) async {
       await tester.pumpWidget(_audioPageHarness());
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('audio-summary')), findsOneWidget);
+      expect(find.text('Advanced'), findsNothing);
+      expect(find.text('Reset audio data'), findsNothing);
+      expect(find.text('Measure'), findsOneWidget);
+    });
+
+    testWidgets('keeps the audio summary, explanation and reset on one page', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_audioPageHarness(showDevTools: true));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('audio-summary')), findsOneWidget);
       expect(find.text('Advanced'), findsOneWidget);
@@ -295,11 +306,11 @@ void main() {
       );
     });
 
-    // One scroll for the whole app: with realistic data, Advanced open, the
+    // One scroll for the whole app: with realistic data the
     // page still fits a small iPhone without scrolling.
     for (final size in [const Size(375, 667), const Size(390, 844)]) {
       testWidgets('fits ${size.width.toInt()}x${size.height.toInt()} '
-          'with Advanced open and real values', (tester) async {
+          'with real values', (tester) async {
         SharedPreferences.setMockInitialValues({
           'dsp_device_stats_v1': '{"session_count":6,"learn_score":82}',
           'latency_cal_v1':
@@ -320,42 +331,34 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Advanced'));
-        await tester.pumpAndSettle();
-        expect(find.text('Delay correction'), findsOneWidget);
         expect(_scrollExtent(tester), 0);
         expect(tester.takeException(), isNull);
       });
     }
 
-    for (final (locale, advLabel) in [('en', 'Advanced'), ('sl', 'Napredno')]) {
-      testWidgets(
-        'fits without scrolling closed, and without overflow open, in $advLabel ($locale)',
-        (tester) async {
-          tester.view.physicalSize = const Size(360, 640);
-          tester.view.devicePixelRatio = 1.0;
-          addTearDown(tester.view.reset);
+    for (final locale in ['en', 'sl']) {
+      testWidgets('fits a 360x640 screen without scrolling ($locale)', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
-          await tester.pumpWidget(
-            MaterialApp(
-              locale: Locale(locale),
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              home: const AudioPage(
-                showDevTools: false,
-                supportsCalibration: true,
-              ),
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: Locale(locale),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const AudioPage(
+              showDevTools: false,
+              supportsCalibration: true,
             ),
-          );
-          await tester.pumpAndSettle();
-          expect(_scrollExtent(tester), 0);
-
-          // Open, the page may scroll on a small phone; it must not overflow.
-          await tester.tap(find.text(advLabel));
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-        },
-      );
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(_scrollExtent(tester), 0);
+        expect(tester.takeException(), isNull);
+      });
     }
 
     testWidgets(
