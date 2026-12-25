@@ -23,6 +23,10 @@
 -keep class io.sentry.** { *; }
 -dontwarn io.sentry.**
 
+# ONNX Runtime (beat model): its native code builds these classes by name, so the
+# shrinker sees no use and strips their constructors. The first result would fail.
+-keep class ai.onnxruntime.** { *; }
+
 # WiFi Aware
 -keep class android.net.wifi.aware.** { *; }
 
