@@ -4713,7 +4713,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         final level = _follow.step(
           on: flash.active,
           light: _show!.light,
-          punch: _show!.punch,
+          punch: _show!.litPunch,
           steps: _torchLevelSteps,
           heatOk: thermal.allowRearTorch, // the first branch cuts too
         );

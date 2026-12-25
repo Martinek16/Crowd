@@ -102,6 +102,22 @@ void main() {
     expect(r.s.level, ShowStateEngine.normalLevel);
   });
 
+  test('a light follows a punch only with a beat and music above quiet', () {
+    ShowState state({bool noPulse = false, ShowLight light = ShowLight.usual}) =>
+        ShowState(
+            mode: ShowMode.values.first,
+            sure: 1,
+            level: 1,
+            sinceMs: 0,
+            punch: true,
+            noPulse: noPulse,
+            light: light);
+    expect(state().litPunch, isTrue);
+    expect(state(light: ShowLight.calm).litPunch, isTrue);
+    expect(state(noPulse: true).litPunch, isFalse);
+    expect(state(light: ShowLight.open).litPunch, isFalse);
+  });
+
   test('a sudden hit is a punch, at most one a second; steady music is not', () {
     final r = _Run();
     var punches = 0;

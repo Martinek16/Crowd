@@ -55,6 +55,10 @@ class ShowState {
   /// colour and switches nothing on or off.
   final bool punch;
 
+  /// [punch] that a light may follow: not while the beat or the music is gone,
+  /// so a spoken word lifts nothing.
+  bool get litPunch => punch && !noPulse && light.index >= ShowLight.calm.index;
+
   /// No beat to follow: colours and torch stand, the brightness breathes.
   bool get locked => pace == CalmStep.hold;
 

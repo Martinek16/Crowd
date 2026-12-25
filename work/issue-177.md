@@ -279,3 +279,13 @@ Corpus 75.26 with live row 59, the bundled config is the same row.
   painted light to full at the drop's rate (0.72/s), for 0.5 s including the rise, falls at 0.12/s; it takes a place in the 3 per second budget and needs the master clock (smc_enabled). Not in Comfort mode, on a
   group's panel number, or while the beat or music is gone. Replay 751c (Basic): hits reaching 90 % of the
   range 1 -> 68 of 68, time near the top 1 -> 9 %. Not on a phone, `make eval` not run.
+
+## Combined check for 193 (2026-12-25)
+
+- A spoken word could still lift a lit torch to full (no beat, or music gone). The torch now follows a
+  hit only where the screen does (`ShowState.litPunch`).
+- Eval 75.63 (192: 75.26, main: 65.58). Against 192 one track is down more than 2,
+  songwriter_slow_lane_drums_enter 53.3 -> 48.3: the screen's hit rise, counted as beat-locked
+  brightness. Kept, it is what was asked for.
+- Seen in code, older than 193, not changed: a guest that slept through the host's "live" messages can
+  stay on "Paused" after it reconnects.
