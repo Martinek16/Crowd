@@ -56,6 +56,29 @@ void main() {
     expect(follow.step(on: true, light: ShowLight.peak, steps: steps), 1.0);
   });
 
+  test('a punch lifts a lit torch to full and never lights or darkens it', () {
+    final follow = TorchFollow();
+    double go(bool on, {bool punch = false}) => follow.step(
+        on: on, light: ShowLight.usual, steps: steps, punch: punch);
+    expect(go(false, punch: true), 0);
+    expect(go(true), 0.25);
+    expect(go(true, punch: true), 1.0);
+    expect(go(true), 1.0, reason: 'no fall while lit');
+    expect(go(false), 0);
+    expect(go(true), 0.25);
+  });
+
+  test('a punch does not beat the heat cut', () {
+    expect(
+        TorchFollow().step(
+            on: true,
+            light: ShowLight.usual,
+            steps: steps,
+            heatOk: false,
+            punch: true),
+        0);
+  });
+
   test('the heat cut wins', () {
     final follow = TorchFollow();
     follow.step(on: true, light: ShowLight.full, steps: steps);

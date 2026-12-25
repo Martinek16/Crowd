@@ -252,3 +252,8 @@ sent on 2026-12-24; the database has no show of it. If one turns up, `show_logs.
 apart. This build (f033caf, run 51732180447) also drops the setting "Brightness follows the music" (always on now) and tells a
 Flash guest that its host is gone, in the words the other effects already had, on black.
 Corpus 75.26 with live row 59, the bundled config is the same row.
+
+- 2026-12-26 torch punch (no new key, part of `fe_torch_follow`): a sudden hit (`ShowState.punch`) raises a lit
+  torch to full until it goes off; rise only, so no added flash. Replay b722 (Flash, 190 log): flashes at full
+  9 -> 91 of 623. Screen loud level following loudness was tried (4 thresholds on 751c/b722) and left out: no
+  rule made the loudest parts brightest without lighting most of the show. Not on a phone, `make eval` not run.

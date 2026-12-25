@@ -102,6 +102,32 @@ void main() {
     expect(r.s.level, ShowStateEngine.normalLevel);
   });
 
+  test('a sudden hit is a punch, at most one a second; steady music is not', () {
+    final r = _Run();
+    var punches = 0;
+    var was = false;
+    void watch(double seconds, double rms) {
+      for (var i = 0; i < seconds * 50; i++) {
+        r.play(0.02, rms: rms);
+        if (r.s.punch && !was) punches++;
+        was = r.s.punch;
+      }
+    }
+
+    watch(20, 0.2);
+    expect(punches, 0);
+    watch(0.4, 0.6);
+    expect(punches, 1);
+    // Four hits inside one second count once.
+    watch(3, 0.15);
+    punches = 0;
+    for (var i = 0; i < 4; i++) {
+      watch(0.12, 0.6);
+      watch(0.12, 0.1);
+    }
+    expect(punches, 1);
+  });
+
   test('the beat goes: rest low and wait; the first hit changes at once, '
       'the drop light follows 0.6 s later', () {
     final r = _Run()..play(20);
