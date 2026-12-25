@@ -523,7 +523,7 @@ class AppLocalizationsHr extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Trajno briše anonimne zapise sesija i padova povezane s ovim uređajem te isključuje dijeljenje.';
+      'Briše zapise sesija povezane s ovim telefonom i sve što aplikacija pamti o tvojim showovima te isključuje dijeljenje. Statistika korištenja i izvješća o rušenju već poslana pružateljima usluga ostaju.';
 
   @override
   String get settingsDeleteConfirmCta => 'Trajno izbriši';

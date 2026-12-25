@@ -170,7 +170,7 @@
   "settingsBetaNote": "L'audio non viene mai registrato. I dati sono salvati con un ID casuale, non con il tuo nome. Puoi disattivare tutto in qualsiasi momento.",
   "settingsSectionShow": "Show di luci",
   "settingsSectionGeneral": "Generali",
-  "settingsDeleteBody": "Elimina definitivamente i log anonimi di sessione e crash collegati a questo telefono e disattiva la condivisione.",
+  "settingsDeleteBody": "Elimina i registri delle sessioni di questo telefono e ciò che l’app ricorda dei tuoi show, e disattiva la condivisione. Le statistiche d’uso e i report di arresto già inviati ai nostri fornitori restano.",
   "settingsDeleteConfirmCta": "Elimina definitivamente",
   "settingsDeleteSuccess": "I tuoi dati sono stati eliminati.",
   "settingsDeleteFailed": "Impossibile eliminare ora. Controlla la connessione e riprova.",

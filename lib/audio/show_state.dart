@@ -24,6 +24,7 @@ class ShowState {
     this.unproven = false,
     this.slowGapMs = 0,
     this.light = ShowLight.usual,
+    this.punch = false,
     this.musicRef = 0,
     this.musicNow = 0,
   });
@@ -48,6 +49,11 @@ class ShowState {
 
   /// The brightness step the music is on, for `ube_enabled`.
   final ShowLight light;
+
+  /// A sudden hit well above the music of the last seconds, true for
+  /// [ShowStateEngine.punchMs]. A lit torch goes to full on it; it changes no
+  /// colour and switches nothing on or off.
+  final bool punch;
 
   /// No beat to follow: colours and torch stand, the brightness breathes.
   bool get locked => pace == CalmStep.hold;
@@ -173,6 +179,22 @@ class ShowStateEngine {
   static const double peakMs = 6000;
   static const double peakGapMs = 30000;
   double _peakAtMs = -peakGapMs;
+
+  /// [ShowState.punch]: how long it is reported, the shortest time between
+  /// two, and how far above the last seconds and the whole music the sound has
+  /// to jump.
+  static const double punchMs = 200;
+  static const double punchGapMs = 1000;
+  static const double _punchRise = 1.5;
+  static const double _punchRel = 1.2;
+  /// It also has to beat what the last seconds already reached: a slow steady
+  /// kick jumps over its own average every time, but not over the kick before.
+  static const double _punchOver = 1.15;
+  double _punchAtMs = -punchGapMs;
+
+  /// The loudest `_fast` of each of the last half seconds, newest last.
+  final List<double> _peaks = [];
+  double _peakSlotMs = 0;
 
   /// A level is kept at least this long before loudness alone may move it.
   static const double levelHoldMs = 4000;
@@ -395,6 +417,9 @@ class ShowStateEngine {
     _silentSinceMs = -1;
     _dropMs = -100000;
     _peakAtMs = -peakGapMs;
+    _punchAtMs = -punchGapMs;
+    _peaks.clear();
+    _peakSlotMs = 0;
     _fastMoveMs = -100000;
     _moving = false;
     _barred = false;
@@ -489,6 +514,28 @@ class ShowStateEngine {
     final rel = _ref > 0 ? _fast / _ref : 1.0;
     final lowRel = _lowRef > 0 ? _lowFast / _lowRef : 1.0;
     final warm = _startMs < 0 || nowMs - _startMs < _warmUpMs;
+
+    if (_peaks.isEmpty || nowMs - _peakSlotMs >= 500) {
+      _peaks.add(_fast);
+      if (_peaks.length > 8) _peaks.removeAt(0);
+      _peakSlotMs = nowMs;
+    } else {
+      _peaks.last = math.max(_peaks.last, _fast);
+    }
+    // The two newest hold the hit itself, on its way up.
+    var before = 0.0;
+    for (var i = 0; i < _peaks.length - 2; i++) {
+      before = math.max(before, _peaks[i]);
+    }
+    if (!silent &&
+        !warm &&
+        pace != CalmStep.hold &&
+        _fast >= _punchRise * _slow &&
+        _fast >= _punchRel * _ref &&
+        _fast >= _punchOver * before &&
+        nowMs - _punchAtMs >= punchGapMs) {
+      _punchAtMs = nowMs;
+    }
 
     _deepSinceMs = rel < _holdRel
         ? (_deepSinceMs < 0 ? nowMs : _deepSinceMs)
@@ -781,6 +828,7 @@ class ShowStateEngine {
       mode: mode,
       sure: sure,
       level: _level,
+      punch: nowMs - _punchAtMs < punchMs,
       sinceMs: _sinceMs,
       hit: hit,
       sureness: _barred ? 0 : 1,

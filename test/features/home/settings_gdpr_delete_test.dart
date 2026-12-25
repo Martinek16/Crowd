@@ -42,12 +42,14 @@ void main() {
     SupabaseOutbox.debugDirOverride = tmpOutbox;
     SupabaseOutbox.debugExternalDirOverride = tmpOutbox;
     SupabaseService.debugShowLogsDirOverride = tmpOutbox;
+    SupabaseService.debugDiagnosticsDirOverride = tmpOutbox;
     SupabaseService.resetDeviceIdCacheForTest();
   });
 
   tearDown(() async {
     SupabaseService.debugDeleteRpcOverride = null;
     SupabaseService.debugShowLogsDirOverride = null;
+    SupabaseService.debugDiagnosticsDirOverride = null;
     SupabaseService.resetDeviceIdCacheForTest();
     SupabaseService.setTelemetryOptIn(false);
     SupabaseOutbox.debugDirOverride = null;

@@ -170,7 +170,7 @@
   "settingsBetaNote": "Suara tidak pernah direkam. Data disimpan dengan ID acak, bukan namamu. Kamu bisa mematikannya kapan saja.",
   "settingsSectionShow": "Pertunjukan cahaya",
   "settingsSectionGeneral": "Umum",
-  "settingsDeleteBody": "Menghapus permanen log sesi dan error anonim yang terkait dengan ponsel ini serta mematikan pengiriman data.",
+  "settingsDeleteBody": "Menghapus log sesi ponsel ini dan apa yang diingat aplikasi tentang show kamu, lalu mematikan berbagi. Statistik penggunaan dan laporan crash yang sudah dikirim ke penyedia kami tetap ada.",
   "settingsDeleteConfirmCta": "Hapus permanen",
   "settingsDeleteSuccess": "Datamu telah dihapus.",
   "settingsDeleteFailed": "Tidak dapat menghapus saat ini. Periksa koneksimu dan coba lagi.",

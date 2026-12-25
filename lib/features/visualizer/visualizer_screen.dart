@@ -117,6 +117,18 @@ import '../../core/show_log.dart';
 import '../../core/show_log_recorder.dart';
 import '../../core/supabase_service.dart';
 
+Route<void>? _lastShow;
+
+/// Pushes a show. Ignored while the last one is still closing: its dispose runs
+/// only after the exit transition and would switch the keep-awake, brightness
+/// and mic off under the new show (issue-179).
+void pushShow(NavigatorState navigator, Route<void> route) {
+  final last = _lastShow;
+  if (last != null && !last.isActive && last.navigator != null) return;
+  _lastShow = route;
+  unawaited(navigator.push(route));
+}
+
 class VisualizerScreen extends ConsumerStatefulWidget {
   final VisualizerRole role;
   final GroupSession? session;
@@ -4684,6 +4696,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         final level = _follow.step(
           on: flash.active,
           light: _show!.light,
+          punch: _show!.punch,
           steps: _torchLevelSteps,
           heatOk: thermal.allowRearTorch, // the first branch cuts too
         );

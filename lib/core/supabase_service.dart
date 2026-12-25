@@ -19,6 +19,9 @@ import 'show_log_recorder.dart';
 import 'supabase_outbox.dart';
 import 'device/device_checker.dart';
 import 'telemetry_upload_policy.dart';
+import 'device/device_avatar.dart';
+import 'device_param_store.dart';
+import '../features/group_mode/recent_rooms.dart';
 
 /// Supabase client — structured business data (crash stack traces, feedback,
 /// remote config, beta testers, ads).
@@ -280,6 +283,8 @@ abstract final class SupabaseService {
     return _deviceId!;
   }
 
+  static Duration feedbackTimeout = const Duration(seconds: 10);
+
   /// GDPR Art. 17 erasure: deletes all server-side telemetry/session rows
   /// keyed to this installation's anonymous device_id, then wipes local
   /// identifiers, offline outbox files, and opt-in state.
@@ -307,6 +312,7 @@ abstract final class SupabaseService {
 
     _telemetryOptIn = false;
     await SupabaseOutbox.clear();
+    await _clearLocalMemory();
     await _clearLocalShowLogs();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('device_id');
@@ -318,6 +324,52 @@ abstract final class SupabaseService {
     await CrashReporter.setOptIn(false);
     return true;
   }
+
+  /// What the phone itself remembers about its owner and its shows: rooms,
+  /// event names, avatar, what the audio learned, diagnostic traces. Settings
+  /// the user picked (colours, language) stay.
+  static Future<void> _clearLocalMemory() async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in const [
+      'recent_rooms_v1',
+      'session_event_code',
+      'session_event_code_age',
+      'session_event_name',
+      'device_avatar_uuid',
+      'device_avatar_seed',
+      'ab_split_session_n_v1',
+      _orgUsernameKey,
+    ]) {
+      await prefs.remove(key);
+    }
+    RecentRooms.lastJoinedCode = null;
+    DeviceAvatar.forget();
+    await DeviceParamStore.reset();
+    final dirs = <Directory>[?debugDiagnosticsDirOverride];
+    if (debugDiagnosticsDirOverride == null) {
+      try {
+        dirs.add(await getApplicationDocumentsDirectory());
+        if (Platform.isAndroid) {
+          final ext = await getExternalStorageDirectory();
+          if (ext != null) dirs.add(ext);
+        }
+      } catch (_) {}
+    }
+    final diagnostic = RegExp(r'^(trace_\d+\.jsonl|probe_out\.jsonl)$');
+    for (final dir in dirs) {
+      try {
+        for (final f in dir.listSync().whereType<File>()) {
+          if (!diagnostic.hasMatch(f.uri.pathSegments.last)) continue;
+          try {
+            f.deleteSync();
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+  }
+
+  @visibleForTesting
+  static Directory? debugDiagnosticsDirOverride;
 
   static Future<void> _clearLocalShowLogs() async {
     final dirs = <Directory>[];
@@ -597,7 +649,8 @@ abstract final class SupabaseService {
         if (sessionId != null && sessionId.isNotEmpty) 'session_id': sessionId,
         if (contact != null && contact.isNotEmpty) 'contact': contact,
       };
-      await _db.from('feedback').insert(payload);
+      // A network that connects and never answers must not hang (issue-179).
+      await _db.from('feedback').insert(payload).timeout(feedbackTimeout);
       return true;
     } catch (e) {
       // issue-135: offline is not a failure the user should retype for — the

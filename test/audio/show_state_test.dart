@@ -102,6 +102,53 @@ void main() {
     expect(r.s.level, ShowStateEngine.normalLevel);
   });
 
+  test('a sudden hit is a punch, at most one a second; steady music is not', () {
+    final r = _Run();
+    var punches = 0;
+    var was = false;
+    void watch(double seconds, double rms) {
+      for (var i = 0; i < seconds * 50; i++) {
+        r.play(0.02, rms: rms);
+        if (r.s.punch && !was) punches++;
+        was = r.s.punch;
+      }
+    }
+
+    watch(20, 0.2);
+    expect(punches, 0);
+    watch(0.4, 0.6);
+    expect(punches, 1);
+    // Four hits inside one second count once.
+    watch(8, 0.15);
+    punches = 0;
+    for (var i = 0; i < 4; i++) {
+      watch(0.12, 0.6);
+      watch(0.12, 0.1);
+    }
+    expect(punches, 1);
+  });
+
+  test('a steady slow kick is no punch, whatever its shape', () {
+    for (final bpm in [50, 60, 75, 90, 120]) {
+      for (final decay in [false, true]) {
+        final r = _Run();
+        var punches = 0;
+        var was = false;
+        final beat = 60000 / bpm;
+        for (var t = 0.0; t < 40000; t += 20) {
+          final in_ = t % beat;
+          final rms = decay
+              ? 0.05 + 0.5 * (in_ < 400 ? 1 - in_ / 400 : 0)
+              : (in_ < 100 ? 0.6 : 0.05);
+          r.play(0.02, rms: rms);
+          if (t > 10000 && r.s.punch && !was) punches++;
+          was = r.s.punch;
+        }
+        expect(punches, 0, reason: '$bpm $decay');
+      }
+    }
+  });
+
   test('the beat goes: rest low and wait; the first hit changes at once, '
       'the drop light follows 0.6 s later', () {
     final r = _Run()..play(20);

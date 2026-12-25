@@ -533,7 +533,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Löscht dauerhaft anonyme Sitzungs- und Absturzberichte dieses Geräts und beendet das Teilen.';
+      'Löscht die Sitzungsprotokolle dieses Handys und was die App über deine Shows gespeichert hat, und schaltet das Teilen aus. Bereits an unsere Anbieter gesendete Nutzungsstatistiken und Absturzberichte bleiben.';
 
   @override
   String get settingsDeleteConfirmCta => 'Endgültig löschen';

@@ -585,5 +585,5 @@ order by e.key;
 | `smc_start_fold_bpm` | 0 (off) | 140..200 | the show does not start above this; half is taken. On also: the start waits (10 s at most) for steady hits (`TempoSureness` >= 0.6) |
 | `scg_first_hold_ms` | 300 | 300..20000 | how long before the first sure beat the gate waits to hold |
 | `scg_open_conf` | 0 (off) | 0.5..0.99 | the model alone this sure for 1 s ends a hold |
-| `fe_torch_follow` | 0 (off) | 0/1 | Flash: torch strength follows the music: 12.5 % quiet, 25 % usual, 50 % loud, 100 % peak |
+| `fe_torch_follow` | 0 (off) | 0/1 | Flash: torch strength follows the music: 12.5 % quiet, 25 % usual, 50 % loud, 100 % peak; while lit, a sudden hit (1.5x the last seconds, 1.2x the music, 1.15x the loudest of the last 4 s, at most 1/s) raises it to 100 % until off |
 | `fe_fast_double` | 0 (off) | 0/1 | every beat also when the model names twice the shown tempo, loud and long (needs `fe_fast_pace`) |

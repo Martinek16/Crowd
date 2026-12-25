@@ -112,4 +112,7 @@ abstract final class DeviceAvatar {
 
   /// Test seam: forget the cached seed.
   static void resetForTest() => _cachedSeed = null;
+
+  /// Drops the loaded seed, after "Delete my data" removed it from preferences.
+  static void forget() => _cachedSeed = null;
 }

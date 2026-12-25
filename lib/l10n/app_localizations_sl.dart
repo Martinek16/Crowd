@@ -524,7 +524,7 @@ class AppLocalizationsSl extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Trajno izbriše anonimne dnevnike sej in sesutij, povezane s tem telefonom, ter izklopi deljenje.';
+      'Izbriše dnevnike sej, povezane s tem telefonom, in vse, kar si app zapomni o tvojih šovih, ter izklopi deljenje. Statistika uporabe in poročila o sesutjih, ki so že poslana ponudnikom, ostanejo.';
 
   @override
   String get settingsDeleteConfirmCta => 'Trajno izbriši';

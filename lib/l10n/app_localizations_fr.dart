@@ -530,7 +530,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Supprime définitivement les journaux anonymes de session et de plantage liés à ce téléphone et désactive le partage.';
+      'Supprime les journaux de session de ce téléphone et ce que l’app a retenu de tes shows, et désactive le partage. Les statistiques d’utilisation et rapports de plantage déjà envoyés à nos prestataires sont conservés.';
 
   @override
   String get settingsDeleteConfirmCta => 'Supprimer définitivement';

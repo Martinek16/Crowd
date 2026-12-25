@@ -524,7 +524,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Permanently deletes anonymous session and crash logs linked to this phone and turns off sharing.';
+      'Deletes the session logs tied to this phone and what the app remembers about your shows, and turns sharing off. Usage statistics and crash reports already sent to our providers stay.';
 
   @override
   String get settingsDeleteConfirmCta => 'Delete permanently';

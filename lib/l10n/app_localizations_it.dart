@@ -530,7 +530,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Elimina definitivamente i log anonimi di sessione e crash collegati a questo telefono e disattiva la condivisione.';
+      'Elimina i registri delle sessioni di questo telefono e ciò che l’app ricorda dei tuoi show, e disattiva la condivisione. Le statistiche d’uso e i report di arresto già inviati ai nostri fornitori restano.';
 
   @override
   String get settingsDeleteConfirmCta => 'Elimina definitivamente';

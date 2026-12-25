@@ -108,6 +108,17 @@ class FastPace {
       _slowBpm = bpm;
       _slowMs = nowMs;
     }
+    // The model naming half of the shown tempo is the same evidence: 70 BPM
+    // shown as 140 for a whole song, the model says 70 in between
+    // (synth_song_23).
+    if (modelConf >= _inConf &&
+        modelBpm >= 60 &&
+        modelBpm <= 100 &&
+        (bpm - 2 * modelBpm).abs() <= 0.08 * bpm) {
+      _slowBpm = modelBpm;
+      _slowMs = nowMs;
+      _active = false; // a pace just begun stays for SteadyPace's hold
+    }
     final doubled = _slowBpm > 0 &&
         nowMs - _slowMs < _doubleMemoryMs &&
         (bpm - 2 * _slowBpm).abs() <= 0.08 * bpm;

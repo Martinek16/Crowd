@@ -522,11 +522,9 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       paletteColors: colors.map(colorToHex).join(','),
       role: role.name,
     );
-    unawaited(
-      Navigator.push(
-        context,
-        appRoute(VisualizerScreen(role: role, session: session)),
-      ),
+    pushShow(
+      Navigator.of(context),
+      appRoute(VisualizerScreen(role: role, session: session)),
     );
   }
 

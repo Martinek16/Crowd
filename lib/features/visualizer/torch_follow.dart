@@ -21,18 +21,21 @@ class TorchFollow {
     ShowLight.peak: 1.00,
   };
 
-
   double _level = 0; // 0 = the light is off
 
-  /// The level for this frame, 0 = off. Latched when the light turns on: the
-  /// strength never moves while it is lit. [heatOk] false wins over all.
+  /// The level for this frame, 0 = off. Latched when the light turns on; while
+  /// lit it only ever rises, once, to full on a [punch] (a sudden hit). It
+  /// never falls before the light goes off, so a punch adds no flash.
+  /// [heatOk] false wins over all.
   double step({
     required bool on,
     required ShowLight light,
     required int steps,
     bool heatOk = true,
+    bool punch = false,
   }) {
     if (!on || !heatOk) return _level = 0;
+    if (punch) return _level = 1;
     if (_level <= 0) {
       // A lamp with few steps takes its lowest, never none: "on" stays on.
       _level = math.max(

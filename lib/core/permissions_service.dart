@@ -186,13 +186,9 @@ abstract final class PermissionsService {
 
     final wasAsked = status.isDenied || status.isPermanentlyDenied;
 
-    if (status.isPermanentlyDenied) {
-      if (context != null && context.mounted) {
-        _showMicSettingsSnackbar(context);
-      }
-      return false;
-    }
-
+    // Always ask, also when [status] says permanently denied: Android reports
+    // that after "Only this time" ran out, yet still shows the dialog. When it
+    // really is permanent the request returns at once, without one (issue-179).
     status = await Permission.microphone.request();
     // Only record analytics the first time the user sees the dialog —
     // re-prompts after they already answered would skew counts.
@@ -224,7 +220,6 @@ abstract final class PermissionsService {
     var status = await Permission.camera.status;
     if (status.isGranted) return true;
     final wasAsked = status.isDenied || status.isPermanentlyDenied;
-    if (status.isPermanentlyDenied) return false;
     status = await Permission.camera.request();
     if (!wasAsked) {
       Analytics.permissionsRequested(

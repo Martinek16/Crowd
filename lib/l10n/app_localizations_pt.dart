@@ -528,7 +528,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Elimina permanentemente os registos anónimos de sessão e falhas associados a este telemóvel e desativa a partilha.';
+      'Apaga os registos de sessão deste telemóvel e o que a app guardou sobre os teus shows, e desativa a partilha. As estatísticas de utilização e os relatórios de falhas já enviados aos nossos fornecedores mantêm-se.';
 
   @override
   String get settingsDeleteConfirmCta => 'Eliminar permanentemente';

@@ -225,7 +225,7 @@
   "settingsBetaNote": "Sound is never recorded. The data is stored under a random ID, not your name. You can turn this off at any time.",
   "settingsSectionShow": "Light show",
   "settingsSectionGeneral": "General",
-  "settingsDeleteBody": "Permanently deletes anonymous session and crash logs linked to this phone and turns off sharing.",
+  "settingsDeleteBody": "Deletes the session logs tied to this phone and what the app remembers about your shows, and turns sharing off. Usage statistics and crash reports already sent to our providers stay.",
   "settingsDeleteConfirmCta": "Delete permanently",
   "settingsDeleteSuccess": "Your data has been deleted.",
   "settingsDeleteFailed": "Could not delete right now. Check your connection and try again.",
