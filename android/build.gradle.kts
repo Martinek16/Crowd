@@ -3,6 +3,11 @@ allprojects {
         google()
         mavenCentral()
     }
+    // posthog_flutter 5.17.0 takes any posthog-android up to 4.0.0 and does not
+    // compile with 4.0.0, so a clean machine could not build the app.
+    configurations.all {
+        resolutionStrategy.force("com.posthog:posthog-android:3.77.1")
+    }
 }
 
 subprojects {
