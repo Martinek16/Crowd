@@ -12,6 +12,7 @@ import 'package:crowd/app/app.dart';
 import 'package:crowd/app/di.dart';
 import 'package:crowd/common/crowd_tokens.dart';
 import 'package:crowd/core/binary_protocol.dart';
+import 'package:crowd/core/connectivity_checker.dart';
 import 'package:crowd/core/permissions_service.dart';
 import 'package:crowd/core/udp_transport.dart';
 import 'package:crowd/domain/models/wifi_aware_state.dart';
@@ -225,6 +226,15 @@ void main() {
       await close(tester);
     },
   );
+
+  testWidgets('with no network the join card says what to do', (tester) async {
+    ConnectivityChecker.hasLocalNetworkOverride = () async => false;
+    addTearDown(() => ConnectivityChecker.hasLocalNetworkOverride = null);
+    await openHome(tester);
+    await settle(tester);
+    expect(find.text('Turn on Wi-Fi to find shows'), findsOneWidget);
+    await close(tester);
+  });
 
   testWidgets('a host that switches apps keeps its room and its guests', (
     tester,

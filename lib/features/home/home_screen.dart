@@ -542,6 +542,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       case NearbyState.permissionNeeded:
         return (label: title, meta: l10n.homeNearbyFindMeta);
       case NearbyState.noNetwork:
+        // The next step, not only the state (owner, 2026-12-25).
+        return (label: title, meta: l10n.homeNearbyOfflineMeta);
       case NearbyState.searching:
         return (label: title, meta: l10n.homeNearbyNoneYet);
       case NearbyState.rejoin:
