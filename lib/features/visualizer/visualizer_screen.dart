@@ -75,6 +75,7 @@ import 'unified_brightness_envelope.dart';
 import '../../core/logger.dart';
 import 'brightness_steps.dart';
 import 'flash_limiter.dart';
+import 'quiet_auto_close.dart';
 import 'visual_safety_seam.dart';
 import 'visualizer_painter.dart';
 import 'microphone_permission_view.dart';
@@ -157,8 +158,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   // before the first note, and a session whose music is switched off runs on
   // until the phone is picked up. This watches the analyzer's own hysteretic
   // silence state instead, and needs no timer: the audio callback is the clock.
-  int? _quietSinceMs;
-  static const int _idleAutoCloseMs = 120 * 1000;
+  final QuietAutoClose _quietAutoClose = QuietAutoClose();
 
   // Watchdog: restart audio if no features arrive for too long
   Timer? _audioWatchdog;
@@ -4254,18 +4254,14 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // pinned shut at ~1 m in a quiet venue while music was playing (see the
       // noise-floor bound in audio_analyzer.dart). Locked or drifting grid acts
       // as the veto so quiet acoustic/piano passages do not terminate early (Issue 52).
-      // 120 seconds of quiet after music stops triggers auto-exit.
+      // 120 seconds of quiet after music stops triggers auto-exit; a short
+      // noise in between does not start them again.
       final isQuiet = (analyzer.isSilent || analyzed.raw.rms < 0.003) &&
           analyzed.beatClockState == BeatConfidence.searching;
-      if (isQuiet) {
-        _quietSinceMs ??= nowMs;
-        if (nowMs - _quietSinceMs! >= _idleAutoCloseMs && !_exiting) {
-          _sessionEventLogger.logSilenceAutoClose();
-          _exitVisualizer();
-          return;
-        }
-      } else {
-        _quietSinceMs = null;
+      if (_quietAutoClose.update(nowMs, quiet: isQuiet) && !_exiting) {
+        _sessionEventLogger.logSilenceAutoClose();
+        _exitVisualizer();
+        return;
       }
     }
 
