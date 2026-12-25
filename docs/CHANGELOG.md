@@ -13,7 +13,7 @@ Entry format:
 **Flag / key:** none, on the owner's word.
 **A/B expectation:** n/a.
 **Revert:** revert the commit.
-**Outcome:** in 1.0.0+192 (second build of that number, see work/issue-177.md); no phone proof yet.
+**Outcome:** in 1.0.0+192 (f033caf, second build of that number, see work/issue-177.md); no phone proof yet.
 
 ### 2026-12-25 — `dsp_config` row 59: songs of 150-165 BPM start at full tempo
 **What:** live row 59 = row 58 with `smc_start_fold_bpm` 165 (was 150), builds 191 and later; the bundled config follows it.
@@ -29,7 +29,7 @@ Entry format:
 **Flag / key:** none, on the owner's word. The black screen of Flash is unchanged (its words came later the same day).
 **A/B expectation:** n/a, tests only.
 **Revert:** revert the commit.
-**Outcome:** computer only; in no build yet.
+**Outcome:** computer only; in 1.0.0+192 (f033caf).
 
 ### 2026-12-25 — no standstill in quiet music, calm watchdog, better first tempo (issue-177)
 **What:** (1) a noise under a second no longer starts the 120 s of quiet that end a show again; (2) unbroken sound with the music's own low end, well above the room, is not "music over"; (3) where the beat model hears no beat the light breathes and the colour watchdog waits (Flash keeps it); (4) a start on weak readings takes over the first sure tempo at once; (5) show log: `dl`, `held:lost`, `tw`, `tx` for Flash.
@@ -37,7 +37,7 @@ Entry format:
 **Flag / key:** none new, on the owner's word. (2) and (3) are under `sst_quiet_enabled`, the watchdog part of (3) under `se_wd_respect_hold`; (1) and (4) have no way back but the code. `se_wd_respect_hold=0` also gives up the older guard for held notes.
 **A/B expectation:** corpus 74.31 → 75.23, no track down; 14 phone shows: neither colour nor light moving for 4 s and more 40 → 3 times (before: measured after (2)), changes without a reason 82 → 22.
 **Revert:** revert 0422aee4 (1), 8b548d99 (2), db45df2c (3), 26661818 (4, 5) and the review fixes after them, newest first.
-**Outcome:** computer only; in no build yet.
+**Outcome:** computer only; in 1.0.0+192 (f033caf).
 
 ### 2026-12-23 — 1.0.0+190: the new engine is on, for this build and later (issue-178)
 **What:** `smc_enabled`, `scg_enabled` and `ube_enabled` are 1 in the bundled config and in a new `dsp_config` row with `min_app_version = '1.0.0.190'`; the app now compares its build number too; settings saved by another build are not used at the start; the iOS workflow checks that the beat model and the bundled config are in the `.ipa`. The iPhone microphone fix (issue-176) is in the build, its flag stays 0.

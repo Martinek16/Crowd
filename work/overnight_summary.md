@@ -1,6 +1,6 @@
 # Nočni zagon 25. 12. 2026: povzetek
 
-Vse spodaj je preizkušeno na računalniku. Na telefonu še nič. Nočna koda ni v nobeni gradnji.
+Vse spodaj je preizkušeno na računalniku. Na telefonu še nič. Nočna koda je v novi gradnji 192 (f033caf).
 
 ## 1. Narejeno in dokazano
 

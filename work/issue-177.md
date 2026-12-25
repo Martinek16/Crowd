@@ -249,6 +249,6 @@ Numbers before and after are in `work/overnight_run_state.md`, section A2. No ne
 
 The owner wants tonight's work as 192, not 193. A first 192 (ed23b01: brightness and logging only) was
 sent on 2026-12-24; the database has no show of it. If one turns up, `show_logs.git_sha` tells them
-apart. This build also drops the setting "Brightness follows the music" (always on now) and tells a
+apart. This build (f033caf, run 51732180447) also drops the setting "Brightness follows the music" (always on now) and tells a
 Flash guest that its host is gone, in the words the other effects already had, on black.
 Corpus 75.26 with live row 59, the bundled config is the same row.
