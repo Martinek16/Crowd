@@ -50,9 +50,9 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     private var pendingUpdate: Runnable? = null
     private val debounceMs = 100L
 
-    // Saved volumes for visualizer mute/unmute
-    private var savedNotificationVolume: Int = -1
-    private var savedRingVolume: Int = -1
+    // A show mutes ring + notifications. The previous volumes live in
+    // SharedPreferences, so a killed app can still give them back (issue-179).
+    private var showMuted = false
 
     // Saved DND state for visualizer (mirrored to SharedPreferences for crash/force-close recovery)
     private var savedInterruptionFilter: Int = -1
@@ -61,6 +61,8 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         private const val DND_PREFS = "crowd_stage_dnd"
         private const val KEY_DND_ACTIVE = "dnd_active"
         private const val KEY_SAVED_FILTER = "saved_interruption_filter"
+        private const val KEY_SAVED_RING = "saved_ring_volume"
+        private const val KEY_SAVED_NOTIFICATION = "saved_notification_volume"
     }
 
     // Current known state
@@ -76,6 +78,7 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         eventChannel.setStreamHandler(this)
         // Safety recovery: restore DND if a previous process crashed or was force-closed mid-show.
         restoreDndIfPending()
+        restoreVolumes()
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -201,22 +204,66 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
         }
     }
 
-    private fun muteForVisualizer(enableDnd: Boolean) {
-        // 1. Mute audio streams (wrapped: devices already in DND without
-        //    ACCESS_NOTIFICATION_POLICY throw SecurityException on setStreamVolume)
+    private fun muteVolumes() {
+        // Wrapped: devices already in DND without ACCESS_NOTIFICATION_POLICY
+        // throw SecurityException on setStreamVolume.
         try {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            if (savedNotificationVolume == -1) {
-                savedNotificationVolume = am.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
+            val prefs = context.getSharedPreferences(DND_PREFS, Context.MODE_PRIVATE)
+            val edit = prefs.edit()
+            // Never overwrite a pending value: the current one may be our own 0.
+            if (!prefs.contains(KEY_SAVED_NOTIFICATION)) {
+                edit.putInt(KEY_SAVED_NOTIFICATION, am.getStreamVolume(AudioManager.STREAM_NOTIFICATION))
             }
-            if (savedRingVolume == -1) {
-                savedRingVolume = am.getStreamVolume(AudioManager.STREAM_RING)
+            if (!prefs.contains(KEY_SAVED_RING)) {
+                edit.putInt(KEY_SAVED_RING, am.getStreamVolume(AudioManager.STREAM_RING))
             }
+            edit.commit()
             am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, 0, 0)
             am.setStreamVolume(AudioManager.STREAM_RING, 0, 0)
         } catch (_: SecurityException) {
         } catch (_: Throwable) {
         }
+    }
+
+    /** Gives the volumes back. A volume the user has raised since is left alone. */
+    fun restoreVolumes() {
+        if (!::context.isInitialized) return
+        try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val prefs = context.getSharedPreferences(DND_PREFS, Context.MODE_PRIVATE)
+            // Ring first: on many phones notifications follow it.
+            for ((key, stream) in listOf(
+                KEY_SAVED_RING to AudioManager.STREAM_RING,
+                KEY_SAVED_NOTIFICATION to AudioManager.STREAM_NOTIFICATION,
+            )) {
+                if (!prefs.contains(key)) continue
+                if (am.getStreamVolume(stream) == 0) {
+                    am.setStreamVolume(stream, prefs.getInt(key, 0), 0)
+                }
+                prefs.edit().remove(key).commit()
+            }
+        } catch (_: SecurityException) {
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** The app left the screen; the process may be killed from here on. */
+    fun onActivityStop() {
+        restoreDndIfPending()
+        // A call screen also stops the activity: don't start ringing mid-show.
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (am?.mode != AudioManager.MODE_RINGTONE) restoreVolumes()
+    }
+
+    fun onActivityStart() {
+        if (showMuted) muteVolumes()
+    }
+
+    private fun muteForVisualizer(enableDnd: Boolean) {
+        // 1. Mute audio streams
+        showMuted = true
+        muteVolumes()
 
         if (!enableDnd) return
 
@@ -243,23 +290,10 @@ class DeviceStatePlugin : FlutterPlugin, MethodChannel.MethodCallHandler,
     }
 
     private fun unmuteForVisualizer() {
-        // 1. Restore audio streams
-        try {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            if (savedNotificationVolume >= 0) {
-                am.setStreamVolume(AudioManager.STREAM_NOTIFICATION, savedNotificationVolume, 0)
-                savedNotificationVolume = -1
-            }
-            if (savedRingVolume >= 0) {
-                am.setStreamVolume(AudioManager.STREAM_RING, savedRingVolume, 0)
-                savedRingVolume = -1
-            }
-        } catch (_: SecurityException) {
-        } catch (_: Throwable) {
-        }
-
-        // 2. Restore previous DND/interruption filter
+        showMuted = false
+        // DND first: under "total silence" a volume cannot be set.
         restoreDndIfPending()
+        restoreVolumes()
     }
 
     /**

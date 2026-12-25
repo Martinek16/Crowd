@@ -170,7 +170,7 @@
   "settingsBetaNote": "Le son n'est jamais enregistré. Les données sont conservées sous un identifiant aléatoire, pas sous ton nom. Tu peux désactiver le partage à tout moment.",
   "settingsSectionShow": "Show lumineux",
   "settingsSectionGeneral": "Général",
-  "settingsDeleteBody": "Supprime définitivement les journaux anonymes de session et de plantage liés à ce téléphone et désactive le partage.",
+  "settingsDeleteBody": "Supprime les journaux de session de ce téléphone et ce que l’app a retenu de tes shows, et désactive le partage. Les statistiques d’utilisation et rapports de plantage déjà envoyés à nos prestataires sont conservés.",
   "settingsDeleteConfirmCta": "Supprimer définitivement",
   "settingsDeleteSuccess": "Tes données ont été supprimées.",
   "settingsDeleteFailed": "Impossible de supprimer pour le moment. Vérifie ta connexion et réessaie.",

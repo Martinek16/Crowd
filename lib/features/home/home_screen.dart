@@ -134,25 +134,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       // Background profiling and remote config refresh (non-blocking)
       StartupCoordinator.runBackgroundTasks();
 
-      // Schedule local daily 19:00 reminder in the active locale (zero-Firebase).
-      if (mounted) {
-        final l10n = AppLocalizations.of(context);
-        unawaited(
-          LocalNotificationsService.instance.scheduleDailyReminders(
-            ReminderCopy(
-              title: l10n.notifReminderTitle,
-              bodies: [
-                l10n.notifReminderBody1,
-                l10n.notifReminderBody2,
-                l10n.notifReminderBody3,
-              ],
-              channelName: l10n.notifChannelName,
-              channelDescription: l10n.notifChannelDesc,
-            ),
-            requestPermissionIfNeeded: true,
-          ),
-        );
-      }
+      _scheduleReminders();
 
       // Pending deep-link join code (after force-update gate)
       final initialCode = widget.initialJoinCode;
@@ -491,6 +473,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   // ── Beta opt-in ───────────────────────────────────────────────────────────
+
+  /// Daily 19:00 reminder. The system permission is asked only once this phone
+  /// has been through a show: at the very first start it means nothing yet.
+  void _scheduleReminders() {
+    if (!mounted) return;
+    final prefs = ref.read(sharedPreferencesProvider);
+    final hadShow =
+        (prefs.getBool('visualizer_intro_host_shown') ?? false) ||
+        (prefs.getBool('visualizer_intro_guest_shown') ?? false);
+    final l10n = AppLocalizations.of(context);
+    unawaited(
+      LocalNotificationsService.instance.scheduleDailyReminders(
+        ReminderCopy(
+          title: l10n.notifReminderTitle,
+          bodies: [
+            l10n.notifReminderBody1,
+            l10n.notifReminderBody2,
+            l10n.notifReminderBody3,
+          ],
+          channelName: l10n.notifChannelName,
+          channelDescription: l10n.notifChannelDesc,
+        ),
+        requestPermissionIfNeeded: hadShow,
+      ),
+    );
+  }
 
   Future<void> _maybeShowBetaPrompt() async {
     if (!mounted) return;

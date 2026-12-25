@@ -170,7 +170,7 @@
   "settingsBetaNote": "Ton wird nie aufgenommen. Die Daten werden unter einer zufälligen ID gespeichert, nicht unter deinem Namen. Du kannst das jederzeit ausschalten.",
   "settingsSectionShow": "Lichtshow",
   "settingsSectionGeneral": "Allgemein",
-  "settingsDeleteBody": "Löscht dauerhaft anonyme Sitzungs- und Absturzberichte dieses Geräts und beendet das Teilen.",
+  "settingsDeleteBody": "Löscht die Sitzungsprotokolle dieses Handys und was die App über deine Shows gespeichert hat, und schaltet das Teilen aus. Bereits an unsere Anbieter gesendete Nutzungsstatistiken und Absturzberichte bleiben.",
   "settingsDeleteConfirmCta": "Endgültig löschen",
   "settingsDeleteSuccess": "Deine Daten wurden gelöscht.",
   "settingsDeleteFailed": "Löschen derzeit nicht möglich. Prüfe deine Verbindung und versuche es erneut.",

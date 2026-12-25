@@ -170,7 +170,7 @@
   "settingsBetaNote": "Nunca se graba sonido. Los datos se guardan con un ID aleatorio, no con tu nombre. Puedes desactivarlo cuando quieras.",
   "settingsSectionShow": "Show de luces",
   "settingsSectionGeneral": "General",
-  "settingsDeleteBody": "Elimina de forma permanente los registros anónimos de sesión y fallos vinculados a este teléfono y desactiva el envío.",
+  "settingsDeleteBody": "Borra los registros de sesión de este teléfono y lo que la app recuerda de tus shows, y desactiva el envío. Las estadísticas de uso y los informes de fallos ya enviados a nuestros proveedores se conservan.",
   "settingsDeleteConfirmCta": "Eliminar para siempre",
   "settingsDeleteSuccess": "Se han eliminado tus datos.",
   "settingsDeleteFailed": "No se pudieron eliminar ahora. Revisa tu conexión e inténtalo de nuevo.",

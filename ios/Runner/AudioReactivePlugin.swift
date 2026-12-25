@@ -481,7 +481,9 @@ public class AudioReactivePlugin: NSObject, FlutterPlugin, FlutterStreamHandler 
 
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers])
+            // A2DP keeps a Bluetooth speaker playing; hands-free (.allowBluetooth)
+            // would turn it into a phone call and take its mic (issue-179).
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers])
             try session.setActive(true)
         } catch {
             result?(FlutterError(code: "SESSION_ERROR", message: error.localizedDescription, details: nil))

@@ -170,7 +170,7 @@
   "settingsBetaNote": "O som nunca é gravado. Os dados são guardados com um ID aleatório, não com o teu nome. Podes desativar a qualquer momento.",
   "settingsSectionShow": "Espetáculo de luzes",
   "settingsSectionGeneral": "Geral",
-  "settingsDeleteBody": "Elimina permanentemente os registos anónimos de sessão e falhas associados a este telemóvel e desativa a partilha.",
+  "settingsDeleteBody": "Apaga os registos de sessão deste telemóvel e o que a app guardou sobre os teus shows, e desativa a partilha. As estatísticas de utilização e os relatórios de falhas já enviados aos nossos fornecedores mantêm-se.",
   "settingsDeleteConfirmCta": "Eliminar permanentemente",
   "settingsDeleteSuccess": "Os teus dados foram eliminados.",
   "settingsDeleteFailed": "Não foi possível eliminar agora. Verifica a ligação e tenta novamente.",

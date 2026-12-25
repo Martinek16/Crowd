@@ -360,8 +360,8 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
           // Record host's source address so VisualizerScreen can filter packets.
           hostAddress: packet.sourceAddress ?? packet.nanPeerId,
         );
-        Navigator.push(
-          context,
+        pushShow(
+          Navigator.of(context),
           appRoute(
             VisualizerScreen(role: VisualizerRole.client, session: ackSession),
           ),

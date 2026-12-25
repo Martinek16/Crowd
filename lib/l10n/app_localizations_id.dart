@@ -527,7 +527,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Menghapus permanen log sesi dan error anonim yang terkait dengan ponsel ini serta mematikan pengiriman data.';
+      'Menghapus log sesi ponsel ini dan apa yang diingat aplikasi tentang show kamu, lalu mematikan berbagi. Statistik penggunaan dan laporan crash yang sudah dikirim ke penyedia kami tetap ada.';
 
   @override
   String get settingsDeleteConfirmCta => 'Hapus permanen';

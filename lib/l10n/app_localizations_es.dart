@@ -528,7 +528,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get settingsDeleteBody =>
-      'Elimina de forma permanente los registros anónimos de sesión y fallos vinculados a este teléfono y desactiva el envío.';
+      'Borra los registros de sesión de este teléfono y lo que la app recuerda de tus shows, y desactiva el envío. Las estadísticas de uso y los informes de fallos ya enviados a nuestros proveedores se conservan.';
 
   @override
   String get settingsDeleteConfirmCta => 'Eliminar para siempre';
