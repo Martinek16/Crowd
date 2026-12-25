@@ -92,6 +92,8 @@ the frame. Live (1.6.7 + v2):
 2. **Watchdog** — no swap for 4.5 s (`se_watchdog_max_hold_ms`), or first frame → swap `wd`.
    Blocked while fast-start holds, while BarCadence leads at start, by evidence-gate D (off),
    by `bl_heard` without an onset, by a density hold (off), or during a deliberate chain hold.
+   Its count stands still in NO PULSE (`ShowState.noPulse`, with `se_wd_respect_hold`), where the
+   brightness breathes instead; not for the torch.
 3. RMS gate closed (adaptive floor) → stop.
 4. **fast_start** — until the clock is in scope, BarCadence runs on the Dart IOI tempo and
    phase (swap `fs`); colour A holds until there is a Dart tempo (≤ 5 s, then old path).

@@ -197,7 +197,8 @@ Colour swap (SwapEffect / UnifiedBeatChain):
   `se_color_anchor_downbeat=1`, `se_color_anchor_fold_ms=380`, `se_sustained_grace=3`,
   `se_ucm_pulse_only=1`, `ugoff_enabled=1`, `se_rms_gate_hold_ms=1000` (500–5000 ms)
 - `se_phase_guard_enabled=0`, `se_phase_guard_prox=0.15`
-- `se_watchdog_max_hold_ms=4500`, `se_wd_respect_hold=1`
+- `se_watchdog_max_hold_ms=4500`, `se_wd_respect_hold=1` (after 192 also: the count stands still
+  while the beat model hears no beat, see `sst_quiet_enabled` in work/issue-177.md)
 - `se_pulse_gain=0.3`, `se_pulse_saturate=0`, `se_pulse_warmup_floor=0.4`,
   `se_warmup_hold_color=0`, `se_warmup_settle_ms=0`
 - `ant_enabled=1`, `ant_lead_ms=75`, `ant_min_gap_ms=120`, `ant_echo_margin_ms=45`

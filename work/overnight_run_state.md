@@ -74,10 +74,43 @@ more than 2 points, and write why.
 
 ## A2: engine and telemetry (`lib/audio/*`, `visualizer_effects.dart`, `visualizer_screen.dart`, `lib/core/show_log*.dart`, `tools/eval/*`)
 
-- STATUS: running since 04:07Z
-- DOKAZ (pred/po):
-- DATOTEKE:
-- BLOKADE:
+- STATUS: DONE on the computer (2026-12-25 04:50Z), in no build, no phone proof. No new key, live settings
+  untouched. `flutter analyze` clean, `flutter test` 3629 passed, 6 skipped.
+- DOKAZ (pred/po; "pred" = 192 with row 58):
+
+  | | before | after |
+  |---|---|---|
+  | `make eval` total, 78 tracks (188 settings: 66.35) | 74.31 | 75.23 |
+  | tracks down by more than 2 | | none (8 up) |
+  | piano_s1_chords_room (188: 93.7) | 85.4 | 100.0 |
+  | halftime_140 (188: 95.0) | 88.5 | 96.6 |
+  | accel_break_decel (188: 82.4) | 78.2 | 98.2 |
+  | song_20 (188: 64.4) | 60.6 | 60.6, open |
+  | 14 phone shows: no colour change for 4 s and more in audible sound | 462 s | 435 s |
+  | the same, 11 shows on the screen: neither colour nor light moves | 40 times, 238 s | 3 times, 12 s |
+  | the longest of these | 30.8 s | 4.2 s |
+  | changes without a reason (watchdog and the like) | 82 | 22 |
+  | most changes in any one second | 3 | 3 |
+  | end of a show after the music (e855 / 3ba0) | 1725 / 3455 s | 1563 / 3365 s |
+
+  The 238 s are measured after the outro fix, so the real "before" is higher. The brightness turns
+  about twice as often as before (1.6 → 3.4 times a minute), always as a slow glide. In one show (e855)
+  the longest hold of one colour grew from 9 to 19 s; the light moves meanwhile.
+- WHAT: five changes, in `work/issue-177.md` ("Night of 2026-12-25") and `docs/CHANGELOG.md`.
+- REJECTED: double tempo by share instead of 12 s without a break (song_7 +18, song_15 +13, but
+  guitar_strum_heart_on -20.5, x3_96_rolls -18.9): the model names the wrong double as plainly as the right
+  one. song_20 therefore stays at half tempo for its first 28 s; its changes are still on the beat
+  (on beat 74 → 87 against 188). Taking the start fold away would fix it and cost waltz_90 18 points.
+- STILL TRUE: applause after a live song (d0e5, 1537-1564 s) holds the colours, the light breathes.
+  For the Flash torch it is dark there, as in talk.
+- REVIEW (`qa-specialist`): first a VETO: a beat doubted for a second every few seconds switched the
+  colour watchdog off for good. Fixed together with seven smaller points, the second review passed.
+  Known and left: a watchdog count that was nearly full when the doubt began fires right after it.
+- DATOTEKE: `lib/audio/{show_state,master_clock_feed}.dart`, `lib/features/visualizer/
+  {quiet_auto_close,unified_brightness_envelope,visualizer_effects,visualizer_screen}.dart`,
+  `lib/core/show_log.dart`, `lib/platform/torch_service.dart`, `tools/eval/run_eval.dart`,
+  `tools/bench/phone_show.dart`, tests beside them.
+- BLOKADE: none. C can start.
 
 ## D: connection and sync (`lib/features/group_mode/*`, `lib/platform/channels/*`, `WifiAwareStub.swift`, `WifiAwarePlugin.kt`)
 
@@ -98,3 +131,5 @@ more than 2 points, and write why.
 (each agent adds its own lines)
 
 - A1: new live settings row for 191 with `smc_start_fold_bpm` = 165 (fast songs of 150-165 BPM no longer start at half tempo).
+- A2: the build after 192 with tonight's engine changes, then his phone test. The earlier end of a show
+  after 120 s of quiet and the better first tempo have no switch, only the code as the way back.
