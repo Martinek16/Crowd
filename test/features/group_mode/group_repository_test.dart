@@ -210,7 +210,7 @@ void main() {
     udp = FakeUdpTransport();
     nan = FakeWifiAware();
     ble = FakeBle();
-    repo = GroupRepository(udp, nan, ble);
+    repo = GroupRepository(udp, nan, ble, rejoinDelayMs: () => 0);
   });
 
   tearDown(() async {

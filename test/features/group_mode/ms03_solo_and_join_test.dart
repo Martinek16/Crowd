@@ -17,6 +17,7 @@ import 'package:crowd/features/group_mode/group_state.dart';
 import 'package:crowd/features/group_mode/invalid_qr_screen.dart';
 import 'package:crowd/features/group_mode/join_code.dart';
 import 'package:crowd/features/group_mode/qr_scanner_screen.dart';
+import 'package:crowd/features/group_mode/guest_roster.dart';
 import 'package:crowd/features/home/home_screen.dart';
 import 'package:crowd/features/settings/setup_screen.dart';
 import 'package:crowd/features/startup/startup_screen.dart';
@@ -510,6 +511,58 @@ void main() {
     );
 
     testWidgets(
+      'a link that opens the app looks for shows before it asks to join',
+      (tester) async {
+        // Home had no time to start: without this the socket is closed and the
+        // request goes nowhere.
+        final repo = _FakeGroupRepository();
+        final ctrl = _SpyGroupController(repo);
+        final app = await _wrapWithOverrides(
+          home: const EventInfoScreen(directCode: 'ABC234', isQrScan: true),
+          initialPrefs: {},
+          repo: repo,
+          ctrl: ctrl,
+        );
+        expect(repo.isClientDiscovering, isFalse);
+
+        await tester.pumpWidget(app);
+        await tester.pump();
+
+        expect(ctrl.startDiscoveryCalls, 1);
+
+        // No address yet: the request goes by code. The moment discovery has
+        // one the page asks there, without waiting for the 6 s resend.
+        for (var i = 0; i < 20 && ctrl.joinByCodeCalls.isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(ctrl.joinByCodeCalls, ['ABC234']);
+        DiscoveredRoom room(String id, String address) => DiscoveredRoom(
+          roomId: id,
+          name: 'Main Stage',
+          hostAddress: address,
+          port: 4444,
+          isLocked: false,
+          isListable: true,
+          isNanPeer: false,
+          lastSeen: DateTime.now(),
+        );
+        repo._discovered
+          ..add(room('room_ZZZ999', '192.168.1.66')) // somebody else's
+          ..add(room('room_ABC234', ''))
+          ..add(room('room_ABC234', '192.168.1.20'))
+          ..add(room('room_ABC234', '192.168.1.20'));
+        await tester.pump();
+        expect(ctrl.joinRoomCalls.map((r) => r.hostAddress), ['192.168.1.20']);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 3));
+      },
+    );
+
+    testWidgets(
       'a show picked from the list is presented first and does not dial until Connect',
       (tester) async {
         final repo = _FakeGroupRepository();
@@ -898,7 +951,9 @@ void main() {
             lastSeen: DateTime.now(),
           ),
         ]);
-        await tester.pump(const Duration(seconds: 6));
+        await tester.pump(
+          const Duration(milliseconds: 6000 + joinResendSpreadMs),
+        );
         expect(ctrl.joinRoomCalls.length, 1);
         expect(ctrl.joinRoomCalls.single.hostAddress, 'nan-peer-1');
 

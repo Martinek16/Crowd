@@ -105,9 +105,33 @@ class JoinRateLimiter {
     return true;
   }
 
-  void reset() => _attempts.clear();
+  /// The same bytes from the same source within this time are copies of one
+  /// JOIN. Broadcast frames can wait in the access point for a few beacons
+  /// (~0.3 s); a real resend is seconds away.
+  static const int copyWindowMs = 1000;
+  final Map<String, int> _joins = {};
+
+  /// Whether [payload] is another copy of a JOIN already seen from [source].
+  bool isCopy(String source, List<int> payload, int nowMs) {
+    // abs(): a wall clock set back must not keep old entries alive.
+    _joins.removeWhere((_, t) => (nowMs - t).abs() > copyWindowMs);
+    final key = '$source ${String.fromCharCodes(payload)}';
+    if (_joins.containsKey(key)) return true;
+    if (_joins.length >= maxSources) _joins.remove(_joins.keys.first);
+    _joins[key] = nowMs;
+    return false;
+  }
+
+  void reset() {
+    _attempts.clear();
+    _joins.clear();
+  }
 }
 
 /// When a guest sends its JOIN inside the 30 s wait: at the tap, then twice
 /// more in case the request or the ACK was lost on the radio.
 const List<int> joinResendAtMs = [0, 6000, 15000];
+
+/// Each resend waits up to this much longer, at random, so guests who scanned
+/// the code together do not all ask again together.
+const int joinResendSpreadMs = 1500;

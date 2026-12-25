@@ -126,9 +126,16 @@ class UdpTransport {
     }
   }
 
-  Future<void> _spawnResponseIsolate() async {
-    if (_isolate != null) return;
+  Future<void>? _spawning;
 
+  /// Two starts at the same time (Home and a page opened by a link) share one
+  /// isolate, and both wait until it takes commands.
+  Future<void> _spawnResponseIsolate() {
+    if (_spawning == null && _isolate != null) return Future.value();
+    return _spawning ??= _spawn().whenComplete(() => _spawning = null);
+  }
+
+  Future<void> _spawn() async {
     _receivePort = ReceivePort();
     _isolate = await Isolate.spawn(_isolateEntryPoint, _receivePort!.sendPort);
 
@@ -189,12 +196,97 @@ class UdpTransport {
   }
 
   // --- Isolate Logic ---
+
+  /// How long an address that refused a packet is left alone.
+  static const _muteMs = 3000;
+
+  /// Dart closes a datagram socket after ANY failed send (`reportError` in the
+  /// SDK's socket_patch.dart), and the failure arrives as a stream error, not as
+  /// an exception. An iPhone signed with a free Apple ID may not broadcast, so
+  /// the first beacon, tick or join it broadcast took the socket down, together
+  /// with the unicast that works there, for the 2 s until the reconnect — over
+  /// and over. So:
+  ///  - broadcast leaves through a socket of its own;
+  ///  - an address that refuses a packet is skipped for [_muteMs];
+  ///  - the main socket is reopened at once.
   static void _isolateEntryPoint(SendPort mainSendPort) async {
     final ReceivePort isolateReceivePort = ReceivePort();
     mainSendPort.send(isolateReceivePort.sendPort);
 
-    RawDatagramSocket? socket;
+    final clock = Stopwatch()..start();
     final addrCache = <String, InternetAddress>{};
+    final mutedUntil = <String, int>{};
+    RawDatagramSocket? socket; // [port]: everything arrives, unicast leaves
+    RawDatagramSocket? broadcaster; // any port; answers to it arrive here too
+    String? refused; // address of the last send that wrote nothing
+    var port = 4444;
+    var running = false;
+    var opened = 0; // bumped by every open and stop
+
+    void listen(RawDatagramSocket s, void Function(Object) onError) {
+      s.listen(
+        (event) {
+          if (event != RawSocketEvent.read) return;
+          final datagram = s.receive();
+          if (datagram == null) return;
+          mainSendPort.send({
+            'event': TransportEvent.packetReceived,
+            'bytes': datagram.data,
+            'address': datagram.address.address,
+            'port': datagram.port,
+            'rxMs': DateTime.now().millisecondsSinceEpoch,
+          });
+        },
+        onError: (Object e) {
+          final address = refused;
+          refused = null;
+          if (address != null) {
+            mutedUntil[address] = clock.elapsedMilliseconds + _muteMs;
+          }
+          onError(e);
+        },
+        cancelOnError: false,
+      );
+    }
+
+    /// Bind [port]. The previous socket may still be closing, so try for a
+    /// moment before giving up (the caller then falls back to the 2 s reconnect).
+    Future<void> open() async {
+      final mine = ++opened;
+      socket?.close();
+      socket = null;
+      for (var waitMs = 10; ; waitMs *= 2) {
+        try {
+          final s = await RawDatagramSocket.bind(InternetAddress.anyIPv4, port);
+          if (mine != opened) return s.close();
+          s.broadcastEnabled = true;
+          socket = s;
+          listen(s, (e) {
+            if (mine != opened) return;
+            open().catchError((Object _) {
+              mainSendPort.send({
+                'event': TransportEvent.error,
+                'error': 'socket: $e',
+              });
+            });
+          });
+          return;
+        } on SocketException {
+          if (waitMs > 320) rethrow;
+          await Future<void>.delayed(Duration(milliseconds: waitMs));
+          if (mine != opened) return;
+        }
+      }
+    }
+
+    Future<RawDatagramSocket> openBroadcaster() async {
+      final s = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      s.broadcastEnabled = true;
+      listen(s, (_) {
+        if (identical(broadcaster, s)) broadcaster = null;
+      });
+      return s;
+    }
 
     await for (final message in isolateReceivePort) {
       if (message is Map) {
@@ -203,87 +295,54 @@ class UdpTransport {
         try {
           switch (cmd) {
             case TransportCommand.startHost:
-              final port = message['port'] as int;
-              socket?.close(); // close any previously open socket before rebinding
-              socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, port);
-              socket.broadcastEnabled = true;
-              mainSendPort.send({'event': TransportEvent.started});
-
-              socket.listen(
-                (event) {
-                  if (event == RawSocketEvent.read) {
-                    final datagram = socket?.receive();
-                    if (datagram != null) {
-                      mainSendPort.send({
-                        'event': TransportEvent.packetReceived,
-                        'bytes': datagram.data,
-                        'address': datagram.address.address,
-                        'port': datagram.port,
-                        'rxMs': DateTime.now().millisecondsSinceEpoch,
-                      });
-                    }
-                  }
-                },
-                onError: (e) => mainSendPort.send({
-                  'event': TransportEvent.error,
-                  'error': 'host socket: $e',
-                }),
-                cancelOnError: false,
-              );
-              break;
-
             case TransportCommand.startClient:
-              final clientPort = (message['port'] as int?) ?? 4444;
-              socket?.close(); // close any previously open socket before rebinding
-              socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, clientPort);
-              socket.broadcastEnabled = true;
+              port = (message['port'] as int?) ?? 4444;
+              running = true;
+              // Both sockets belong to the network the phone is on now.
+              broadcaster?.close();
+              broadcaster = null;
+              await open();
               mainSendPort.send({'event': TransportEvent.started});
-
-              socket.listen(
-                (event) {
-                  if (event == RawSocketEvent.read) {
-                    final datagram = socket?.receive();
-                    if (datagram != null) {
-                      mainSendPort.send({
-                        'event': TransportEvent.packetReceived,
-                        'bytes': datagram.data,
-                        'address': datagram.address.address,
-                        'port': datagram.port,
-                        'rxMs': DateTime.now().millisecondsSinceEpoch,
-                      });
-                    }
-                  }
-                },
-                onError: (e) => mainSendPort.send({
-                  'event': TransportEvent.error,
-                  'error': 'client socket: $e',
-                }),
-                cancelOnError: false,
-              );
               break;
 
             case TransportCommand.send:
-              if (socket != null) {
-                final bytes = message['bytes'] as List<int>;
-                final addrStr = message['address'] as String;
-                // Parsed once per peer, not once per packet. The set of
-                // recipients is a handful of addresses repeated at 30 Hz.
-                final address = addrCache.putIfAbsent(
-                    addrStr, () => InternetAddress(addrStr));
-                final port = message['port'] as int;
-                // A failed send (no IPv4 route for the broadcast, peer gone) is
-                // not a broken socket. Reporting it as an error tore the isolate
-                // down and rebuilt it every 2 s for as long as hosting ran
-                // offline, dropping inbound joins each time.
-                try {
-                  socket.send(bytes, address, port);
-                } on SocketException catch (_) {}
+              if (!running) break;
+              final bytes = message['bytes'] as List<int>;
+              final addrStr = message['address'] as String;
+              final until = mutedUntil[addrStr];
+              if (until != null) {
+                if (clock.elapsedMilliseconds < until) break;
+                mutedUntil.remove(addrStr);
               }
+              // Parsed once per peer, not once per packet. The set of
+              // recipients is a handful of addresses repeated at 30 Hz.
+              final address = addrCache.putIfAbsent(
+                  addrStr, () => InternetAddress(addrStr));
+              // Directed broadcasts are /24 here (`ipv4SubnetBroadcast`).
+              final RawDatagramSocket? out;
+              if (!addrStr.endsWith('.255')) {
+                out = socket;
+              } else {
+                try {
+                  out = broadcaster ??= await openBroadcaster();
+                } on SocketException {
+                  // No reason to take the main socket down with it.
+                  mutedUntil[addrStr] = clock.elapsedMilliseconds + _muteMs;
+                  break;
+                }
+              }
+              if (out == null) break; // being reopened
+              final sent = out.send(bytes, address, message['port'] as int);
+              refused = sent == 0 ? addrStr : null;
               break;
 
             case TransportCommand.stop:
+              running = false;
+              opened++;
               socket?.close();
               socket = null;
+              broadcaster?.close();
+              broadcaster = null;
               mainSendPort.send({'event': TransportEvent.stopped});
               break;
           }

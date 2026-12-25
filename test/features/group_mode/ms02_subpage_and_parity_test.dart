@@ -93,6 +93,9 @@ void main() {
         expect(find.byType(CrowdButton), findsNWidgets(2));
         expect(find.text('Cancel'), findsOneWidget);
         expect(tester.takeException(), isNull);
+        // The page was opened without Home, so it started discovery itself.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 3));
       },
     );
 

@@ -178,7 +178,9 @@ final groupRepositoryProvider = Provider((ref) {
     androidHotspotJoinEnabled: () =>
         AppHealthDiagnostics.instance.androidHotspotJoinEnabled,
     qrHotspotEnabled: () => AppHealthDiagnostics.instance.qrHotspotEnabled,
-    lanDirectEnabled: () => AppHealthDiagnostics.instance.lanDirectEnabled,
+    // Bonjour + unicast is the only way in or out of an iPhone.
+    lanDirectEnabled: () =>
+        Platform.isIOS || AppHealthDiagnostics.instance.lanDirectEnabled,
   );
   ref.onDispose(() async {
     await repo.stop();

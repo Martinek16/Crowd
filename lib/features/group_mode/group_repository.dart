@@ -4,6 +4,7 @@ import '../../audio/audio_analyzer.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../../core/udp_transport.dart';
@@ -123,16 +124,27 @@ class GroupRepository {
   static const int _nanMsgSyncIntervalMs = 200; // 5 Hz max for NAN messages
 
   // Unicast fan-out cap for sync ticks. Above this many UDP clients the host
-  // rotates: each tick unicasts to a quarter of the clients (round-robin)
-  // while the broadcast still goes out EVERY tick and clients dedupe by
-  // sequence. Every client keeps a direct-unicast path at ≥¼ of the tick
-  // rate (≥5 Hz) for APs that drop broadcast, but the host send loop stops
-  // scaling linearly with N (at 50 clients × 30 Hz the full loop is ~1500
-  // packets/s from one phone — the dominant capacity cost). Control packets
-  // (settings, showPhase, heartbeat, audience) always get full fan-out:
-  // they are low-rate and must not be quartered.
+  // rotates: each tick unicasts to 12 of them, or a quarter if that is more
+  // (round-robin), while the broadcast still goes out EVERY tick and clients
+  // dedupe by sequence, so the host send loop stops scaling linearly with N
+  // (at 50 clients × 30 Hz the full loop is ~1500 packets/s from one phone —
+  // the dominant capacity cost). An iPhone signed with a free Apple ID neither
+  // sends nor hears broadcast, so the unicast copy is all it gets: a tick that
+  // changes the light ([_changesLight]) goes to everyone. Control packets
+  // (settings, showPhase, heartbeat, audience) always get full fan-out too:
+  // they are low-rate and must not be thinned.
   static const int _unicastRotateThreshold = 12;
   int _unicastRotation = 0;
+  int _lastTickLook = 0;
+
+  /// A tick that starts a beat (byte 60) or moves the shown colour or torch
+  /// (byte 75, [decodeSyncTickByte75]). A guest that misses it changes late.
+  bool _changesLight(Uint8List tick) {
+    final look = tick.length > 75 ? tick[75] : 0;
+    final changed = look != _lastTickLook || (tick.length > 60 && tick[60] == 1);
+    _lastTickLook = look;
+    return changed;
+  }
 
   // Member count stream — emits whenever memberCount changes
   final StreamController<int> _memberCountController =
@@ -269,6 +281,12 @@ class GroupRepository {
   InternetAddress? _hostUdpAddress;
   String? _expectedEventCode;
 
+  /// Client: clock pings that may still go by unicast alone. Every answer fills
+  /// it up again. 0: no answer yet, ping both ways. -1: unicast alone stayed
+  /// unanswered, so ping both ways until the host is joined again.
+  int _pingTrust = 0;
+  static const int _pingTrustMax = 5;
+
   final Future<List<String>> Function() _subnetBroadcastsLoader;
   List<InternetAddress> _subnetBroadcastAddresses = const [];
 
@@ -286,6 +304,7 @@ class GroupRepository {
     Future<String?> Function()? localLanIpv4,
     Future<List<String>> Function()? subnetBroadcasts,
     int Function()? nowMs,
+    int Function()? rejoinDelayMs,
   }) : _nanDataPathEnabled = nanDataPathEnabled ?? (() => false),
        _netLowLatencyEnabled = netLowLatencyEnabled ?? (() => false),
        _androidHotspotJoinEnabled =
@@ -295,7 +314,8 @@ class GroupRepository {
        _localLanIpv4 = localLanIpv4 ?? ConnectivityChecker.localLanIpv4,
        _subnetBroadcastsLoader =
            subnetBroadcasts ?? ConnectivityChecker.localSubnetBroadcasts,
-       _clock = nowMs ?? _wallMs;
+       _clock = nowMs ?? _wallMs,
+       _rejoinDelayMs = rejoinDelayMs ?? (() => Random().nextInt(1000));
 
   ({String ssid, String passphrase})? bleHotspotForRoom(String roomId) {
     final upper = roomId.toUpperCase();
@@ -369,6 +389,7 @@ class GroupRepository {
     final parsed = InternetAddress.tryParse(raw);
     if (parsed != null && parsed.type == InternetAddressType.IPv4) {
       _hostUdpAddress = parsed;
+      _pingTrust = 0;
     }
   }
 
@@ -420,6 +441,9 @@ class GroupRepository {
   }
 
   void _mergePacket(BinaryPacket packet) {
+    if (packet.type == PacketType.timeSyncPong && packet.nanPeerId == null) {
+      if (_pingTrust >= 0) _pingTrust = _pingTrustMax;
+    }
     if (_hostSession == null &&
         packet.type == PacketType.joinAck &&
         packet.nanPeerId == null &&
@@ -583,11 +607,30 @@ class GroupRepository {
       await _startMdnsBrowse();
     }
 
-    // NAN rooms arrive only when the native state changes, and a passive
-    // subscriber hears a host once — so a live NAN room never refreshed its
-    // lastSeen and the room TTL dropped it. Re-stamp the peers the native side
-    // still holds. (API 34+ removes a lost host natively; below that a host
-    // that left stays listed until discovery restarts.)
+    _startRoomRefresh();
+
+    // All platforms: BLE scan for Android-hosted hotspots (offline cross-platform).
+    // iOS uses CBCentralManager; Android uses BluetoothLeScanner.
+    await _bleSubscription?.cancel();
+    _bleSubscription = _ble.hotspotDiscovered.listen(_onBleHotspot);
+    await _ble.startScanning();
+    AppLogger.d('GroupRepo', 'BLE hotspot scanning started');
+
+    // Android: BLE scan for iOS Crowd hosts (Sprint 6 — iOS host offline mode)
+    if (Platform.isAndroid) {
+      await _bleIosHostSubscription?.cancel();
+      _bleIosHostSubscription = _ble.iosHostDiscovered.listen(_onIosHostFound);
+      await _ble.startScanningForIosHost();
+      AppLogger.d('GroupRepo', 'BLE iOS host scanning started (Android)');
+    }
+  }
+
+  /// NAN rooms arrive only when the native state changes, and a passive
+  /// subscriber hears a host once — so a live NAN room never refreshed its
+  /// lastSeen and the room TTL dropped it. Re-stamp the peers the native side
+  /// still holds. (API 34+ removes a lost host natively; below that a host
+  /// that left stays listed until discovery restarts.)
+  void _startRoomRefresh() {
     _nanRoomRefreshTimer?.cancel();
     _nanRoomRefreshTimer = Timer.periodic(_nanRoomRefreshEvery, (_) async {
       if (_hostSession != null) return;
@@ -606,24 +649,21 @@ class GroupRepository {
         _handleWifiAwarePeer(peer);
       }
     });
-
-    // All platforms: BLE scan for Android-hosted hotspots (offline cross-platform).
-    // iOS uses CBCentralManager; Android uses BluetoothLeScanner.
-    await _bleSubscription?.cancel();
-    _bleSubscription = _ble.hotspotDiscovered.listen(_onBleHotspot);
-    await _ble.startScanning();
-    AppLogger.d('GroupRepo', 'BLE hotspot scanning started');
-
-    // Android: BLE scan for iOS Crowd hosts (Sprint 6 — iOS host offline mode)
-    if (Platform.isAndroid) {
-      await _bleIosHostSubscription?.cancel();
-      _bleIosHostSubscription = _ble.iosHostDiscovered.listen(_onIosHostFound);
-      await _ble.startScanningForIosHost();
-      AppLogger.d('GroupRepo', 'BLE iOS host scanning started (Android)');
-    }
   }
 
-  bool get isClientDiscovering => _clientDiscovering;
+  /// Guest in a room, app in the background: stop looking for rooms but keep
+  /// everything known about the host. [restartClientTransport] looks again,
+  /// so a host that comes back on another address is found.
+  Future<void> pauseDiscovery() async {
+    if (_hostSession != null || !_clientDiscovering) return;
+    _nanRoomRefreshTimer?.cancel();
+    _nanRoomRefreshTimer = null;
+    await _ble.stopScanning();
+  }
+
+  /// Looking for rooms right now (not paused by the background).
+  bool get isClientDiscovering =>
+      _clientDiscovering && _nanRoomRefreshTimer != null;
 
   /// Non-destructive discovery refresh used by Home's adaptive rescan loop.
   /// Keeps live listeners and NAN discovery intact when healthy, re-stamps
@@ -732,9 +772,7 @@ class GroupRepository {
     // (works with plain Wi-Fi, no NAN required). Sent immediately, then every 2 s.
     _announceTimer?.cancel();
     _broadcastRoomAnnounce();
-    _announceTimer = Timer.periodic(_announceInterval, (_) {
-      _broadcastRoomAnnounce();
-    });
+    _announceTimer = Timer.periodic(_announceInterval, (_) => _announceTick());
 
     // Host heartbeat — keep guests' connection alive for the whole hosting
     // lifetime, including the warmup/setup screen between shows. Routes through
@@ -937,17 +975,24 @@ class GroupRepository {
 
   // ─── Bonjour/NSD bridge without Wi-Fi Aware (issue-110) ───────────────────
 
+  /// The IPv4 in the advert that is out now.
+  String? _publishedIp;
+  int _announceTicks = 0;
+
   /// Host: advertise the room over Bonjour (iOS) / NSD (Android) on the LAN,
   /// with this phone's IPv4 in the TXT record. Independent of Wi-Fi Aware.
   Future<void> _startMdnsHost(GroupSession session) async {
     try {
       final ip = await _localLanIpv4();
       if (_hostSession == null) return;
+      _publishedIp = ip;
       final info = utf8.decode(
         _fitNanPayload(
           {..._roomInfo(session), 'ip': ?ip},
           'name',
-          headerBytes: 0,
+          // One TXT string holds 255 bytes, "info=" included. Android refuses a
+          // longer one and advertises the room with no information at all.
+          headerBytes: 5,
         ),
       );
       await _wifiAware.startMdnsHost(serviceInfo: info);
@@ -959,6 +1004,16 @@ class GroupRepository {
       roomStatus.mdns = 'failed';
       AppLogger.w('GroupRepo', 'LAN Bonjour host failed: $e');
     }
+  }
+
+  /// Host: the phone joined or changed its Wi-Fi after the advert went out. A
+  /// guest that only knows the old address could never reach it.
+  Future<void> _followOwnAddress() async {
+    if (!_lanDirect || (_republishTimer?.isActive ?? false)) return;
+    final ip = await _localLanIpv4();
+    final session = _hostSession;
+    if (session == null || ip == null || ip == _publishedIp) return;
+    await _startMdnsHost(session);
   }
 
   /// Guest: browse Bonjour/NSD for rooms on the LAN. Independent of NAN.
@@ -975,6 +1030,12 @@ class GroupRepository {
 
   void _rememberMdnsRoom(DiscoveredRoom room) {
     final key = _normCode(room.roomId);
+    // An iPhone host up to build 192 advertises the room twice, once without
+    // its address; that one must not wipe the address out.
+    final known = mdnsHostFor(room.roomId);
+    if (room.route == RoomRoute.none && known != null) {
+      room = room.copyWith(hostAddress: known);
+    }
     if (!_mdnsRooms.containsKey(key) && _mdnsRooms.length >= _maxMdnsRooms) {
       _mdnsRooms.remove(_mdnsRooms.keys.first);
     }
@@ -1046,6 +1107,11 @@ class GroupRepository {
     }
   }
 
+  void _announceTick() {
+    _broadcastRoomAnnounce();
+    if (++_announceTicks % 3 == 0) unawaited(_followOwnAddress());
+  }
+
   /// Broadcast a presence beacon so LAN guests auto-discover the room.
   /// Payload mirrors the NAN serviceInfo so the client builds an identical room.
   void _broadcastRoomAnnounce() {
@@ -1082,6 +1148,7 @@ class GroupRepository {
         isLocked: data['isLocked'] as bool? ?? false,
         isListable: data['isPublic'] as bool? ?? true,
         isNanPeer: false, // LAN peer — join via UDP unicast/broadcast, not NAN
+        isHeard: true,
         lastSeen: DateTime.now(),
         txtData: {
           if (data['maxGuests'] != null)
@@ -1302,6 +1369,15 @@ class GroupRepository {
       _handleMdnsRoom(event);
       return;
     }
+    // iOS: the host took its room down. Stop vouching for it; the room list
+    // drops it after its usual 8 s without a sighting.
+    if (event['type'] == 'mdnsGone') {
+      try {
+        final info = jsonDecode(event['serviceInfo'] as String) as Map;
+        _mdnsRooms.remove(_normCode(info['roomId'] as String));
+      } catch (_) {}
+      return;
+    }
 
     final bytes = _extractBytes(event['bytes']);
     if (bytes == null) return;
@@ -1496,8 +1572,6 @@ class GroupRepository {
             if (data['pal'] != null) 'pal': data['pal'].toString(),
             if (data['cc'] != null) 'cc': data['cc'].toString(),
             if (data['v'] != null) 'v': data['v'].toString(),
-          if (data['cc'] != null) 'cc': data['cc'].toString(),
-          if (data['v'] != null) 'v': data['v'].toString(),
           },
         );
         if (room.roomId.isNotEmpty && !_discoveryController.isClosed) {
@@ -1651,6 +1725,14 @@ class GroupRepository {
         return;
       }
 
+      // Over UDP one JOIN arrives up to three times (unicast and one copy per
+      // broadcast address). Each copy used to count as a join: three answers,
+      // and a guest's second resend was over the limit and dropped.
+      if (packet.nanPeerId == null &&
+          _joinLimiter.isCopy(source, packet.payload, _nowMs())) {
+        return;
+      }
+
       if (!_joinLimiter.tryAttempt(source, _nowMs())) {
         AppLogger.d('GroupRepo', 'Join rejected: rate limited ($source)');
         return;
@@ -1756,42 +1838,61 @@ class GroupRepository {
         'Client ${isNewClient ? "joined" : "re-joined"}. Members: $memberCount',
       );
 
-      final ackData = JoinAckCodec.buildAckMap(
-        session: session,
-        phase: _currentPhase,
-      );
-      final ackPayload = _fitNanPayload(ackData, 'eventName');
-      final ackPacket = BinaryPacket(
-        type: PacketType.joinAck,
-        payload: ackPayload,
-      );
-
-      // Route ACK back via same channel the request arrived on
-      if (packet.nanPeerId != null) {
-        // NAN message ACK (no router needed)
-        _wifiAware.sendNanMessageNoWait(packet.nanPeerId!, ackPacket.toBytes());
-        AppLogger.d('GroupRepo', 'Sent NAN ACK to peer ${packet.nanPeerId}');
-      } else {
-        // UDP ACK: unicast to the requester AND broadcast as a fallback.
-        // Broadcast is the proven-reliable host→client path — the same way the
-        // room-announce beacon reaches clients — whereas many APs silently drop
-        // client-to-client unicast even when broadcast floods fine. The client
-        // verifies the ack's roomId before accepting, so a broadcast ack can't
-        // pull a guest into the wrong room.
-        final clientAddress = packet.sourceAddress;
-        final clientPort = packet.sourcePort ?? 4444;
-        if (clientAddress != null && clientAddress.isNotEmpty) {
-          _transport.send(
-            ackPacket,
-            InternetAddress(clientAddress),
-            clientPort,
-          );
-        }
-        _sendBroadcast(ackPacket);
-      }
+      _sendJoinAck(packet, session);
     } catch (e) {
       AppLogger.e('GroupRepo', 'Failed to parse join request', e);
     }
+  }
+
+  /// Answer [request] on the channel it came on. Over UDP: unicast to the
+  /// requester AND broadcast as a fallback. Broadcast is the proven-reliable
+  /// host→client path — the same way the room-announce beacon reaches clients —
+  /// whereas many APs silently drop client-to-client unicast even when broadcast
+  /// floods fine. The client verifies the ack's roomId before accepting, so a
+  /// broadcast ack can't pull a guest into the wrong room.
+  void _sendJoinAck(BinaryPacket request, GroupSession session) {
+    final ack = _joinAck(session);
+    final peerId = request.nanPeerId;
+    if (peerId != null) {
+      _wifiAware.sendNanMessageNoWait(peerId, ack.toBytes());
+      return;
+    }
+    final addr = request.sourceAddress;
+    if (addr != null && addr.isNotEmpty) {
+      _transport.send(ack, InternetAddress(addr), request.sourcePort ?? 4444);
+    }
+    _broadcastJoinAck();
+  }
+
+  BinaryPacket _joinAck(GroupSession session) => BinaryPacket(
+    type: PacketType.joinAck,
+    payload: _fitNanPayload(
+      JoinAckCodec.buildAckMap(session: session, phase: _currentPhase),
+      'eventName',
+    ),
+  );
+
+  /// The broadcast ACK says the same to every guest, and broadcast is the
+  /// slowest traffic there is on Wi-Fi: when a crowd joins at once, the first
+  /// goes out right away and one more per [ackBroadcastGap] covers the rest.
+  static const Duration ackBroadcastGap = Duration(milliseconds: 250);
+  Timer? _ackBroadcastTimer;
+  bool _ackBroadcastDue = false;
+
+  void _broadcastJoinAck() {
+    final session = _hostSession;
+    if (session == null) return;
+    if (_ackBroadcastTimer?.isActive ?? false) {
+      _ackBroadcastDue = true;
+      return;
+    }
+    _sendBroadcast(_joinAck(session));
+    _ackBroadcastTimer = Timer(ackBroadcastGap, () {
+      if (!_ackBroadcastDue) return;
+      _ackBroadcastDue = false;
+      _ackBroadcastTimer = null;
+      _broadcastJoinAck();
+    });
   }
 
   // ─── Host: approval queue actions ────────────────────────────────────────
@@ -1812,30 +1913,7 @@ class GroupRepository {
     }
     _linkGuest(approval.packet);
 
-    final ackData = JoinAckCodec.buildAckMap(
-      session: session,
-      phase: _currentPhase,
-    );
-    final ackPayload = _fitNanPayload(ackData, 'eventName');
-    final ackPacket = BinaryPacket(
-      type: PacketType.joinAck,
-      payload: ackPayload,
-    );
-
-    if (approval.packet.nanPeerId != null) {
-      _wifiAware.sendNanMessageNoWait(
-        approval.packet.nanPeerId!,
-        ackPacket.toBytes(),
-      );
-    } else {
-      // Unicast + broadcast fallback (see _handleJoinRequest for rationale).
-      final addr = approval.packet.sourceAddress;
-      final port = approval.packet.sourcePort ?? 4444;
-      if (addr != null && addr.isNotEmpty) {
-        _transport.send(ackPacket, InternetAddress(addr), port);
-      }
-      _sendBroadcast(ackPacket);
-    }
+    _sendJoinAck(approval.packet, session);
     AppLogger.i(
       'GroupRepo',
       'Approved guest $approvalId. Members: $memberCount',
@@ -2083,6 +2161,13 @@ class GroupRepository {
         // deliver heartbeats and pings.
         if ((_netLowLatency || _lanDirect) && _hostUdpAddress != null) {
           _transport.sendBytes(bytes, _hostUdpAddress!, 4444);
+          // The host answers every copy of a clock ping. While its answers
+          // come in, the unicast copy is enough.
+          if (packet.type == PacketType.timeSyncPing &&
+              _pingTrust > 0) {
+            if (--_pingTrust == 0) _pingTrust = -1;
+            return;
+          }
         }
         _sendBroadcastBytes(bytes);
       }
@@ -2108,21 +2193,20 @@ class GroupRepository {
     // The client allowlists by source and verifies roomId, so a broadcast
     // tick can't pull a guest into the wrong room.
     final udpClients = _clientAddresses;
-    if (packet.type == PacketType.syncTick &&
-        udpClients.length > _unicastRotateThreshold) {
-      // Large rooms: broadcast (below) reaches everyone each tick and clients
-      // dedupe by sequence, so unicast only needs to cover unicast-only APs.
-      // Rotate through a quarter of the list per tick — every client still
-      // gets a direct copy at >= 1/4 of the send rate (>= ~7 Hz at 30 Hz).
-      final quarter = (udpClients.length + 3) >> 2;
-      for (var i = 0; i < quarter; i++) {
+    final thin =
+        packet.type == PacketType.syncTick && !_changesLight(packet.payload);
+    if (thin && udpClients.length > _unicastRotateThreshold) {
+      // Large rooms, nothing new to show: take turns (see
+      // [_unicastRotateThreshold]). Up to 48 guests this costs what 12 do.
+      final share = max(_unicastRotateThreshold, (udpClients.length + 3) >> 2);
+      for (var i = 0; i < share; i++) {
         _transport.sendBytes(
           bytes,
           udpClients[(_unicastRotation + i) % udpClients.length],
           4444,
         );
       }
-      _unicastRotation = (_unicastRotation + quarter) % udpClients.length;
+      _unicastRotation = (_unicastRotation + share) % udpClients.length;
     } else {
       for (final addr in udpClients) {
         _transport.sendBytes(bytes, addr, 4444);
@@ -2240,9 +2324,11 @@ class GroupRepository {
     _clientTimeoutTimer ??= Timer.periodic(_clientTimeoutCheckInterval, (_) {
       _pruneStaleClients();
     });
-    _announceTimer ??= Timer.periodic(_announceInterval, (_) {
-      _broadcastRoomAnnounce();
-    });
+    _announceTimer ??= Timer.periodic(
+      _announceInterval,
+      (_) => _announceTick(),
+    );
+    _publishedIp = null; // the advert may have died in the background
     _hostHeartbeatTimer ??= Timer.periodic(_hostHeartbeatInterval, (_) {
       sendSyncPacket(
         BinaryPacket(type: PacketType.heartbeat, payload: Uint8List(0)),
@@ -2258,6 +2344,10 @@ class GroupRepository {
   /// The UDP isolate is killed on pause; without this, the merged stream stays
   /// silent after resume and the client never receives sync ticks again.
   Future<void> restartClientTransport() async {
+    if (_clientDiscovering && _nanRoomRefreshTimer == null) {
+      _startRoomRefresh(); // see [pauseDiscovery]
+      if (_lanDirect) unawaited(_startMdnsBrowse());
+    }
     // Always stop before starting — the pause-time stop() is fire-and-forget
     // (unawaited in didChangeAppLifecycleState), so isRunning may still be true
     // even though the socket is dead. A clean stop → start ensures a fresh socket.
@@ -2274,8 +2364,27 @@ class GroupRepository {
   /// Re-send a JOIN_REQUEST for an existing session.
   /// Used by the "Reconnect" button when the host comes back after going offline.
   /// The host will respond with JOIN_ACK, which clears the connection-lost state.
+  ///
+  /// When a host drops out, every guest notices in the same instant and would
+  /// ask again in the same instant: each waits a random moment first.
   void sendRejoinRequest(String eventCode, {String? pin}) {
     _expectedEventCode = eventCode;
+    _rejoinTimer?.cancel();
+    final delayMs = _rejoinDelayMs();
+    if (delayMs <= 0) {
+      _sendRejoin(eventCode, pin);
+    } else {
+      _rejoinTimer = Timer(
+        Duration(milliseconds: delayMs),
+        () => _sendRejoin(eventCode, pin),
+      );
+    }
+  }
+
+  final int Function() _rejoinDelayMs;
+  Timer? _rejoinTimer;
+
+  void _sendRejoin(String eventCode, String? pin) {
     final joinData = <String, String>{'eventCode': eventCode};
     if (pin != null) joinData['pin'] = pin;
     final payload = Uint8List.fromList(utf8.encode(jsonEncode(joinData)));
@@ -2283,8 +2392,12 @@ class GroupRepository {
       type: PacketType.joinRequest,
       payload: payload,
     );
-    if ((_netLowLatency || _lanDirect) && _hostUdpAddress != null) {
-      _transport.send(joinPacket, _hostUdpAddress!, 4444);
+    if (_netLowLatency || _lanDirect) {
+      // Where the host was, and where Bonjour sees it now: a host that comes
+      // back may have another address, and an iPhone cannot broadcast.
+      for (final ip in {_hostUdpAddress?.address, mdnsHostFor(eventCode)}) {
+        if (ip != null) _transport.send(joinPacket, InternetAddress(ip), 4444);
+      }
     }
     // Broadcast fallback
     _sendBroadcast(joinPacket);
@@ -2326,6 +2439,12 @@ class GroupRepository {
     _basicHostAddress = null;
     _hostUdpAddress = null;
     _expectedEventCode = null;
+    _pingTrust = 0;
+    _rejoinTimer?.cancel();
+    _ackBroadcastTimer?.cancel();
+    _ackBroadcastTimer = null;
+    _ackBroadcastDue = false;
+    _publishedIp = null;
     _subnetBroadcastAddresses = const [];
     _udpRxCount = 0;
     _bleHotspotByRoomId.clear();
@@ -2411,6 +2530,8 @@ class GroupRepository {
   }
 
   void dispose() {
+    _rejoinTimer?.cancel();
+    _ackBroadcastTimer?.cancel();
     _nanRoomRefreshTimer?.cancel();
     _approvalExpiryTimer?.cancel();
     _clientTimeoutTimer?.cancel();

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +21,7 @@ import '../../core/logger.dart';
 import '../../core/supabase_service.dart';
 import 'connection_prompts.dart';
 import 'discovered_room.dart';
+import 'group_controller.dart';
 import 'group_repository.dart';
 import 'group_session.dart';
 import 'group_state.dart';
@@ -93,8 +95,11 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
   StreamSubscription<String>? _hotspotJoinSub;
   StreamSubscription? _joinAckSubscription;
   GroupRepository? _groupRepo;
+  GroupController? _group;
   int _connectGen = 0;
   Timer? _joinTimeoutTimer;
+  // A join that went out before discovery had an address for the room.
+  StreamSubscription<DiscoveredRoom>? _addressSub;
   // JOIN resends inside the 30 s wait ([joinResendAtMs]). The limiter lives
   // as long as the screen, so a retry tap counts against the same 5 / 60 s
   // budget the host enforces — a resend the host would drop is not sent.
@@ -104,14 +109,36 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
   /// Ends the join wait: timeout and every pending resend.
   void _stopJoinTimers() {
     _joinTimeoutTimer?.cancel();
+    _addressSub?.cancel();
+    _addressSub = null;
     for (final t in _joinResendTimers) {
       t.cancel();
     }
     _joinResendTimers.clear();
   }
 
+  bool _isThisRoom(DiscoveredRoom r) {
+    final id = r.roomId.toUpperCase();
+    final wanted = _eventCode.toUpperCase();
+    return id == wanted || id == 'ROOM_$wanted';
+  }
+
+  /// The room as discovery knows it now, by its best way in; the one this page
+  /// was opened with when discovery has no address for it.
+  DiscoveredRoom? _roomToJoin() {
+    DiscoveredRoom? best;
+    for (final r in ref.read(groupControllerProvider).discoveredRooms) {
+      if (!_isThisRoom(r)) continue;
+      if (best == null || r.route.index > best.route.index) best = r;
+    }
+    if (best == null || best.route == RoomRoute.none) {
+      return widget.room ?? best;
+    }
+    return best;
+  }
+
   /// The show as it was last announced, so a new name or new colours reach
-  /// this page. Joining still goes by [EventInfoScreen.room].
+  /// this page. Joining goes by [_roomToJoin].
   DiscoveredRoom? _liveRoom;
 
   DiscoveredRoom? get _shown => _liveRoom ?? widget.room;
@@ -146,6 +173,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     _hotspotJoinSub?.cancel();
     _joinAckSubscription?.cancel();
     _stopJoinTimers();
+    _group?.joinEnded();
     final repo = _groupRepo;
     if (repo != null) {
       unawaited(repo.leaveHotspotNetwork());
@@ -196,6 +224,18 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     final groupController = ref.read(groupControllerProvider.notifier);
     final groupRepo = ref.read(groupRepositoryProvider);
     _groupRepo = groupRepo;
+    _group = groupController;
+
+    // A scanned link can open this page before Home ever looked for rooms, and
+    // the background stops looking: the socket is closed then and the request
+    // would go nowhere.
+    if (!groupRepo.isClientDiscovering) {
+      await groupController.startDiscovery().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () {},
+      );
+      if (!mounted || !_isConnecting || myGen != _connectGen) return;
+    }
 
     // Offline hotspot pre-connect: prefer explicit QR credentials when
     // `net_qr_hotspot_enabled`, else cached BLE credentials when
@@ -227,10 +267,13 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     }
 
     // Network check — skip for NAN peers (no WiFi needed)
+    var hasNetwork = true;
     if (!isNanJoin) {
-      final hasNetwork = await ConnectivityChecker.hasLocalNetwork();
+      hasNetwork = await ConnectivityChecker.hasLocalNetwork();
       if (!mounted || !_isConnecting || myGen != _connectGen) return;
-      if (!hasNetwork) {
+      final room = _roomToJoin();
+      final hasNan = room != null && (room.isNanPeer || room.nanPeer != null);
+      if (!hasNetwork && !hasNan) {
         setState(() {
           _isConnecting = false;
           _inlineError = l10n.eventNoNetworkBody;
@@ -326,6 +369,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
       } else if (packet.type == PacketType.joinReject) {
         _joinAckSubscription?.cancel();
         _stopJoinTimers();
+        groupController.joinEnded();
         if (!mounted) return;
         setState(() => _isConnecting = false);
         HapticFeedback.heavyImpact();
@@ -362,21 +406,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
     });
 
     // The request or its ACK can be lost on the radio; resend the same join
-    // at 6 s and 15 s while still waiting.
-    DiscoveredRoom? findDiscoveredMatch({bool nanOnly = false}) {
-      final rooms = ref.read(groupControllerProvider).discoveredRooms;
-      final wanted = _eventCode.toUpperCase();
-      DiscoveredRoom? fallback;
-      for (final r in rooms) {
-        final id = r.roomId.toUpperCase();
-        if (id == wanted || id == 'ROOM_$wanted') {
-          if (r.isNanPeer) return r;
-          if (!nanOnly) fallback ??= r;
-        }
-      }
-      return fallback;
-    }
-
+    // at 6 s and 15 s (plus a random moment) while still waiting.
     void sendJoin({required bool isResend}) {
       if (!_joinLimiter.tryAttempt(
         _eventCode,
@@ -384,38 +414,48 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
       )) {
         return;
       }
-      if (widget.room != null) {
-        // On resend, promote to a matching NAN peer if one appeared since the
-        // first attempt (rescues AP client isolation on Android <-> Android).
-        if (isResend && !widget.room!.isNanPeer) {
-          final nanMatch = findDiscoveredMatch(nanOnly: true);
-          if (nanMatch != null) {
-            groupController.joinRoom(nanMatch, pin: pin);
-            return;
-          }
-        }
-        groupController.joinRoom(widget.room!, pin: pin);
-      } else {
-        // Direct-code / QR join: if discovery now holds this room (especially
-        // as a NAN peer), promote from UDP broadcast to direct room join.
-        final promoted = findDiscoveredMatch();
-        if (promoted != null) {
-          groupController.joinRoom(promoted, pin: pin);
-        } else {
-          groupController.joinByCode(
-            _eventCode,
-            pin: pin,
-            method: widget.isQrScan ? 'qr' : 'code',
-          );
-        }
+      final room = _roomToJoin();
+      if (room == null ||
+          (widget.room == null && room.route == RoomRoute.none)) {
+        groupController.joinByCode(
+          _eventCode,
+          pin: pin,
+          method: widget.isQrScan ? 'qr' : 'code',
+        );
+        return;
       }
+      // No answer over the LAN: the same host as a NAN peer, if there is one
+      // (rescues AP client isolation on Android <-> Android).
+      final viaNan = isResend || !hasNetwork;
+      groupController.joinRoom(
+        (viaNan ? room.nanPeer : null) ?? room,
+        pin: pin,
+      );
     }
 
     _stopJoinTimers();
     sendJoin(isResend: false);
+    // An iPhone signed with a free Apple ID cannot broadcast: without the
+    // host's address that request reached nobody. Ask again the moment
+    // discovery has one instead of waiting for the resend.
+    if ((_roomToJoin()?.route ?? RoomRoute.none) == RoomRoute.none) {
+      _addressSub = groupRepo.discoveredRooms.listen((r) {
+        if (r.route == RoomRoute.none || !_isThisRoom(r)) return;
+        _addressSub?.cancel();
+        if (!mounted || !_isConnecting) return;
+        if (!_joinLimiter.tryAttempt(
+          _eventCode,
+          DateTime.now().millisecondsSinceEpoch,
+        )) {
+          return;
+        }
+        groupController.joinRoom(r, pin: pin);
+      });
+    }
     for (final atMs in joinResendAtMs.skip(1)) {
+      final waitMs = atMs + Random().nextInt(joinResendSpreadMs);
       _joinResendTimers.add(
-        Timer(Duration(milliseconds: atMs), () {
+        Timer(Duration(milliseconds: waitMs), () {
           if (mounted && _isConnecting) sendJoin(isResend: true);
         }),
       );
@@ -423,6 +463,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
 
     _joinTimeoutTimer = Timer(const Duration(seconds: 30), () {
       _stopJoinTimers();
+      groupController.joinEnded();
       _joinAckSubscription?.cancel();
       unawaited(
         SupabaseService.sendJoinAttempt(
@@ -648,6 +689,7 @@ class _EventInfoScreenState extends ConsumerState<EventInfoScreen> {
                               _connectGen++;
                               _joinAckSubscription?.cancel();
                               _stopJoinTimers();
+                              _group?.joinEnded();
                               final repo = _groupRepo;
                               if (repo != null) {
                                 unawaited(repo.leaveHotspotNetwork());

@@ -284,7 +284,7 @@ host sync tick (before the cross-channel dedupe) to `SyncRxStats` per channel; t
 ticks sent per channel in `GroupRepository.txTicks` (issue-24).
 With `net_low_latency_enabled` (issue-29, default 0): (1) incoming UDP/NAN packets stamp
 `BinaryPacket.receivedAtMs` at the socket/callback boundary (`UdpTransport` isolate,
-`WifiAwarePlugin.kt`, `WifiAwareStub.swift`) and `TimeSync`/`ClockSync`/`SyncTelemetry` consume
+`WifiAwarePlugin.kt`) and `TimeSync`/`ClockSync`/`SyncTelemetry` consume
 that stamp instead of main-thread `DateTime.now()`, (2) client-to-host UDP (`timeSyncPing`,
 `heartbeat`, `basicShow`, rejoin) sends unicast to the known host IPv4 alongside the broadcast
 fallback, and (3) Android 13+ (API 33) enables NAN Instant Communication Mode on `publish`/`subscribe`.
@@ -354,12 +354,30 @@ An iPhone signed with a free Apple ID (Sideloadly / `RunnerFree.entitlements`) h
 multicast and no hotspot-configuration entitlement. Without multicast iOS refuses UDP broadcast in both
 directions, so the room beacon, broadcast JOIN and broadcast JOIN_ACK never arrive. Bonjour for the declared
 `_crowd-sync._udp` type and UDP unicast need no entitlement.
-- **`net_lan_direct_enabled`** (`AppHealthDiagnostics`, default OFF): `GroupRepository` starts the Bonjour/NSD
+- **`net_lan_direct_enabled`** (`AppHealthDiagnostics`, live 1; an iPhone always uses it, `di.dart`, because it
+  has no other way): `GroupRepository` starts the Bonjour/NSD
   bridge itself (`WifiAwareChannel.startMdnsHost` / `startMdnsBrowse`) instead of only after a NAN publish /
   subscribe succeeded; the host adds its LAN IPv4 (`ConnectivityChecker.localLanIpv4`) to the TXT JSON as `ip`;
   `_handleMdnsRoom` uses it when the browser gives no IPv4 (`mdnsHostAddress`, private IPv4 only); Bonjour rooms are
   cached (max 16, 20 s since the last native sighting) and re-stamped on the 3 s refresh so the 8 s room TTL keeps
   them; guest→host heartbeats, pings, rejoins and code joins also go by unicast. Host→guest already unicasts.
+- **iPhone side** (`WifiAwareStub.swift`): one advert, one browser, nothing else; every Wi-Fi Aware method answers
+  "not there". The browser must be `.bonjourWithTXTRecord`: plain `.bonjour` never delivers the TXT record, and the
+  room's id, name and address are only there. The TXT string is at most 255 bytes with its key, or Android drops it.
+- **One way in per room** (`DiscoveredRoom.seenAgain`, `RoomRoute`): a host is heard on several channels at once. Name
+  and colours come from the newest announcement (`v`), the address from the best way in that is not older than the
+  room TTL (heard over UDP > announced over Bonjour > NAN peer > none), the latest between equals. The NAN peer is
+  kept beside it (`nanPeer`) for a join that got no answer.
+- **Refused packets** (`UdpTransport`): Dart closes a datagram socket after any failed send. Broadcast therefore has a
+  socket of its own (any port, also listened on), an address that refuses is skipped for 3 s, and the main socket is
+  reopened at once.
+- **Crowds:** copies of one JOIN count once (`JoinRateLimiter.isCopy`), the broadcast JOIN_ACK is shared (one per
+  250 ms), resends and rejoins wait a random moment. Over 12 guests a tick that changes the light (beat flag, byte 75)
+  goes to everyone by unicast, the others take turns, 12 or a quarter per tick.
+- **Host moved:** the host compares its own IPv4 with the advert every 3 s and advertises the new one; a rejoin asks at
+  the old address and at the one Bonjour has now.
+- **Background:** Home stops looking for rooms, but a room this phone hosts or joined stays
+  (`GroupController.stopDiscovery`).
 - **`ConnectionPlan`** (`lib/features/group_mode/connection_plan.dart`, pure Dart): from a `ConnectionProbe`
   (iOS?, on LAN, Android radio on, NAN available, data-path arm, may broadcast — `ConnectivityChecker.maySendBroadcast`,
   lan-direct flag) it lists the routes that can work, best first (`lanBroadcast`, `lanDirect`, `nanData`,

@@ -301,7 +301,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _rescanSchedule.reset();
     if (!_discovering) return;
     _discovering = false;
-    unawaited(_groupController.stop());
+    unawaited(_groupController.stopDiscovery());
     NetworkLockService.release();
     _nearby.reset();
   }

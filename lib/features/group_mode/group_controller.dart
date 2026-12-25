@@ -16,6 +16,10 @@ class GroupController extends StateNotifier<GroupState> {
   // must not wipe the new session's state or subscription.
   int _gen = 0;
 
+  // A room this phone hosts, or joined. Home keeps its discovery under every
+  // page opened from it, the show included, and stops it in the background.
+  bool _inRoom = false;
+
   /// A room whose host has not been heard for this long is gone. Hosts beacon
   /// every 2 s over UDP and the repository re-stamps NAN rooms every 3 s, so
   /// 8 s is four missed beacons — same window as the Group Mode list.
@@ -31,27 +35,12 @@ class GroupController extends StateNotifier<GroupState> {
     return rooms.where((r) => !r.lastSeen.isBefore(cutoff)).toList();
   }
 
-  /// [next] as it should replace [old]: when [next] is an older announcement of
-  /// the same room (a channel that was not updated mid-show), the newer name,
-  /// colours and guest count are kept and only the address and time move on.
+  /// [next] as it should replace [old]: newest name and colours, best live
+  /// address (see [DiscoveredRoom.seenAgain]).
   static DiscoveredRoom newestAnnouncement(
     DiscoveredRoom old,
     DiscoveredRoom next,
-  ) {
-    int rev(DiscoveredRoom r) => int.tryParse(r.txtData['v'] ?? '') ?? 0;
-    if (rev(next) >= rev(old)) return next;
-    return DiscoveredRoom(
-      roomId: next.roomId,
-      name: old.name,
-      hostAddress: next.hostAddress,
-      port: next.port,
-      isLocked: next.isLocked,
-      isListable: next.isListable,
-      isNanPeer: next.isNanPeer,
-      lastSeen: next.lastSeen,
-      txtData: old.txtData,
-    );
-  }
+  ) => old.seenAgain(next, roomTtl);
 
   /// Host: keep the announced name and colours in step with the running show.
   void updateHostShow({String? name, int? paletteIndex, String? colors}) =>
@@ -75,6 +64,7 @@ class GroupController extends StateNotifier<GroupState> {
 
   Future<void> startDiscovery() async {
     _gen++;
+    _inRoom = false; // Home is back on screen
     try {
       state = state.copyWith(status: GroupConnectionStatus.discovering);
 
@@ -126,6 +116,7 @@ class GroupController extends StateNotifier<GroupState> {
 
   Future<void> startHosting(GroupSession session) async {
     _gen++;
+    _inRoom = true;
     try {
       state = state.copyWith(
         status: GroupConnectionStatus.connecting,
@@ -156,6 +147,7 @@ class GroupController extends StateNotifier<GroupState> {
 
   /// Client: send a join request to a discovered room.
   void joinRoom(DiscoveredRoom room, {String? pin}) {
+    _inRoom = true;
     state = state.copyWith(
       status: GroupConnectionStatus.connecting,
       role: VisualizerRole.client,
@@ -166,6 +158,7 @@ class GroupController extends StateNotifier<GroupState> {
   /// Client: join by event code.
   /// [method]: 'qr' = scanned QR code, 'code' = manually typed.
   void joinByCode(String eventCode, {String? pin, String method = 'code'}) {
+    _inRoom = true;
     state = state.copyWith(
       status: GroupConnectionStatus.connecting,
       role: VisualizerRole.client,
@@ -173,7 +166,22 @@ class GroupController extends StateNotifier<GroupState> {
     _repository.sendJoinRequestByCode(eventCode, pin: pin, method: method);
   }
 
+  /// Home went to the background: stop looking for rooms. A room this phone
+  /// hosts or joined stays: ending it here told every guest "show ended" when
+  /// the host switched apps for a moment, and made a guest forget its host.
+  Future<void> stopDiscovery() async {
+    if (_inRoom) {
+      await _repository.pauseDiscovery();
+    } else {
+      await stop();
+    }
+  }
+
+  /// The join was cancelled, refused or never answered.
+  void joinEnded() => _inRoom = false;
+
   Future<void> stop() async {
+    _inRoom = false;
     // Start the repository stop first, synchronously: it registers the
     // in-flight stop that the next startDiscovery/startHosting waits for. Awaiting
     // the cancels first left a window where a start in the same turn ran
@@ -189,7 +197,7 @@ class GroupController extends StateNotifier<GroupState> {
     await discovery?.cancel();
     await members?.cancel();
     await repoStop;
-    if (gen == _gen) {
+    if (mounted && gen == _gen) {
       state = const GroupState(status: GroupConnectionStatus.disconnected);
     }
   }

@@ -124,6 +124,7 @@ void main() {
     localLanIpv4: () async => ip,
     subnetBroadcasts: () async => const [],
     nowMs: () => now,
+    rejoinDelayMs: () => 0,
   );
 
   setUp(() {
@@ -241,6 +242,114 @@ void main() {
       await r.stop();
     });
 
+    test('the TXT string with its key fits 255 bytes', () async {
+      final r = repo(lanDirect: true);
+      await r.startHosting(
+        GroupSession(
+          roomId: 'room_ABC234',
+          role: VisualizerRole.host,
+          eventCode: 'ABC234',
+          eventName: 'x' * 300,
+          isPublic: true,
+          isLocked: false,
+        ),
+      );
+      expect(
+        utf8.encode('info=${nan.mdnsHostInfo!}').length,
+        lessThanOrEqualTo(255),
+      );
+      await r.stop();
+    });
+
+    test('a join is answered once, however many copies arrive', () async {
+      final r = repo(lanDirect: true);
+      await r.startHosting(_session());
+      BinaryPacket join() => BinaryPacket(
+        type: PacketType.joinRequest,
+        payload: Uint8List.fromList(
+          utf8.encode(jsonEncode({'eventCode': 'ABC234'})),
+        ),
+        sourceAddress: '192.168.1.31',
+        sourcePort: 4444,
+      );
+      for (var i = 0; i < 3; i++) {
+        udp._packets.add(join());
+      }
+      expect(udp.unicastOf(PacketType.joinAck), ['192.168.1.31']);
+      expect(r.memberCount, 2);
+
+      // The answer was lost: the guest asks again and is answered again.
+      now += 6000;
+      udp._packets.add(join());
+      expect(udp.unicastOf(PacketType.joinAck), hasLength(2));
+      expect(r.memberCount, 2);
+      await r.stop();
+    });
+
+    test('a crowd joining at once shares the broadcast answers', () async {
+      final r = repo(lanDirect: true);
+      await r.startHosting(_session());
+      udp.sent.clear();
+      for (var i = 0; i < 40; i++) {
+        udp._packets.add(
+          BinaryPacket(
+            type: PacketType.joinRequest,
+            payload: Uint8List.fromList(
+              utf8.encode(jsonEncode({'eventCode': 'ABC234'})),
+            ),
+            sourceAddress: '192.168.1.${100 + i}',
+            sourcePort: 4444,
+          ),
+        );
+      }
+      int broadcasts() => udp.sent
+          .where((s) => s.$1 == PacketType.joinAck && s.$2.endsWith('.255'))
+          .length;
+      expect(udp.unicastOf(PacketType.joinAck), hasLength(40));
+      expect(broadcasts(), 1);
+      await Future<void>.delayed(
+        GroupRepository.ackBroadcastGap * 3 + const Duration(milliseconds: 50),
+      );
+      expect(broadcasts(), 2, reason: 'one more for all the rest, then quiet');
+      await r.stop();
+    });
+
+    test('over 12 guests: a tick that changes the light reaches all', () async {
+      final r = repo(lanDirect: true);
+      await r.startHosting(_session());
+      for (var i = 0; i < 40; i++) {
+        udp._packets.add(
+          BinaryPacket(
+            type: PacketType.joinRequest,
+            payload: Uint8List.fromList(
+              utf8.encode(jsonEncode({'eventCode': 'ABC234'})),
+            ),
+            sourceAddress: '192.168.1.${100 + i}',
+            sourcePort: 4444,
+          ),
+        );
+      }
+      int reached({int beat = 0, int look = 0}) {
+        udp.sent.clear();
+        r.sendSyncPacket(
+          BinaryPacket(
+            type: PacketType.syncTick,
+            payload: Uint8List(103)
+              ..[60] = beat
+              ..[75] = look,
+          ),
+        );
+        return udp.unicastOf(PacketType.syncTick).toSet().length;
+      }
+
+      expect(reached(), 12, reason: 'nothing new: take turns');
+      expect(reached(beat: 1), 40);
+      expect(reached(), 12);
+      expect(reached(look: 5), 40, reason: 'new colour');
+      expect(reached(look: 5), 12, reason: 'same colour');
+      await r.stop();
+    });
+
     test('flag off: no Bonjour bridge is started', () async {
       final r = repo(lanDirect: false);
       await r.startHosting(_session());
@@ -335,6 +444,78 @@ void main() {
       expect(r.mdnsHostFor('ABC234'), '192.168.1.20');
       now += 20001;
       expect(r.mdnsHostFor('ABC234'), isNull);
+      await r.stop();
+    });
+
+    test('clock pings: unicast alone only while the host answers', () async {
+      final r = repo(lanDirect: true);
+      await r.startDiscovery();
+      r.sendJoinRequestByCode('ABC234');
+      void fromHost(PacketType type, [String body = '']) => udp._packets.add(
+        BinaryPacket(
+          type: type,
+          payload: utf8.encode(body),
+          sourceAddress: '192.168.1.20',
+          sourcePort: 4444,
+        ),
+      );
+      fromHost(PacketType.joinAck, jsonEncode({'roomId': 'room_ABC234'}));
+
+      /// Whether the ping was broadcast too.
+      bool ping() {
+        udp.sent.clear();
+        r.sendSyncPacket(
+          BinaryPacket(type: PacketType.timeSyncPing, payload: Uint8List(8)),
+        );
+        expect(udp.unicastOf(PacketType.timeSyncPing), ['192.168.1.20']);
+        return udp.sent.any((s) => s.$2.endsWith('.255'));
+      }
+
+      expect(ping(), isTrue, reason: 'no answer yet');
+      for (var i = 0; i < 20; i++) {
+        fromHost(PacketType.timeSyncPong);
+        expect(ping(), isFalse);
+      }
+      // Unicast does not get through any more: broadcast for good, also when
+      // answers to those come in.
+      for (var i = 0; i < 4; i++) {
+        expect(ping(), isFalse);
+      }
+      expect(ping(), isTrue);
+      fromHost(PacketType.timeSyncPong);
+      expect(ping(), isTrue);
+      await r.stop();
+    });
+
+    test('a room taken down is no longer vouched for', () async {
+      final r = repo(lanDirect: true);
+      await r.startDiscovery();
+      final info = {'roomId': 'room_ABC234', 'name': 'x', 'ip': '192.168.1.20'};
+      nan.bonjourRoom(info);
+      expect(r.mdnsHostFor('ABC234'), '192.168.1.20');
+      nan.data.add({'type': 'mdnsGone', 'serviceInfo': 'not json'});
+      expect(r.mdnsHostFor('ABC234'), '192.168.1.20');
+      nan.data.add({'type': 'mdnsGone', 'serviceInfo': jsonEncode(info)});
+      expect(r.mdnsHostFor('ABC234'), isNull);
+      await r.stop();
+    });
+
+    test('a second advert without an address does not wipe it out', () async {
+      final r = repo(lanDirect: true);
+      final rooms = <DiscoveredRoom>[];
+      final sub = r.discoveredRooms.listen(rooms.add);
+      await r.startDiscovery();
+      nan.bonjourRoom({
+        'roomId': 'room_ABC234',
+        'name': 'x',
+        'ip': '192.168.1.20',
+      });
+      nan.bonjourRoom({'roomId': 'room_ABC234', 'name': 'x'});
+      r.restampMdnsRooms();
+      await Future<void>.delayed(Duration.zero);
+      expect(rooms.last.hostAddress, '192.168.1.20');
+      expect(r.mdnsHostFor('ABC234'), '192.168.1.20');
+      await sub.cancel();
       await r.stop();
     });
 

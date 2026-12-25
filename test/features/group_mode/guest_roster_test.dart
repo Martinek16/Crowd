@@ -141,6 +141,37 @@ void main() {
     });
   });
 
+  group('copies of one JOIN', () {
+    test('same bytes, same phone, within a second: a copy', () {
+      final l = JoinRateLimiter();
+      expect(l.isCopy('192.168.1.7', [1, 2, 3], 0), isFalse);
+      expect(l.isCopy('192.168.1.7', [1, 2, 3], 300), isTrue);
+      expect(l.isCopy('192.168.1.8', [1, 2, 3], 300), isFalse);
+      expect(l.isCopy('192.168.1.7', [1, 2, 4], 300), isFalse);
+    });
+
+    test('a real resend seconds later is not a copy', () {
+      final l = JoinRateLimiter();
+      expect(l.isCopy('192.168.1.7', [1], 0), isFalse);
+      expect(l.isCopy('192.168.1.7', [1], 6000), isFalse);
+    });
+
+    test('a clock set back does not mute a phone for good', () {
+      final l = JoinRateLimiter();
+      expect(l.isCopy('192.168.1.7', [1], 5000000), isFalse);
+      expect(l.isCopy('192.168.1.7', [1], 1000), isFalse);
+    });
+
+    test('many made-up sources stay bounded', () {
+      final l = JoinRateLimiter();
+      for (var i = 0; i < 5000; i++) {
+        l.isCopy('src$i', [1], 0);
+      }
+      expect(l.isCopy('src0', [1], 1), isFalse, reason: 'evicted');
+      expect(l.isCopy('src4999', [1], 1), isTrue);
+    });
+  });
+
   group('GroupRepository.parseFlag', () {
     test('on at >= 0.5, numeric or numeric string', () {
       expect(GroupRepository.parseFlag(1), isTrue);

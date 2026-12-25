@@ -5,11 +5,9 @@ import '../../domain/models/wifi_aware_state.dart';
 
 /// Platform channel wrapper for Wi-Fi Aware (NAN) operations.
 ///
-/// Android 8+:    full NAN — service discovery, NAN messages, NAN UDP socket (API 29+).
-/// iOS 14.1+:     NAN via NWParameters.dtls (iPhone 12+, A14 Bionic); iOS↔iOS only.
-/// iOS 26+:       NAN via NWParameters.udp + explicit wifiAware interface; iOS↔Android
-///                cross-platform NAN enabled (same raw UDP protocol as Android NAN).
-/// Both platforms: mDNS bridge (_crowd-sync._udp) for router-based discovery.
+/// Android 8+: full NAN — service discovery, NAN messages, NAN UDP socket (API 29+).
+/// iOS: no NAN ([isSupported] is false; Apple's needs a paid account's entitlement).
+/// Both: Bonjour/NSD (`_crowd-sync._udp`) finds rooms on a shared network.
 class WifiAwareChannel {
   static const _methodChannel = MethodChannel('crowd/wifi_aware');
   static const _eventChannel = EventChannel('crowd/wifi_aware_events');
@@ -222,7 +220,8 @@ class WifiAwareChannel {
   }
 
   /// issue-110: browse Bonjour / NSD for rooms on the LAN, independent of
-  /// Wi-Fi Aware. Rooms arrive on [nanDataStream] as `mdnsRoom` events.
+  /// Wi-Fi Aware. Rooms arrive on [nanDataStream] as `mdnsRoom` events; iOS also
+  /// reports `mdnsGone` for a room taken down.
   Future<bool> startMdnsBrowse() async {
     try {
       final result = await _methodChannel
