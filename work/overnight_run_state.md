@@ -14,8 +14,8 @@ more than 2 points, and write why.
 
 (Written by the webapp agent, added here by agent A: it cannot push to this repo.)
 
-- STATUS: DONE, local only, branch `fix/archived-scores`, last commit 5bb3514. Not pushed, waits for
-  Miha's yes.
+- STATUS: DONE, branch `fix/archived-scores`, last commit 5bb3514. Pushed on 2026-12-25 on Miha's yes,
+  not merged.
 - DOKAZ (the same 22 sessions, 188 / 190 / 191, before → after):
   - session rating unchanged: 8.53 / 6.8 / 8.34
   - old DSP score: 9.38→9.40 / 8.33→9.12 / 8.47→9.28
@@ -175,10 +175,13 @@ more than 2 points, and write why.
 
 ## C: UI texts (`lib/l10n/*`, `home_pages.dart`, `settings_page.dart`, `home_screen.dart`)
 
-- STATUS: waits for A2
-- DOKAZ (pred/po):
-- DATOTEKE:
-- BLOKADE:
+- STATUS: DONE on the computer (2026-12-25), in no build, no phone proof. No new switch, no new text key.
+- DONE: Comfort mode says the local Flash name (sl, de, hr, id); with no network the join card says to turn
+  on Wi-Fi; "Advanced" and the learning reset show in debug builds only ("Delete my data" stays in Settings).
+- DOKAZ (pred/po, whole branch, C + A2 + D): `flutter analyze` clean; `flutter test` 3606 -> 3670 passed, 6
+  skipped; `make eval` (78 recorded traces) 74.31 -> 75.26, no track down by more than 2, 8 up.
+- DATOTEKE: `lib/l10n/app_{de,hr,id,sl}*`, `home_pages.dart`, `home_screen.dart` (one line), tests beside them.
+- BLOKADE: none.
 
 ## Waits for Miha's yes
 
@@ -186,6 +189,7 @@ more than 2 points, and write why.
 
 - A2: the build after 192 with tonight's engine changes, then his phone test. The earlier end of a show
   after 120 s of quiet and the better first tempo have no switch, only the code as the way back.
+- C: remove the switch "Music brightness" from Settings (proposal: always on, as it is by default).
 - D: Flash guest that lost its host: show "host lost" on the black screen (today nothing is shown; the light
   now goes off).
 - D: one test with two iPhones, or an iPhone and any Android, on the same Wi-Fi with the build after 192: join by
