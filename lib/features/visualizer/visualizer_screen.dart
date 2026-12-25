@@ -2888,6 +2888,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _heartbeatTimeoutTimer = Timer(_heartbeatTimeout, () {
       if (mounted && !_isDisposed) {
         setState(() => _isConnectionLost = true);
+        _guestLightOff();
         _sessionEventLogger.logConnectionEvent(
           'disconnected',
           detail: 'heartbeat_timeout',
@@ -2901,6 +2902,24 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         });
       }
     });
+  }
+
+  /// A Flash guest's light changes only on the host's packets, so a host that
+  /// vanished, or left the show, while it was on would leave it on.
+  void _guestLightOff() {
+    final effect = _currentEffect;
+    if (effect is! FlashEffect) return;
+    // Through the effect too, on the clock its host state runs on: the light
+    // that comes back with the host then keeps the gap to this change.
+    if (_feTorchSync && _syncHostTorchValid && !effect.punchActive) {
+      effect.applyExternalTorchState(
+        false,
+        DateTime.now().millisecondsSinceEpoch,
+      );
+    }
+    _syncHostTorchOn = false;
+    _calmTorch.forceOff(SessionClock.nowMs);
+    TorchService.off();
   }
 
   /// Silent reconnect loop for clients. Retries the join handshake with
@@ -4567,7 +4586,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     //    8 Hz silence — minimal traffic when nothing is happening
     // Sent AFTER the effect updates above so the swap byte carries THIS frame's
     // colour (host swaps on the beat) instead of lagging a tick behind.
-    if (widget.role == VisualizerRole.host) {
+    // Not while leaving: "paused" has to be the last word a guest's light hears.
+    if (widget.role == VisualizerRole.host && !_exiting) {
       // Steer the shared grid from detection every frame (decoupled from the
       // throttled send below) so bpm/stride/anchor stay fresh on the host clock.
       _steerHostGrid(analyzed, nowMs);
@@ -4838,6 +4858,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       if (packet.payload.length >= 2) {
         final newPhase = packet.payload[0].clamp(0, 3);
         final newHolding = packet.payload[1].clamp(0, 1);
+        if (newPhase != 1) _guestLightOff();
         setState(() {
           _guestPhase = newPhase;
           // Update holdingEffect live so branding/dark choice is always current

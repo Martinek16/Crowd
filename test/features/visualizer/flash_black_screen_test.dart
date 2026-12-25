@@ -1,16 +1,20 @@
 // Flash keeps the whole screen pure black (owner, 2026-12-22), not just the
 // effect's canvas: no banner, hint or badge may light a pixel while the show
 // runs. Only the double tap shows the status.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:crowd/app/app.dart';
 import 'package:crowd/app/di.dart';
+import 'package:crowd/audio/grid_descriptor.dart';
 import 'package:crowd/audio/session_clock.dart';
 import 'package:crowd/common/app_state.dart';
 import 'package:crowd/common/crowd_tokens.dart';
 import 'package:crowd/common/models.dart';
+import 'package:crowd/core/binary_protocol.dart';
+import 'package:crowd/core/udp_transport.dart';
 import 'package:crowd/features/visualizer/show_status_overlay.dart';
 import 'package:crowd/features/visualizer/visualizer_screen.dart';
 import 'package:crowd/l10n/app_localizations.dart';
@@ -90,13 +94,63 @@ Future<int> _litPixels(WidgetTester tester) async {
   }))!;
 }
 
+/// The room's network: hands the screen the packets of the other phone.
+class _Udp extends Fake implements UdpTransport {
+  final _packets = StreamController<BinaryPacket>.broadcast(sync: true);
+  bool _running = false;
+  int _seq = 0;
+  final sent = <BinaryPacket>[];
+
+  @override
+  Stream<BinaryPacket> get packets => _packets.stream;
+  @override
+  bool get isRunning => _running;
+  @override
+  Future<void> startHost(int port) async => _running = true;
+  @override
+  Future<void> startClient({int port = 4444}) async => _running = true;
+  @override
+  Future<void> stop() async => _running = false;
+  @override
+  void send(BinaryPacket packet, InternetAddress address, int port) {}
+  @override
+  void sendBytes(Uint8List bytes, InternetAddress address, int port) =>
+      sent.add(BinaryPacket.fromBytes(bytes)!);
+
+  void receive(PacketType type, Uint8List payload) => _packets.add(
+    BinaryPacket(
+      type: type,
+      sequence: ++_seq,
+      payload: payload,
+      sourceAddress: '192.168.1.20',
+      sourcePort: 4444,
+    ),
+  );
+
+  /// The host's beat packet, with its light on or off.
+  void tick({required bool light}) => receive(
+    PacketType.syncTick,
+    Uint8List(77)
+      ..[61] = 4
+      ..[75] = encodeSyncTickByte75(
+        showingA: light,
+        torchOn: light,
+        torchStateValid: true,
+      ),
+  );
+}
+
 Widget _app(
   SharedPreferences prefs, [
   VisualizerRole role = VisualizerRole.host,
+  _Udp? udp,
 ]) => RepaintBoundary(
   key: _shot,
   child: ProviderScope(
-    overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+    overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      if (udp != null) udpTransportProvider.overrideWithValue(udp),
+    ],
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
       locale: const Locale('en'),
@@ -339,6 +393,96 @@ void main() {
     await _settle(tester, 12);
   });
 
+  group('a Flash guest', () {
+    Future<_Udp> open(WidgetTester tester, {required bool comfort}) async {
+      _micBusy = false;
+      _hasTorch = true;
+      _torch.clear();
+      _mockPhone(tester);
+      final marker = File('/tmp/crowd_flash_test/probe_on')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('fe_torch_sync=1\nfe_punch=0');
+      addTearDown(marker.deleteSync);
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'visualizer_intro_guest_shown': true,
+        carefulModeKey: comfort,
+        AppStateNotifier.showSettingsKey: jsonEncode({
+          'style': EffectStyle.flash.index,
+        }),
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final udp = _Udp();
+      await tester.pumpWidget(_app(prefs, VisualizerRole.client, udp));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+      }
+      return udp;
+    }
+
+    /// The host's packets for [ms] of real time, its light on or off.
+    Future<void> hear(WidgetTester tester, _Udp udp, bool light, int ms) async {
+      for (var t = 0; t < ms; t += 50) {
+        udp.tick(light: light);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+      }
+    }
+
+    Future<void> close(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _settle(tester, 12);
+    }
+
+    for (final comfort in [false, true]) {
+      testWidgets('goes dark when the host vanishes, and follows it again when '
+          'it is back${comfort ? ', comfort mode' : ''}', (tester) async {
+        final udp = await open(tester, comfort: comfort);
+        udp.receive(PacketType.showPhase, Uint8List.fromList([1, 0]));
+        await hear(tester, udp, false, 500);
+        await hear(tester, udp, true, 1000);
+        expect(_torch.last, isTrue, reason: 'the guest has the host\'s light');
+
+        // Nothing more is heard. A lost packet or two changes nothing.
+        await _settle(tester, 4);
+        expect(_torch.last, isTrue);
+        expect(await _litPixels(tester), 0);
+        await _settle(tester, 2);
+        expect(_torch.last, isFalse);
+
+        // Back with its light on: not at once, the flash gap holds.
+        final before = _torch.length;
+        udp.tick(light: true);
+        await tester.pump(const Duration(milliseconds: 10));
+        expect(_torch.sublist(before), everyElement(isFalse));
+        expect(await _litPixels(tester), 0, reason: 'the screen stays black');
+        await hear(tester, udp, true, comfort ? 2500 : 1000);
+        expect(_torch.last, isTrue);
+        await close(tester);
+      });
+    }
+
+    testWidgets('goes dark when the host leaves the show but keeps the room',
+        (tester) async {
+      final udp = await open(tester, comfort: false);
+      udp.receive(PacketType.showPhase, Uint8List.fromList([1, 0]));
+      await hear(tester, udp, false, 500);
+      await hear(tester, udp, true, 1000);
+      expect(_torch.last, isTrue);
+      udp.receive(PacketType.showPhase, Uint8List.fromList([3, 0]));
+      for (var s = 0; s < 8; s++) {
+        udp.receive(PacketType.heartbeat, Uint8List(0));
+        await _settle(tester);
+        expect(_torch.last, isFalse, reason: 'second $s');
+      }
+      await close(tester);
+    });
+  });
+
   testWidgets('leaving while the light is on does not relight it',
       (tester) async {
     _micBusy = true;
@@ -353,8 +497,9 @@ void main() {
       }),
     });
     final prefs = await SharedPreferences.getInstance();
-    await tester.pumpWidget(_app(prefs));
-    Future<void> tick() async {
+    final udp = _Udp();
+    await tester.pumpWidget(_app(prefs, VisualizerRole.host, udp));
+    Future<void> step() async {
       await tester.pump(const Duration(milliseconds: 100));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
@@ -362,21 +507,28 @@ void main() {
     }
 
     for (var i = 0; i < 80 && !(_torch.isNotEmpty && _torch.last); i++) {
-      await tick();
+      await step();
     }
     expect(_torch.last, isTrue);
     _slow = true; // the platform takes its time while the show closes
     addTearDown(() => _slow = false);
     final before = _torch.length;
     await tester.binding.handlePopRoute();
-    await tick();
+    await step();
     await tester.binding.handlePopRoute();
     for (var i = 0; i < 40; i++) {
-      await tick();
+      await step();
     }
     final after = _torch.sublist(before);
     expect(after, isNotEmpty);
     expect(after, everyElement(isFalse));
+    // The guests hear "paused" last, and no beat after it.
+    bool tick(BinaryPacket p) => p.type == PacketType.syncTick;
+    final paused = udp.sent.indexWhere(
+      (p) => p.type == PacketType.showPhase && p.payload[0] == 3,
+    );
+    expect(udp.sent.take(paused).where(tick), isNotEmpty);
+    expect(udp.sent.skip(paused).where(tick), isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
     await _settle(tester, 12);
   });
