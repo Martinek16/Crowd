@@ -49,9 +49,9 @@ class MasterClockFeed {
   /// ... and for the beat that confirms the first one.
   static const double startAgreeConf = 0.04;
 
-  /// A start made on weaker readings is a guess: when the first reading this
-  /// sure names a tempo more than [_guessTempo] away, that one is taken whole
-  /// and not blended in over some seconds.
+  /// A start made on weaker readings is a guess for its first [startHoldMaxMs]:
+  /// when the first reading this sure names a tempo more than [_guessTempo]
+  /// away, that one is taken whole and not blended in over some seconds.
   static const double startProofConf = 0.5;
   static const double _guessTempo = 0.06;
 
@@ -96,7 +96,7 @@ class MasterClockFeed {
   bool _otherHalf = false;
   double _octaveFor = 0, _octaveBy = 1, _octaveSinceMs = -1;
   double _foldUntilMs = -1; // the start of the show, see [_beginStart]
-  bool _guess = false; // started on readings no surer than [startMinConf]
+  double _guessUntilMs = -1; // see [startProofConf]
 
   /// The clock has a beat worth showing.
   bool locked(double nowMs) => _running && nowMs - _lastReadingMs <= coastMs;
@@ -151,7 +151,7 @@ class MasterClockFeed {
     _octaveBy = 1;
     _octaveSinceMs = -1;
     _foldUntilMs = -1;
-    _guess = false;
+    _guessUntilMs = -1;
     _onBeat = 0;
     _halfway = 0;
     _otherHalf = false;
@@ -409,7 +409,7 @@ class MasterClockFeed {
     _lastHeardMs = nowMs;
     _halfwayMs = nowMs;
     _jumps = 0;
-    _guess = _seenConf < startProofConf;
+    _guessUntilMs = _seenConf < startProofConf ? nowMs + startHoldMaxMs : -1;
   }
 
   void _take({
@@ -421,8 +421,8 @@ class MasterClockFeed {
   }) {
     _lastReadingMs = nowMs;
     final off = (bpm / clock.bpm - 1).abs();
-    final proven = _guess && conf >= startProofConf;
-    if (proven) _guess = false;
+    final proven = nowMs < _guessUntilMs && conf >= startProofConf;
+    if (proven) _guessUntilMs = -1;
     if (off > (proven ? _guessTempo : _jumpTempo)) {
       // The tracker has already waited before it named another tempo.
       _otherHalf = false;

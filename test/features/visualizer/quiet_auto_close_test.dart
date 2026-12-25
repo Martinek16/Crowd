@@ -57,10 +57,20 @@ void main() {
     expect(c.update(120400, quiet: true), isTrue);
   });
 
-  test('a stalled mic does not count as sound', () {
+  test('a late frame does not count as sound', () {
     final c = QuietAutoClose();
     run(c, 0, 60000, quiet: true);
-    expect(c.update(90000, quiet: false), isFalse);
-    expect(run(c, 90020, 40000, quiet: true), 120000);
+    expect(c.update(61500, quiet: false), isFalse);
+    expect(run(c, 61520, 60000, quiet: true), 120000);
+  });
+
+  test('back from the background the two minutes start again', () {
+    final c = QuietAutoClose();
+    run(c, 0, 60000, quiet: true);
+    expect(run(c, 240000, 600, quiet: false), isNull);
+    expect(run(c, 240600, 119000, quiet: true), isNull);
+    final still = QuietAutoClose();
+    run(still, 0, 60000, quiet: true);
+    expect(run(still, 240000, 130000, quiet: true), 360000);
   });
 }

@@ -692,10 +692,11 @@ class SwapEffect extends VisualizerEffect {
   bool _restingLow = false;
   double _cutMs = 0;
 
-  /// Last frame without a beat (`scg_enabled`, [ShowState.noPulse]): the
-  /// watchdog counts from here, or it fires on the very frame the beat is
-  /// back, beside it.
+  /// Last frame without a beat (`scg_enabled`): the watchdog counts from here,
+  /// or it fires on the very frame the beat is back, beside it.
   int _beatlessMs = 0;
+  bool _restsInNoPulse = false; // [ShowState.noPulse], `se_wd_respect_hold`
+  int _sharedMs = 0; // last frame with a shared state
 
   bool _calmBlocks(int nowMs, String path) {
     // The one change to the low side is what the wait itself asks for.
@@ -3172,9 +3173,16 @@ class SwapEffect extends VisualizerEffect {
       // the music, it may not stand longer than usual.
       if (shared.noForced && !shared.unproven) _beatlessMs = nowMs;
       // NO PULSE (SPEC R1): the brightness carries the show, the rescue below
-      // would be a change without a reason. The torch has no brightness to
-      // breathe with, so Flash keeps it.
-      if (shared.noPulse && !_clock.forTorch) _beatlessMs = nowMs;
+      // would be a change without a reason. Its count stands meanwhile and goes
+      // on after: a beat doubted for a second every few seconds has no breath
+      // worth seeing, and must not switch the net off. The torch has no
+      // brightness to breathe with, so Flash keeps the net.
+      _restsInNoPulse = shared.noPulse && _wdRespectHold && !_clock.forTorch;
+      if (_restsInNoPulse) {
+        _beatlessMs = max(_lastColorSwapMs, _beatlessMs) +
+            (nowMs - _sharedMs).clamp(0, 250);
+      }
+      _sharedMs = nowMs;
       if (!shared.holds && !shared.over) {
         _restingLow = false;
       } else if (!_restingLow && (!_showingA || shared.locked)) {
@@ -3273,6 +3281,7 @@ class SwapEffect extends VisualizerEffect {
     }
 
     if (_watchdogEnabled &&
+        !(shared != null && _restsInNoPulse) &&
         !_startHeld &&
         !fsHold &&
         !startHold &&

@@ -471,10 +471,11 @@ class ShowStateEngine {
       _lowRef += (l - _lowRef) * _alpha(dt, warm ? 1 : (l > _lowRef ? 20 : 45));
     }
     _slow += (r - _slow) * _alpha(dt, 3);
-    // The first two seconds of a microphone are no measure of the room. The
-    // floor is forgotten in ~10 min: the phone may be somewhere else by then.
-    _roomMs += dt * 1000;
-    if (_roomMs >= 2000 && r > 0) {
+    // The first two seconds of a microphone are no measure of the room, nor is
+    // a microphone that gives plain zeros. The floor is forgotten in ~10 min:
+    // the phone may be somewhere else by then.
+    _roomMs = r > 0 ? _roomMs + dt * 1000 : 0;
+    if (_roomMs >= 2000) {
       _room = math.min(_room * math.exp(dt / 600), _fast);
     }
     _onSinceMs =

@@ -193,11 +193,10 @@ void main() {
 
   test('only the start is a guess: later 7 % away is blended in', () {
     final r = Rig()..conf = 0.24;
-    r.run(2500, bpm: 120);
+    r.run(9000, bpm: 120); // no sure reading at all in the first seconds
     r.conf = 0.9;
-    r.run(6000, bpm: 120);
     expect(r.clock.bpm, closeTo(120, 1));
-    r.run(6260, bpm: 120, says: 128.5);
+    r.run(9260, bpm: 120, says: 128.5);
     expect(r.clock.bpm, lessThan(127));
   });
 

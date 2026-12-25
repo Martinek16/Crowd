@@ -514,6 +514,15 @@ void main() {
       expect(c, greaterThan(15));
     });
 
+    test('a microphone that gives zeros says nothing about the room', () {
+      final r = quiet()
+        ..play(6, rms: 0.01)
+        ..play(30, rms: 0.5)
+        ..play(3, rms: 0, silent: true);
+      final s = over(r, 60, (_) => r.play(0.1, rms: 0.012, sureness: 0));
+      expect(s, greaterThan(40));
+    });
+
     test('a humming room is over: it is no louder than its own floor', () {
       final r = quiet()
         ..play(6, rms: 0.01)

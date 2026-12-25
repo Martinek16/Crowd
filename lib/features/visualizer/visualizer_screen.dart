@@ -1616,7 +1616,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     if (cur is FlashEffect) {
       _showLog?.effectEvent(path, c: cur.torchOn ? 1 : 0, extra: {
         // How long the change was held back by the flash limit.
-        if (cur.lastToggleWaitMs > 0) 'dl': cur.lastToggleWaitMs,
+        // Not while careful: its longer gap would show the setting.
+        if (!_careful && cur.lastToggleWaitMs > 0) 'dl': cur.lastToggleWaitMs,
       });
     } else if (cur is PulseEffectV2) {
       _showLog?.effectEvent(path, extra: {
@@ -4376,8 +4377,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             beatConf: (analyzed.raw.bmlBpm ?? 0) > 0
                 ? analyzed.raw.bmlConf
                 : null,
-            // With a fixed brightness only the colours can show life.
-            modelConf: _autoBrightness ? analyzed.raw.bmlConf : null,
+            // With a fixed brightness, or one a hot phone caps, only the
+            // colours can show life.
+            modelConf:
+                _autoBrightness &&
+                    _brandRuntime?.thermalState != ThermalState.critical
+                ? analyzed.raw.bmlConf
+                : null,
             chromaEntropy: analyzed.raw.chromaEntropy,
           )
         : null;
@@ -6010,7 +6016,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             flash.setTorchLevelSteps(steps);
           });
           flash.onVisualEvent = _onEffectVisualEvent;
-          flash.onToggleLost = (ms) => _showLog?.torchLost(ms);
+          flash.onToggleLost = (ms) {
+            if (!_careful) _showLog?.torchLost(ms);
+          };
           return flash;
       }
     });

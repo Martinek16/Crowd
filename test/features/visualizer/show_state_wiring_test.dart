@@ -349,21 +349,24 @@ void main() {
     expect(lost, [100]);
   });
 
-  test('no pulse: no rescue in Basic, the torch keeps its own', () {
-    List<int> changes(bool noPulse, bool torch) {
-      final show = ShowState(
-        mode: ShowMode.normal,
-        sure: 1,
-        level: 0.7,
-        sinceMs: 0,
-        noPulse: noPulse,
-      );
-      final swap = SwapEffect();
-      final flash = FlashEffect();
+  group('no pulse: the brightness carries, not the rescue', () {
+    /// When the light changed in 60 s of steady sound. [noPulse] by time.
+    List<int> changes(bool Function(int t) noPulse,
+        {bool torch = false, bool rest = true}) {
+      final cfg = {'se_wd_respect_hold': rest ? 1 : 0};
+      final swap = SwapEffect()..applyRemoteConfig(cfg);
+      final flash = FlashEffect()..applyRemoteConfig(cfg);
       final analyzer = AudioAnalyzer();
       final at = <int>[];
       var last = false;
-      for (var t = 10000; t < 50000; t += 20) {
+      for (var t = 10000; t < 70000; t += 20) {
+        final show = ShowState(
+          mode: ShowMode.normal,
+          sure: 1,
+          level: 0.7,
+          sinceMs: 0,
+          noPulse: noPulse(t),
+        );
         final a = analyzer.analyze(AudioFeatures.fromMap({
           'type': 'features',
           't': t,
@@ -383,10 +386,59 @@ void main() {
       return at;
     }
 
-    expect(changes(false, false).length, greaterThan(3));
-    expect(changes(true, false).length, lessThanOrEqualTo(1));
-    expect(changes(true, true), changes(false, true));
-    expect(changes(true, true).length, greaterThan(3));
+    test('Basic rests, the torch keeps its rescue', () {
+      final usual = changes((_) => false);
+      expect(usual.length, greaterThan(5));
+      expect(changes((_) => true).length, lessThanOrEqualTo(1));
+      expect(changes((_) => true, rest: false), usual, reason: 'the way back');
+      final torch = changes((_) => false, torch: true);
+      expect(torch.length, greaterThan(5));
+      expect(changes((_) => true, torch: true), torch);
+    });
+
+    test('short doubts do not switch the net off', () {
+      // QA 2026-12-25: 0.9 s of weak confidence every 4.5 s stopped every
+      // change, and the breath is too short to be seen.
+      int longest(List<int> at) => [
+            for (var i = 1; i < at.length; i++) at[i] - at[i - 1],
+          ].reduce(max);
+      final usual = longest(changes((_) => false));
+      for (final (doubt, every) in [(200, 4500), (700, 5000), (1700, 6000)]) {
+        final at = changes((t) => t % every < doubt);
+        expect(longest(at), lessThanOrEqualTo(usual + 3 * doubt),
+            reason: '$doubt of $every');
+        expect(at.length, greaterThanOrEqualTo(4), reason: '$doubt of $every');
+      }
+    });
+
+    test('not on the first frame either', () {
+      bool changed({required bool noPulse}) {
+        final swap = SwapEffect()..applyRemoteConfig({'se_wd_respect_hold': 1});
+        final before = swap.isShowingA;
+        swap.showState = ShowState(
+            mode: ShowMode.normal,
+            sure: 1,
+            level: 0.7,
+            sinceMs: 0,
+            noPulse: noPulse);
+        final a = AudioAnalyzer().analyze(AudioFeatures.fromMap({
+          'type': 'features',
+          't': 10000,
+          'rms': 0.1,
+          'bands': [0.2, 0.2, 0.2, 0.2, 0.2, 0.2],
+        }));
+        swap.onAnalyzedAudio(a, 10000, _pulse);
+        return swap.isShowingA != before;
+      }
+
+      expect(changed(noPulse: false), isTrue);
+      expect(changed(noPulse: true), isFalse);
+    });
+
+    test('the rescue does not fire while the doubt lasts', () {
+      final at = changes((t) => t >= 30000 && t < 35000);
+      expect(at.where((t) => t >= 30000 && t < 35020), isEmpty);
+    });
   });
 
   group('no beat (scg_enabled): nothing changes without one', () {
