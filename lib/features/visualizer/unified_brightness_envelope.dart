@@ -259,8 +259,14 @@ class UnifiedBrightnessEnvelope {
   bool isMovingFor(ShowState show, {double? light}) =>
       light != null
           ? (forLight(light) - _bEnv).abs() > 0.004
-          : show.light == ShowLight.open ||
+          : _breathes(show) ||
               (levels[show.light]! - _bEnv).abs() > 0.004;
+
+  /// Without a beat the light breathes on the level it is on, but not on one so
+  /// low that the breath would end in the dark.
+  static bool _breathes(ShowState show) =>
+      show.light == ShowLight.open ||
+      (show.noPulse && show.light != ShowLight.breath);
 
   /// As [step], led by the shared state: with it on there is one director, and
   /// [UnifiedMusicalState] (its sections changed 17 times a minute on the
@@ -285,9 +291,10 @@ class UnifiedBrightnessEnvelope {
     // tenth of a second would: more reads as a jump (SPEC R3).
     final slew = math.min(dt, 0.1);
     var target = light != null ? forLight(light) : levels[show.light]!;
-    if (light == null && show.light == ShowLight.open) {
+    if (light == null && _breathes(show)) {
       _breathMs += dt * 1000;
-      target -= _breathDepth *
+      target = math.max(target, levels[ShowLight.open]!) -
+          _breathDepth *
           (0.5 -
               0.5 *
                   math.cos(

@@ -272,6 +272,7 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
           bpm: raw.bpm,
           sureness: sure,
           beatConf: raw.raw.bmlConf,
+          modelConf: model == null ? null : raw.raw.bmlConf ?? 0,
           chromaEntropy: raw.raw.chromaEntropy);
       wide.stepShow(
           show: effect.showState!,

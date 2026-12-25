@@ -16,6 +16,7 @@ class _Run {
     bool silent = false,
     bool breath = false,
     double sureness = 1,
+    double? conf, // the beat model
   }) {
     hits = 0;
     for (var t = 0.0; t < seconds * 1000; t += 20) {
@@ -28,6 +29,7 @@ class _Run {
         breath: breath,
         bpm: 128,
         sureness: sureness,
+        modelConf: conf,
       );
       if (s.hit) hits++;
       final d = (s.level - before).abs();
@@ -432,6 +434,43 @@ void main() {
       r.play(5, rms: 0.001, silent: true);
       expect(r.s.mode, ShowMode.calm);
       expect(r.s.over, isTrue);
+    });
+
+    test('no pulse: the model hears no beat in the sound', () {
+      final r = quiet()..play(20, conf: 0.9);
+      expect(r.s.noPulse, isFalse);
+      r.play(0.6, conf: 0);
+      expect(r.s.noPulse, isFalse, reason: 'one weak answer is not enough');
+      r.play(1, conf: 0);
+      expect(r.s.noPulse, isTrue);
+      expect(r.s.allowsChange(r.now, r.now - 2000), isTrue,
+          reason: 'a change on a beat still passes');
+      r.play(0.02, conf: 0.8);
+      expect(r.s.noPulse, isFalse, reason: 'the beat is back at once');
+    });
+
+    test('no pulse: the brightness moves, slowly', () {
+      final r = quiet()..play(20, conf: 0.9);
+      r.maxStep = 0;
+      var lo = 1.0, hi = 0.0;
+      for (var i = 0; i < 100; i++) {
+        r.play(0.2, conf: 0);
+        if (r.s.level < lo) lo = r.s.level;
+        if (r.s.level > hi) hi = r.s.level;
+      }
+      r.play(3, conf: 0.9);
+      expect(hi - lo, greaterThan(0.10));
+      expect(r.maxStep * 5, lessThan(0.02), reason: 'per 100 ms');
+    });
+
+    test('no pulse is no word for silence, or for a phone with no model', () {
+      final r = quiet()..play(20, conf: 0.9);
+      r.play(10, rms: 0.001, silent: true, conf: 0);
+      expect(r.s.noPulse, isFalse);
+      final none = quiet()..play(30);
+      expect(none.s.noPulse, isFalse);
+      final off = _Run()..play(30, conf: 0);
+      expect(off.s.noPulse, isFalse);
     });
 
     /// Seconds of [seconds] in which the music counts as over.

@@ -17,6 +17,7 @@ class ShowState {
     this.hit = false,
     this.sureness = 1,
     this.over = false,
+    this.noPulse = false,
     this.maxGapMs = ShowStateEngine.calmGapMs,
     this.pace = CalmStep.none,
     this.guarded = false,
@@ -69,6 +70,12 @@ class ShowState {
   /// that ran out into a room far quieter than the music. Effects go to their
   /// low side (second colour, torch off) and stay there.
   final bool over;
+
+  /// Sound, but the beat model has heard no beat in it for a while: SPEC R1's
+  /// NO PULSE. The brightness breathes and the colour watchdog rests; a change
+  /// on a beat or a first hit passes as always. Not for the torch, which has no
+  /// brightness to breathe with.
+  final bool noPulse;
 
   /// How sure we are that a steady tempo plays, 0..1 (`TempoSureness`). Lower
   /// = a higher bar for a change: fewer and softer, never stopped.
@@ -259,6 +266,13 @@ class ShowStateEngine {
   static const double _onAfterMs = 3000;
   static const double _onMemoryMs = 2000;
 
+  /// Also with `sst_quiet_enabled`: the model under this for this long is
+  /// [ShowState.noPulse]: 3-9 % of the sound on 13 phone shows. It must begin
+  /// before the watchdog's 4.5 s are over, and the model itself goes on for
+  /// ~3 s after the last beat.
+  static const double _pulseConf = 0.3;
+  static const double _noPulseMs = 800;
+
   /// `sst_steady_level_enabled` (issue-159, dark): the loudness alone moves
   /// the brightness only after a long, clear change.
   static const double _steadyHoldMs = 8000;
@@ -309,6 +323,7 @@ class ShowStateEngine {
   double _ref = 0; // rms of this music, ~20 s
   double _lowFast = 0; // low end, ~0.3 s
   double _lowRef = 0; // low end of this music, ~20 s
+  double _pulseMs = -1; // the model last heard a beat
   double _room = double.infinity; // the quietest it has been, ~0.3 s
   double _roomMs = 0;
   double _onSinceMs = -1;
@@ -364,6 +379,7 @@ class ShowStateEngine {
     _ref = 0;
     _lowFast = 0;
     _lowRef = 0;
+    _pulseMs = -1;
     _room = double.infinity;
     _roomMs = 0;
     _onSinceMs = -1;
@@ -404,7 +420,8 @@ class ShowStateEngine {
     _wasDoubtful = false;
   }
 
-  /// [low] is the raw bass of the frame on any fixed scale.
+  /// [low] is the raw bass of the frame on any fixed scale. [modelConf] is the
+  /// beat model's own word, 0 = it hears no beat; null = there is no model.
   ShowState update({
     required double nowMs,
     required double rms,
@@ -414,6 +431,7 @@ class ShowStateEngine {
     required double bpm,
     double sureness = 1,
     double? beatConf,
+    double? modelConf,
     double? chromaEntropy,
   }) {
     final dt = _lastMs < 0 ? 0.0 : ((nowMs - _lastMs) / 1000).clamp(0.0, 0.25);
@@ -695,9 +713,13 @@ class ShowStateEngine {
         nowMs - _peakAtMs >= peakGapMs) {
       _peakAtMs = nowMs;
     }
+    if (_pulseMs < 0 || modelConf == null || modelConf >= _pulseConf) {
+      _pulseMs = nowMs;
+    }
+    final noPulse = quiet && !silent && nowMs - _pulseMs >= _noPulseMs;
     // Without a sure beat the brightness always moves: a slow breath, on
     // whichever level the light is.
-    _breathMs = pace == CalmStep.none ? 0 : _breathMs + dt * 1000;
+    _breathMs = pace == CalmStep.none && !noPulse ? 0 : _breathMs + dt * 1000;
     _wasDoubtful = pace != CalmStep.none;
     final target =
         switch (_step) {
@@ -765,6 +787,7 @@ class ShowStateEngine {
           ? (quiet ? _quietGapMs : _flowGapMs)
           : calmGapMs,
       over: over,
+      noPulse: noPulse,
       musicRef: _ref,
       musicNow: _slow,
     );

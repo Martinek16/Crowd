@@ -209,12 +209,14 @@ void main() {
   });
 
   group('stepShow: the shared state leads the light (issue-177)', () {
-    ShowState show(ShowLight light, {bool drop = false}) => ShowState(
+    ShowState show(ShowLight light, {bool drop = false, bool noPulse = false}) =>
+        ShowState(
           mode: drop ? ShowMode.drop : ShowMode.normal,
           sure: 0.9,
           level: 0.7,
           sinceMs: 0,
           light: light,
+          noPulse: noPulse,
         );
     final env = UnifiedBrightnessEnvelope();
 
@@ -244,6 +246,26 @@ void main() {
       play(show(ShowLight.peak, drop: true), 2);
       expect(env.brightness - groove, greaterThanOrEqualTo(0.15));
       expect(env.brightness - breath, greaterThanOrEqualTo(0.55));
+    });
+
+    test('without a pulse the light breathes on its step, never near black', () {
+      for (final light in ShowLight.values) {
+        if (light == ShowLight.breath) continue;
+        env.reset();
+        play(show(light), 12);
+        final s = show(light, noPulse: true);
+        play(s, 6.4);
+        var lo = 1.0, hi = 0.0;
+        for (var i = 0; i < 128; i++) {
+          expect(play(s, 0.1), lessThanOrEqualTo(0.03), reason: '$light');
+          if (env.brightness < lo) lo = env.brightness;
+          if (env.brightness > hi) hi = env.brightness;
+        }
+        expect(hi - lo, greaterThan(0.12), reason: '$light');
+        expect(lo, greaterThanOrEqualTo(0.31), reason: '$light');
+        expect(env.isMovingFor(s), isTrue);
+        expect(play(show(light), 12), lessThanOrEqualTo(0.08));
+      }
     });
 
     test('no way between two steps jumps, the drop included', () {

@@ -307,6 +307,46 @@ void main() {
     expect(held, lessThan(usual));
   });
 
+  test('no pulse: no rescue in Basic, the torch keeps its own', () {
+    List<int> changes(bool noPulse, bool torch) {
+      final show = ShowState(
+        mode: ShowMode.normal,
+        sure: 1,
+        level: 0.7,
+        sinceMs: 0,
+        noPulse: noPulse,
+      );
+      final swap = SwapEffect();
+      final flash = FlashEffect();
+      final analyzer = AudioAnalyzer();
+      final at = <int>[];
+      var last = false;
+      for (var t = 10000; t < 50000; t += 20) {
+        final a = analyzer.analyze(AudioFeatures.fromMap({
+          'type': 'features',
+          't': t,
+          'rms': 0.1,
+          'bands': [0.2, 0.2, 0.2, 0.2, 0.2, 0.2],
+        }));
+        if (torch) {
+          flash.followBasic(a, t, _flash, show);
+        } else {
+          swap.showState = show;
+          swap.onAnalyzedAudio(a, t, _pulse);
+        }
+        final now = torch ? flash.torchOn : swap.isShowingA;
+        if (t > 10000 && now != last) at.add(t);
+        last = now;
+      }
+      return at;
+    }
+
+    expect(changes(false, false).length, greaterThan(3));
+    expect(changes(true, false).length, lessThanOrEqualTo(1));
+    expect(changes(true, true), changes(false, true));
+    expect(changes(true, true).length, greaterThan(3));
+  });
+
   group('no beat (scg_enabled): nothing changes without one', () {
     ShowState state(CalmStep pace,
             {bool hit = false, bool guarded = true, bool unproven = false}) =>

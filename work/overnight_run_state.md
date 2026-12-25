@@ -12,10 +12,22 @@ more than 2 points, and write why.
 
 ## B: webapp and measures (`C:\Crowd\webapp`)
 
-- STATUS: running
-- DOKAZ (pred/po):
-- DATOTEKE:
-- BLOKADE:
+(Written by the webapp agent, added here by agent A: it cannot push to this repo.)
+
+- STATUS: DONE, local only, branch `fix/archived-scores`, last commit 5bb3514. Not pushed, waits for
+  Miha's yes.
+- DOKAZ (the same 22 sessions, 188 / 190 / 191, before → after):
+  - session rating unchanged: 8.53 / 6.8 / 8.34
+  - old DSP score: 9.38→9.40 / 8.33→9.12 / 8.47→9.28
+  - rejects per minute: 15.75→15.83 / 14.14→14.20 / 14.41→14.56
+  - 303 tests and the build pass.
+- SPREMEMBE: good_ratio kept apart on the new engine; window length from the median; duplicate `t_s`
+  merged in processing (database untouched); a warning at 7200 beats; two scoring bugs fixed (the old
+  score could exceed its maximum, a weak onset was not marked as not comparable); the new 192 log
+  fields shown (tested on made-up rows only); both ratings in the overview and the version comparison
+  (pages not viewed, a login is needed).
+- ODPRTO: Q_total still counts on-beat, changes per second are about 1 % too high. Both left alone,
+  because they would change stored results.
 
 ## A1: forensics of 12 shows, dsp_config candidate (read only)
 

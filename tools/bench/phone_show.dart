@@ -91,6 +91,11 @@ class _Result {
   Map<String, dynamic> toJson() => {
         'changes': [for (final (t, p) in changes) [t, p]],
         'tempo': [for (final (t, b) in tempo) [t, b]],
+        // Every 100 ms: does the light stand still where no colour changes?
+        'light': [
+          for (var i = 0; i < light.length; i += 5)
+            [light[i].$1, double.parse(light[i].$2.toStringAsFixed(3))],
+        ],
       };
 }
 
@@ -263,7 +268,9 @@ _Result _replay(
             breath: raw.isPreDropBreath,
             bpm: raw.bpm,
             sureness: _num(r, 'sr', 1),
-            beatConf: raw.raw.bmlConf)
+            beatConf: raw.raw.bmlConf,
+            // The phone names no tempo here and still says 0.
+            modelConf: r['bc'] == null ? null : raw.raw.bmlConf ?? 0)
         : null;
     if (now % 1000 == 0) {
       res.tempo.add((t, raw.bpm));

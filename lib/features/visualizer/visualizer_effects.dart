@@ -692,8 +692,9 @@ class SwapEffect extends VisualizerEffect {
   bool _restingLow = false;
   double _cutMs = 0;
 
-  /// Last frame without a beat (`scg_enabled`): the watchdog counts from here,
-  /// or it fires on the very frame the beat is back, beside it.
+  /// Last frame without a beat (`scg_enabled`, [ShowState.noPulse]): the
+  /// watchdog counts from here, or it fires on the very frame the beat is
+  /// back, beside it.
   int _beatlessMs = 0;
 
   bool _calmBlocks(int nowMs, String path) {
@@ -3170,6 +3171,10 @@ class SwapEffect extends VisualizerEffect {
       // A hit still without a beat does not start the count again: if it was
       // the music, it may not stand longer than usual.
       if (shared.noForced && !shared.unproven) _beatlessMs = nowMs;
+      // NO PULSE (SPEC R1): the brightness carries the show, the rescue below
+      // would be a change without a reason. The torch has no brightness to
+      // breathe with, so Flash keeps it.
+      if (shared.noPulse && !_clock.forTorch) _beatlessMs = nowMs;
       if (!shared.holds && !shared.over) {
         _restingLow = false;
       } else if (!_restingLow && (!_showingA || shared.locked)) {

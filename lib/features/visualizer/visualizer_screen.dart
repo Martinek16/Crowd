@@ -4371,6 +4371,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             beatConf: (analyzed.raw.bmlBpm ?? 0) > 0
                 ? analyzed.raw.bmlConf
                 : null,
+            // With a fixed brightness only the colours can show life.
+            modelConf: _autoBrightness ? analyzed.raw.bmlConf : null,
             chromaEntropy: analyzed.raw.chromaEntropy,
           )
         : null;
