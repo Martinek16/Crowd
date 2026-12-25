@@ -60,11 +60,14 @@ more than 2 points, and write why.
      134 -> 105). In 105 stretches of 20 s where both were steady and differed, the repeat of the
      low end fits the shown tempo better 57 times, the Dart one 19 times (10 of these exact halves,
      which always fit too), 29 undecided. Not a fault of the lights; the webapp should not count it.
-- CANDIDATE FOR 191 (prepared, NOT live): row 58 + `smc_start_fold_bpm` = 165 (now 150).
+- LIVE since 2026-12-25 04:52Z, on Miha's yes of 04:51Z: **row 59** = row 58 + `smc_start_fold_bpm` 165
+  (was 150). Read back: the only difference; `min_app_version` 1.0.0.191, so 191 and 192 take it, older
+  builds do not. Row 58 stays active below it. The bundled config and its fixture follow row 59.
   - Corpus 74.31 -> 74.33, only one track moves (synth_song_2 +1.7), none down.
   - 14 phone shows: 9bb3 has the right tempo in its first two minutes (123 s corrected), all other
     shows the same, stops the same (72 / 72), b722 and 751c still start in the lower octave.
-  - Way back: new row `active=false`.
+  - Way back: `active=false` on row 59, row 58 takes over. Never `cfg_write.sh rollback`.
+  - With tonight's engine: corpus 75.23 -> 75.26 (again only synth_song_2 +1.7), the 14 shows the same.
   - Tried and not taken: `se_watchdog_max_hold_ms` 6000 / 7000 (corpus +0.4, but audible standstill
     on the phone shows 462 -> 503 / 517 s); `smc_start_fold_bpm` 0, 170, 172, 175 (waltz_90 -6 to -18);
     `smc_no_model_hold_ms` 2500, `bml_jump_dwell_ms` 1200 / 2500, `sst_wait_ms` 6000, `smc_r_phase` 0.002,
@@ -159,10 +162,15 @@ more than 2 points, and write why.
   **Outside D's list:** `lib/core/udp_transport.dart` (finding 2), `lib/app/di.dart` (an iPhone always takes the
   Bonjour way), `lib/features/home/home_screen.dart` (one line, finding 4; agreed with the coordinator, tests in
   `test/features/home/home_background_test.dart`).
-- NOT DONE, needs `visualizer_screen.dart` (`_heartbeatTimeoutTimer`, the callback after 5 s without the host):
-  1. A Flash guest whose host vanishes while the light is on keeps it on until the host returns or the guest leaves
-     (from the code). Change: in that callback set `_syncHostTorchOn = false` and call `TorchService.off()`.
-  2. The same guest sees only black, no word that the host is gone (the overlay is held back for Flash).
+- ADDED BY A in `visualizer_screen.dart`: a Flash guest whose host vanishes while the light is on goes dark after
+  5 s; the light that comes back with the host keeps the flash gap. The review found the same fault when the host
+  leaves the show but keeps the room (its heartbeat goes on, the light stayed on without end): now dark at once,
+  and the host sends no beat after "paused". Tests in
+  `flash_black_screen_test.dart`, screen still black. `flutter analyze` clean, `flutter test` 3668 passed, 6 skipped.
+  Two short reviews passed. Known and left: a guest that misses all three "paused" packets keeps the light on while
+  the room lives.
+- NOT DONE, waits for Miha: the same guest sees only black, no word that the host is gone (the overlay is held back
+  for Flash).
 - BLOKADE: none for C.
 
 ## C: UI texts (`lib/l10n/*`, `home_pages.dart`, `settings_page.dart`, `home_screen.dart`)
@@ -176,11 +184,10 @@ more than 2 points, and write why.
 
 (each agent adds its own lines)
 
-- A1: new live settings row for 191 with `smc_start_fold_bpm` = 165 (fast songs of 150-165 BPM no longer start at half tempo).
 - A2: the build after 192 with tonight's engine changes, then his phone test. The earlier end of a show
   after 120 s of quiet and the better first tempo have no switch, only the code as the way back.
-- D: Flash guest that lost its host: (1) switch its light off after 5 s, (2) show "host lost" on the black screen
-  (today nothing is shown; the black screen itself stays as it is).
+- D: Flash guest that lost its host: show "host lost" on the black screen (today nothing is shown; the light
+  now goes off).
 - D: one test with two iPhones, or an iPhone and any Android, on the same Wi-Fi with the build after 192: join by
   code, switch apps on the host, turn the host's Wi-Fi off and on.
 - D: iPhones without any Wi-Fi between them (Apple's direct link): possible with a free Apple ID, a bigger change.

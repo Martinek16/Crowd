@@ -7,6 +7,22 @@ a value change in `dsp_version_config`.** The current configuration state is in
 Entry format:
 
 ```
+### 2026-12-25 — `dsp_config` row 59: songs of 150-165 BPM start at full tempo
+**What:** live row 59 = row 58 with `smc_start_fold_bpm` 165 (was 150), builds 191 and later; the bundled config follows it.
+**Why:** a show never starts above this tempo, half is taken; right fast songs start at 158-162 BPM, wrong doubles at 171-200 (12 phone shows of 191).
+**Flag / key:** `smc_start_fold_bpm`, on the owner's yes (2026-12-25).
+**A/B expectation:** corpus 74.31 → 74.33 on 191/192, 75.23 → 75.26 on tonight's code, one track moves (synth_song_2 +1.7); one phone show of 14 has the right tempo in its first two minutes, the others stay.
+**Revert:** `active=false` on row 59, row 58 (still active) takes over; not `cfg_write.sh rollback`.
+**Outcome:** live since 2026-12-25 04:52Z, no phone proof yet.
+
+### 2026-12-25 — a Flash guest without its host goes dark
+**What:** the light of a guest goes off 5 s after the last word of the host, and at once when the host pauses or ends the show; a host that is leaving sends no more beats after "paused".
+**Why:** the guest's light changes only on the host's packets, so it stayed on until the host came back or the guest left.
+**Flag / key:** none, on the owner's word. The black screen of Flash is unchanged.
+**A/B expectation:** n/a, tests only.
+**Revert:** revert the commit.
+**Outcome:** computer only; in no build yet.
+
 ### 2026-12-25 — no standstill in quiet music, calm watchdog, better first tempo (issue-177)
 **What:** (1) a noise under a second no longer starts the 120 s of quiet that end a show again; (2) unbroken sound with the music's own low end, well above the room, is not "music over"; (3) where the beat model hears no beat the light breathes and the colour watchdog waits (Flash keeps it); (4) a start on weak readings takes over the first sure tempo at once; (5) show log: `dl`, `held:lost`, `tw`, `tx` for Flash.
 **Why:** on 12 phone shows of build 191 the lights stood for 31 s in an outro, two shows ended 90 and 162 s late, and four corpus tracks were worse than 188.
