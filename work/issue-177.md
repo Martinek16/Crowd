@@ -255,7 +255,7 @@ Corpus 75.26 with live row 59, the bundled config is the same row.
 
 - 2026-12-26 torch punch (no new key, part of `fe_torch_follow`): a sudden hit (`ShowState.punch`) raises a lit
   torch to full until it goes off; rise only, so no added flash. Replay b722 (Flash, 190 log): flashes at full
-  9 -> 91 of 623. Screen loud level following loudness was tried (4 thresholds on 751c/b722) and left out: no
+  9 -> 73 of 623. A hit must also beat the loudest of the last 4 s, so a slow steady kick is none (review finding). Screen loud level following loudness was tried (4 thresholds on 751c/b722) and left out: no
   rule made the loudest parts brightest without lighting most of the show. Not on a phone, `make eval` not run.
 
 ## Three tracks lower on 192 than on main (2026-12-25, after 192)

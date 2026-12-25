@@ -187,7 +187,14 @@ class ShowStateEngine {
   static const double punchGapMs = 1000;
   static const double _punchRise = 1.5;
   static const double _punchRel = 1.2;
+  /// It also has to beat what the last seconds already reached: a slow steady
+  /// kick jumps over its own average every time, but not over the kick before.
+  static const double _punchOver = 1.15;
   double _punchAtMs = -punchGapMs;
+
+  /// The loudest `_fast` of each of the last half seconds, newest last.
+  final List<double> _peaks = [];
+  double _peakSlotMs = 0;
 
   /// A level is kept at least this long before loudness alone may move it.
   static const double levelHoldMs = 4000;
@@ -411,6 +418,8 @@ class ShowStateEngine {
     _dropMs = -100000;
     _peakAtMs = -peakGapMs;
     _punchAtMs = -punchGapMs;
+    _peaks.clear();
+    _peakSlotMs = 0;
     _fastMoveMs = -100000;
     _moving = false;
     _barred = false;
@@ -506,11 +515,24 @@ class ShowStateEngine {
     final lowRel = _lowRef > 0 ? _lowFast / _lowRef : 1.0;
     final warm = _startMs < 0 || nowMs - _startMs < _warmUpMs;
 
+    if (_peaks.isEmpty || nowMs - _peakSlotMs >= 500) {
+      _peaks.add(_fast);
+      if (_peaks.length > 8) _peaks.removeAt(0);
+      _peakSlotMs = nowMs;
+    } else {
+      _peaks.last = math.max(_peaks.last, _fast);
+    }
+    // The two newest hold the hit itself, on its way up.
+    var before = 0.0;
+    for (var i = 0; i < _peaks.length - 2; i++) {
+      before = math.max(before, _peaks[i]);
+    }
     if (!silent &&
         !warm &&
         pace != CalmStep.hold &&
         _fast >= _punchRise * _slow &&
         _fast >= _punchRel * _ref &&
+        _fast >= _punchOver * before &&
         nowMs - _punchAtMs >= punchGapMs) {
       _punchAtMs = nowMs;
     }
