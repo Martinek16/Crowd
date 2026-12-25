@@ -473,8 +473,9 @@ void main() {
         final lit = await _litPixels(tester);
         expect(lit, inExclusiveRange(0, 800 * 600 ~/ 20));
 
-        // Back with its light on: the words go, the light follows.
-        await hear(tester, udp, true, comfort ? 2500 : 1500);
+        // Back with its light on: the words go, the light follows. In comfort
+        // mode after up to 2.75 s: the effect's own gap, then CalmTorch's 2 s.
+        await hear(tester, udp, true, comfort ? 3500 : 1500);
         expect(_torch.last, isTrue);
         expect(await _litPixels(tester), 0);
 

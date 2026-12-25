@@ -73,3 +73,4 @@ namesti na priklopljen iPhone.
 
 GitHub Actions → **ios-ipa** → Run workflow → prenesi artefakt `crowd-ios-unsigned` →
 Sideloadly na Windows (brezplačen Apple ID). Tudi to deluje brez dodatnih ključev.
+Najprej stečejo preverjanje kode in vsi testi; če kaj ne uspe, builda ni.

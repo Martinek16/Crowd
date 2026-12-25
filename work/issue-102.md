@@ -68,6 +68,8 @@ octave `bpm_jump` per hour down, `tjh` events with `k`=s up; wrong-tempo time mu
 Run by hand on a GitHub macOS runner: `flutter build ios --release --no-codesign`, packed as an
 unsigned `.ipa` artifact. Sideloadly on Windows signs it with the free Apple ID and installs it
 over USB; the free signature lasts 7 days (re-sign from Sideloadly, no rebuild).
+Since 2026-12-25 `ci.yml` (analyze, all tests, Linux) runs first and a failure builds nothing;
+tried with a test that fails on purpose (run 51736319403: `ipa` skipped, no artifact).
 Needs the repository secret `DART_DEFINES_PROD_JSON` (contents of the gitignored
 `dart_defines/prod.json`), set by the owner.
 Not available in this install: Wi-Fi Aware / multicast / hotspot entitlements (a free Apple
