@@ -187,11 +187,12 @@ more than 2 points, and write why.
 
 (each agent adds its own lines)
 
-- A2: the build after 192 with tonight's engine changes, then his phone test. The earlier end of a show
-  after 120 s of quiet and the better first tempo have no switch, only the code as the way back.
-- C: remove the switch "Music brightness" from Settings (proposal: always on, as it is by default).
-- D: Flash guest that lost its host: show "host lost" on the black screen (today nothing is shown; the light
-  now goes off).
-- D: one test with two iPhones, or an iPhone and any Android, on the same Wi-Fi with the build after 192: join by
+Answered 2026-12-25 05:20Z: a build with all of this as 1.0.0+192 (second build of that number, see the end of
+`work/issue-177.md`), the switch "Brightness follows the music" goes, a Flash guest is told that its host is gone.
+Not yet: the merge into main (after his phone test) and the direct link between iPhones.
+
+- A2: his phone test. The earlier end of a show after 120 s of quiet and the better first tempo have no switch,
+  only the code as the way back.
+- D: one test with two iPhones, or an iPhone and any Android, on the same Wi-Fi with the new 192: join by
   code, switch apps on the host, turn the host's Wi-Fi off and on.
 - D: iPhones without any Wi-Fi between them (Apple's direct link): possible with a free Apple ID, a bigger change.

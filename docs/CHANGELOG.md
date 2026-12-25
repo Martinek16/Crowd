@@ -7,6 +7,14 @@ a value change in `dsp_version_config`.** The current configuration state is in
 Entry format:
 
 ```
+### 2026-12-25 — brightness always follows the music; a Flash guest is told that its host is gone
+**What:** the setting "Brightness follows the music" is gone, also for a phone where it was saved as off; a Flash guest without its host sees the same words as in the other effects ("Host disconnected", Reconnect, Exit), slowly faded in on pure black, gone when the host is back.
+**Why:** owner, 2026-12-25: one setting less; the guest's black screen gave no hint why the light stopped.
+**Flag / key:** none, on the owner's word.
+**A/B expectation:** n/a.
+**Revert:** revert the commit.
+**Outcome:** in 1.0.0+192 (second build of that number, see work/issue-177.md); no phone proof yet.
+
 ### 2026-12-25 — `dsp_config` row 59: songs of 150-165 BPM start at full tempo
 **What:** live row 59 = row 58 with `smc_start_fold_bpm` 165 (was 150), builds 191 and later; the bundled config follows it.
 **Why:** a show never starts above this tempo, half is taken; right fast songs start at 158-162 BPM, wrong doubles at 171-200 (12 phone shows of 191).
@@ -18,7 +26,7 @@ Entry format:
 ### 2026-12-25 — a Flash guest without its host goes dark
 **What:** the light of a guest goes off 5 s after the last word of the host, and at once when the host pauses or ends the show; a host that is leaving sends no more beats after "paused".
 **Why:** the guest's light changes only on the host's packets, so it stayed on until the host came back or the guest left.
-**Flag / key:** none, on the owner's word. The black screen of Flash is unchanged.
+**Flag / key:** none, on the owner's word. The black screen of Flash is unchanged (its words came later the same day).
 **A/B expectation:** n/a, tests only.
 **Revert:** revert the commit.
 **Outcome:** computer only; in no build yet.

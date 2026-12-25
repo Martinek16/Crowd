@@ -228,8 +228,8 @@ Numbers before and after are in `work/overnight_run_state.md`, section A2. No ne
 - **NO PULSE (SPEC R1, gap G11).** Under `sst_quiet_enabled`, with a model on the phone: 0.8 s
   under confidence 0.3 = the light breathes on its step and the count of the colour watchdog stands
   still (`se_wd_respect_hold`). It does not start again from zero: the review showed that a doubt of
-  a second every few seconds then switched the net off for good. Flash keeps the watchdog. With
-  "brightness follows the music" off, or on a critically hot phone, nothing changes.
+  a second every few seconds then switched the net off for good. Flash keeps the watchdog. On
+  a critically hot phone nothing changes.
 - **A start on weak readings is a guess**, for 5 s. The first reading of 0.5 and surer replaces its
   tempo when it is more than 6 % away. One corpus track of 78 starts better (halftime_140), no phone
   show starts differently.
@@ -244,3 +244,11 @@ Numbers before and after are in `work/overnight_run_state.md`, section A2. No ne
   lamp on since the row before (ms, call to answer), `tx` = refusals. Why Basic inside Flash held a
   change was there already (`held:*`), and so were the lamp's own times for a whole show
   (`torch_sum`: `t_lat_p50` / `t_lat_p95`). What the eye sees after the answer needs a camera.
+
+## 1.0.0+192, second build (2026-12-25)
+
+The owner wants tonight's work as 192, not 193. A first 192 (ed23b01: brightness and logging only) was
+sent on 2026-12-24; the database has no show of it. If one turns up, `show_logs.git_sha` tells them
+apart. This build also drops the setting "Brightness follows the music" (always on now) and tells a
+Flash guest that its host is gone, in the words the other effects already had, on black.
+Corpus 75.26 with live row 59, the bundled config is the same row.

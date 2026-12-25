@@ -46,14 +46,15 @@ Vse spodaj je preizkušeno na računalniku. Na telefonu še nič. Nočna koda ni
 - Tvojih prepovedanih poskusov nismo ponavljali.
 
 ## 3. Čaka na tvoj »da«
-1. Nova gradnja z nočno kodo (po testu 192).
-2. Združitev v main (aplikacija in webapp).
-3. Odstranitev stikala »Svetlost sledi glasbi« (predlog: odstraniti, vedno vklopljeno).
-4. Gost pri Bliskavici brez gostitelja: kratek napis na črnem zaslonu (zdaj samo črno).
-5. Povezava med iPhoni brez Wi-Fi (večja sprememba).
+Odgovor 25. 12. ob 6.20: nova gradnja z vso nočno kodo ostane 192, stikalo »Svetlost sledi glasbi« gre ven, gost pri
+Bliskavici dobi napis, ko gostitelj izgine. Vse troje je narejeno.
+
+Počaka:
+1. Združitev v main (aplikacija in webapp), šele po testu na telefonu.
+2. Povezava med iPhoni brez Wi-Fi (večja sprememba).
 
 ## 4. Zjutraj na telefonu (192)
-192 ima samo novo svetlost in dodatno beleženje (in zdaj živo vrstico 59). Nočnih popravkov zastoja, konca, povezovanja in zaslonov v njej **ni**.
+Velja za novo gradnjo 192, z vsemi nočnimi popravki. Prva 192 (24. 12.) jih nima, ne uporabljaj je.
 1. Sam, brez gostov: glasba s tihimi in glasnimi deli. Ali se svetlost zaslona in svetilke jasno razlikuje, vrhunec je redek, telefon se ne greje preveč?
 2. Hitra pesem (150–165 BPM) od začetka: ali so luči hitro v pravem tempu?
 3. En šov z Bliskavico, nato Basic: udarci, klavir, govor čez glasbo, samo govor, tišina.
