@@ -334,4 +334,22 @@ void main() {
       expect(glow, [for (var t = 0; t < 6000; t += 600) t]);
     });
   });
+
+  test("the screen's hit rise takes one of the three places in a second", () {
+    final s = VisualSafetySeam();
+    expect(s.chargeGlide(1000), isTrue);
+    var passed = 0;
+    for (final t in [1000, 1360, 1720]) {
+      if (s.admitOverlaySurge(
+          baseColor: const Color(0xFF000000),
+          peakColor: const Color(0xFFFFFFFF),
+          coverageAlpha: 1,
+          nowMs: t)) {
+        passed++;
+      }
+    }
+    expect(passed, 2);
+    expect(s.chargeGlide(1800), isFalse);
+    expect(s.chargeGlide(2900), isTrue);
+  });
 }

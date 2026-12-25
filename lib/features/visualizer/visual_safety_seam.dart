@@ -293,7 +293,7 @@ class VisualSafetySeam {
     }
     _prune(nowMs);
     final minGap = _screenLimiter.minOppositeCycleGapMs;
-    if (_sharedFlashesMs.length >= maxFlashesPerSecond ||
+    if (_sharedFlashesMs.length + _glideMs.length >= maxFlashesPerSecond ||
         (minGap > 0 &&
             _sharedFlashesMs.isNotEmpty &&
             (nowMs - _sharedFlashesMs.last) < minGap)) {

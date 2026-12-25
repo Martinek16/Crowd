@@ -432,8 +432,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   bool _startedAlone = false;
   late final UnifiedBrightnessEnvelope _unifiedBrightness =
       UnifiedBrightnessEnvelope()
-        ..admitPunch =
-            () => _safetySeam.chargeGlide(SessionClock.nowMs);
+        // Only with the master clock: without it the overlays count on another
+        // clock, and the budget could not see the rise.
+        ..admitPunch = () =>
+            _safetySeam.limiter.strictGapMs > 0 &&
+            _safetySeam.chargeGlide(SessionClock.nowMs);
   double _lastUnifiedOsCap = -1.0;
   int _lastBreathingSwapMs = -1;
 
