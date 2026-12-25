@@ -47,6 +47,26 @@ One JSON object per line, every row with the same fields:
 Phase 3 puts the same schema on the phone, so a device show log and an eval
 log score with the same code.
 
+## Automatic tuning (`tune.sql`)
+
+One setting, one small step, one test at a time, on real shows. Nothing new in the database:
+the test is a new `dsp_config` row with `alt_per_session=1` and `alt_b={key: B}`; each phone
+runs whole shows as A, B, B, A and logs which. The score is the webapp rating (0-10), compared
+within one phone and one effect.
+
+1. Pick a key from `allowed` in `tune.sql` and check the value on the computer
+   (`python tools/eval/propose.py key=value`); a value the computer says is worse is not tested.
+2. START (needs the owner's or coordinator's yes). Phones on build 193 or newer pick it up at the
+   next show; older builds stay on their row.
+3. Run VERDICT daily. `KEEP B` -> KEEP B statement. `STOP: ...` -> STOP statement. Then the next key.
+
+Way back: STOP, or after KEEP set `active=false` on the kept row. Flash limits are not in
+`allowed` and can never be tested.
+
+What it can show: a show's rating moves about 0.6 between shows with the same config, so a
+0.5 difference needs about 25 shows a side, 0.3 needs about 60, and a smaller one is not
+findable with one phone. It sees only what the rating sees: not brightness, colour or light delay.
+
 ## On a phone: `make device-test`
 
 `tools/device/device_test.sh`: for every track the laptop plays the sync marker

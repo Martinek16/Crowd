@@ -9,6 +9,9 @@ with shows as (
   where a.app_build ~ '^\d+$' and a.app_build::int >= 188
     and s.effect_style in ('basic', 'flash', 'pulse')
     and a.music_s >= 300 and a.quality is not null
+    -- shows of a running tune test alternate two configs: tune.sql judges those
+    and not exists (select 1 from jsonb_array_elements(s.events) e
+      where e->>'e' = 'remote_cfg' and (e->>'aps')::numeric >= 0.5)
 ), steps as (
   select *, (arm is distinct from lag(arm) over w)::int new_run
   from shows window w as (partition by fx order by started_at)

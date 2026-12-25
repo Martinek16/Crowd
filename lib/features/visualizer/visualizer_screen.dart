@@ -1745,7 +1745,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final alt = AltSplit.apply(
       cfg,
       _sessionEventLogger.elapsedMs,
-      sessionN: AbSplit.n,
+      // A guest stays on A, so a tune test never splits one group's lights.
+      sessionN: widget.role == VisualizerRole.client ? 0 : AbSplit.n,
     );
     _altArm = alt.$1;
     _altState = alt.$2;
