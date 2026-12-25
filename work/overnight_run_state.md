@@ -19,7 +19,7 @@ more than 2 points, and write why.
 
 ## A1: forensics of 12 shows, dsp_config candidate (read only)
 
-- STATUS: DONE (2026-12-25 04:20Z). All 12 full phone logs read (build 191, row 58) and replayed
+- STATUS: DONE (2026-12-25 04:07Z). All 12 full phone logs read (build 191, row 58) and replayed
   on the computer (`tools/bench/phone_show.dart`); the replay gives nearly the same stops as the
   phone did (d0e5 18 vs 19, 4735 14 vs 14, d2f7 5 vs 5 stops of 4 s and more in audible sound).
 - DOKAZ:
@@ -45,9 +45,9 @@ more than 2 points, and write why.
      (0.2 s). Same in 3ba0 (last noise 3335.6 s, end 3455.8 s). Any one frame resets it.
   4. Tempo "Dart vs published": the shown tempo follows the beat model, the Dart number is the old
      onset counter, now only a fallback. It settles on a half, 2/3 or 3/4 (163 -> 82, 150 -> 99,
-     134 -> 105). In 109 stretches of 20 s where both were steady and differed, the repeat of the
-     low end fits the shown tempo better 57 times, the Dart one 19 times (9 of these exact halves,
-     which always fit too), 33 undecided. Not a fault of the lights; the webapp should not count it.
+     134 -> 105). In 105 stretches of 20 s where both were steady and differed, the repeat of the
+     low end fits the shown tempo better 57 times, the Dart one 19 times (10 of these exact halves,
+     which always fit too), 29 undecided. Not a fault of the lights; the webapp should not count it.
 - CANDIDATE FOR 191 (prepared, NOT live): row 58 + `smc_start_fold_bpm` = 165 (now 150).
   - Corpus 74.31 -> 74.33, only one track moves (synth_song_2 +1.7), none down.
   - 14 phone shows: 9bb3 has the right tempo in its first two minutes (123 s corrected), all other
@@ -62,7 +62,7 @@ more than 2 points, and write why.
 
 ## A2: engine and telemetry (`lib/audio/*`, `visualizer_effects.dart`, `visualizer_screen.dart`, `lib/core/show_log*.dart`, `tools/eval/*`)
 
-- STATUS: running since 04:20Z
+- STATUS: running since 04:07Z
 - DOKAZ (pred/po):
 - DATOTEKE:
 - BLOKADE:
