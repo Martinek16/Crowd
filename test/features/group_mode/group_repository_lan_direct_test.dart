@@ -286,6 +286,37 @@ void main() {
       await r.stop();
     });
 
+    testWidgets('a host phone that slept keeps its guests', (tester) async {
+      final r = repo(lanDirect: true);
+      unawaited(r.startHosting(_session()));
+      await tester.pump(const Duration(milliseconds: 100));
+      udp._packets.add(
+        BinaryPacket(
+          type: PacketType.joinRequest,
+          payload: utf8.encode(jsonEncode({'eventCode': 'ABC234'})),
+          sourceAddress: '192.168.1.31',
+          sourcePort: 4444,
+        ),
+      );
+      expect(r.memberCount, 2);
+
+      now += 180000; // three minutes in which no timer ran
+      await tester.pump(const Duration(seconds: 31));
+      expect(r.memberCount, 2);
+
+      // Awake again, and the guest really is gone.
+      now += 30000;
+      await tester.pump(const Duration(seconds: 30));
+      now += 30000;
+      await tester.pump(const Duration(seconds: 30));
+      expect(r.memberCount, 1);
+      unawaited(r.stop());
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump(const Duration(seconds: 1));
+      }
+    });
+
     test('a crowd joining at once shares the broadcast answers', () async {
       final r = repo(lanDirect: true);
       await r.startHosting(_session());

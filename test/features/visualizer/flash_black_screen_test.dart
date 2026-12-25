@@ -16,6 +16,7 @@ import 'package:crowd/common/crowd_tokens.dart';
 import 'package:crowd/common/models.dart';
 import 'package:crowd/core/binary_protocol.dart';
 import 'package:crowd/core/udp_transport.dart';
+import 'package:crowd/features/group_mode/group_session.dart';
 import 'package:crowd/features/visualizer/show_status_overlay.dart';
 import 'package:crowd/features/visualizer/visualizer_screen.dart';
 import 'package:crowd/l10n/app_localizations.dart';
@@ -145,6 +146,7 @@ Widget _app(
   SharedPreferences prefs, [
   VisualizerRole role = VisualizerRole.host,
   _Udp? udp,
+  GroupSession? session,
 ]) => RepaintBoundary(
   key: _shot,
   child: ProviderScope(
@@ -158,7 +160,7 @@ Widget _app(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       theme: buildCrowdTheme(CrowdTokens.dark),
-      home: VisualizerScreen(role: role),
+      home: VisualizerScreen(role: role, session: session),
     ),
   ),
 );
@@ -395,7 +397,11 @@ void main() {
   });
 
   group('a Flash guest', () {
-    Future<_Udp> open(WidgetTester tester, {required bool comfort}) async {
+    Future<_Udp> open(
+      WidgetTester tester, {
+      required bool comfort,
+      GroupSession? session,
+    }) async {
       _micBusy = false;
       _hasTorch = true;
       _torch.clear();
@@ -413,7 +419,7 @@ void main() {
       });
       final prefs = await SharedPreferences.getInstance();
       final udp = _Udp();
-      await tester.pumpWidget(_app(prefs, VisualizerRole.client, udp));
+      await tester.pumpWidget(_app(prefs, VisualizerRole.client, udp, session));
       for (var i = 0; i < 20; i++) {
         await tester.pump(const Duration(milliseconds: 100));
         await tester.runAsync(
@@ -489,6 +495,36 @@ void main() {
         await close(tester);
       });
     }
+
+    testWidgets('keeps asking for a host that was away for minutes',
+        (tester) async {
+      final udp = await open(
+        tester,
+        comfort: false,
+        session: GroupSession(
+          roomId: 'room_ABC234',
+          role: VisualizerRole.client,
+          eventCode: 'ABC234',
+          eventName: 'Rooftop',
+          isPublic: true,
+          isLocked: false,
+        ),
+      );
+      udp.receive(PacketType.showPhase, Uint8List.fromList([1, 0]));
+      await hear(tester, udp, false, 500);
+      await _settle(tester, 150);
+      expect(find.text('Host not found'), findsOneWidget);
+
+      udp.sent.clear();
+      await _settle(tester, 40);
+      expect(
+        udp.sent.where((p) => p.type == PacketType.joinRequest),
+        isNotEmpty,
+      );
+      await hear(tester, udp, false, 500);
+      expect(find.text('Host not found'), findsNothing);
+      await close(tester);
+    });
 
     testWidgets('goes dark when the host leaves the show but keeps the room',
         (tester) async {

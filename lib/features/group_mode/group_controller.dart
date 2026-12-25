@@ -177,6 +177,16 @@ class GroupController extends StateNotifier<GroupState> {
     }
   }
 
+  /// Home is covered by another page and the app went to the background.
+  Future<void> pauseRoom() async {
+    if (_inRoom) await _repository.pauseDiscovery();
+  }
+
+  /// And came back.
+  Future<void> resumeRoom() async {
+    if (_inRoom) await _repository.restartTransport();
+  }
+
   /// The join was cancelled, refused or never answered.
   void joinEnded() => _inRoom = false;
 

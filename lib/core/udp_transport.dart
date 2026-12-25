@@ -38,7 +38,7 @@ class UdpTransport {
   final StreamController<BinaryPacket> _packetController = StreamController.broadcast();
   Stream<BinaryPacket> get packets => _packetController.stream;
 
-  bool get isRunning => _isolate != null;
+  bool get isRunning => _isolate != null && _stopping == null;
 
   Future<void> startHost(int port) async {
     _isHost = true;
@@ -82,9 +82,18 @@ class UdpTransport {
     });
   }
 
-  Future<void> stop() async {
-    if (_isolate == null) return;
+  Future<void>? _stopping;
 
+  /// A second stop joins the one under way. The show stops the socket when the
+  /// app goes to the background and again when it returns, and iOS can suspend
+  /// the app in between: the first stop then timed out and took down the socket
+  /// that had just been opened.
+  Future<void> stop() {
+    if (_isolate == null) return Future.value();
+    return _stopping ??= _stop().whenComplete(() => _stopping = null);
+  }
+
+  Future<void> _stop() async {
     _stopCompleter = Completer<void>();
     _sendPort?.send({'cmd': TransportCommand.stop});
 
@@ -131,11 +140,12 @@ class UdpTransport {
   /// Two starts at the same time (Home and a page opened by a link) share one
   /// isolate, and both wait until it takes commands.
   Future<void> _spawnResponseIsolate() {
-    if (_spawning == null && _isolate != null) return Future.value();
+    if (_spawning == null && isRunning) return Future.value();
     return _spawning ??= _spawn().whenComplete(() => _spawning = null);
   }
 
   Future<void> _spawn() async {
+    await _stopping;
     _receivePort = ReceivePort();
     _isolate = await Isolate.spawn(_isolateEntryPoint, _receivePort!.sendPort);
 

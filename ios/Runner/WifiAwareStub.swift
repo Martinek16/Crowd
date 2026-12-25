@@ -26,8 +26,10 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
     private let ioQueue = DispatchQueue(label: "crowd.nan.io", qos: .userInitiated)
 
-    // Both are touched on the main queue only.
+    // All touched on the main queue only.
     private var roomListener: NWListener? = nil
+    private var roomInfo: String? = nil
+    private var hosting = false
     private var roomBrowser: NWBrowser? = nil
 
     private static let serviceType = "_crowd-sync._udp"
@@ -84,6 +86,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             result(true)
 
         case "stop":
+            hosting = false
             roomListener?.cancel(); roomListener = nil
             roomBrowser?.cancel(); roomBrowser = nil
             result(true)
@@ -108,6 +111,8 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     // MARK: - Host: advertise the room
 
     private func advertise(serviceInfo: String?) {
+        hosting = true
+        roomInfo = serviceInfo
         // A running listener only gets its advertisement updated: cancel() is
         // asynchronous, and two adverts of one room would be out for a moment
         // (issue-110).
@@ -129,11 +134,16 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                     NSLog("[Crowd/Bonjour] room advertised")
                 case .failed(let err):
                     NSLog("[Crowd/Bonjour] listener failed: \(err)")
-                    // Forget it so the next startMdnsHost builds a new one.
+                    // iOS takes the listener of a suspended app away: a new one,
+                    // or the room stays invisible until its name changes.
                     DispatchQueue.main.async {
                         guard let self, let listener, self.roomListener === listener else { return }
                         listener.cancel()
                         self.roomListener = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                            guard let self, self.hosting, self.roomListener == nil else { return }
+                            self.advertise(serviceInfo: self.roomInfo)
+                        }
                     }
                 default:
                     break

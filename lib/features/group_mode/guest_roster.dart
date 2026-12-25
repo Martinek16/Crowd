@@ -55,6 +55,10 @@ class GuestRoster {
     return accept(source, nowMs);
   }
 
+  /// The host could not listen for a while: every guest gets its full time
+  /// again.
+  void heardAll(int nowMs) => _lastSeenMs.updateAll((_, _) => nowMs);
+
   /// Drop guests silent for longer than [pruneAfterMs]. Returns the dropped
   /// sources; they stay known.
   List<String> prune(int nowMs) {

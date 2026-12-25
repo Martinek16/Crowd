@@ -2927,7 +2927,9 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _autoRejoinTimer = Timer(
       Duration(milliseconds: _autoRejoinDelayMs),
       () async {
-        if (!mounted || _isDisposed || !_isConnectionLost || _isHostGone) {
+        // Also once the host counts as gone: that page offers only Exit, and a
+        // host back after a phone call would never see this guest again.
+        if (!mounted || _isDisposed || !_isConnectionLost || _isBackgrounded) {
           return;
         }
         _autoRejoinDelayMs = (_autoRejoinDelayMs * 2).clamp(
@@ -2935,7 +2937,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           _autoRejoinMaxDelayMs,
         );
         await _rejoinGroup();
-        if (mounted && !_isDisposed && _isConnectionLost && !_isHostGone) {
+        if (mounted && !_isDisposed && _isConnectionLost && !_isBackgrounded) {
           _scheduleAutoRejoin();
         }
       },
@@ -3440,19 +3442,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             elapsed > _heartbeatTimeout.inMilliseconds &&
             mounted &&
             !_isDisposed) {
-          final isGone = elapsed > _hostGoneTimeout.inMilliseconds;
+          // However long this phone slept says nothing about the host: look for
+          // it for the full time before calling it gone.
           setState(() {
             _isConnectionLost = true;
-            _isHostGone = isGone;
+            _isHostGone = false;
           });
-          if (!isGone) {
-            _connectionLostTimer = Timer(_hostGoneTimeout, () {
-              if (mounted && !_isDisposed) setState(() => _isHostGone = true);
-            });
-            // Resume found the host missing — start the silent retry loop.
-            _autoRejoinDelayMs = _autoRejoinBaseDelayMs;
-            _scheduleAutoRejoin();
-          }
+          _connectionLostTimer?.cancel();
+          _connectionLostTimer = Timer(_hostGoneTimeout, () {
+            if (mounted && !_isDisposed) setState(() => _isHostGone = true);
+          });
+          _autoRejoinDelayMs = _autoRejoinBaseDelayMs;
+          _scheduleAutoRejoin();
         } else {
           if (_isConnectionLost && mounted && !_isDisposed) {
             setState(() {

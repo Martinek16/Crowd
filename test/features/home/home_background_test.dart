@@ -32,6 +32,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _Udp extends Fake implements UdpTransport {
   final _packets = StreamController<BinaryPacket>.broadcast(sync: true);
   bool _running = false;
+  int starts = 0;
   final sent = <(BinaryPacket, String)>[];
 
   @override
@@ -39,9 +40,17 @@ class _Udp extends Fake implements UdpTransport {
   @override
   bool get isRunning => _running;
   @override
-  Future<void> startHost(int port) async => _running = true;
+  Future<void> startHost(int port) async {
+    starts++;
+    _running = true;
+  }
+
   @override
-  Future<void> startClient({int port = 4444}) async => _running = true;
+  Future<void> startClient({int port = 4444}) async {
+    starts++;
+    _running = true;
+  }
+
   @override
   Future<void> stop() async => _running = false;
   @override
@@ -281,6 +290,23 @@ void main() {
     expect(udp.to(PacketType.syncTick), contains('192.168.1.40'));
     expect(repo.memberCount, 2);
     expect(ctrl.state.role, VisualizerRole.host);
+
+    // iOS takes the socket of a suspended app away, and the page over Home may
+    // be Setup, not the show: every return opens a new one.
+    for (var i = 0; i < 2; i++) {
+      await settle(tester);
+      final before = udp.starts;
+      await toBackground(tester);
+      await toForeground(tester);
+      await settle(tester);
+      expect(udp.starts, before + 1);
+      expect(repo.memberCount, 2);
+    }
+    // A notification pulled down is no reason to.
+    final before = udp.starts;
+    await go(tester, [AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await settle(tester);
+    expect(udp.starts, before);
     await close(tester);
   });
 

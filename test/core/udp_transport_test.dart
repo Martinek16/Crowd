@@ -3,6 +3,7 @@
 // others for 2 s. An iPhone signed with a free Apple ID refuses every broadcast,
 // and the app broadcasts all the time. Refusal is provoked here with a packet
 // larger than UDP allows; the code path is the same as for "No route to host".
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -108,6 +109,18 @@ void main() {
     expect(phoneGot, [1, 2]);
     expect(from.toSet(), hasLength(2));
     host.close();
+  });
+
+  test('stopped twice on the way back from the background', () async {
+    // The show stops on pause without waiting, then stops and starts on return.
+    unawaited(phone.stop());
+    await phone.stop();
+    await phone.startClient(port: port);
+    // The first stop used to time out after 2 s and take the new socket down.
+    await Future<void>.delayed(const Duration(milliseconds: 2300));
+    peer.send(_packet(5).toBytes(), _loopback, port);
+    await settle();
+    expect(phoneGot, [5]);
   });
 
   test('two starts at once share one socket', () async {

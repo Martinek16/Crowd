@@ -194,7 +194,7 @@ class GroupRepository {
   // visualizer, so leaving the visualizer (triple-tap back to setup) made every
   // guest hit the 5 s timeout and show a false "Host disconnected".
   Timer? _hostHeartbeatTimer;
-  static const Duration _hostHeartbeatInterval = Duration(seconds: 3);
+  static const Duration _hostHeartbeatInterval = Duration(seconds: 2);
 
   static const int _nanPort = 4445;
 
@@ -759,6 +759,7 @@ class GroupRepository {
 
     // Client timeout — prune clients that have gone dark (no heartbeat for 45 s).
     _clientTimeoutTimer?.cancel();
+    _lastPruneMs = _nowMs();
     _clientTimeoutTimer = Timer.periodic(_clientTimeoutCheckInterval, (_) {
       _pruneStaleClients();
     });
@@ -1969,10 +1970,20 @@ class GroupRepository {
     }
   }
 
+  int _lastPruneMs = 0;
+
   /// Drop guests silent for [GuestRoster.pruneAfterMs] and stop sending to
   /// them. Called every [_clientTimeoutCheckInterval]. They stay known: a
   /// heartbeat or rejoin brings them back without the join checks.
   void _pruneStaleClients() {
+    // This phone slept: it could not have heard anyone.
+    final now = _nowMs();
+    final gap = now - _lastPruneMs;
+    _lastPruneMs = now;
+    if (gap > 2 * _clientTimeoutCheckInterval.inMilliseconds) {
+      _roster.heardAll(now);
+      return;
+    }
     final stale = _roster.prune(_nowMs());
     if (stale.isEmpty) return;
     for (final source in stale) {
@@ -2306,8 +2317,21 @@ class GroupRepository {
 
   /// Restart the host UDP socket after the app was backgrounded.
   /// Called by VisualizerScreen on resume when role == host.
-  Future<void> restartHostTransport() async {
+  /// The show and Home may both ask on the same resume: they share one restart.
+  Future<void> restartHostTransport() => _restarting ??= _restartHostTransport()
+      .whenComplete(() => _restarting = null);
+  Future<void>? _restarting;
+
+  /// Back from the background with a room under a page that is not the show
+  /// (Setup, the join page). iOS takes the socket of a suspended app away.
+  Future<void> restartTransport() =>
+      _hostSession != null ? restartHostTransport() : restartClientTransport();
+
+  Future<void> _restartHostTransport() async {
     if (_hostSession == null) return;
+    // Guests could not be heard meanwhile. Keep them, so the light comes back
+    // with the first tick instead of with their next rejoin.
+    _roster.heardAll(_nowMs());
     // Always stop first — the pause-time stop() may not have completed yet
     // because didChangeAppLifecycleState cannot await async calls.
     await _transport.stop();
@@ -2343,7 +2367,10 @@ class GroupRepository {
   /// Called by VisualizerScreen on resume when role == client.
   /// The UDP isolate is killed on pause; without this, the merged stream stays
   /// silent after resume and the client never receives sync ticks again.
-  Future<void> restartClientTransport() async {
+  Future<void> restartClientTransport() => _restarting ??=
+      _restartClientTransport().whenComplete(() => _restarting = null);
+
+  Future<void> _restartClientTransport() async {
     if (_clientDiscovering && _nanRoomRefreshTimer == null) {
       _startRoomRefresh(); // see [pauseDiscovery]
       if (_lanDirect) unawaited(_startMdnsBrowse());

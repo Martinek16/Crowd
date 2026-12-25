@@ -81,6 +81,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   /// Decided once: the launch screen shows on the first Home of the process.
   bool _showLaunch = !LaunchOverlay.shown;
   bool _discovering = false;
+  bool _wasPaused = false;
   bool _lastHasNetwork = true;
 
   /// Adaptive rescan cadence: bursts every 4 s for 32 s, then every 12 s
@@ -171,9 +172,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (state == AppLifecycleState.resumed) {
       if (ModalRoute.of(context)?.isCurrent ?? false) {
         unawaited(_resumeDiscoveryIfGranted());
+      } else if (_wasPaused) {
+        unawaited(_groupController.resumeRoom());
       }
+      _wasPaused = false;
     } else if (state == AppLifecycleState.paused) {
-      _stopDiscovery();
+      _wasPaused = true;
+      if (_discovering) {
+        _stopDiscovery();
+      } else {
+        unawaited(_groupController.pauseRoom());
+      }
     }
   }
 
