@@ -134,7 +134,7 @@ class GroupController extends StateNotifier<GroupState> {
       state = state.copyWith(
         status: GroupConnectionStatus.connected,
         hostingStartedAt: DateTime.now(),
-        memberCount: 1,
+        memberCount: _repository.memberCount,
       );
     } catch (e) {
       state = state.copyWith(
@@ -184,7 +184,12 @@ class GroupController extends StateNotifier<GroupState> {
 
   /// And came back.
   Future<void> resumeRoom() async {
-    if (_inRoom) await _repository.restartTransport();
+    if (!_inRoom) return;
+    try {
+      await _repository.restartTransport();
+    } catch (e) {
+      AppLogger.w('GroupController', 'Socket not reopened on return: $e');
+    }
   }
 
   /// The join was cancelled, refused or never answered.

@@ -2942,7 +2942,11 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
           _autoRejoinBaseDelayMs,
           _autoRejoinMaxDelayMs,
         );
-        await _rejoinGroup();
+        try {
+          await _rejoinGroup();
+        } catch (e) {
+          _sessionEventLogger.logError('udp_rejoin', e.toString());
+        }
         if (_mayRejoin) _scheduleAutoRejoin();
       },
     );
@@ -6344,6 +6348,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     _cancelHold();
     if (_exiting) return;
     _exiting = true;
+    if (widget.role == VisualizerRole.client) _groupRepo.cancelRejoin();
     _callWatch.stop();
     // The host leaving the visualizer returns to the group setup screen — the
     // session STAYS ALIVE (GroupRepository keeps hosting and its heartbeat keeps

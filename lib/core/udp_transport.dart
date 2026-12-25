@@ -32,7 +32,7 @@ class UdpTransport {
   // re-opened automatically after a network error.
   bool _isHost = false;
   int _lastPort = 4444;
-  bool _reconnecting = false;
+  Isolate? _retryFor; // whose socket failed and is waiting for a new try
   static const _reconnectDelay = Duration(seconds: 2);
 
   final StreamController<BinaryPacket> _packetController = StreamController.broadcast();
@@ -83,12 +83,14 @@ class UdpTransport {
   }
 
   Future<void>? _stopping;
+  int _stopAsks = 0;
 
   /// A second stop joins the one under way. The show stops the socket when the
   /// app goes to the background and again when it returns, and iOS can suspend
   /// the app in between: the first stop then timed out and took down the socket
   /// that had just been opened.
   Future<void> stop() {
+    _stopAsks++;
     if (_isolate == null && _spawning == null) return Future.value();
     return _stopping ??= _stop().whenComplete(() => _stopping = null);
   }
@@ -112,7 +114,6 @@ class UdpTransport {
   }
 
   Future<void> dispose() async {
-    _reconnecting = false;
     await stop();
     await _packetController.close();
   }
@@ -120,12 +121,12 @@ class UdpTransport {
   /// Attempt to reconnect after a socket error.
   /// Waits [_reconnectDelay] then re-opens the socket on the same port/role.
   Future<void> _scheduleReconnect() async {
-    if (_reconnecting || _packetController.isClosed) return;
-    _reconnecting = true;
-    AppLogger.w('UDP', 'Socket error — reconnecting in ${_reconnectDelay.inSeconds}s (port=$_lastPort, host=$_isHost)');
     final broken = _isolate;
+    if (identical(_retryFor, broken) || _packetController.isClosed) return;
+    _retryFor = broken;
+    AppLogger.w('UDP', 'Socket error — reconnecting in ${_reconnectDelay.inSeconds}s (port=$_lastPort, host=$_isHost)');
     await Future<void>.delayed(_reconnectDelay);
-    _reconnecting = false;
+    if (identical(_retryFor, broken)) _retryFor = null;
     if (_packetController.isClosed) return; // disposed while waiting
     // Stopped or opened anew while waiting: that socket is not the broken one.
     if (_stopping != null || !identical(_isolate, broken)) return;
@@ -147,9 +148,11 @@ class UdpTransport {
   /// Two starts at the same time (Home and a page opened by a link) share one
   /// isolate, and both wait until it takes commands.
   Future<void> _spawnResponseIsolate() async {
+    final asked = _stopAsks;
     while (_stopping != null) {
       await _stopping;
     }
+    if (asked != _stopAsks) return; // stopped again meanwhile
     if (_spawning == null && _isolate != null) return;
     return _spawning ??= _spawn().whenComplete(() => _spawning = null);
   }
@@ -186,7 +189,7 @@ class UdpTransport {
              final errorMsg = message['error'].toString();
              AppLogger.e('UDP', errorMsg);
              // Auto-reconnect on socket errors (not on deliberate stop).
-             if (_stopCompleter == null && !_reconnecting) {
+             if (_stopCompleter == null) {
                _scheduleReconnect();
              }
              break;

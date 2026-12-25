@@ -151,6 +151,33 @@ void main() {
     expect(phone.isRunning, isFalse);
   });
 
+  test('a new socket that fails during an old wait gets its own try', () async {
+    await phone.stop();
+    final other = await RawDatagramSocket.bind(
+      InternetAddress.anyIPv4,
+      port,
+      reuseAddress: false,
+    );
+    await phone.startClient(port: port);
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    await phone.stop();
+    await phone.startClient(port: port);
+    await Future<void>.delayed(const Duration(milliseconds: 1000));
+    other.close(); // both sockets have failed by now
+    await Future<void>.delayed(const Duration(milliseconds: 2500));
+    peer.send(_packet(8).toBytes(), _loopback, port);
+    await settle();
+    expect(phoneGot, [8]);
+  });
+
+  test('the last stop wins', () async {
+    unawaited(phone.stop());
+    unawaited(phone.startClient(port: port));
+    await phone.stop();
+    await settle();
+    expect(phone.isRunning, isFalse);
+  });
+
   test('two starts at once share one socket', () async {
     await phone.stop();
     await Future.wait([

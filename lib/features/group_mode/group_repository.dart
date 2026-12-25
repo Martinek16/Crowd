@@ -708,6 +708,7 @@ class GroupRepository {
 
   Future<void> startHosting(GroupSession session) async {
     await _awaitPendingStop();
+    final sameRoom = _hostSession?.roomId == session.roomId;
     _hostSession = session;
     _stopBeaconUpdates();
     _beaconName = session.eventName;
@@ -727,7 +728,14 @@ class GroupRepository {
     // host starts the show (setShowStarted/sendShowPhase from the dashboard).
     _showStarted = session.liveOnStart;
     _currentPhase = session.liveOnStart ? 1 : 0;
-    _roster.reset();
+    if (sameRoom) {
+      // A changed setting or link opens the room again: its guests are still in
+      // it, hear it, and would not ask to join a second time.
+      _roster.heardAll(_nowMs());
+    } else {
+      _roster.reset();
+      _clientAddresses.clear();
+    }
     _memberCountController.add(memberCount);
 
     if (_transport.isRunning) await _transport.stop();
@@ -2416,7 +2424,10 @@ class GroupRepository {
     await _transport.startClient();
     if (stops != _stops) return;
     _udpMergeSubscription?.cancel().ignore();
-    _udpMergeSubscription = _transport.packets.listen(_mergePacket);
+    _udpMergeSubscription = _transport.packets.listen((packet) {
+      _udpRxCount++;
+      _mergePacket(packet);
+    });
     AppLogger.d('GroupRepo', 'Client UDP transport restarted after resume');
   }
 
@@ -2444,6 +2455,9 @@ class GroupRepository {
 
   final int Function() _rejoinDelayMs;
   Timer? _rejoinTimer;
+
+  /// The guest leaves the show: a request still waiting would put it back in.
+  void cancelRejoin() => _rejoinTimer?.cancel();
 
   void _sendRejoin(String eventCode, String? pin) {
     final joinData = <String, String>{'eventCode': eventCode};
@@ -2495,6 +2509,7 @@ class GroupRepository {
 
   Future<void> _stop() async {
     _stops++;
+    _restarting = null;
     _basicTimer?.cancel();
     _basicTimer = null;
     basicLink.reset();

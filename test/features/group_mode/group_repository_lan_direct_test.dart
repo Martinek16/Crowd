@@ -379,6 +379,13 @@ void main() {
         ),
       );
       expect(r.memberCount, 2);
+
+      // The link is seen now, so Start opens the same room with a new ceiling.
+      await r.startHosting(_session());
+      expect(r.memberCount, 2);
+      await r.stop();
+      await r.startHosting(_session());
+      expect(r.memberCount, 1);
       await r.stop();
     });
 

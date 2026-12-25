@@ -31,6 +31,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     private var roomInfo: String? = nil
     private var hosting = false
     private var retryDelay = 1.0
+    private var retry: DispatchWorkItem? = nil
     private var roomBrowser: NWBrowser? = nil
 
     private static let serviceType = "_crowd-sync._udp"
@@ -88,6 +89,8 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
 
         case "stop":
             hosting = false
+            retry?.cancel(); retry = nil
+            retryDelay = 1
             roomListener?.cancel(); roomListener = nil
             roomBrowser?.cancel(); roomBrowser = nil
             result(true)
@@ -163,10 +166,13 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     private func advertiseAgain() {
         let delay = retryDelay
         retryDelay = min(delay * 2, 30)
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        retry?.cancel()
+        let again = DispatchWorkItem { [weak self] in
             guard let self, self.hosting, self.roomListener == nil else { return }
             self.advertise(serviceInfo: self.roomInfo)
         }
+        retry = again
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: again)
     }
 
     // MARK: - Guest: find rooms
