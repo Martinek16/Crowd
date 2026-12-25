@@ -6,6 +6,8 @@
 # unsigned build embeds none, so group mode over Wi-Fi Aware is not available in this
 # install; the solo show is. A paid account would use TestFlight instead.
 #
+# The checks of ci.yml (analyze, all tests) run first on Linux; if one fails, nothing is built.
+#
 # Uses the tracked dart_defines/prod.json (client keys only, issue-108). The repository secret
 # DART_DEFINES_PROD_JSON, if set, overrides it.
 name: ios-ipa
@@ -27,7 +29,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
   ipa:
+    needs: checks
     runs-on: macos-15
     timeout-minutes: 60
     steps:

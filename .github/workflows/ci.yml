@@ -1,14 +1,17 @@
 # Pull-request validation: the same gate as CLAUDE.md "Definition of Done" 1-2.
-# Runs on PRs and by hand only, so pushes to work branches cost no Actions minutes.
+# Runs on PRs, by hand, and first in every iPhone build (ios-ipa.yml), so pushes to work
+# branches cost no Actions minutes.
 # The eval gate (make eval-compare) needs the Android SDK + JVM harness and stays local.
 name: ci
 
 on:
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # github.workflow is the caller: a run by hand must not cancel the checks of an iPhone build.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
