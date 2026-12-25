@@ -114,10 +114,56 @@ more than 2 points, and write why.
 
 ## D: connection and sync (`lib/features/group_mode/*`, `lib/platform/channels/*`, `WifiAwareStub.swift`, `WifiAwarePlugin.kt`)
 
-- STATUS: waits for A1
-- DOKAZ (pred/po):
-- DATOTEKE:
-- BLOKADE:
+- STATUS: DONE on the computer (2026-12-25), in no build. **No phone proof**: no two phones, and the logs hold
+  161 iPhone shows as host and not one as guest. No new key, live settings untouched. `flutter analyze` clean,
+  `flutter test` 3665 passed, 6 skipped, together with A2.
+- FOUND (code and tests on the computer):
+  1. An iPhone guest could not find a room: its browser asked Bonjour without the text in which the room's id,
+     name and address are (`.bonjour` instead of `.bonjourWithTXTRecord`; Apple forum 656570, 793555).
+  2. Dart closes the whole socket after one refused packet. An iPhone with a free Apple ID refuses every broadcast,
+     and the app broadcasts every second, so the working way was shut for about 2 s each time, again and again.
+  3. The "Wi-Fi Aware" of the iPhone (DTLS) had no key and could never connect, but its sightings replaced the good
+     address. The last sighting won over the better one, on Android too.
+  4. Switching apps ended a hosted room ("show ended" to every guest) and made a guest forget its host.
+  5. A join from a link that starts the app went out on a closed socket.
+  6. One join was counted and answered up to three times; with more than 12 guests each got only a quarter of the
+     messages, beats and colour changes included.
+- DOKAZ (pred/po). `star_room_test.dart` runs the real group code for one host and up to 40 guests over a **made-up**
+  Wi-Fi (2-6 ms plus a random queue, 1 % lost, broadcast up to 100 ms and 8 % lost). The numbers compare before and
+  after, they are not measurements of a real network:
+
+  | | before | after |
+  |---|---|---|
+  | colour change, 9 guests, 95 % within | 27 ms | 27 ms |
+  | colour change, 30 guests, 95 % within | 114 ms | 28 ms |
+  | the slowest single one, 30 guests | 311 ms | 178 ms |
+  | shared clock, 9 phones, 95 % apart by less than | 5.6 ms | 5.5 ms |
+  | 40 guests join at once: answers sent / most in 50 ms | 237 / 108 | 44 / 26 |
+  | host back on another address, 20 guests: returned in 20 s | 0 | 20 |
+  | the same: requests in the busiest 50 ms | 40 | 9-18 |
+  | real sockets: packets through after a refused broadcast | none for 2 s | all |
+
+  30 guests cost the host 400 messages a second instead of 242.
+  The shared clock (Cristian/NTP, `ts2_enabled`) and the shared beat grid (`grid_sync_enabled`) are still off, as
+  before: guests change when the host's message arrives. Under 50 ms on paper either way.
+- ANDROID COMPILE (191/192, after the BeatML rename): all Kotlin of 192 (ed23b01) compiles with kotlinc 2.2.20,
+  debug and release sources, 0 errors, 11 warnings. `WifiAwarePlugin.kt` has not changed since. Not checked: a full
+  Gradle build and APK (its server is blocked here), and the Swift file only against hand-written Apple
+  signatures; the first real check is the next iOS build.
+- REVIEW (`qa-specialist`): no blockers, three points to fix (broadcast socket kept the old network after a network
+  change, two starts at once made two sockets, docs) and seven notes; the three and three of the notes are fixed. A second,
+  short review of those fixes passed.
+- DATOTEKE: `lib/features/group_mode/{discovered_room,event_info_screen,group_controller,group_repository,
+  guest_roster}.dart`, `lib/platform/channels/wifi_aware_channel.dart` (comments), `ios/Runner/WifiAwareStub.swift`,
+  tests beside them, `docs/ARCHITECTURE.md`, `docs/DSP_CONFIG.md`.
+  **Outside D's list:** `lib/core/udp_transport.dart` (finding 2), `lib/app/di.dart` (an iPhone always takes the
+  Bonjour way), `lib/features/home/home_screen.dart` (one line, finding 4; agreed with the coordinator, tests in
+  `test/features/home/home_background_test.dart`).
+- NOT DONE, needs `visualizer_screen.dart` (`_heartbeatTimeoutTimer`, the callback after 5 s without the host):
+  1. A Flash guest whose host vanishes while the light is on keeps it on until the host returns or the guest leaves
+     (from the code). Change: in that callback set `_syncHostTorchOn = false` and call `TorchService.off()`.
+  2. The same guest sees only black, no word that the host is gone (the overlay is held back for Flash).
+- BLOKADE: none for C.
 
 ## C: UI texts (`lib/l10n/*`, `home_pages.dart`, `settings_page.dart`, `home_screen.dart`)
 
@@ -133,3 +179,8 @@ more than 2 points, and write why.
 - A1: new live settings row for 191 with `smc_start_fold_bpm` = 165 (fast songs of 150-165 BPM no longer start at half tempo).
 - A2: the build after 192 with tonight's engine changes, then his phone test. The earlier end of a show
   after 120 s of quiet and the better first tempo have no switch, only the code as the way back.
+- D: Flash guest that lost its host: (1) switch its light off after 5 s, (2) show "host lost" on the black screen
+  (today nothing is shown; the black screen itself stays as it is).
+- D: one test with two iPhones, or an iPhone and any Android, on the same Wi-Fi with the build after 192: join by
+  code, switch apps on the host, turn the host's Wi-Fi off and on.
+- D: iPhones without any Wi-Fi between them (Apple's direct link): possible with a free Apple ID, a bigger change.

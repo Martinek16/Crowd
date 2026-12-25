@@ -108,6 +108,7 @@ class _SpyGroupController extends GroupController {
   int startHostingCalls = 0;
   int startDiscoveryCalls = 0;
   int stopCalls = 0;
+  int joinEndedCalls = 0;
   final List<String> joinByCodeCalls = [];
   final List<DiscoveredRoom> joinRoomCalls = [];
 
@@ -135,6 +136,9 @@ class _SpyGroupController extends GroupController {
       memberCount: 1,
     );
   }
+
+  @override
+  void joinEnded() => joinEndedCalls++;
 
   @override
   void joinRoom(DiscoveredRoom room, {String? pin}) {
@@ -556,6 +560,12 @@ void main() {
           ..add(room('room_ABC234', '192.168.1.20'));
         await tester.pump();
         expect(ctrl.joinRoomCalls.map((r) => r.hostAddress), ['192.168.1.20']);
+
+        // Cancelled: the background may stop the search again.
+        expect(ctrl.joinEndedCalls, 0);
+        await tester.tap(find.text('Cancel'));
+        await tester.pump();
+        expect(ctrl.joinEndedCalls, 1);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 3));
