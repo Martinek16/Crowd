@@ -2917,10 +2917,18 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     TorchService.off();
   }
 
+  bool get _mayRejoin =>
+      mounted &&
+      !_isDisposed &&
+      !_exiting &&
+      !_isBackgrounded &&
+      _isConnectionLost &&
+      !(_isHostGone && _guestPhase == 2);
+
   /// Silent reconnect loop for clients. Retries the join handshake with
   /// exponential backoff while the connection-lost overlay is up. Stops as
   /// soon as any host packet arrives (_resetHeartbeatTimeout cancels the
-  /// timer) or when the host is declared gone / the screen is disposed.
+  /// timer), when a host that ended its show is gone, or on the way out.
   void _scheduleAutoRejoin() {
     if (widget.role != VisualizerRole.client) return;
     _autoRejoinTimer?.cancel();
@@ -2929,17 +2937,13 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       () async {
         // Also once the host counts as gone: that page offers only Exit, and a
         // host back after a phone call would never see this guest again.
-        if (!mounted || _isDisposed || !_isConnectionLost || _isBackgrounded) {
-          return;
-        }
+        if (!_mayRejoin) return;
         _autoRejoinDelayMs = (_autoRejoinDelayMs * 2).clamp(
           _autoRejoinBaseDelayMs,
           _autoRejoinMaxDelayMs,
         );
         await _rejoinGroup();
-        if (mounted && !_isDisposed && _isConnectionLost && !_isBackgrounded) {
-          _scheduleAutoRejoin();
-        }
+        if (_mayRejoin) _scheduleAutoRejoin();
       },
     );
   }
@@ -2952,6 +2956,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     final session = widget.session;
     if (session == null) return;
     await _startAudio(); // Restarts UDP transport (Fix 1 ensures client transport is re-wired)
+    // Left meanwhile: a request now would put a guest who is gone back in.
+    if (_isDisposed || _exiting || _isBackgrounded) return;
     _groupRepo.sendRejoinRequest(session.eventCode, pin: session.lockPin);
     // JOIN_ACK arrives in _onUdpPacket → _resetHeartbeatTimeout() → clears overlay
   }

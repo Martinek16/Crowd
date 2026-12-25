@@ -345,8 +345,9 @@ void main() {
 
     // Back on screen, as the show does it: new socket, then ask again.
     await toForeground(tester);
-    unawaited(repo.restartClientTransport());
-    await until(tester, () => udp.isRunning && repo.isClientDiscovering);
+    var ready = false;
+    unawaited(repo.restartClientTransport().then((_) => ready = true));
+    await until(tester, () => ready && repo.isClientDiscovering);
     udp.sent.clear();
     repo.sendRejoinRequest('ABC234');
     await tester.pump();

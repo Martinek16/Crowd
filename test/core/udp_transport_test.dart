@@ -123,6 +123,34 @@ void main() {
     expect(phoneGot, [5]);
   });
 
+  test('stopped while it was still opening, then opened again', () async {
+    await phone.stop();
+    unawaited(phone.startClient(port: port));
+    unawaited(phone.stop());
+    await phone.startClient(port: port);
+    await Future<void>.delayed(const Duration(milliseconds: 2300));
+    peer.send(_packet(6).toBytes(), _loopback, port);
+    await settle();
+    expect(phoneGot, [6]);
+    await phone.stop();
+    (await RawDatagramSocket.bind(_loopback, port)).close();
+  });
+
+  test('a socket stopped after an error is not opened again', () async {
+    await phone.stop();
+    final other = await RawDatagramSocket.bind(
+      InternetAddress.anyIPv4,
+      port,
+      reuseAddress: false,
+    );
+    await phone.startClient(port: port);
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    await phone.stop(); // the 2 s wait for a new try is running
+    other.close();
+    await Future<void>.delayed(const Duration(milliseconds: 2300));
+    expect(phone.isRunning, isFalse);
+  });
+
   test('two starts at once share one socket', () async {
     await phone.stop();
     await Future.wait([

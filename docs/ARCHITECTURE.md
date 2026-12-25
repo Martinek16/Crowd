@@ -302,7 +302,7 @@ Details: work/issue-23.md, work/issue-29.md, work/issue-139.md.
 ### Tethering LAN & USB offline sync (issue-69)
 
 `ConnectivityChecker.hasWifiNetwork()` accepts local tethering interfaces (`bt-pan`, `bnep*`, `rndis*`,
-`usb*`) with RFC1918/link-local IPv4 alongside `wlan*`/`en*`/`eth*`/`ap*`, keeping cellular (`rmnet*`,
+`usb*`, `bridge*` = an iPhone sharing its own hotspot) with RFC1918/link-local IPv4 alongside `wlan*`/`en*`/`eth*`/`ap*`, keeping cellular (`rmnet*`,
 `ccmni*`, `pdp*`) excluded. `GroupRepository` fans out UDP broadcasts to both `255.255.255.255` and
 the active `/24` directed subnet broadcasts (`x.y.z.255`) so tethered phones without Wi-Fi/NAN can host
 and join group shows.

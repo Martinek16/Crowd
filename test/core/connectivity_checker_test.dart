@@ -24,6 +24,7 @@ void main() {
         'en0',
         'eth0',
         'ap0',
+        'bridge100',
         'bt-pan',
         'bnep0',
         'bnep1',
@@ -121,6 +122,21 @@ void main() {
   });
 
   group('issue-110 LAN helpers', () {
+    test('an iPhone sharing its own hotspot has a local network', () async {
+      Future<List<NetworkInterface>> hotspot() async => [
+        _FakeNetworkInterface('pdp_ip0', ['10.20.30.40']),
+        _FakeNetworkInterface('bridge100', ['172.20.10.1']),
+      ];
+      expect(
+        await ConnectivityChecker.hasWifiNetwork(listInterfaces: hotspot),
+        isTrue,
+      );
+      expect(
+        await ConnectivityChecker.localLanIpv4(listInterfaces: hotspot),
+        '172.20.10.1',
+      );
+    });
+
     test('localLanIpv4 picks the Wi-Fi address, never cellular or link-local', () async {
       final ip = await ConnectivityChecker.localLanIpv4(
         listInterfaces: () async => [

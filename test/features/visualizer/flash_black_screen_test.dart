@@ -526,6 +526,27 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('stops asking a host that ended its show', (tester) async {
+      final udp = await open(
+        tester,
+        comfort: false,
+        session: GroupSession(
+          roomId: 'room_ABC234',
+          role: VisualizerRole.client,
+          eventCode: 'ABC234',
+          eventName: 'Rooftop',
+          isPublic: true,
+          isLocked: false,
+        ),
+      );
+      udp.receive(PacketType.showPhase, Uint8List.fromList([2, 0]));
+      await _settle(tester, 165);
+      udp.sent.clear();
+      await _settle(tester, 40);
+      expect(udp.sent.where((p) => p.type == PacketType.joinRequest), isEmpty);
+      await close(tester);
+    });
+
     testWidgets('goes dark when the host leaves the show but keeps the room',
         (tester) async {
       final udp = await open(tester, comfort: false);

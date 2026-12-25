@@ -89,11 +89,15 @@ class UdpTransport {
   /// the app in between: the first stop then timed out and took down the socket
   /// that had just been opened.
   Future<void> stop() {
-    if (_isolate == null) return Future.value();
+    if (_isolate == null && _spawning == null) return Future.value();
     return _stopping ??= _stop().whenComplete(() => _stopping = null);
   }
 
   Future<void> _stop() async {
+    try {
+      await _spawning; // a start still under way opens its socket first
+    } catch (_) {}
+    if (_isolate == null) return;
     _stopCompleter = Completer<void>();
     _sendPort?.send({'cmd': TransportCommand.stop});
 
@@ -119,9 +123,12 @@ class UdpTransport {
     if (_reconnecting || _packetController.isClosed) return;
     _reconnecting = true;
     AppLogger.w('UDP', 'Socket error — reconnecting in ${_reconnectDelay.inSeconds}s (port=$_lastPort, host=$_isHost)');
+    final broken = _isolate;
     await Future<void>.delayed(_reconnectDelay);
-    if (_packetController.isClosed) return; // disposed while waiting
     _reconnecting = false;
+    if (_packetController.isClosed) return; // disposed while waiting
+    // Stopped or opened anew while waiting: that socket is not the broken one.
+    if (_stopping != null || !identical(_isolate, broken)) return;
     _cleanup();
     try {
       if (_isHost) {
@@ -139,13 +146,15 @@ class UdpTransport {
 
   /// Two starts at the same time (Home and a page opened by a link) share one
   /// isolate, and both wait until it takes commands.
-  Future<void> _spawnResponseIsolate() {
-    if (_spawning == null && isRunning) return Future.value();
+  Future<void> _spawnResponseIsolate() async {
+    while (_stopping != null) {
+      await _stopping;
+    }
+    if (_spawning == null && _isolate != null) return;
     return _spawning ??= _spawn().whenComplete(() => _spawning = null);
   }
 
   Future<void> _spawn() async {
-    await _stopping;
     _receivePort = ReceivePort();
     _isolate = await Isolate.spawn(_isolateEntryPoint, _receivePort!.sendPort);
 

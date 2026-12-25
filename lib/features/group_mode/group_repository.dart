@@ -1620,6 +1620,14 @@ class GroupRepository {
 
   // ─── Host: incoming packet handling ──────────────────────────────────────
 
+  /// 0 means the phone saw no link when it began to host. A guest heard over
+  /// UDP proves there is one: the first guest on an iPhone's own hotspot brings
+  /// the hotspot's network up with it.
+  int? _guestCap(BinaryPacket packet) {
+    final cap = _hostSession?.maxGuests;
+    return cap == 0 && packet.nanPeerId == null ? hostMaxGuests : cap;
+  }
+
   void _onHostPacket(BinaryPacket packet) {
     if (packet.type == PacketType.joinRequest) {
       _handleJoinRequest(packet);
@@ -1631,7 +1639,7 @@ class GroupRepository {
           _roster.heartbeat(
             source,
             _nowMs(),
-            maxGuests: _hostSession?.maxGuests,
+            maxGuests: _guestCap(packet),
           )) {
         _linkGuest(packet);
         _memberCountController.add(memberCount);
@@ -1777,12 +1785,13 @@ class GroupRepository {
       }
       // A guest that is still counted takes no new slot, so its rejoin is
       // never "full".
-      if (session.maxGuests != null &&
+      final cap = _guestCap(packet);
+      if (cap != null &&
           !_roster.isAccepted(source) &&
-          _roster.acceptedCount >= session.maxGuests!) {
+          _roster.acceptedCount >= cap) {
         AppLogger.w(
           'GroupRepo',
-          'Join rejected: event full (${_roster.acceptedCount}/${session.maxGuests})',
+          'Join rejected: event full (${_roster.acceptedCount}/$cap)',
         );
         Analytics.groupJoinRejected(reason: 'full');
         _logHostReject(packet, 'full', method: method);
@@ -2318,17 +2327,36 @@ class GroupRepository {
   /// Restart the host UDP socket after the app was backgrounded.
   /// Called by VisualizerScreen on resume when role == host.
   /// The show and Home may both ask on the same resume: they share one restart.
-  Future<void> restartHostTransport() => _restarting ??= _restartHostTransport()
-      .whenComplete(() => _restarting = null);
+  Future<void> restartHostTransport() => _restart(_restartHostTransport);
+
   Future<void>? _restarting;
+  Future<void> _lastRestart = Future.value();
+  int _stops = 0;
+
+  /// One restart at a time. Another ask joins it until the new socket begins to
+  /// open, and waits its turn after that: the app may have gone to the
+  /// background again and closed that socket.
+  Future<void> _restart(Future<void> Function(int stops) run) {
+    final waiting = _restarting;
+    if (waiting != null) return waiting;
+    final stops = _stops;
+    final restart = _lastRestart.then((_) => run(stops));
+    _restarting = restart;
+    _lastRestart = restart
+        .catchError((Object _) {})
+        .whenComplete(() {
+          if (identical(_restarting, restart)) _restarting = null;
+        });
+    return restart;
+  }
 
   /// Back from the background with a room under a page that is not the show
   /// (Setup, the join page). iOS takes the socket of a suspended app away.
   Future<void> restartTransport() =>
       _hostSession != null ? restartHostTransport() : restartClientTransport();
 
-  Future<void> _restartHostTransport() async {
-    if (_hostSession == null) return;
+  Future<void> _restartHostTransport(int stops) async {
+    if (_hostSession == null || stops != _stops) return;
     // Guests could not be heard meanwhile. Keep them, so the light comes back
     // with the first tick instead of with their next rejoin.
     _roster.heardAll(_nowMs());
@@ -2336,10 +2364,13 @@ class GroupRepository {
     // because didChangeAppLifecycleState cannot await async calls.
     await _transport.stop();
     await _refreshSubnetBroadcasts();
+    if (stops != _stops) return; // the room was closed meanwhile
+    _restarting = null;
     await _transport.startHost(4444);
-    await _packetSubscription?.cancel();
+    if (stops != _stops) return;
+    _packetSubscription?.cancel().ignore();
     _packetSubscription = _transport.packets.listen(_onHostPacket);
-    await _udpMergeSubscription?.cancel();
+    _udpMergeSubscription?.cancel().ignore();
     _udpMergeSubscription = _transport.packets.listen(_mergePacket);
     // Re-arm periodic timers if they were cancelled during stop().
     _approvalExpiryTimer ??= Timer.periodic(const Duration(seconds: 60), (_) {
@@ -2367,10 +2398,10 @@ class GroupRepository {
   /// Called by VisualizerScreen on resume when role == client.
   /// The UDP isolate is killed on pause; without this, the merged stream stays
   /// silent after resume and the client never receives sync ticks again.
-  Future<void> restartClientTransport() => _restarting ??=
-      _restartClientTransport().whenComplete(() => _restarting = null);
+  Future<void> restartClientTransport() => _restart(_restartClientTransport);
 
-  Future<void> _restartClientTransport() async {
+  Future<void> _restartClientTransport(int stops) async {
+    if (stops != _stops) return;
     if (_clientDiscovering && _nanRoomRefreshTimer == null) {
       _startRoomRefresh(); // see [pauseDiscovery]
       if (_lanDirect) unawaited(_startMdnsBrowse());
@@ -2380,8 +2411,11 @@ class GroupRepository {
     // even though the socket is dead. A clean stop → start ensures a fresh socket.
     await _transport.stop();
     await _refreshSubnetBroadcasts();
+    if (stops != _stops) return; // the guest left meanwhile
+    _restarting = null;
     await _transport.startClient();
-    await _udpMergeSubscription?.cancel();
+    if (stops != _stops) return;
+    _udpMergeSubscription?.cancel().ignore();
     _udpMergeSubscription = _transport.packets.listen(_mergePacket);
     AppLogger.d('GroupRepo', 'Client UDP transport restarted after resume');
   }
@@ -2460,6 +2494,7 @@ class GroupRepository {
   }
 
   Future<void> _stop() async {
+    _stops++;
     _basicTimer?.cancel();
     _basicTimer = null;
     basicLink.reset();

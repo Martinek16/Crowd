@@ -30,6 +30,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     private var roomListener: NWListener? = nil
     private var roomInfo: String? = nil
     private var hosting = false
+    private var retryDelay = 1.0
     private var roomBrowser: NWBrowser? = nil
 
     private static let serviceType = "_crowd-sync._udp"
@@ -132,6 +133,10 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                 switch state {
                 case .ready:
                     NSLog("[Crowd/Bonjour] room advertised")
+                    DispatchQueue.main.async {
+                        guard let self, let listener, self.roomListener === listener else { return }
+                        self.retryDelay = 1
+                    }
                 case .failed(let err):
                     NSLog("[Crowd/Bonjour] listener failed: \(err)")
                     // iOS takes the listener of a suspended app away: a new one,
@@ -140,10 +145,7 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
                         guard let self, let listener, self.roomListener === listener else { return }
                         listener.cancel()
                         self.roomListener = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-                            guard let self, self.hosting, self.roomListener == nil else { return }
-                            self.advertise(serviceInfo: self.roomInfo)
-                        }
+                        self.advertiseAgain()
                     }
                 default:
                     break
@@ -153,6 +155,17 @@ public class WifiAwarePlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             roomListener = listener
         } catch {
             NSLog("[Crowd/Bonjour] listener create failed: \(error)")
+            advertiseAgain()
+        }
+    }
+
+    /// 1 s after a failure, then less and less often, up to 30 s.
+    private func advertiseAgain() {
+        let delay = retryDelay
+        retryDelay = min(delay * 2, 30)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.hosting, self.roomListener == nil else { return }
+            self.advertise(serviceInfo: self.roomInfo)
         }
     }
 

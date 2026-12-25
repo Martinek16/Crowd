@@ -27,8 +27,15 @@ class _Udp extends Fake implements UdpTransport {
   Stream<BinaryPacket> get packets => _packets.stream;
   @override
   bool get isRunning => _running;
+  int starts = 0;
+  Completer<void>? opening;
   @override
-  Future<void> startHost(int port) async => _running = true;
+  Future<void> startHost(int port) async {
+    starts++;
+    _running = true;
+    await opening?.future;
+  }
+
   @override
   Future<void> startClient({int port = 4444}) async => _running = true;
   @override
@@ -315,6 +322,64 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(Duration.zero));
         await tester.pump(const Duration(seconds: 1));
       }
+    });
+
+    test('a room closed while its socket reopens stays closed', () async {
+      final r = repo(lanDirect: true);
+      await r.startHosting(_session());
+      final before = udp.starts;
+      final restart = r.restartHostTransport();
+      final stop = r.stop();
+      await Future.wait([restart, stop]);
+      expect(udp.starts, before);
+      expect(udp.isRunning, isFalse);
+    });
+
+    test('two asks share a restart, one after the socket opens does not',
+        () async {
+      final r = repo(lanDirect: true);
+      await r.startHosting(_session());
+      final before = udp.starts;
+      await Future.wait([r.restartHostTransport(), r.restartHostTransport()]);
+      expect(udp.starts, before + 1);
+
+      udp.opening = Completer<void>();
+      final first = r.restartHostTransport();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(udp.starts, before + 2);
+      await udp.stop(); // background again
+      final second = r.restartHostTransport();
+      udp.opening!.complete();
+      await Future.wait([first, second]);
+      expect(udp.starts, before + 3);
+      expect(udp.isRunning, isTrue);
+      await r.stop();
+    });
+
+    test('a room opened with no link takes the guest that reaches it',
+        () async {
+      final r = repo(lanDirect: true);
+      await r.startHosting(
+        GroupSession(
+          roomId: 'room_ABC234',
+          role: VisualizerRole.host,
+          eventCode: 'ABC234',
+          eventName: 'Rooftop',
+          isPublic: true,
+          isLocked: false,
+          maxGuests: 0,
+        ),
+      );
+      udp._packets.add(
+        BinaryPacket(
+          type: PacketType.joinRequest,
+          payload: utf8.encode(jsonEncode({'eventCode': 'ABC234'})),
+          sourceAddress: '172.20.10.2',
+          sourcePort: 4444,
+        ),
+      );
+      expect(r.memberCount, 2);
+      await r.stop();
     });
 
     test('a crowd joining at once shares the broadcast answers', () async {

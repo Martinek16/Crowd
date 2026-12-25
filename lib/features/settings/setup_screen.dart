@@ -30,6 +30,7 @@ import '../group_mode/group_repository.dart';
 import '../group_mode/group_session.dart';
 import '../group_mode/group_state.dart';
 import '../group_mode/join_code.dart';
+export '../group_mode/group_session.dart' show hostMaxGuests;
 export '../group_mode/join_code.dart' show joinCodeAlphabet;
 import '../home/widgets/home_pages.dart';
 import '../home/widgets/home_tiles.dart';
@@ -80,15 +81,6 @@ class SetupScreen extends ConsumerStatefulWidget {
   @override
   ConsumerState<SetupScreen> createState() => _SetupScreenState();
 }
-
-/// The most phones one host can carry.
-///
-/// A technical ceiling, not a setting: Wi-Fi Aware and the UDP fan-out both
-/// stop being reliable past this, and the host UI no longer offers a stepper —
-/// a number the host could lower only made their own show smaller. A guest who
-/// arrives at the ceiling is rejected with `eventErrFull`; `GroupRepository`
-/// enforces it, this only declares it.
-const int hostMaxGuests = 25;
 
 /// The ceiling the Celebration easter egg unlocks. The egg has no UI of its
 /// own any more — this is the one thing it still changes.
@@ -205,6 +197,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// Latest host transport warning code from `GroupRepository.networkWarnings`
   /// (`eventErrNanWifiOff` / `eventErrHotspotUnavailable`).
   StreamSubscription<String>? _networkWarningSub;
+  Timer? _signalTimer;
   String? _networkWarningKey;
 
   /// The invite sheet is open, so the screen is at full brightness and must
@@ -267,6 +260,11 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
     _loadOrCreateCode();
     _checkSignal();
+    // A link can come while the page is open: an iPhone's own hotspot has no
+    // network until the first phone is on it.
+    _signalTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (_tier == LinkTier.offline) unawaited(_checkSignal());
+    });
     _networkWarningSub = ref
         .read(groupRepositoryProvider)
         .networkWarnings
@@ -338,6 +336,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
   @override
   void dispose() {
+    _signalTimer?.cancel();
     _networkWarningSub?.cancel();
     _networkWarningSub = null;
     WidgetsBinding.instance.removeObserver(this);
@@ -1100,9 +1099,12 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
         );
 
   /// The ceiling to show: the running room's own once hosting is up — the
-  /// number the repository enforces — and the tier's before that.
-  int get _shownCap =>
-      ref.read(groupControllerProvider).session?.maxGuests ?? _tierCap;
+  /// number the repository enforces — and the tier's before that, or when the
+  /// room came up before there was a link.
+  int get _shownCap {
+    final cap = ref.read(groupControllerProvider).session?.maxGuests;
+    return cap == null || cap == 0 ? _tierCap : cap;
+  }
 
   /// How many parts of the Wi-Fi mark are lit, their colour, and the tier's
   /// name (owner, 2026-10-02): excellent lights the whole mark green; good

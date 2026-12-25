@@ -122,6 +122,7 @@ class ConnectivityChecker {
         name.startsWith('en') || // iOS/macOS Wi-Fi/ethernet
         name.startsWith('eth') || // ethernet
         name.startsWith('ap') || // hotspot/AP interface
+        name.startsWith('bridge') || // iPhone sharing its own hotspot
         name.startsWith('bt-pan') || // Android Bluetooth PAN tethering
         name.startsWith('bnep') || // Linux/Android BNEP PAN interface
         name.startsWith('rndis') || // Android/Linux USB RNDIS tethering

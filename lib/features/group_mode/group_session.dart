@@ -2,6 +2,15 @@ import 'dart:math';
 import '../../common/models.dart';
 export '../../common/models.dart' show VisualizerRole;
 
+/// The most phones one host can carry.
+///
+/// A technical ceiling, not a setting: Wi-Fi Aware and the UDP fan-out both
+/// stop being reliable past this, and the host UI no longer offers a stepper —
+/// a number the host could lower only made their own show smaller. A guest who
+/// arrives at the ceiling is rejected with `eventErrFull`; `GroupRepository`
+/// enforces it, this only declares it.
+const int hostMaxGuests = 25;
+
 class GroupSession {
   final String roomId;
   final VisualizerRole role;
