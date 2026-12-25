@@ -88,6 +88,7 @@ class UnifiedBrightnessEnvelope {
     _lastNowMs = -1.0;
     _breathMs = 0;
     _punchLeftS = 0;
+    _punchWas = false;
   }
 
   /// True while the brightness envelope is still gliding toward its target
@@ -251,6 +252,10 @@ class UnifiedBrightnessEnvelope {
   /// long, at the drop's rate; from there it glides down as always.
   static const double _punchHoldS = 0.5;
   double _punchLeftS = 0;
+  bool _punchWas = false;
+
+  /// Takes the hit's place in the flash budget; false = no rise.
+  bool Function()? admitPunch;
 
   /// True while a glide or a breath is under way. [light] as in [stepShow].
   bool isMovingFor(ShowState show, {double? light}) =>
@@ -298,10 +303,18 @@ class UnifiedBrightnessEnvelope {
       _breathMs = 0;
     }
     // Not on guests' panel number, and not while the beat or the music is gone.
-    if (!punches || light != null || show.light.index < ShowLight.calm.index) {
+    // Started once per hit: a frozen state (audio stopped) cannot hold it.
+    final hit = show.punch && !_punchWas;
+    _punchWas = show.punch;
+    var first = false;
+    if (!punches ||
+        light != null ||
+        show.noPulse ||
+        show.light.index < ShowLight.calm.index) {
       _punchLeftS = 0;
-    } else if (show.punch) {
+    } else if (hit && (admitPunch?.call() ?? true)) {
       _punchLeftS = _punchHoldS;
+      first = true;
     }
     final punching = _punchLeftS > 0;
     if (punching) {
@@ -310,7 +323,10 @@ class UnifiedBrightnessEnvelope {
     }
     final up = show.showsDrop || punching ? _dropPerS : _upPerS;
     final down = show.light == ShowLight.breath ? _breathPerS : _downPerS;
-    _bEnv = (_bEnv + (target - _bEnv).clamp(-down * slew, up * slew))
+    // The first frame of a hit may come late (idle at 4 fps): one ordinary
+    // frame's worth, or the next frames add up to a jump.
+    final rise = first ? math.min(slew, 1 / 60) : slew;
+    _bEnv = (_bEnv + (target - _bEnv).clamp(-down * slew, up * rise))
         .clamp(minBrightness, maxBrightness);
     return math.min(stevensGain(_bEnv), thermal.maxPaintGain);
   }

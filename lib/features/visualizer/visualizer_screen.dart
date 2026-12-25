@@ -430,8 +430,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Host with no guest when the show opened: it keeps the painted brightness
   /// to the end, so the panel is never handed back in the middle of a show.
   bool _startedAlone = false;
-  final UnifiedBrightnessEnvelope _unifiedBrightness =
-      UnifiedBrightnessEnvelope();
+  late final UnifiedBrightnessEnvelope _unifiedBrightness =
+      UnifiedBrightnessEnvelope()
+        ..admitPunch =
+            () => _safetySeam.chargeGlide(SessionClock.nowMs);
   double _lastUnifiedOsCap = -1.0;
   int _lastBreathingSwapMs = -1;
 

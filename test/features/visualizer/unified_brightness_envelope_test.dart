@@ -377,4 +377,28 @@ void main() {
       expect(still.brightness, lessThanOrEqualTo(usual + 0.01), reason: '$step');
     }
   });
+
+  test('a late first frame, a frozen hit and a full budget', () {
+    final usual = UnifiedBrightnessEnvelope.levels[ShowLight.usual]!;
+    const hit = ShowState(
+        mode: ShowMode.normal, sure: 1, level: 0.7, sinceMs: 0, punch: true);
+    final env = UnifiedBrightnessEnvelope()..reset(initialBrightness: usual);
+    env.stepShow(show: hit, dtSec: 0.25);
+    for (var i = 0; i < 5; i++) {
+      env.stepShow(show: hit, dtSec: 1 / 60);
+    }
+    expect(env.brightness - usual, lessThanOrEqualTo(0.08), reason: '100 ms');
+    for (var i = 0; i < 600; i++) {
+      env.stepShow(show: hit, dtSec: 1 / 60);
+    }
+    expect(env.brightness, closeTo(usual, 0.01));
+
+    final full = UnifiedBrightnessEnvelope()
+      ..reset(initialBrightness: usual)
+      ..admitPunch = () => false;
+    for (var i = 0; i < 30; i++) {
+      full.stepShow(show: hit, dtSec: 1 / 60);
+    }
+    expect(full.brightness, closeTo(usual, 0.01));
+  });
 }

@@ -53,6 +53,10 @@ class VisualSafetySeam {
   /// swings across screen fills, ambient wash reversals, and overlay blooms.
   final List<int> _sharedFlashesMs = <int>[];
 
+  /// Soft glides ([chargeGlide]): they take a place in the same second, but
+  /// set no gap, so a colour change on the same hit still passes.
+  final List<int> _glideMs = <int>[];
+
   // ── Flow (ambient wash) direction-aware + red-flash state ─────────────────
   Color? _washCurrent;
   double? _washExtremeL;
@@ -84,13 +88,25 @@ class VisualSafetySeam {
   }
 
   bool _full(int nowMs) =>
-      _sharedFlashesMs.length >= maxFlashesPerSecond || _tooSoon(nowMs);
+      _sharedFlashesMs.length + _glideMs.length >= maxFlashesPerSecond ||
+      _tooSoon(nowMs);
+
+  /// A brightness rise that glides there and back (the screen's sudden hit).
+  /// Refused once the second is full.
+  bool chargeGlide(int nowMs) {
+    _prune(nowMs);
+    if (_sharedFlashesMs.length + _glideMs.length >= maxFlashesPerSecond) {
+      return false;
+    }
+    _glideMs.add(nowMs);
+    return true;
+  }
 
   /// One fast brightness step (issue-148) counts like a flash.
   bool chargeBrightnessStep(int nowMs) {
     _prune(nowMs);
     if (_tooSoon(nowMs) ||
-        _sharedFlashesMs.length >= maxFlashesPerSecond ||
+        _sharedFlashesMs.length + _glideMs.length >= maxFlashesPerSecond ||
         !_screenLimiter.charge(nowMs)) {
       return false;
     }
@@ -344,6 +360,7 @@ class VisualSafetySeam {
   void reset() {
     _screenLimiter.reset();
     _sharedFlashesMs.clear();
+    _glideMs.clear();
     _washCurrent = null;
     _washExtremeL = null;
     _washRefU = null;
@@ -355,6 +372,7 @@ class VisualSafetySeam {
   }
 
   void _prune(int nowMs) {
+    _glideMs.removeWhere((t) => nowMs - t >= _windowMs);
     // The flag arrived mid-show: flashes booked on the wall clock until then
     // lie ahead of this one and would never leave the list. They count as just
     // now, so the switch-over is never over budget.
