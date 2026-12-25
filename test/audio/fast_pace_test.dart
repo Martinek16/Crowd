@@ -98,6 +98,43 @@ void main() {
     expect(f.active, isFalse);
   });
 
+  group('the model names another tempo now and then', () {
+    /// 140 BPM shown, loud and sure, for [secs]; for the half second from
+    /// second [at] on the model names [model].
+    FastPace play(double secs, double at, double model,
+        {double conf = 0.9, double shown = 140}) {
+      final f = on();
+      for (var t = 0.0; t < secs * 1000; t += 20) {
+        final odd = t >= at * 1000 && t < at * 1000 + 500;
+        f.update(
+            nowMs: t,
+            rms: 0.3,
+            bpm: shown,
+            confidence: 0.9,
+            modelBpm: odd ? model : shown,
+            modelConf: odd ? conf : 0.9);
+      }
+      return f;
+    }
+
+    test('half of the shown one: never fast, and fast stops at once', () {
+      expect(play(30, 5, 70).active, isFalse);
+      expect(play(20.5, 20, 70).active, isFalse);
+    });
+
+    test('forgotten after a minute', () {
+      expect(play(60, 5, 70).active, isFalse);
+      expect(play(80, 5, 70).active, isTrue);
+    });
+
+    test('unsure, another tempo or a half out of range changes nothing', () {
+      expect(play(30, 5, 70, conf: 0.7).active, isTrue);
+      expect(play(20.5, 20, 93).active, isTrue);
+      expect(play(30, 5, 0).active, isTrue);
+      expect(play(20.5, 20, 59, shown: 126).active, isTrue);
+    });
+  });
+
   test('a short dip does not switch off; a long quiet part does', () {
     final f = on();
     var t = feed(f, 0, 20);

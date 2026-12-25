@@ -7,6 +7,14 @@ a value change in `dsp_version_config`.** The current configuration state is in
 Entry format:
 
 ```
+### 2026-12-25 — a slow song heard at double tempo no longer changes on every beat
+**What:** when the beat model surely names half of the shown tempo (60-100 BPM), the fast pace does not begin, or its request ends at once, for a minute; a pace already running keeps its hold (`fe_steady_hold_bars`).
+**Why:** synth_song_23 (70 BPM, shown as 140 for the whole song) changed twice per real beat from 37 s on, also in the break: 66.4 on main, 41.7 on 192.
+**Flag / key:** none of its own (owner: no new keys); part of `fe_fast_pace`.
+**A/B expectation:** corpus 75.26 → 75.55, synth_song_23 41.7 → 64.7, no other track moves by more than 0.2; 19 phone shows: 2 % fewer changes, stops of 4 s and more 72 → 73 (498 → 500 s), still at most 3 a second.
+**Revert:** revert the commit; `fe_fast_pace=0` turns the whole fast pace off.
+**Outcome:** computer only; in no build yet (192 is without it).
+
 ### 2026-12-25 — brightness always follows the music; a Flash guest is told that its host is gone
 **What:** the setting "Brightness follows the music" is gone, also for a phone where it was saved as off; a Flash guest without its host sees the same words as in the other effects ("Host disconnected", Reconnect, Exit), slowly faded in on pure black, gone when the host is back.
 **Why:** owner, 2026-12-25: one setting less; the guest's black screen gave no hint why the light stopped.

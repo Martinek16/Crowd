@@ -257,3 +257,20 @@ Corpus 75.26 with live row 59, the bundled config is the same row.
   torch to full until it goes off; rise only, so no added flash. Replay b722 (Flash, 190 log): flashes at full
   9 -> 91 of 623. Screen loud level following loudness was tried (4 thresholds on 751c/b722) and left out: no
   rule made the loudest parts brightest without lighting most of the show. Not on a phone, `make eval` not run.
+
+## Three tracks lower on 192 than on main (2026-12-25, after 192)
+
+- **synth_song_23 (70 BPM, 66.4 → 41.7).** Shown as 140 all along, on main too. New since main is the fast
+  pace: loud, sure and "fast" for 30 s, so from 37 s every 140-beat changed, twice per real beat, also in the
+  break. The model does name 70 for half a second at 34.6 s and often later; `fast_pace.dart` looked for a slow
+  tempo only in the shown one. Now also in the model's own: 64.7. Tries: evidence only blocks a new start (no
+  gain, the request was already running); it also ends the request (this one); 1 s of evidence instead of one
+  sure reading (no gain on this track). No fourth. What the limit costs: on the phone shows 1cfd, d0e5, e855 the
+  model names the half again and again; in 3ba0 and 4735 two to three short readings slow the pace for
+  2-3.5 minutes (4 % and 1.5 % fewer changes in the show).
+- **synth_song_20 (170 BPM, 72.6 → 60.6): no change.** Starts at 86 for 28 s. The model says 167-176 from 4.5 to
+  8 s and then 86 from 9 to 18 s; above 165 a start is halved. Both ways out were tried before and rejected
+  (they break waltz_90, guitar_strum, x3_96). Its changes in that time come on every fourth real beat.
+- **mountain_king (67.4 → 65.3): not a fault.** The metric wants the part without a beat darker than the rest.
+  Here that is the loud ending (134-150 s, ten times the level of the first 80 s), and the brightness
+  follows the loudness: 0.82 there, 0.63 at the quiet start.
