@@ -57,8 +57,7 @@ void main() {
         hit |= show.hit;
         light.stepShow(
             show: show,
-            dtSec: lastMs < 0 ? 0 : (ms - lastMs) / 1000,
-            autoBrightnessEnabled: true);
+            dtSec: lastMs < 0 ? 0 : (ms - lastMs) / 1000);
         lastMs = ms;
         if (ms < next) continue;
         next = ms + 100;

@@ -1,6 +1,7 @@
 // Flash keeps the whole screen pure black (owner, 2026-12-22), not just the
 // effect's canvas: no banner, hint or badge may light a pixel while the show
-// runs. Only the double tap shows the status.
+// runs. Only the double tap shows the status, and a guest that lost its host
+// is told so (owner, 2026-12-25).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -451,17 +452,39 @@ void main() {
         await _settle(tester, 4);
         expect(_torch.last, isTrue);
         expect(await _litPixels(tester), 0);
-        await _settle(tester, 2);
-        expect(_torch.last, isFalse);
+        while (_torch.last) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        // The words come up slowly, on black.
+        final words = find.ancestor(
+          of: find.text('Host disconnected'),
+          matching: find.byType(FadeTransition),
+        );
+        double shown() =>
+            tester.widget<FadeTransition>(words.first).opacity.value;
+        var last = shown();
+        expect(last, lessThan(0.2));
+        for (var i = 0; i < 11; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(shown() - last, inInclusiveRange(0, 0.15));
+          last = shown();
+        }
+        expect(last, 1);
+        final lit = await _litPixels(tester);
+        expect(lit, inExclusiveRange(0, 800 * 600 ~/ 20));
 
-        // Back with its light on: not at once, the flash gap holds.
-        final before = _torch.length;
-        udp.tick(light: true);
-        await tester.pump(const Duration(milliseconds: 10));
-        expect(_torch.sublist(before), everyElement(isFalse));
-        expect(await _litPixels(tester), 0, reason: 'the screen stays black');
-        await hear(tester, udp, true, comfort ? 2500 : 1000);
+        // Back with its light on: the words go, the light follows.
+        await hear(tester, udp, true, comfort ? 2500 : 1500);
         expect(_torch.last, isTrue);
+        expect(await _litPixels(tester), 0);
+
+        // Gone once more and back in the same moment: the flash gap holds.
+        while (_torch.last) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        final before = _torch.length;
+        await hear(tester, udp, true, 100);
+        expect(_torch.sublist(before), everyElement(isFalse));
         await close(tester);
       });
     }

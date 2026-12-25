@@ -276,8 +276,7 @@ String _replay(File trace, Map<String, dynamic> cfg, int cfgDelayMs,
           chromaEntropy: raw.raw.chromaEntropy);
       wide.stepShow(
           show: effect.showState!,
-          dtSec: lastShowMs < 0 ? 0 : (t - lastShowMs) / 1000,
-          autoBrightnessEnabled: true);
+          dtSec: lastShowMs < 0 ? 0 : (t - lastShowMs) / 1000);
       lastShowMs = t;
     }
     // VisualizerScreen: brightness first, then the effect, same frame.

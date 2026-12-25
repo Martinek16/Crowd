@@ -54,17 +54,6 @@ final appLocaleProvider = StateProvider<Locale?>((ref) {
   return code == null ? null : Locale(code);
 });
 
-// Show settings from the top of Settings. Both default ON, which is how every
-// show behaved before the switches existed.
-//
-// Off: the screen holds one steady level (60 % of the battery/thermal cap)
-// instead of following the music's energy.
-const musicBrightnessKey = 'settings_music_brightness';
-final musicBrightnessProvider = StateProvider<bool>(
-  (ref) =>
-      ref.watch(sharedPreferencesProvider).getBool(musicBrightnessKey) ?? true,
-);
-
 // Careful mode (epilepsy): no Flash effect or flashlight and a calmer colour
 // limiter on this phone, and the show's other phones are told it is on. One
 // switch; off by default.

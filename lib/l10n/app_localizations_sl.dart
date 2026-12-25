@@ -570,9 +570,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get aboutEmailCopied => 'E-poštni naslov kopiran';
 
   @override
-  String get settingsMusicBrightness => 'Svetlost sledi glasbi';
-
-  @override
   String get feedbackErrorNetwork =>
       'Pošiljanje ni uspelo — preveri povezavo in poskusi znova.';
 

@@ -51,7 +51,6 @@ void main() {
         env.step(
           state: breath,
           dtSec: 1.0 / 60.0,
-          autoBrightnessEnabled: true,
         );
         // Never jumps sharply in a single 16.7 ms frame (<= 0.015/frame).
         expect((env.brightness - prev).abs(), lessThanOrEqualTo(0.015));
@@ -70,7 +69,6 @@ void main() {
         env.step(
           state: drop,
           dtSec: 1.0 / 60.0,
-          autoBrightnessEnabled: true,
         );
         expect((env.brightness - prev).abs(), lessThanOrEqualTo(0.02));
         prev = env.brightness;
@@ -78,27 +76,13 @@ void main() {
       expect(env.brightness, greaterThanOrEqualTo(0.85));
     });
 
-    test('Respects Brightness follows the music OFF toggle and ThermalGuard L0-L3', () {
-      final env = UnifiedBrightnessEnvelope()..reset(initialBrightness: 0.30);
-      final calm = makeState(UnifiedSection.silence, energy: 0.0);
-
-      // User turned "Brightness follows the music" OFF -> gain stays 1.0 at L0.
-      final g0 = env.step(
-        state: calm,
-        dtSec: 0.0167,
-        autoBrightnessEnabled: false,
-        thermal: ThermalGuardLevel.l0Nominal,
-      );
-      expect(g0, closeTo(1.0, 1e-6));
-
-      // At L3 critical, APL paint gain is capped <= 0.35 even with toggle OFF.
-      final g3 = env.step(
-        state: calm,
-        dtSec: 0.0167,
-        autoBrightnessEnabled: false,
-        thermal: ThermalGuardLevel.l3Critical,
-      );
-      expect(g3, closeTo(0.35, 1e-6));
+    test('ThermalGuard caps the paint gain at L3 only', () {
+      final drop = makeState(UnifiedSection.drop, energy: 1.0);
+      double gain(ThermalGuardLevel thermal) =>
+          (UnifiedBrightnessEnvelope()..reset(initialBrightness: 1.0))
+              .step(state: drop, dtSec: 0.0167, thermal: thermal);
+      expect(gain(ThermalGuardLevel.l0Nominal), greaterThan(0.9));
+      expect(gain(ThermalGuardLevel.l3Critical), closeTo(0.35, 1e-6));
       expect(ThermalGuardLevel.l2Serious.allowRearTorch, isTrue);
       expect(ThermalGuardLevel.l3Critical.allowRearTorch, isFalse);
       expect(ThermalGuardLevel.l1Fair.allowRearTorch, isTrue);
@@ -134,7 +118,6 @@ void main() {
         env.step(
           state: buildState,
           dtSec: 1.0 / 60.0,
-          autoBrightnessEnabled: true,
         );
         expect((env.brightness - prev).abs(), lessThanOrEqualTo(0.01));
         prev = env.brightness;
@@ -147,7 +130,7 @@ void main() {
       final outro = makeState(UnifiedSection.outro, energy: 0.25);
       expect(env.isSettlingFor(outro), isTrue);
       for (var i = 0; i < 120; i++) {
-        env.step(state: outro, dtSec: 1.0 / 60.0, autoBrightnessEnabled: true);
+        env.step(state: outro, dtSec: 1.0 / 60.0);
         expect((env.brightness - prev).abs(), lessThanOrEqualTo(0.005));
         prev = env.brightness;
       }
@@ -157,7 +140,7 @@ void main() {
       final silence = makeState(UnifiedSection.silence, energy: 0.0);
       expect(env.isSettlingFor(silence), isTrue);
       for (var i = 0; i < 1200; i++) {
-        env.step(state: silence, dtSec: 1.0 / 60.0, autoBrightnessEnabled: true);
+        env.step(state: silence, dtSec: 1.0 / 60.0);
       }
       expect(env.isSettlingFor(silence), isFalse);
       expect(env.brightness, closeTo(0.16, 0.01));
@@ -225,7 +208,7 @@ void main() {
       final last = <double>[env.brightness];
       var most = 0.0;
       for (var t = 0.0; t < seconds; t += 1 / 60) {
-        env.stepShow(show: s, dtSec: 1 / 60, autoBrightnessEnabled: true);
+        env.stepShow(show: s, dtSec: 1 / 60);
         last.add(env.brightness);
         if (last.length > 7) last.removeAt(0);
         for (final v in last) {
@@ -289,8 +272,7 @@ void main() {
         final before = env.brightness;
         env.stepShow(
             show: show(ShowLight.full, drop: true),
-            dtSec: dt,
-            autoBrightnessEnabled: true);
+            dtSec: dt);
         expect(env.brightness - before, lessThanOrEqualTo(0.08), reason: '$dt');
       }
     });
@@ -308,7 +290,6 @@ void main() {
           env.stepShow(
               show: s,
               dtSec: 1 / 60,
-              autoBrightnessEnabled: true,
               light: light);
           expect((env.brightness - last).abs(), lessThan(0.01));
           last = env.brightness;
@@ -345,21 +326,14 @@ void main() {
       expect(hi - lo, inInclusiveRange(0.10, 0.20));
     });
 
-    test('"Brightness follows the music" off: full, only heat dims', () {
-      env.reset();
-      expect(
-          env.stepShow(
-              show: show(ShowLight.rest),
-              dtSec: 0.1,
-              autoBrightnessEnabled: false),
-          1.0);
+    test('heat caps the shared state\'s light too', () {
+      play(show(ShowLight.full), 20);
       expect(
           env.stepShow(
               show: show(ShowLight.full),
               dtSec: 0.1,
-              autoBrightnessEnabled: false,
               thermal: ThermalGuardLevel.l3Critical),
-          lessThan(1.0));
+          closeTo(0.35, 1e-6));
     });
   });
 }

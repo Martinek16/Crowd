@@ -45,11 +45,6 @@ class SettingsPage extends ConsumerStatefulWidget {
 }
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
-  void _setPref(String key, bool value) {
-    unawaited(ref.read(sharedPreferencesProvider).setBool(key, value));
-    setState(() {});
-  }
-
   Future<void> _setOptIn(bool enabled) async {
     final l10n = AppLocalizations.of(context);
     if (!enabled) {
@@ -192,22 +187,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final expanded =
         CrowdTokens.sizeClassOf(context) == CrowdSizeClass.expanded;
 
-    final brightness = ref.watch(musicBrightnessProvider);
     final optIn = ref.watch(analyticsOptInProvider);
     final rows = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SubpageSection(l10n.settingsSectionShow),
-        SettingsRow(
-          palette: palette,
-          icon: Icons.brightness_6_rounded,
-          label: l10n.settingsMusicBrightness,
-          value: brightness,
-          onTap: () {
-            _setPref(musicBrightnessKey, !brightness);
-            ref.read(musicBrightnessProvider.notifier).state = !brightness;
-          },
-        ),
         SettingsRow(
           palette: palette,
           icon: Icons.health_and_safety_rounded,

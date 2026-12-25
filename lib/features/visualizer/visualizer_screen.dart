@@ -1019,8 +1019,6 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   /// Safe to read in dispose() and async callbacks without touching ref.
   late AppStateData _appState;
 
-  /// Settings → "Brightness follows the music". Off holds one steady level.
-  bool get _autoBrightness => ref.read(musicBrightnessProvider);
   ProviderSubscription<AppStateData>? _appStateSubscription;
 
   @override
@@ -1262,8 +1260,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
       // issue-145: 60/120 FPS OLED PWM-safe Stevens brightness modulation.
       // Completely bypasses legacy MusicalConductor.brightnessEnv & 4000 ms
-      // decay; respects user's "Brightness follows the music" toggle and
-      // ThermalGuard L0-L3.
+      // decay; respects ThermalGuard L0-L3.
       final ums = _lastAnalyzed?.unifiedState;
       if (wide == null && _wideLed) {
         // Leaving wide painted brightness: restore neutral paint gain and clear
@@ -1290,14 +1287,12 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             ? _unifiedBrightness.stepShow(
                 show: wide,
                 dtSec: _paintDeltaMs / 1000.0,
-                autoBrightnessEnabled: _autoBrightness,
                 thermal: thermal,
                 light: groupLight,
               )
             : _unifiedBrightness.step(
                 state: ums!,
                 dtSec: _paintDeltaMs / 1000.0,
-                autoBrightnessEnabled: _autoBrightness,
                 thermal: thermal,
               );
         // The envelope answers in screen values; the painter wants light and
@@ -2261,12 +2256,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
       // painted brightness already took over while awaiting the cap (otherwise
       // this async write would drop OS brightness behind _lastUnifiedOsCap's
       // back and double-dim the screen).
-      if (!_wideLed) {
-        final initialBrightness = _autoBrightness
-            ? _smoothBrightness
-            : 0.60 * _maxBrightness;
-        _writeBrightness(initialBrightness);
-      }
+      if (!_wideLed) _writeBrightness(_smoothBrightness);
       _startBrightnessRecheck();
     } catch (_) {
       // Non-critical — brightness control not available on all devices
@@ -2364,15 +2354,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     ) async {
       if (_isDisposed || !mounted) return;
       try {
+        // _updateAutoBrightness takes the new cap on the next frame.
         await _recomputeBrightnessCap();
-        // Flash only needs the thermal reading; its panel stays at 0.
-        if (_isDisposed || !mounted || _currentStyle == EffectStyle.flash) return;
-        // Auto-brightness OFF won't re-apply on its own, so push the updated
-        // manual level now. When ON, _updateAutoBrightness re-clamps to the
-        // new palette-aware range on the next frame automatically.
-        if (!_autoBrightness) {
-          _writeBrightness(0.60 * _maxBrightness);
-        }
       } catch (_) {}
     });
   }
@@ -2538,8 +2521,8 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   void _writeBrightness(double value, {bool fast = false}) {
     // brt_max_step (issue-92, dark): auto brightness moves at most that much per
     // write; the smoothing state follows the panel so the rise continues from
-    // what is shown. Manual brightness is the user's and is written as asked.
-    if (_autoBrightness && !fast) {
+    // what is shown.
+    if (!fast) {
       final limited = _brightnessSteps.limit(value);
       if (limited != value) {
         value = limited;
@@ -2584,8 +2567,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
   ShowState? get _wideLightShow =>
       _unifiedBrightness.enabled &&
           _currentStyle != EffectStyle.flash &&
-          (widget.role == VisualizerRole.solo ||
-              (_startedAlone && _autoBrightness))
+          (widget.role == VisualizerRole.solo || _startedAlone)
       ? _show
       : null;
 
@@ -4396,11 +4378,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             beatConf: (analyzed.raw.bmlBpm ?? 0) > 0
                 ? analyzed.raw.bmlConf
                 : null,
-            // With a fixed brightness, or one a hot phone caps, only the
-            // colours can show life.
+            // With a brightness a hot phone caps, only the colours can show
+            // life.
             modelConf:
-                _autoBrightness &&
-                    _brandRuntime?.thermalState != ThermalState.critical
+                _brandRuntime?.thermalState != ThermalState.critical
                 ? analyzed.raw.bmlConf
                 : null,
             chromaEntropy: analyzed.raw.chromaEntropy,
@@ -4460,7 +4441,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
         _syncHostBrightness != null &&
         _currentStyle != EffectStyle.flash) {
       _applyHostBrightness(_syncHostBrightness!);
-    } else if (_autoBrightness && _currentStyle != EffectStyle.flash) {
+    } else if (_currentStyle != EffectStyle.flash) {
       _updateAutoBrightness(
         gated,
         conductorBrightnessEnv: musicalFrame?.brightnessEnv,
@@ -5759,7 +5740,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     }
     // Reset brightness energy average and smooth seed on palette change so the
     // screen adapts to the new palette's range immediately, not over 4 seconds.
-    if (_autoBrightness && _currentStyle != EffectStyle.flash) {
+    if (_currentStyle != EffectStyle.flash) {
       _brightnessEnergyAvg = 0.5;
       _brightnessBreathing.reset();
       _lastBreathingSwapMs = -1;
@@ -6607,25 +6588,31 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
 
               // Connection lost overlay (group mode) — animated fade. Held
               // back while the grid still coasts (see _coastingThroughLoss);
-              // the 4 Hz builder raises it once the coast runs out.
+              // the 4 Hz builder raises it once the coast runs out. In Flash the
+              // words come up slowly on the same black (owner, 2026-12-25).
               Positioned.fill(
                 child: ValueListenableBuilder<int>(
                   valueListenable: _slowTicker,
                   builder: (context, value, child) {
                     final show =
                         widget.role == VisualizerRole.client &&
-                        _currentStyle != EffectStyle.flash &&
                         _showLossOverlay;
                     return AnimatedOpacity(
                       opacity: show ? 1.0 : 0.0,
-                      duration: const Duration(milliseconds: 350),
+                      duration: Duration(
+                        milliseconds: _currentStyle == EffectStyle.flash
+                            ? 1000
+                            : 350,
+                      ),
                       child: IgnorePointer(ignoring: !show, child: child),
                     );
                   },
                   child: GestureDetector(
                     onTap: () {},
                     child: Container(
-                      color: VisualizerOverlayTheme.backdrop,
+                      color: _currentStyle == EffectStyle.flash
+                          ? Colors.black
+                          : VisualizerOverlayTheme.backdrop,
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(
                           leftInset,

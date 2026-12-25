@@ -574,9 +574,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get aboutEmailCopied => 'Alamat email disalin';
 
   @override
-  String get settingsMusicBrightness => 'Kecerahan mengikuti musik';
-
-  @override
   String get feedbackErrorNetwork =>
       'Gagal mengirim — periksa koneksi lalu coba lagi.';
 

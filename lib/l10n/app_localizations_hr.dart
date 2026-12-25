@@ -569,9 +569,6 @@ class AppLocalizationsHr extends AppLocalizations {
   String get aboutEmailCopied => 'Adresa e-pošte kopirana';
 
   @override
-  String get settingsMusicBrightness => 'Svjetlina prati glazbu';
-
-  @override
   String get feedbackErrorNetwork =>
       'Slanje nije uspjelo — provjeri vezu i pokušaj ponovno.';
 

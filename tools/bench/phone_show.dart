@@ -283,7 +283,7 @@ _Result _replay(
       final wideLeads = wide.enabled;
       if (wideLeads) {
         wide.stepShow(
-            show: show, dtSec: _frameMs / 1000, autoBrightnessEnabled: true);
+            show: show, dtSec: _frameMs / 1000);
       }
       res.light.add((t, wideLeads ? wide.brightness : show.level));
     }

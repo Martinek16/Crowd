@@ -1168,12 +1168,6 @@ abstract class AppLocalizations {
   /// **'Email address copied'**
   String get aboutEmailCopied;
 
-  /// No description provided for @settingsMusicBrightness.
-  ///
-  /// In en, this message translates to:
-  /// **'Brightness follows the music'**
-  String get settingsMusicBrightness;
-
   /// No description provided for @feedbackErrorNetwork.
   ///
   /// In en, this message translates to:

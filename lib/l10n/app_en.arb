@@ -243,7 +243,6 @@
     "description": "Detail on the About contact row, in place of the address itself."
   },
   "aboutEmailCopied": "Email address copied",
-  "settingsMusicBrightness": "Brightness follows the music",
   "@aboutTagline": {
     "description": "One line under the app name on the About page: what Crowd does."
   },

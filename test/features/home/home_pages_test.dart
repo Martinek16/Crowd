@@ -527,7 +527,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(find.text('Brightness follows the music'), findsOneWidget);
+          expect(find.text('Brightness follows the music'), findsNothing);
           expect(find.text('Allow flashlight'), findsNothing);
           expect(find.text('Comfort mode'), findsOneWidget);
           expect(find.text('Delete my data'), findsOneWidget);
@@ -541,46 +541,6 @@ void main() {
         },
       );
     }
-
-    testWidgets('the brightness switch is kept; tapping again undoes it', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
-          child: const MaterialApp(
-            locale: Locale('en'),
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: SettingsPage(),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final row = find.text('Brightness follows the music');
-      bool value() => ProviderScope.containerOf(
-        tester.element(row),
-      ).read(musicBrightnessProvider);
-      // One node, one name, and it says it is a switch.
-      expect(
-        tester.getSemantics(row),
-        isSemantics(
-          label: 'Brightness follows the music',
-          isButton: true,
-          hasToggledState: true,
-          isToggled: value(),
-        ),
-      );
-      final before = value();
-      for (final expected in [!before, before]) {
-        await tester.tap(row);
-        await tester.pumpAndSettle();
-        expect(value(), expected);
-        expect(prefs.getBool(musicBrightnessKey), expected);
-      }
-    });
 
     testWidgets(
       'BetaTile only opens Stop sharing confirmation when tapping the switch, not the card body',

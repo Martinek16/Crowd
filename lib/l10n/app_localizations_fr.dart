@@ -577,9 +577,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get aboutEmailCopied => 'Adresse e-mail copiée';
 
   @override
-  String get settingsMusicBrightness => 'La luminosité suit la musique';
-
-  @override
   String get feedbackErrorNetwork =>
       'Envoi impossible — vérifie ta connexion et réessaie.';
 

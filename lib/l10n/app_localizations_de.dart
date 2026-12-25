@@ -579,9 +579,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get aboutEmailCopied => 'E-Mail-Adresse kopiert';
 
   @override
-  String get settingsMusicBrightness => 'Helligkeit folgt der Musik';
-
-  @override
   String get feedbackErrorNetwork =>
       'Senden fehlgeschlagen — Verbindung prüfen und erneut versuchen.';
 

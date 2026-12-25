@@ -53,9 +53,7 @@ enum ThermalGuardLevel {
 /// 1. When active (`ube_enabled = 1`), completely bypasses legacy
 ///    `MusicalConductor.brightnessEnv` and legacy 4000 ms decay — zero double
 ///    smoothing.
-/// 2. Respects the user's `Brightness follows the music` toggle: when
-///    `autoBrightnessEnabled == false`, outputs `B_env = 1.0` (`srgbGain = 1.0`,
-///    capped only by `ThermalGuardLevel.maxPaintGain` at L3).
+/// 2. `ThermalGuardLevel.maxPaintGain` caps the gain at L3.
 class UnifiedBrightnessEnvelope {
   bool _enabled = false;
   double _bEnv = 0.55;
@@ -188,16 +186,9 @@ class UnifiedBrightnessEnvelope {
   double step({
     required UnifiedMusicalState state,
     required double dtSec,
-    required bool autoBrightnessEnabled,
     ThermalGuardLevel thermal = ThermalGuardLevel.l0Nominal,
   }) {
     final dt = dtSec.isFinite ? dtSec.clamp(0.0, 0.25) : 0.01667;
-
-    // Guardrail #2: respect user's "Brightness follows the music" toggle.
-    if (!autoBrightnessEnabled) {
-      _bEnv = maxBrightness;
-      return math.min(1.0, thermal.maxPaintGain);
-    }
 
     // Smooth raw musical energy so brightness tracks the phrase loudness arc
     // rather than pumping on individual notes.
@@ -278,15 +269,10 @@ class UnifiedBrightnessEnvelope {
   double stepShow({
     required ShowState show,
     required double dtSec,
-    required bool autoBrightnessEnabled,
     ThermalGuardLevel thermal = ThermalGuardLevel.l0Nominal,
     double? light,
   }) {
     final dt = dtSec.isFinite ? dtSec.clamp(0.0, 0.25) : 0.01667;
-    if (!autoBrightnessEnabled) {
-      _bEnv = maxBrightness;
-      return math.min(1.0, thermal.maxPaintGain);
-    }
     // A late frame (4 fps while idle, a resumed app) moves no further than a
     // tenth of a second would: more reads as a jump (SPEC R3).
     final slew = math.min(dt, 0.1);
@@ -313,7 +299,6 @@ class UnifiedBrightnessEnvelope {
   double stepAt({
     required UnifiedMusicalState state,
     required double nowMs,
-    required bool autoBrightnessEnabled,
     ThermalGuardLevel thermal = ThermalGuardLevel.l0Nominal,
   }) {
     if (!nowMs.isFinite) return math.min(srgbGain, thermal.maxPaintGain);
@@ -324,7 +309,6 @@ class UnifiedBrightnessEnvelope {
     return step(
       state: state,
       dtSec: dtSec,
-      autoBrightnessEnabled: autoBrightnessEnabled,
       thermal: thermal,
     );
   }

@@ -224,7 +224,7 @@ void main() {
       for (var i = 0; i < 60; i++) {
         final sec = i % 10 < 5 ? UnifiedSection.introCalm : UnifiedSection.groove;
         final st = makeFrame(nowMs: i * 16, section: sec, energy: 0.55).unifiedState!;
-        env.step(state: st, dtSec: 0.0167, autoBrightnessEnabled: true);
+        env.step(state: st, dtSec: 0.0167);
         expect((env.brightness - prev).abs(), lessThan(0.01));
         prev = env.brightness;
       }

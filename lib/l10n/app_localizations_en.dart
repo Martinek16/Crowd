@@ -570,9 +570,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutEmailCopied => 'Email address copied';
 
   @override
-  String get settingsMusicBrightness => 'Brightness follows the music';
-
-  @override
   String get feedbackErrorNetwork =>
       'Could not send — check your connection and try again.';
 

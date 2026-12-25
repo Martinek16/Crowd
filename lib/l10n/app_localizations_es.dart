@@ -575,9 +575,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get aboutEmailCopied => 'Correo copiado';
 
   @override
-  String get settingsMusicBrightness => 'El brillo sigue la música';
-
-  @override
   String get feedbackErrorNetwork =>
       'No se pudo enviar — revisa la conexión e inténtalo otra vez.';
 
