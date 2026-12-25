@@ -313,7 +313,7 @@
   "vcal_recal_min_silence_ms": 2000,
   "vocal_filter_enabled": 1.0,
   "vsg_enabled": 0.0,
-  "smc_start_fold_bpm": 150,
+  "smc_start_fold_bpm": 165,
   "smc_no_model_hold_ms": 3500,
   "fe_fast_double": 1,
   "fe_torch_follow": 1

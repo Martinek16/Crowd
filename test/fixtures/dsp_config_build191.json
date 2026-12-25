@@ -273,7 +273,7 @@
   "sl_dyn_decrescendo": 0,
   "smc_enabled": 1,
   "smc_no_model_hold_ms": 3500,
-  "smc_start_fold_bpm": 150,
+  "smc_start_fold_bpm": 165,
   "sr_osf_gate_rel_k": 1,
   "sst_enabled": 1,
   "sst_flow_enabled": 1,
