@@ -349,7 +349,42 @@ void main() {
       }
     }
     expect(passed, 2);
-    expect(s.chargeGlide(1800), isFalse);
+    expect(s.chargeGlide(1800), isFalse, reason: 'one place left is not enough');
     expect(s.chargeGlide(2900), isTrue);
+  });
+
+  test('show 35552e63 at 51:34: a hit rise among colour changes', () {
+    final s = VisualSafetySeam()..applyRemoteConfig({'smc_enabled': 1});
+    const a = Color(0xFF14D880), b = Color(0xFFA61C62);
+    // The show's colour changes (ms after 51:00) and its two hits.
+    const swaps = [
+      32302, 32762, 33191, 33609, 34048, 34476, 34905, 35334, 35781, 36222 //
+    ];
+    const hits = [33170, 34240];
+    var want = s.admitScreenColor(a, 30000), shown = want;
+    var i = 0, rises = 0;
+    final seen = <int>[];
+    for (var t = 32000; t < 36800; t += 16) {
+      while (i < swaps.length && swaps[i] <= t) {
+        want = i.isEven ? b : a;
+        i++;
+      }
+      for (final h in hits) {
+        if (t <= h && h < t + 16 && s.chargeGlide(t)) {
+          seen.add(t);
+          rises++;
+        }
+      }
+      final out = s.admitScreenColor(want, t);
+      if (out != shown) {
+        shown = out;
+        seen.add(t);
+        expect(t - swaps[i - 1], lessThan(32), reason: 'colour held at $t');
+      }
+    }
+    for (var j = 3; j < seen.length; j++) {
+      expect(seen[j] - seen[j - 3], greaterThanOrEqualTo(1000));
+    }
+    expect(rises, 0, reason: 'a change on every beat leaves no room');
   });
 }

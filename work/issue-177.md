@@ -294,3 +294,8 @@ Corpus 75.26 with live row 59, the bundled config is the same row.
   (2.0x the last seconds, 1.5x the music, 1.15x the loudest frame of the last 4 s). Replay, tick to punch median /
   p90: 751c 209/628 -> 0/220 ms (68 -> 49 punches), b722 174/543 -> 0/377 ms (121 -> 117). New `punch` row in the
   show log.
+
+- 2026-12-26 show 35552e63 (193 Basic) at 51:34: the 3 per second limit held (colour changes are painted by the
+  limiter, not at the logged decision), but the hit rise took the last free place and colours were painted up to
+  0.16 s late for some beats. `chargeGlide` now needs two free places, so a rise never delays a colour change and
+  with a change on every beat there is no rise. Test in `one_clock_test.dart` replays the moment.
