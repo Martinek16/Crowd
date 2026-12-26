@@ -91,6 +91,21 @@ class VisualSafetySeam {
       _sharedFlashesMs.length + _glideMs.length >= maxFlashesPerSecond ||
       _tooSoon(nowMs);
 
+  /// A Pulse ring takes one of the places in the second, so that rings, colour
+  /// changes and the hit rise stay under one limit together. No gap: rings
+  /// keep their beat. Only with the master clock; without it callers count on
+  /// another clock, and a booking there would never expire.
+  bool chargeRing(int nowMs) {
+    if (_screenLimiter.strictGapMs <= 0) return true;
+    _prune(nowMs);
+    if (_sharedFlashesMs.length + _glideMs.length >= maxFlashesPerSecond) {
+      onBlocked?.call();
+      return false;
+    }
+    _glideMs.add(nowMs);
+    return true;
+  }
+
   /// A brightness rise that glides there and back (the screen's sudden hit).
   /// Colour changes come first: it needs two free places, its own and one for
   /// the next change. Taking the last free one held every following change

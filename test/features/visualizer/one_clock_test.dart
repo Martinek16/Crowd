@@ -387,4 +387,32 @@ void main() {
     }
     expect(rises, 0, reason: 'a change on every beat leaves no room');
   });
+
+  test('show 7726a69d at 4:34: three rings and a hit rise are never four', () {
+    final s = VisualSafetySeam()..applyRemoteConfig({'smc_enabled': 1});
+    // The show's rings (ms after 4:30) and the rise it had between them.
+    expect(s.chargeRing(3411), isTrue);
+    expect(s.chargeRing(3880), isTrue);
+    expect(s.chargeGlide(3950), isFalse, reason: 'no place for the next ring');
+    expect(s.chargeRing(4330), isTrue, reason: 'the ring keeps its beat');
+    expect(s.chargeRing(4400), isFalse, reason: 'never a fourth');
+    expect(s.chargeRing(4782), isTrue);
+  });
+
+  test('with slower rings the hit rise still comes and costs no ring', () {
+    final s = VisualSafetySeam()..applyRemoteConfig({'smc_enabled': 1});
+    var rises = 0;
+    for (var t = 0; t < 20000; t += 600) {
+      expect(s.chargeRing(t), isTrue, reason: '$t');
+      if (s.chargeGlide(t + 450)) rises++;
+    }
+    expect(rises, greaterThan(10));
+  });
+
+  test('without the master clock a ring books nothing', () {
+    final s = VisualSafetySeam();
+    for (var i = 0; i < 6; i++) {
+      expect(s.chargeRing(1000), isTrue);
+    }
+  });
 }

@@ -300,3 +300,7 @@ Corpus 75.26 with live row 59, the bundled config is the same row.
   0.17 s late for some beats. `chargeGlide` now needs two free places, so a rise leaves room for the next colour change and
   with a change on every beat there is no rise. Test in `one_clock_test.dart` replays the moment.
   Whole show replay of the budget: paints over 50 ms late 22 -> 0, rises 141 -> 119 of 144.
+- 2026-12-26 Pulse rings: since acc4561 (which removed the per-frame gate, that blinked rings out) no ring was in
+  the flash budget. Rings alone stayed at 3 per second or under, with the hit rise 4 in one second happened once on
+  show 7726a69d. Every ring now takes a place (`chargeRing`, no gap, master clock only), so the rise only comes when
+  rings are over 0.5 s apart. Replay of 751c, b722 and 100-190 BPM synthetic input: 0 rings refused.

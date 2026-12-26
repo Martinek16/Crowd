@@ -4419,11 +4419,14 @@ class PulseEffectV2 extends VisualizerEffect {
   /// (issue-148, shared state on): a ring that would come closer is skipped.
   static const double cleanMinGapFrac = 0.10;
 
+  /// One place in the shared flash budget for a ring born now.
+  bool _bookRing(int nowMs) => safetySeam.chargeRing(_seamMs(nowMs));
+
   /// Adds one ring. With the shared state: width follows the music's power and
   /// the gap to the ring before never drops under [cleanMinGapFrac]; all
   /// rings share one speed (`pe_cr_smooth`), so the gap then stays. False =
   /// skipped.
-  bool _addCleanRing(int lifeMs, int n, ShowState? show) {
+  bool _addCleanRing(int lifeMs, int n, ShowState? show, int nowMs) {
     final ring = _CleanRing(lifeMs, n);
     if (show != null) {
       if (show.locked) return false;
@@ -4443,6 +4446,7 @@ class PulseEffectV2 extends VisualizerEffect {
         if (inner < ring.widthFrac / n / 2 + cleanMinGapFrac) return false;
       }
     }
+    if (!_bookRing(nowMs)) return false;
     _cleanRings.add(ring);
     return true;
   }
@@ -4782,7 +4786,8 @@ class PulseEffectV2 extends VisualizerEffect {
 
     if (!frame.isConfidentPulse) {
       if (frame.nowMs - _lastAmbientRingMs >= _ambientRingIntervalMs &&
-          _waves.isEmpty) {
+          _waves.isEmpty &&
+          _bookRing(frame.nowMs)) {
         _lastAmbientRingMs = frame.nowMs;
         _waves.add(
           _PulseWave(frame.nowMs, 0.28, 2400, 1.05, false, 0.25, 0.65, 1.8),
@@ -4842,7 +4847,9 @@ class PulseEffectV2 extends VisualizerEffect {
         _cleanBeatCount++;
         if (_cleanStride == 2 && _cleanBeatCount % 2 != 0) return;
       }
-      if (_cleanRings.length >= cleanMaxRings) return;
+      if (_cleanRings.length >= cleanMaxRings || !_bookRing(frame.nowMs)) {
+        return;
+      }
       final intervalMs = 60000.0 / bpm * _cleanStride;
       final travel = (_crArea && !_crSmooth) ? 1 + _crShare / _cleanN : 1.0;
       final lifeMs = (intervalMs * _cleanN * travel).round().clamp(600, 6000);
@@ -4857,7 +4864,7 @@ class PulseEffectV2 extends VisualizerEffect {
       final n = _cleanN == 0 ? 2 : _cleanN;
       final life = _cleanCurrentLifeMs.round();
       if (_cleanRings.length < cleanMaxRings &&
-          _addCleanRing(life, n, frame.show)) {
+          _addCleanRing(life, n, frame.show, frame.nowMs)) {
         BetaTelemetryService.onColorSwap();
         emitVisualEvent('pu', frame.leadMs);
       }
@@ -4869,7 +4876,7 @@ class PulseEffectV2 extends VisualizerEffect {
       final n = _cleanN == 0 ? 2 : _cleanN;
       final life = 1000.0 * n;
       if (_cleanRings.length < cleanMaxRings &&
-          _addCleanRing(life.round(), n, frame.show)) {
+          _addCleanRing(life.round(), n, frame.show, frame.nowMs)) {
         _cleanCurrentLifeMs = life;
         BetaTelemetryService.onColorSwap();
         emitVisualEvent('pu', frame.leadMs);
@@ -4923,7 +4930,7 @@ class PulseEffectV2 extends VisualizerEffect {
     final lifeMs = (intervalMs * _cleanN * travel).round().clamp(600, 6000);
     // The speed follows the tempo only when a ring is really added.
     final life = (intervalMs * _cleanN).clamp(600.0, 6000.0);
-    if (!_addCleanRing(lifeMs, _cleanN, frame.show)) return;
+    if (!_addCleanRing(lifeMs, _cleanN, frame.show, frame.nowMs)) return;
     _cleanCurrentLifeMs = life;
     BetaTelemetryService.onColorSwap();
     emitVisualEvent('pu', frame.leadMs);
@@ -4943,7 +4950,7 @@ class PulseEffectV2 extends VisualizerEffect {
       return;
     }
     final n = _cleanN == 0 ? 2 : _cleanN;
-    if (!_addCleanRing(_cleanCurrentLifeMs.round(), n, frame.show)) return;
+    if (!_addCleanRing(_cleanCurrentLifeMs.round(), n, frame.show, frame.nowMs)) return;
     BetaTelemetryService.onColorSwap();
     emitVisualEvent('pu', frame.leadMs);
   }
@@ -5093,7 +5100,8 @@ class PulseEffectV2 extends VisualizerEffect {
   /// No pulse: one slow, dim ring every [_ambientRingIntervalMs].
   void _sharpAmbient(int nowMs) {
     if (nowMs - _lastAmbientRingMs < _ambientRingIntervalMs ||
-        _waves.isNotEmpty) {
+        _waves.isNotEmpty ||
+        !_bookRing(nowMs)) {
       return;
     }
     _lastAmbientRingMs = nowMs;
@@ -5110,7 +5118,7 @@ class PulseEffectV2 extends VisualizerEffect {
     if (adaptActive) {
       final plan = _plan.onBeat(nowMs,
           bpm: bpm, downbeat: downbeat, drop: drop, section: section);
-      if (plan == null) return;
+      if (plan == null || !_bookRing(nowMs)) return;
       // At the cap, evict the oldest ring only once it is mostly done — never
       // pop a ring mid-screen.
       if (_waves.length >= PulseRingPlanner.maxRings) {
@@ -5164,6 +5172,7 @@ class PulseEffectV2 extends VisualizerEffect {
     }
     if (pos % stride != 0) return;
     if (nowMs - _lastSharpSpawnMs < sharpMinSpawnGapMs) return;
+    if (!_bookRing(nowMs)) return;
     _lastSharpSpawnMs = nowMs;
     final beatMs = bpm > 0 ? 60000 / bpm : 500.0;
     // <= 2 x the spawn floor, so a third ring never has to evict a live one.
@@ -5236,6 +5245,7 @@ class PulseEffectV2 extends VisualizerEffect {
     // musical climax and must never be visually skipped.
     if (!force && _waves.length >= _maxWaves) return;
     if (force && _waves.length > _maxWaves) return;
+    if (!_bookRing(nowMs)) return;
     // Perceived strength of THIS beat: blend of the VSM intensity (env/RMS
     // level) and the perceptually compressed beat strength. Everything below
     // derives from it, so each ring carries the character of its own hit.
