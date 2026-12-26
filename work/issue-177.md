@@ -304,3 +304,5 @@ Corpus 75.26 with live row 59, the bundled config is the same row.
   the flash budget. Rings alone stayed at 3 per second or under, with the hit rise 4 in one second happened once on
   show 7726a69d. Every ring now takes a place (`chargeRing`, no gap, master clock only), so the rise only comes when
   rings are over 0.5 s apart. Replay of 751c, b722 and 100-190 BPM synthetic input: 0 rings refused.
+- 2026-12-26 follow-up (review): `pe_v2`, introCalm and adapt rings are booked too; in Comfort mode (2 per second)
+  clean rings come every second beat above 115 BPM, so none drop out unevenly. Review PASS. `make eval` not run.
