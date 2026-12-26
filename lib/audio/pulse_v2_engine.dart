@@ -653,16 +653,19 @@ class PulseV2Engine {
     _dropLeft = 0;
   }
 
+  /// Takes a ring's place in the flash budget; false = it is not born.
+  bool Function(int nowMs)? admit;
+
   /// Add [ring] unless the 3-ring cap is full of rings still on screen: a
   /// visible ring is never cut mid-flight (after a stride drop the old,
   /// slower rings may still be out). Skipping is safe — three rings are on
   /// screen. Returns whether the ring was added.
   bool _addRing(PulseV2Ring ring) {
     _pruneGone(ring.emitMs);
-    if (_rings.length >= maxRings) {
-      if (!_rings.first.hasLeft(ring.emitMs, _cornerNorm)) return false;
-      _rings.removeAt(0);
-    }
+    final full = _rings.length >= maxRings;
+    if (full && !_rings.first.hasLeft(ring.emitMs, _cornerNorm)) return false;
+    if (!(admit?.call(ring.emitMs.round()) ?? true)) return false;
+    if (full) _rings.removeAt(0);
     _rings.add(ring);
     _lastSpawnMs = ring.emitMs;
     return true;

@@ -70,6 +70,40 @@ PulseEffectV2 _fx({bool area = false, double? share}) => PulseEffectV2()
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('with the second full, no kind of Pulse ring is born', () {
+    for (final cfg in <Map<String, dynamic>>[
+      {'pe_clean_rings': 1, 'pe_cr_area': 1, 'pe_cr_smooth': 1},
+      {'pe_sharp': 1},
+      {'pe_sharp': 1, 'pe_adapt': 1},
+      {'pe_v2': 1},
+      <String, dynamic>{},
+    ]) {
+      int rings({required bool full}) {
+        final fx = PulseEffectV2()
+          ..applyRemoteConfig({...cfg, 'smc_enabled': 1});
+        fx.safetySeam.applyRemoteConfig({'smc_enabled': 1});
+        var now = 0, born = 0;
+        fx.safetyClockMs = () => now;
+        fx.onVisualEvent = (p, _) {
+          if (p == 'pu') born++;
+        };
+        for (var i = 1; i < 600; i++) {
+          now = i * 16;
+          if (full) {
+            while (fx.safetySeam.chargeRing(now)) {}
+          }
+          fx.onMusicalFrame(
+              _f(now, bpm: 120, beatIdx: now ~/ 500, beat: now % 500 < 16),
+              _pulse);
+        }
+        return born + fx.debugWaveCount + fx.debugCleanRingCount;
+      }
+
+      expect(rings(full: false), greaterThan(0), reason: '$cfg');
+      expect(rings(full: true), 0, reason: '$cfg');
+    }
+  });
+
   group('rectDiscShare', () {
     test('0 at the centre, 1 past the corner, monotone', () {
       expect(PulseEffectV2.rectDiscShare(195, 422, 0), 0);

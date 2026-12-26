@@ -4285,7 +4285,9 @@ class PulseEffectV2 extends VisualizerEffect {
   PulseEffectV2({
     VisualSafetySeam? safetySeam,
     this.safetyClockMs,
-  }) : safetySeam = safetySeam ?? VisualSafetySeam();
+  }) : safetySeam = safetySeam ?? VisualSafetySeam() {
+    _v2.admit = _bookRing;
+  }
 
   final VisualSafetySeam safetySeam;
   int Function()? safetyClockMs;
@@ -4678,7 +4680,9 @@ class PulseEffectV2 extends VisualizerEffect {
           return;
         case UnifiedSection.introCalm:
           final breathGap = (tBeatMs * 4.0).round().clamp(2500, 5000);
-          if (_waves.isEmpty && frame.nowMs - _lastAmbientRingMs >= breathGap) {
+          if (_waves.isEmpty &&
+              frame.nowMs - _lastAmbientRingMs >= breathGap &&
+              _bookRing(frame.nowMs)) {
             _lastAmbientRingMs = frame.nowMs;
             _waves.add(_PulseWave(
                 frame.nowMs, 0.28, 2400, 0.70, false, 0.30, 0.65, 1.8));
@@ -4915,6 +4919,9 @@ class PulseEffectV2 extends VisualizerEffect {
     final idx = frame.beatIdx >= 0 ? frame.beatIdx : _cleanBeatCount;
     if (frame.clockBeat) _cleanBeatCount++;
     if (frame.fastPace && bpm <= FastPace.maxBpm) _cleanStride = 1;
+    // Comfort mode allows 2 a second: an even ring every second beat rather
+    // than every third one missing.
+    if (safetySeam.carefulMode && bpm > 115) _cleanStride = 2;
     if (_cleanStride == 2 && idx.isOdd && !dropRing) {
       return;
     }
@@ -5118,12 +5125,15 @@ class PulseEffectV2 extends VisualizerEffect {
     if (adaptActive) {
       final plan = _plan.onBeat(nowMs,
           bpm: bpm, downbeat: downbeat, drop: drop, section: section);
-      if (plan == null || !_bookRing(nowMs)) return;
+      if (plan == null) return;
       // At the cap, evict the oldest ring only once it is mostly done — never
       // pop a ring mid-screen.
       if (_waves.length >= PulseRingPlanner.maxRings) {
         final o = _waves.first;
         if (!PulseRingPlanner.mayEvict(o.ageMs, o.lifetimeMs)) return;
+      }
+      if (!_bookRing(nowMs)) return;
+      if (_waves.length >= PulseRingPlanner.maxRings) {
         while (_waves.length >= PulseRingPlanner.maxRings) {
           _waves.removeAt(0);
         }

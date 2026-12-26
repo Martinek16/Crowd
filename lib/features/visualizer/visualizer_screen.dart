@@ -1114,8 +1114,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     // other swap-block reasons, so `fl_blocked` needs no new telemetry column.
     _safetySeam.onBlocked = () {
       // Not counted while careful: the count would show the setting.
-      if (!_careful) _sessionEventLogger.logSwapBlocked('fl');
-      _showLog?.held('fl');
+      if (!_careful) {
+        _sessionEventLogger.logSwapBlocked('fl');
+        _showLog?.held('fl');
+      }
     };
     _safetySeam.onSafetyNotice = (msg) => AppLogger.w('VisualSafety', msg);
     // §18.1-a: the logger pulls the panel-write counters on its own window
