@@ -297,5 +297,6 @@ Corpus 75.26 with live row 59, the bundled config is the same row.
 
 - 2026-12-26 show 35552e63 (193 Basic) at 51:34: the 3 per second limit held (colour changes are painted by the
   limiter, not at the logged decision), but the hit rise took the last free place and colours were painted up to
-  0.16 s late for some beats. `chargeGlide` now needs two free places, so a rise never delays a colour change and
+  0.17 s late for some beats. `chargeGlide` now needs two free places, so a rise leaves room for the next colour change and
   with a change on every beat there is no rise. Test in `one_clock_test.dart` replays the moment.
+  Whole show replay of the budget: paints over 50 ms late 22 -> 0, rises 141 -> 119 of 144.

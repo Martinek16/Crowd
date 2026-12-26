@@ -94,7 +94,7 @@ class VisualSafetySeam {
   /// A brightness rise that glides there and back (the screen's sudden hit).
   /// Colour changes come first: it needs two free places, its own and one for
   /// the next change. Taking the last free one held every following change
-  /// back (show 35552e63 at 51:34: colours painted up to 0.3 s late).
+  /// back (show 35552e63 at 51:34: colours painted up to 0.17 s late).
   bool chargeGlide(int nowMs) {
     _prune(nowMs);
     if (_sharedFlashesMs.length + _glideMs.length >= maxFlashesPerSecond - 1) {
