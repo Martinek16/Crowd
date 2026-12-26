@@ -785,6 +785,7 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
     ..chargeFast = ((_) =>
         _safetySeam.chargeBrightnessStep(SessionClock.nowMs));
   ShowState? _show;
+  bool _punchLogged = false;
 
   /// Is a steady tempo playing (`tempo_sure_enabled`); feeds [_showEngine].
   final TempoSureness _tempoSureness = TempoSureness();
@@ -4417,6 +4418,10 @@ class _VisualizerScreenState extends ConsumerState<VisualizerScreen>
             chromaEntropy: analyzed.raw.chromaEntropy,
           )
         : null;
+    // When a hit was heard, so a late jump of the light can be measured.
+    final punch = _show?.punch ?? false;
+    if (punch && !_punchLogged) _showLog?.marker('punch');
+    _punchLogged = punch;
     // A group client whose host signalled hold receives a synthetic held
     // ShowState so Pulse/Flow suppress both beat-driven and ambient rings.
     final clientHostHold = widget.role == VisualizerRole.client && _syncHostHold;

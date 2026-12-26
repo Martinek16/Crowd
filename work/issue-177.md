@@ -289,3 +289,8 @@ Corpus 75.26 with live row 59, the bundled config is the same row.
   brightness. Kept, it is what was asked for.
 - Seen in code, older than 193, not changed: a guest that slept through the host's "live" messages can
   stay on "Paused" after it reconnects.
+
+- 2026-12-26 punch delay: the 0.3 s loudness smoothing made the jump late. The punch now reads the frame itself
+  (2.0x the last seconds, 1.5x the music, 1.15x the loudest frame of the last 4 s). Replay, tick to punch median /
+  p90: 751c 209/628 -> 0/220 ms (68 -> 49 punches), b722 174/543 -> 0/377 ms (121 -> 117). New `punch` row in the
+  show log.

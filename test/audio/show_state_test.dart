@@ -144,6 +144,12 @@ void main() {
     expect(punches, 1);
   });
 
+  test('the punch comes on the very frame of the hit', () {
+    final r = _Run()..play(20);
+    r.play(0.02, rms: 0.6);
+    expect(r.s.punch, isTrue);
+  });
+
   test('a steady slow kick is no punch, whatever its shape', () {
     for (final bpm in [50, 60, 75, 90, 120]) {
       for (final decay in [false, true]) {

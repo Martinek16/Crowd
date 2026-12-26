@@ -189,14 +189,14 @@ class ShowStateEngine {
   /// to jump.
   static const double punchMs = 200;
   static const double punchGapMs = 1000;
-  static const double _punchRise = 1.5;
-  static const double _punchRel = 1.2;
+  static const double _punchRise = 2.0;
+  static const double _punchRel = 1.5;
   /// It also has to beat what the last seconds already reached: a slow steady
   /// kick jumps over its own average every time, but not over the kick before.
   static const double _punchOver = 1.15;
   double _punchAtMs = -punchGapMs;
 
-  /// The loudest `_fast` of each of the last half seconds, newest last.
+  /// The loudest frame of each of the last half seconds, newest last.
   final List<double> _peaks = [];
   double _peakSlotMs = 0;
 
@@ -520,11 +520,11 @@ class ShowStateEngine {
     final warm = _startMs < 0 || nowMs - _startMs < _warmUpMs;
 
     if (_peaks.isEmpty || nowMs - _peakSlotMs >= 500) {
-      _peaks.add(_fast);
+      _peaks.add(r);
       if (_peaks.length > 8) _peaks.removeAt(0);
       _peakSlotMs = nowMs;
     } else {
-      _peaks.last = math.max(_peaks.last, _fast);
+      _peaks.last = math.max(_peaks.last, r);
     }
     // The two newest hold the hit itself, on its way up.
     var before = 0.0;
@@ -534,9 +534,11 @@ class ShowStateEngine {
     if (!silent &&
         !warm &&
         pace != CalmStep.hold &&
-        _fast >= _punchRise * _slow &&
-        _fast >= _punchRel * _ref &&
-        _fast >= _punchOver * before &&
+        // The frame itself, not `_fast`: smoothed, the jump came 0.2-0.3 s
+        // after the hit.
+        r >= _punchRise * _slow &&
+        r >= _punchRel * _ref &&
+        r >= _punchOver * before &&
         nowMs - _punchAtMs >= punchGapMs) {
       _punchAtMs = nowMs;
     }
